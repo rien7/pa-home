@@ -18,7 +18,7 @@ import { cli, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
 import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
 import { createDesk } from "./desk.ts";
-import { apiToken, homeDir, writeEndpoint } from "./home.ts";
+import { apiToken, homeDir, sealingKey, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
 import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
@@ -74,6 +74,7 @@ const host = createHost({
   home: data,
   runtime: (id, agent) => (id === "demo" ? { runtime: demoRuntime(agent), extra: demoTools() } : { runtime: defaultRuntimes.get(id) }),
   ...(demo ? {} : { serve: serveMcpTools }),
+  key: sealingKey(data),
   log,
 });
 mkdirSync(join(data, "agents"), { recursive: true, mode: 0o700 });

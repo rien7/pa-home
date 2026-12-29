@@ -1,0 +1,133 @@
+import { expect, open, test } from "nsh/test";
+
+import { qrCode } from "../data/qr";
+
+const desktop = { clock: {}, width: 1280, height: 2400, platform: "macos" as const };
+const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
+const page = async (entry = "./Contacts.app.tsx") => {
+  const app = await open(entry, desktop);
+  await app.press("联系人");
+  return app;
+};
+
+test("a messenger says whose it is, whether it works and what did not go out", async () => {
+  const app = await page("./Desk.app.tsx");
+  expect(app.texts()).toContain("@work_pa_example_bot · 和这里是同一段对话");
+  expect(app.texts()).toContain("没接上。用微信扫个码就行");
+  expect(app.texts()).toContain("13:05 有一条没发出去：要你先在微信里写一句，它才能回");
+  await app.press("接上 >> nth=0");
+  expect(sent(app)).toBe("sent: wechat_login work");
+});
+
+test("Telegram takes a token, and a refused one can be put right", async () => {
+  const app = await page("./Desk.app.tsx");
+  await app.press("接上 >> nth=1");
+  await app.type("机器人的口令", "taken-0");
+  await app.press("接上 >> nth=1");
+  expect(app.texts()).toContain("另一个 agent 在用这个机器人，给它单独建一个");
+  await app.clear("机器人的口令");
+  await app.type("机器人的口令", "synthetic-1");
+  await app.press("接上 >> nth=1");
+  expect(sent(app)).toBe("sent: telegram_connect life taken-0 | telegram_connect life synthetic-1");
+  expect(app.texts()).not.toContain("先不接");
+});
+
+test("the owner is made known by a link that opens the bot", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("还差一步：让它知道哪个是你");
+  await app.press("在 Telegram 里打开");
+  expect(app.openedUrls()).toEqual(["https://t.me/work_pa_example_bot?start=synthetic-code-0001"]);
+});
+
+test("a link that does not open leaves the code to scan", async () => {
+  const app = await page();
+  app.failOpenUrls("https://t.me/work_pa_example_bot?start=synthetic-code-0001");
+  await app.press("在 Telegram 里打开");
+  await app.waitFor("text:打不开，用手机扫上面的码");
+});
+
+test("WeChat's number goes to the daemon, and the sign-in can be stopped", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("数字不对，再看一眼手机上的");
+  await app.type("手机上显示的数字", "42");
+  await app.press("继续");
+  await app.press("先不接 >> nth=0");
+  expect(sent(app)).toBe("sent: wechat_code life 42 | wechat_cancel work");
+});
+
+test("unreachable is tried again; disconnecting is held and can be taken back", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("@life_pa_example_bot · 从 14:02 起连不上，一直在重试");
+  await app.press("马上重试");
+  await app.press("断开 >> nth=1");
+  await app.wait(2000);
+  await app.press("撤回");
+  await app.wait(6000);
+  expect(sent(app)).toBe("sent: bridge_retry life telegram");
+  await app.press("断开 >> nth=1");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: bridge_retry life telegram | bridge_disconnect life telegram");
+});
+
+test("someone who wrote in becomes a contact where they are shown", async () => {
+  const app = await page();
+  await app.press("加为联系人");
+  await app.type("是谁、为什么事", "供应商 B 的报价");
+  await app.press("加上");
+  expect(sent(app)).toBe('sent: contact_save work {"name":"周予","description":"供应商 B 的报价","kind":"person","identities":[{"bridge":"telegram","id":"telegram:100200302"}]}');
+  expect(app.texts()).not.toContain("有人写过来");
+  expect(app.texts()).toContain("供应商 B 的报价");
+});
+
+test("a contact needs a name of its own and a Telegram ID in digits", async () => {
+  const app = await page();
+  await app.press("添加 >> nth=0");
+  await app.press("加上");
+  expect(app.texts()).toContain("要有个名字");
+  await app.type("名字", "Ann");
+  await app.press("加上");
+  expect(app.texts()).toContain("已经有人叫这个名字了");
+  await app.type("名字", " Lee");
+  await app.type("Telegram ID", "@ann");
+  await app.press("加上");
+  expect(app.texts()).toContain("是一串数字，不是 @用户名");
+  expect(sent(app)).toBe("sent: none");
+});
+
+test("a contact is changed, and removed after a hold; a second removal does not lose the first", async () => {
+  const app = await page();
+  await app.press("修改 >> nth=0");
+  await app.clear("是谁、为什么事");
+  await app.type("是谁、为什么事", "周会");
+  await app.press("存下");
+  expect(sent(app)).toBe('sent: contact_save work {"name":"Ann","description":"周会","kind":"person","identities":[{"bridge":"telegram","id":"telegram:100200300"}]}');
+  await app.press("移除 >> nth=0");
+  await app.press("移除 >> nth=1");
+  await app.wait(5200);
+  expect(sent(app)).toContain("| contact_remove work 设计组助理 | contact_remove work Ann");
+});
+
+test("two agents that talked too long go on when the owner says so", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("它们自己聊了 40 轮，先停下了");
+  await app.press("让它们继续");
+  expect(sent(app)).toBe("sent: peer_continue work 设计组助理");
+});
+
+test("a message says which messenger it came through and what came with it", async () => {
+  const app = await open("./Desk.app.tsx", desktop);
+  await app.press("对话");
+  expect(app.texts()).toContain("你 · Telegram");
+  expect(app.texts()).toContain("附件：报价单-B.pdf");
+});
+
+// The three finders and the two timing lines, and the size for the length.
+test("a QR code has its fixed parts, and none for a text too long", () => {
+  const q = qrCode("https://example.com/")!;
+  expect(q.length).toBe(25);
+  const finder = ["1111111", "1000001", "1011101", "1011101", "1011101", "1000001", "1111111"];
+  const n = q.length;
+  for (const [x, y] of [[0, 0], [n - 7, 0], [0, n - 7]] as const) expect(finder.map((_, r) => q[y + r]!.slice(x, x + 7).map(Number).join(""))).toEqual(finder);
+  for (let i = 8; i < n - 8; i++) expect(q[6]![i]).toBe(i % 2 === 0);
+  expect(qrCode("x".repeat(700))).toBeNull();
+});

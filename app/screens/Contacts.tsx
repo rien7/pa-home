@@ -1,0 +1,389 @@
+// 联系人: where an agent can be reached outside this app, who it knows there,
+// and who wrote to it without being known. Your own chat in a messenger is the
+// same conversation as the one here. Each agent has its own messengers and
+// contacts, so with several agents the page repeats per agent.
+import { openUrl, Scroll, signal, Text, token, View } from "nsh";
+
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
+import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, Snapshot, StrangerView } from "../../protocol/src/index.ts";
+import type { Desk } from "../data/desk";
+import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, hm, loginWord, refusalWord, unsentWord } from "../data/words";
+import { HeldBar, heldChange } from "./hold";
+import { Failed, inScope, Quiet, type Scope } from "./parts";
+
+type Send = (c: Command, not: string) => Promise<boolean>;
+type Form = { agent: string; /** Changing one: its name stays. */ was?: string; /** Someone who wrote in: filled in where they are shown. */ from?: string; name: string; description: string; kind: "person" | "agent"; telegram: string; /** Where else they are; the form leaves it alone. */ rest: IdentityView[] };
+
+const bare = (id: string) => id.slice(id.indexOf(":") + 1);
+const panel = () => ({ padding: 12, gap: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") });
+
+export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open at first (a design frame). */ open?: { bridge?: BridgeKind; form?: Form } }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
+  const strangers = () => s().strangers.filter((x) => inScope(props.scope, x.agent));
+  const failed = signal<string | null>(null);
+  const form = signal<Form | null>(props.open?.form ?? null);
+  const held = heldChange();
+  const send: Send = async (c, not) => {
+    failed.set(null);
+    const r = await props.desk.command(c);
+    if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
+    return r.ok;
+  };
+  const hold = (what: string, c: Command, done: string, not: string) =>
+    held.start(what, async () => {
+      const r = await props.desk.command(c);
+      return r.ok ? done : `${not}：${refusalWord(r)}`;
+    });
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <PageHead title="联系人" sub="在别处也能找到 agent，那边和这里是同一段对话；它只和你加过的人说话" />
+      <HeldBar held={held} />
+      <Failed text={failed()} />
+      <View class="gap-6" style={{ width: "100%", maxWidth: 760 }}>
+        <If when={strangers().length}>
+          <Card gap={0}>
+            <CardHead title="有人写过来" count={strangers().length} />
+            <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>你没加过他们，所以 agent 没收到</Text>
+            <Each of={strangers()} key={(x) => `${x.agent}/${x.id}`}>
+              {(x, i) => (
+                <StrangerRow
+                  s={s()}
+                  x={x()}
+                  first={i() === 0}
+                  many={agents().length > 1}
+                  desk={props.desk}
+                  form={form()?.from === x().id && form()?.agent === x().agent ? form() : null}
+                  onForm={(f) => form.set(f)}
+                  onAdd={() => form.set({ agent: x().agent, from: x().id, name: x().name ?? "", description: "", kind: "person", telegram: x().bridge === "telegram" ? bare(x().id) : "", rest: x().bridge === "telegram" ? [] : [{ bridge: x().bridge, id: x().id }] })}
+                  onForget={() => void send({ kind: "stranger_forget", agent: x().agent, bridge: x().bridge, id: x().id }, "没去掉")}
+                />
+              )}
+            </Each>
+          </Card>
+        </If>
+        <Each of={agents()} key={(a) => a.id}>
+          {(a) => (
+            <View class="gap-4">
+              <If when={agents().length > 1}>
+                <View class="flex-row items-center gap-2">
+                  <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={24} />
+                  <Text style={{ ...type.read, fontWeight: "600", color: token("foreground") }}>{a().name}</Text>
+                </View>
+              </If>
+              <Messengers s={s()} agent={a()} send={send} hold={hold} desk={props.desk} open={props.open?.bridge} />
+              <People s={s()} agent={a()} desk={props.desk} form={form()?.agent === a().id && !form()?.from ? form() : null} onForm={(f) => form.set(f)} send={send} hold={hold} />
+            </View>
+          )}
+        </Each>
+      </View>
+    </Scroll>
+  );
+}
+
+function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many: boolean; desk: Desk; form: Form | null; onForm: (f: Form | null) => void; onAdd: () => void; onForget: () => void }) {
+  const x = () => props.x;
+  const where = () => [bridgeName[x().bridge], props.many ? `写给 ${agentOf(props.s, x().agent)?.name ?? x().agent}` : "", x().times > 1 ? `${x().times} 次` : "", `${dayWord(x().at, props.s.now)} ${hm(x().at)}`].filter(Boolean).join(" · ");
+  return (
+    <Row first={props.first} top>
+      <Mark name={x().name ?? "?"} size={24} />
+      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+        <View>
+          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{x().name ?? bare(x().id)}</Text>
+          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{where()}</Text>
+        </View>
+        <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{x().text || "（没有文字）"}</Text>
+        <If
+          when={props.form}
+          else={
+            <View class="flex-row items-center gap-3">
+              <Button small label="加为联系人" onPress={props.onAdd} />
+              <TextLink label="不理" onPress={props.onForget} />
+            </View>
+          }
+        >
+          <ContactForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+        </If>
+      </View>
+    </Row>
+  );
+}
+
+type Hold = (what: string, c: Command, done: string, not: string) => void;
+
+/** The messengers of one agent, each with what it takes to be reached there. */
+function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Send; hold: Hold; open?: BridgeKind }) {
+  const mine = () => props.s.bridges.filter((b) => b.agent === props.agent.id);
+  const opened = signal<BridgeKind | null>(props.open ?? null);
+  const row = (b: () => BridgeView, first: () => boolean) => {
+    const connected = () => b().state !== "none";
+    const act = (): { label: string; press: () => void } | null => {
+      if (opened() === "telegram" && b().bridge === "telegram") return null;
+      if (b().bridge === "wechat" && b().login) return null;
+      const begin = b().bridge === "telegram" ? () => opened.set("telegram") : () => void props.send({ kind: "wechat_login", agent: props.agent.id }, "没拿到二维码");
+      if (!connected()) return { label: "接上", press: begin };
+      if (b().state === "expired") return { label: b().bridge === "telegram" ? "换口令" : "重新扫码", press: begin };
+      if (b().unreachableSince) return { label: "马上重试", press: () => void props.send({ kind: "bridge_retry", agent: props.agent.id, bridge: b().bridge }, "没重试") };
+      return null;
+    };
+    const name = () => bridgeName[b().bridge];
+    return (
+      <Row first={first()} top>
+        <View style={{ paddingTop: 4 }}>
+          <Glyph status={bridgeStatus(b())} />
+        </View>
+        <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }} accessibilityLiveRegion="polite">
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
+              <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground") }}>{bridgeLine(b())}</Text>
+              <If when={b().unsent}>
+                <Text style={{ ...type.caption, color: token("wait") }}>{unsentWord(b())}</Text>
+              </If>
+            </View>
+            <If when={connected()}>
+              <TextLink label="断开" onPress={() => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，口令也忘掉了`, "没断开")} />
+            </If>
+            <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
+          </View>
+          <If when={b().bridge === "telegram" && opened() === "telegram"}>
+            <TelegramForm desk={props.desk} agent={props.agent} onClose={() => opened.set(null)} />
+          </If>
+          <If when={b().state === "open" && opened() !== "telegram" ? b().link : undefined}>{(link) => <LinkStep link={link()} />}</If>
+          <If when={b().bridge === "wechat" && b().login}>
+            <WechatStep b={b()} send={props.send} />
+          </If>
+        </View>
+      </Row>
+    );
+  };
+  return (
+    <Card gap={0}>
+      <CardHead icon="bridges" title="在哪能找到它" />
+      <Each of={mine()} key={(b) => b.bridge}>
+        {(b, i) => row(b, () => i() === 0)}
+      </Each>
+    </Card>
+  );
+}
+
+/** The bot's token, from Telegram's own bot for making bots. */
+function TelegramForm(props: { desk: Desk; agent: AgentView; onClose: () => void }) {
+  const draft = signal("");
+  const error = signal<string | null>(null);
+  const busy = signal(false);
+  const go = async () => {
+    if (busy() || !draft().trim()) return;
+    busy.set(true);
+    const r = await props.desk.command({ kind: "telegram_connect", agent: props.agent.id, token: draft().trim() });
+    busy.set(false);
+    if (r.ok) {
+      draft.set("");
+      return props.onClose();
+    }
+    error.set(r.code === "taken" ? "另一个 agent 在用这个机器人，给它单独建一个" : r.code === "invalid" ? "Telegram 不认这个口令，检查一下有没有少粘" : refusalWord(r));
+  };
+  return (
+    <View style={panel()}>
+      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个机器人：在 Telegram 里找 @BotFather，发 /newbot，照它说的起好名字，它会给你一串口令。`}</Text>
+      <Field label="口令" error={error()} hint={`只存在这台电脑上，加了密`}>
+        <View class="flex-row items-center gap-2">
+          <TextField grow secret placeholder="粘贴口令" label="机器人的口令" value={draft()} onChange={(v) => (draft.set(v), error.set(null))} onSubmit={() => void go()} />
+          <Button kind="primary" label={busy() ? "正在接" : "接上"} onPress={() => void go()} />
+        </View>
+      </Field>
+      <View class="flex-row items-center gap-4">
+        <TextLink label="打开 BotFather" onPress={() => void openUrl("https://t.me/BotFather").catch(() => undefined)} />
+        <TextLink label="先不接" onPress={props.onClose} />
+      </View>
+    </View>
+  );
+}
+
+/** The bot works and does not know its owner yet. */
+function LinkStep(props: { link: string }) {
+  const unopened = signal(false);
+  const open = () =>
+    void openUrl(props.link)
+      .then((o) => unopened.set(!o.opened))
+      .catch(() => unopened.set(true));
+  return (
+    <View style={panel()}>
+      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>还差一步：让它知道哪个是你</Text>
+      <Text style={{ ...type.body, color: token("foreground-secondary") }}>用手机扫，或在这台电脑上打开，然后点「开始」。这个链接认定点它的人是你，只能用一次，别发给别人。</Text>
+      <QrCode text={props.link} label="打开机器人的二维码" />
+      <View class="flex-row items-center gap-3">
+        <Button small kind="primary" label="在 Telegram 里打开" onPress={open} />
+        <If when={unopened()}>
+          <Text style={{ ...type.caption, color: token("destructive") }}>打不开，用手机扫上面的码</Text>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+/** A sign-in to WeChat: the code to scan, the number the phone shows, how it ended. */
+function WechatStep(props: { b: BridgeView; send: Send }) {
+  const l = () => props.b.login!;
+  const draft = signal("");
+  const over = () => l().state === "expired" || l().state === "failed" || l().state === "cancelled";
+  const enter = () => {
+    const code = draft().trim();
+    if (!code) return;
+    draft.set("");
+    void props.send({ kind: "wechat_code", agent: props.b.agent, code }, "没填上");
+  };
+  return (
+    <View style={panel()}>
+      <Text style={{ ...type.body, color: over() ? token("destructive") : token("foreground") }} accessibilityLiveRegion="polite">
+        {loginWord(l())}
+      </Text>
+      <If when={l().state === "waiting" && !l().code}>
+        <QrCode text={l().qr} label="用微信扫的二维码" />
+      </If>
+      <If when={!over() && l().code}>
+        <View class="flex-row items-center gap-2">
+          <TextField small width={120} placeholder="手机上的数字" label="手机上显示的数字" value={draft()} onChange={(v) => draft.set(v)} onSubmit={enter} />
+          <Button small kind="primary" label="继续" onPress={enter} />
+        </View>
+      </If>
+      <View class="flex-row items-center gap-3">
+        <If when={over()}>
+          <Button small kind="primary" label="换一个码" onPress={() => void props.send({ kind: "wechat_login", agent: props.b.agent }, "没拿到二维码")} />
+        </If>
+        <TextLink label="先不接" onPress={() => void props.send({ kind: "wechat_cancel", agent: props.b.agent }, "没停下")} />
+      </View>
+    </View>
+  );
+}
+
+function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form | null; onForm: (f: Form | null) => void; send: Send; hold: Hold }) {
+  const mine = () => props.s.contacts.filter((c) => c.agent === props.agent.id);
+  const blank = (): Form => ({ agent: props.agent.id, name: "", description: "", kind: "person", telegram: "", rest: [] });
+  const edit = (c: ContactView): Form => {
+    const tg = c.identities.find((i) => i.bridge === "telegram");
+    return { agent: c.agent, was: c.name, name: c.name, description: c.description, kind: c.kind, telegram: bare(tg?.id ?? ""), rest: c.identities.filter((i) => i !== tg) };
+  };
+  return (
+    <Card gap={0}>
+      <View class="flex-row items-center gap-3">
+        <View class="flex-1">
+          <CardHead icon="contacts" title="它认识的人" count={mine().length} />
+        </View>
+        <If when={!props.form}>
+          <TextLink label="添加" onPress={() => props.onForm(blank())} />
+        </If>
+      </View>
+      <If when={props.form && !props.form.was}>
+        <View style={{ paddingTop: 12 }}>
+          <ContactForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+        </View>
+      </If>
+      <If when={!mine().length && !props.form}>
+        <Quiet text="除了你，还没有别人" />
+      </If>
+      <Each of={mine()} key={(c) => c.name}>
+        {(c, i) => (
+          <If
+            when={props.form?.was === c().name}
+            else={
+              <ContactRow
+                c={c()}
+                first={i() === 0}
+                onEdit={() => props.onForm(edit(c()))}
+                onRemove={() => props.hold(`移除「${c().name}」`, { kind: "contact_remove", agent: c().agent, name: c().name }, `移除了「${c().name}」，以后收不到对方的消息`, `没移除「${c().name}」`)}
+                onContinue={() => void props.send({ kind: "peer_continue", agent: c().agent, name: c().name }, "没能继续")}
+              />
+            }
+          >
+            <View style={{ paddingVertical: 10 }}>
+              <ContactForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+            </View>
+          </If>
+        )}
+      </Each>
+    </Card>
+  );
+}
+
+function ContactRow(props: { c: ContactView; first: boolean; onEdit: () => void; onRemove: () => void; onContinue: () => void }) {
+  const c = () => props.c;
+  const ways = () => c().identities.map((i) => `${bridgeName[i.bridge]} ${bare(i.id)}`).join(" · ") || "还没有能找到对方的地方";
+  return (
+    <Row first={props.first} top>
+      <Mark name={c().name} size={24} />
+      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+        <View class="flex-row flex-wrap items-center gap-3">
+          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{c().kind === "agent" ? `${c().name} · 也是 agent` : c().name}</Text>
+            <If when={c().description}>
+              <Text style={{ ...type.body, color: token("foreground-secondary") }}>{c().description}</Text>
+            </If>
+            <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{ways()}</Text>
+          </View>
+          <TextLink label="修改" onPress={props.onEdit} />
+          <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+        </View>
+        <If when={c().budget && c().budget!.turns > 0 ? c().budget : undefined}>
+          {(b) => (
+            <View class="flex-row flex-wrap items-center gap-3">
+              <Meter value={Math.min(1, b().turns / b().limit)} width={96} tone={b().parked ? "wait" : "plain"} track label={budgetWord(b())} />
+              <Text style={{ ...type.caption, color: b().parked ? token("wait") : token("muted-foreground") }}>{budgetWord(b())}</Text>
+              <If when={b().parked}>
+                <Button small label="让它们继续" onPress={props.onContinue} />
+              </If>
+            </View>
+          )}
+        </If>
+      </View>
+    </Row>
+  );
+}
+
+function ContactForm(props: { desk: Desk; form: Form; onForm: (f: Form | null) => void }) {
+  const f = () => props.form;
+  const set = (more: Partial<Form>) => {
+    error.set(null);
+    props.onForm({ ...f(), ...more });
+  };
+  const error = signal<{ at: "name" | "telegram" | "all"; text: string } | null>(null);
+  const at = (x: string) => (error()?.at === x ? error()!.text : null);
+  const save = async () => {
+    const name = f().name.trim();
+    const id = f().telegram.trim();
+    if (!name) return error.set({ at: "name", text: "要有个名字" });
+    if (id && !/^\d+$/.test(id)) return error.set({ at: "telegram", text: "是一串数字，不是 @用户名" });
+    if (!f().was && props.desk.snapshot()?.contacts.some((c) => c.agent === f().agent && c.name === name)) return error.set({ at: "name", text: "已经有人叫这个名字了" });
+    const contact: ContactSpec = { name, description: f().description.trim(), kind: f().kind, identities: [...(id ? [{ bridge: "telegram" as const, id: `telegram:${id}` }] : []), ...f().rest] };
+    const r = await props.desk.command({ kind: "contact_save", agent: f().agent, contact });
+    if (r.ok) return props.onForm(null);
+    error.set({ at: "all", text: r.code === "invalid" ? "没存上：这个名字或 ID 已经是别人的了" : `没存上：${refusalWord(r)}` });
+  };
+  return (
+    <View style={{ ...panel(), gap: 16 }}>
+      <Field label="名字" error={at("name")} hint={f().was ? "名字是 agent 认人用的，改不了；要换就移除再加" : "agent 就这么叫对方"}>
+        <If when={!f().was} else={<Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{f().name}</Text>}>
+          <TextField grow placeholder="比如 房东" label="名字" value={f().name} onChange={(v) => set({ name: v })} />
+        </If>
+      </Field>
+      <Field label="是谁、为什么事" hint="agent 靠这句决定什么时候找对方">
+        <TextField grow placeholder="比如 房子的事，报修和交租" label="是谁、为什么事" value={f().description} onChange={(v) => set({ description: v })} />
+      </Field>
+      <Field label="对方是">
+        <Choices label="对方是" items={[{ id: "person", label: "人" }, { id: "agent", label: "别人的 agent" }]} value={f().kind} onChange={(id) => set({ kind: id as Form["kind"] })} />
+      </Field>
+      <Field label="Telegram ID" error={at("telegram")} hint="一串数字。不知道的话，让对方先给机器人发条消息，会出现在「有人写过来」里">
+        <TextField width={200} placeholder="可以先空着" label="Telegram ID" value={f().telegram} onChange={(v) => set({ telegram: v })} />
+      </Field>
+      <If when={at("all")}>
+        <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">
+          {at("all")}
+        </Text>
+      </If>
+      <View class="flex-row items-center gap-4">
+        <Button kind="primary" label={f().was ? "存下" : "加上"} onPress={() => void save()} />
+        <TextLink label="算了" onPress={() => props.onForm(null)} />
+      </View>
+    </View>
+  );
+}

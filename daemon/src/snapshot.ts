@@ -27,6 +27,7 @@ import type {
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { CHAT, type HostedAgent } from "./agent.ts";
+import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
 
@@ -76,7 +77,7 @@ export type Whole = Pick<Snapshot, "now" | "owner" | "removed" | "runtimes">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
-  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [] }),
+  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [] }),
   agents: [agentView(a, null)],
 });
 
@@ -228,6 +229,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
         id: st.id,
         kind: st.kind,
         ...(st.title ? { title: st.title } : {}),
+        ...(h.channels.contactOf(st.id) ? { contact: h.channels.contactOf(st.id)! } : {}),
+        ...(st.bindings.length ? { bridges: [...new Set(st.bindings.map((b) => b.bridge))].filter(isKind) } : {}),
         unread: i?.unread ?? 0,
         waiting: (i?.waiting ?? 0) > 0,
         ...(i?.latest ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
@@ -241,7 +244,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
   const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
-  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants };
+  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live) };
 }
 
 export function merge(whole: Whole, parts: Part[]): Snapshot {
@@ -255,6 +258,9 @@ export function merge(whole: Whole, parts: Part[]): Snapshot {
     reminders: parts.flatMap((p) => p.reminders).sort((a, b) => a.at - b.at),
     streams: parts.flatMap((p) => p.streams),
     memory: parts.flatMap((p) => p.memory),
+    bridges: parts.flatMap((p) => p.bridges),
+    contacts: parts.flatMap((p) => p.contacts),
+    strangers: parts.flatMap((p) => p.strangers).sort((a, b) => b.at - a.at),
     grants: parts.flatMap((p) => p.grants).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
   };
 }
@@ -265,5 +271,5 @@ export async function history(h: HostedAgent, stream: string, limit = 50): Promi
   const entries = await h.inbox.history(stream, { limit });
   return entries
     .filter((e) => e.kind === "message")
-    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", text: e.text }));
+    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", text: e.text, ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
 }

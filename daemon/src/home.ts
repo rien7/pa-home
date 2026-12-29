@@ -1,6 +1,7 @@
-// The daemon's own directory (`~/.pa-home`, or PA_HOME_DIR), and the two files
-// in it the app reads: `token`, the secret every call to the local API needs,
-// and `endpoint.json`, where the daemon listens now.
+// The daemon's own directory (`~/.pa-home`, or PA_HOME_DIR), and what
+// is in it for others: `token`, the secret every call to the local API needs,
+// and `endpoint.json`, where the daemon listens now, for the app; `key`, which
+// seals the agents' secrets.
 
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -34,6 +35,23 @@ export function apiToken(home: string): string {
   rmSync(path, { force: true });
   writeFileSync(path, `${token}\n`, { mode: 0o600, flag: "wx" });
   return token;
+}
+
+/** The key that seals the agents' secrets (messengers' tokens) in their databases: 32 bytes, made once, the owner's alone. */
+export function sealingKey(home: string): Uint8Array {
+  const path = join(home, "key");
+  try {
+    const kept = Buffer.from(readFileSync(path, "utf8").trim(), "base64url");
+    // Never written over: with another key nothing kept opens any more.
+    if (kept.length !== 32) throw new Error(`${path} is not a key; put the right one back, or remove it and connect the messengers again`);
+    chmodSync(path, 0o600);
+    return new Uint8Array(kept);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const key = randomBytes(32);
+  writeFileSync(path, `${key.toString("base64url")}\n`, { mode: 0o600, flag: "wx" });
+  return new Uint8Array(key);
 }
 
 /** Says where the daemon listens, for an app that starts later. Returns what takes it back. */

@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
+import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -33,6 +33,8 @@ const opencode: RuntimeView = {
     { line: "v2", description: "OpenCode 2: the @opencode/cli 2.x releases" },
   ],
 };
+
+const off = (agent: string, bridge: BridgeView["bridge"]): BridgeView => ({ agent, bridge, state: "none", linked: false });
 
 export const usual: Snapshot = {
   protocol: PROTOCOL,
@@ -73,6 +75,17 @@ export const usual: Snapshot = {
     },
   ],
   removed: [],
+  bridges: [
+    { agent: "work", bridge: "telegram", state: "open", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true },
+    off("work", "wechat"),
+    off("life", "telegram"),
+    { agent: "life", bridge: "wechat", state: "open", linked: true, unsent: { at: at(13, 5), why: "window_closed" } },
+  ],
+  contacts: [
+    { agent: "work", name: "Ann", description: "一起做供应商项目，报价和周会的事", kind: "person", identities: [{ bridge: "telegram", id: "telegram:100200300" }] },
+    { agent: "work", name: "设计组助理", description: "设计组的 agent，约评审时间", kind: "agent", identities: [{ bridge: "telegram", id: "telegram:100200301" }], budget: { turns: 6, notice: 20, limit: 40, parked: false } },
+  ],
+  strangers: [{ agent: "work", bridge: "telegram", id: "telegram:100200302", name: "周予", text: "你好，我是供应商 B 的周予，报价单改了一版，发给你可以吗？", at: at(13, 41), times: 2 }],
   runtimes: [claude, codex, pi, opencode, none("kimi", "Kimi Code"), none("qwen", "Qwen Code")],
   asks: [
     {
@@ -392,6 +405,8 @@ export const messages: Record<string, Message[]> = {
     { seq: 30, at: at(9, 58), author: "owner", person: true, text: "设计评审的纪要整理一下发给 Ann" },
     { seq: 31, at: at(10, 1), author: "work", person: false, text: "好，交给一个 worker 去做，做完告诉你" },
     { seq: 35, at: at(10, 5, 30), author: "work", person: false, text: "纪要发给 Ann 了，列了 4 条待办" },
+    { seq: 36, at: at(10, 20), author: "owner", person: true, text: "这份也归到供应商那边", via: "telegram", files: ["报价单-B.pdf"] },
+    { seq: 37, at: at(10, 20, 40), author: "work", person: false, text: "收好了，和 A 的放在一起" },
     { seq: 40, at: at(13, 50, 30), author: "work", person: false, text: "第 52 周周报写好了，发到团队频道前要你点头" },
   ],
 };
@@ -401,6 +416,9 @@ export const fresh: Snapshot = {
   ...usual,
   agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0 })),
   removed: [],
+  bridges: usual.bridges.map((b) => off(b.agent, b.bridge)),
+  contacts: [],
+  strangers: [],
   asks: [],
   tasks: [],
   turns: [],
@@ -417,6 +435,32 @@ function fresh0(): Snapshot {
 const running = (job: Partial<RuntimeView["job"]> & { kind: "install" | "login" | "upgrade" | "logout" }): RuntimeView["job"] => ({ state: "running", startedAt: at(14, 19), ...job });
 
 /** Runtimes with things going on: one installing, one signing in with a code, one that asks for a key. */
+/** No messenger yet, and nobody known. */
+export const contactsNone: Snapshot = { ...usual, bridges: usual.bridges.map((b) => off(b.agent, b.bridge)), contacts: [], strangers: [] };
+
+/** One bot that does not know its owner yet, one code to scan. */
+export const contactsLinking: Snapshot = {
+  ...contactsNone,
+  bridges: [
+    { agent: "work", bridge: "telegram", state: "open", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: false, link: "https://t.me/work_pa_example_bot?start=synthetic-code-0001" },
+    { ...off("work", "wechat"), login: { state: "waiting", qr: "https://example.com/wechat/synthetic-code-0002", code: null, problem: null } },
+    off("life", "telegram"),
+    { ...off("life", "wechat"), login: { state: "scanned", qr: "https://example.com/wechat/synthetic-code-0003", code: "wrong", problem: null } },
+  ],
+};
+
+/** Everything that can be wrong with a messenger, and two agents that talked too long. */
+export const contactsWrong: Snapshot = {
+  ...usual,
+  bridges: [
+    { agent: "work", bridge: "telegram", state: "expired", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true, unsent: { at: at(13, 5), why: "disconnected" } },
+    { ...off("work", "wechat"), login: { state: "expired", qr: "https://example.com/wechat/synthetic-code-0004", code: null, problem: null } },
+    { agent: "life", bridge: "telegram", state: "open", unreachableSince: at(14, 2), account: { username: "life_pa_example_bot" }, linked: true, unsent: { at: at(14, 3), why: "unavailable" } },
+    { agent: "life", bridge: "wechat", state: "expired", linked: true },
+  ],
+  contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
+};
+
 export const runtimesBusy: Snapshot = {
   ...usual,
   runtimes: [

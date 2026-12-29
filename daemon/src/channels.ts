@@ -1,0 +1,515 @@
+// The ways to reach one agent from outside the app: its Telegram bot, a bot in
+// the owner's WeChat, and the people and agents it knows there.
+//
+// - The owner has one conversation with an agent, wherever they write. Their
+//   chat in a messenger is bound to the app's chat, and what the agent says
+//   goes to the messenger they wrote in last.
+// - Who is the owner in Telegram is settled by a code only the app shows: the
+//   link that carries it opens the bot, and pressing Start there sends it back.
+//   In WeChat it is whoever scanned the code.
+// - Anyone can find a bot. Who is not a contact is noted down for the owner,
+//   and never reaches the agent.
+// - Tokens are sealed in the agent's own database (`secrets`), with a key that
+//   is not in it, so an export of the agent does not carry them.
+
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { basename, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Attachment, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route } from "@rien7/agent/inbox";
+import type { Bridge } from "@rien7/agent/inbox/bridges";
+import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
+import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
+import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
+import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
+import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
+import type { BridgeKind, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
+import { messengerWords } from "./approval-text.ts";
+import { Refused } from "./refused.ts";
+
+export const BRIDGES = ["telegram", "wechat"] as const satisfies readonly BridgeKind[];
+
+/** How many people who wrote without being known are kept, and how much of what they said. */
+const STRANGERS = 20;
+const STRANGER_TEXT = 200;
+/** Sending is tried soon after something is said, and again this often for what waits for its next try. */
+const SYNC_MS = 10_000;
+
+/** Stand-ins for the platforms' servers, for tests. */
+export interface MessengerServers {
+  telegram?: { baseUrl?: string; fetch?: Fetch; pollSeconds?: number };
+  wechat?: { baseUrl?: string; cdnUrl?: string; fetch?: Fetch; gapMs?: number };
+  reconnectMs?: readonly number[];
+  emptyPollGapMs?: number;
+}
+
+export interface ChannelsOptions {
+  agent: string;
+  owner: string;
+  /** The stream of the owner's conversation with it. */
+  chat: string;
+  /** Where it keeps what is no secret. */
+  kv: KeyValue;
+  secrets: SecretStore;
+  /** Where files that came in are kept. */
+  files: string;
+  /** Where the agent works: it may send files from here. */
+  cwd: string;
+  servers?: MessengerServers;
+  onChange: () => void;
+  log: (line: string) => void;
+  now?: () => number;
+}
+
+interface TelegramAccount {
+  token: string;
+  bot: { id: string; username: string | null; name: string | null };
+}
+
+/** The owner's own chat on a bridge. */
+interface OwnerChat {
+  id: string;
+  chat: string;
+}
+
+type Stranger = Omit<StrangerView, "agent">;
+
+export interface Channels {
+  /** For `createAgent`: always there, idle without an account, so connecting needs no restart. */
+  bridges: readonly Bridge[];
+  contacts: Contacts;
+  /** For `createInbox`. */
+  identify: Identify;
+  route: Route;
+  deliver: Deliver;
+  /** Files the agent sends and opens. */
+  files: InboxFiles;
+  /** Takes the accounts up. `kit` and `inbox` are what it was built into. */
+  attach(o: { inbox: Inbox; kit: Agent }): Promise<void>;
+  /** The agent runs: what is due is sent. */
+  start(): void;
+  close(): void;
+  /** A bridge could not go on (`RunBridgesOptions.onError`). */
+  failed(bridge: string, error: unknown): void;
+  view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[] };
+  /** Whose bot it is here, to tell two agents with one bot apart. */
+  bot(): string | null;
+  /** Whose conversation a stream is, when it is a contact's. */
+  contactOf(stream: string): string | null;
+  /** Whose token it is; refuses one that Telegram does. */
+  checkTelegram(token: string): Promise<TelegramAccount>;
+  useTelegram(account: TelegramAccount): Promise<void>;
+  loginWechat(): Promise<void>;
+  enterCode(code: string): void;
+  cancelLogin(): void;
+  retry(bridge: BridgeKind): void;
+  disconnect(bridge: BridgeKind): Promise<void>;
+  saveContact(spec: ContactSpec): Promise<void>;
+  removeContact(name: string): Promise<void>;
+  forgetStranger(bridge: BridgeKind, id: string): Promise<void>;
+  /** The owner looked at what two agents say to each other: they may go on. */
+  letGoOn(name: string): Promise<void>;
+}
+
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const codeOf = (reason: string | undefined): MessengerErrorCode => {
+  const c = (reason ?? "").split(":")[0];
+  return c === "disconnected" || c === "window_closed" || c === "refused" ? c : "unavailable";
+};
+/** Whether a bridge is one of the messengers here. */
+export const isKind = (id: string): id is BridgeKind => (BRIDGES as readonly string[]).includes(id);
+
+export function createChannels(o: ChannelsOptions): Channels {
+  const now = o.now ?? Date.now;
+  const { servers = {} } = o;
+  const book = contacts();
+  let inbox: Inbox | null = null;
+  let kit: Agent | null = null;
+  let telegram: TelegramAccount | null = null;
+  let wechat: WechatAccount | null = null;
+  let owners: Partial<Record<BridgeKind, OwnerChat>> = {};
+  let strangers: Stranger[] = [];
+  /** What the link to the bot carries, until the owner pressed Start. */
+  let code: string | null = null;
+  let login: WechatLogin | null = null;
+  const unreachable = new Map<BridgeKind, number>();
+  const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode }>();
+  let closed = false;
+
+  // Something answered: whatever it was, the platform can be reached again.
+  const heard = (bridge: BridgeKind, f: Fetch = (r) => fetch(r)): Fetch => async (request) => {
+    const res = await f(request);
+    if (res.status < 500 && unreachable.delete(bridge)) o.onChange();
+    return res;
+  };
+
+  const known = (bridge: string, id: string) => (isKind(bridge) && owners[bridge]?.id === id) || book.list().some((c) => c.identities.some((i) => i.bridge === bridge && i.id === id));
+
+  /**
+   * The file as it is on disk, when the agent may send it: one of its own, not
+   * hidden. It names the file, and what it read may have told it which.
+   */
+  const sendable = (named: string): string | null => {
+    try {
+      const path = realpathSync(named.startsWith("file://") ? fileURLToPath(named) : resolve(o.cwd, named));
+      const own = [o.files, o.cwd].some((dir) => {
+        if (!existsSync(dir)) return false;
+        const inside = relative(realpathSync(dir), path);
+        return !!inside && !inside.split(sep).some((part) => part.startsWith("."));
+      });
+      return own && statSync(path).isFile() ? path : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const files = (bridge: BridgeKind): MessengerFiles => ({
+    async save(file: InboundFile): Promise<Attachment | null> {
+      // Files are offered before anyone asked who sent them.
+      if (!known(bridge, file.from)) return null;
+      const name = (file.name ?? file.kind).replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "").slice(-80) || file.kind;
+      const path = join(o.files, `${createHash("sha256").update(file.key).digest("hex").slice(0, 16)}-${name}`);
+      if (!existsSync(path)) {
+        const bytes = await file.bytes();
+        mkdirSync(o.files, { recursive: true, mode: 0o700 });
+        writeFileSync(path, bytes, { mode: 0o600 });
+      }
+      return { name: file.name ?? name, uri: pathToFileURL(path).href, ...(file.mediaType ? { mediaType: file.mediaType } : {}), ...(file.size ? { size: file.size } : {}) };
+    },
+    async open(a: Attachment) {
+      if (a.uri.startsWith("https://")) return fetchPublicFile(a.uri);
+      const path = sendable(a.uri);
+      if (!path) throw new Error(`${a.name} is not a file the agent may send`);
+      return { bytes: new Uint8Array(await readFile(path)), ...(a.mediaType ? { mediaType: a.mediaType } : {}) };
+    },
+  });
+
+  const shared = (bridge: BridgeKind) => ({
+    files: files(bridge),
+    text: messengerWords,
+    ...(servers.emptyPollGapMs ? { emptyPollGapMs: servers.emptyPollGapMs } : {}),
+    onSession: (state: SessionState, problem: string | null) => {
+      if (state === "expired") o.log(`${bridge}: the account was refused${problem ? ` (${problem})` : ""}`);
+      o.onChange();
+    },
+    onError: (e: unknown) => o.log(`${bridge}: ${text(e)}`),
+  });
+  const tg: TelegramBridge = telegramBridge({
+    ...shared("telegram"),
+    token: null,
+    // Who may write is decided by `identify` and `route`.
+    from: "anyone",
+    ...servers.telegram,
+    fetch: heard("telegram", servers.telegram?.fetch),
+  });
+  const wx: WechatBridge = wechatBridge({
+    ...shared("wechat"),
+    account: null,
+    ...(servers.wechat?.cdnUrl ? { cdnUrl: servers.wechat.cdnUrl } : {}),
+    fetch: heard("wechat", servers.wechat?.fetch),
+  });
+
+  const keepStrangers = () => o.kv.put("strangers", strangers);
+
+  /** The owner's chat there becomes the one the app shows. */
+  const bind = async (bridge: BridgeKind, who: OwnerChat) => {
+    owners = { ...owners, [bridge]: who };
+    await o.kv.put("owners", owners);
+    const st = await inbox?.stream(o.chat);
+    if (st) await inbox!.saveStream({ ...st, bindings: [...st.bindings.filter((b) => b.bridge !== bridge), { bridge, chat: who.chat }] });
+    strangers = strangers.filter((s) => s.bridge !== bridge || s.id !== who.id);
+    await keepStrangers();
+    o.onChange();
+  };
+  const unbind = async (bridge: BridgeKind) => {
+    const { [bridge]: _, ...rest } = owners;
+    owners = rest;
+    await o.kv.put("owners", owners);
+    const st = await inbox?.stream(o.chat);
+    if (st) await inbox!.saveStream({ ...st, bindings: st.bindings.filter((b) => b.bridge !== bridge) });
+  };
+
+  const newCode = async () => {
+    code = randomBytes(18).toString("base64url");
+    await o.kv.put("code", code);
+  };
+
+  let due: ReturnType<typeof setTimeout> | null = null;
+  let tick: ReturnType<typeof setInterval> | null = null;
+  let running = false;
+  const sync = async () => {
+    if (!running || closed || (!telegram && !wechat)) return;
+    await kit?.sync().catch((e) => o.log(`sending: ${text(e)}`));
+  };
+  const soon = () => {
+    due ??= setTimeout(() => {
+      due = null;
+      void sync();
+    }, 50);
+  };
+  let off = () => {};
+
+  const setWechat = async (account: WechatAccount) => {
+    await o.secrets.set("wechat", account);
+    wechat = account;
+    unsent.delete("wechat");
+    unreachable.delete("wechat");
+    wx.use(account);
+    await bind("wechat", { id: `wechat:${account.ownerUserId}`, chat: account.ownerUserId });
+  };
+
+  return {
+    bridges: [tg, wx],
+    contacts: book,
+
+    identify: (who) => (isKind(who.bridge) && owners[who.bridge]?.id === who.id ? { id: o.owner, kind: "person" } : null),
+
+    route: (input: IngestInput) => {
+      const { bridge } = input;
+      if (!isKind(bridge) || (input.kind ?? "message") !== "message" || input.author.kind !== "person") return null;
+      const said = input.body.text.trim();
+      // A private chat has the id of who is in it. A code sent in a group is anyone's to read.
+      const alone = input.author.id === `${bridge}:${input.chat}`;
+      if (alone && bridge === "telegram" && code && said === `/start ${code}`) {
+        code = null;
+        // After this message is done with: the stream it changes is the inbox's.
+        setTimeout(() => void Promise.all([o.kv.put("code", undefined), bind("telegram", { id: input.author.id, chat: input.chat })]).catch((e) => o.log(`linking: ${text(e)}`)));
+        return null;
+      }
+      if (!alone) return null;
+      const was = strangers.find((s) => s.bridge === bridge && s.id === input.author.id);
+      strangers = [
+        { bridge, id: input.author.id, ...(input.author.name ? { name: input.author.name } : {}), text: said.slice(0, STRANGER_TEXT), at: now(), times: (was?.times ?? 0) + 1 },
+        ...strangers.filter((s) => s !== was),
+      ].slice(0, STRANGERS);
+      void keepStrangers().catch((e) => o.log(`noting who wrote: ${text(e)}`));
+      o.onChange();
+      return null;
+    },
+
+    async deliver({ entry, stream, from, recent }) {
+      if (entry.kind === "event") return [];
+      const others = stream.bindings.filter((b) => !from || b.bridge !== from.bridge || b.chat !== from.chat || b.thread !== from.thread);
+      if (stream.id !== o.chat || others.length === 0) return others;
+      // What the owner says is not said again to them by the bot.
+      if (entry.author.id === o.owner) return [];
+      const last = (await recent(100)).find((e) => e.author.id === o.owner && e.via)?.via;
+      return [others.find((b) => b.bridge === last) ?? others[0]!];
+    },
+
+    files: {
+      async attach(named) {
+        const path = sendable(named);
+        return path ? { name: basename(path), uri: pathToFileURL(path).href, size: statSync(path).size } : null;
+      },
+      open: async (a) => sendable(a.uri),
+    },
+
+    async attach(into) {
+      inbox = into.inbox;
+      kit = into.kit;
+      const read = <T>(key: string) => o.secrets.get(key).catch((e) => void o.log(`${key}: what is kept does not open (${text(e)}); connect it again`)) as Promise<T | undefined>;
+      telegram = (await read<TelegramAccount>("telegram")) ?? null;
+      wechat = (await read<WechatAccount>("wechat")) ?? null;
+      owners = ((await o.kv.get("owners")) as typeof owners | undefined) ?? {};
+      strangers = ((await o.kv.get("strangers")) as Stranger[] | undefined) ?? [];
+      code = ((await o.kv.get("code")) as string | undefined) ?? null;
+      tg.use(telegram?.token ?? null);
+      wx.use(wechat);
+      off = into.inbox.on((e) => {
+        if (e.kind === "appended") soon();
+        else if (e.kind === "synced" && isKind(e.delivery.bridge)) {
+          if (unsent.delete(e.delivery.bridge)) o.onChange();
+        } else if (e.kind === "sync_failed" && isKind(e.delivery.bridge)) {
+          unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason) });
+          o.onChange();
+        }
+      });
+    },
+    start() {
+      running = true;
+      tick = setInterval(() => void sync(), SYNC_MS);
+      soon();
+    },
+    close() {
+      closed = true;
+      off();
+      if (due) clearTimeout(due);
+      if (tick) clearInterval(tick);
+      login?.cancel();
+    },
+    failed(bridge, error) {
+      if (!isKind(bridge) || closed) return;
+      // An account that was refused says so by its session.
+      if ((error as MessengerError)?.code === "disconnected") return;
+      if (!unreachable.has(bridge)) {
+        unreachable.set(bridge, now());
+        o.log(`${bridge}: cannot be reached (${text(error)}); trying again`);
+        o.onChange();
+      }
+    },
+
+    view(live) {
+      const state = (account: unknown, session: SessionState): BridgeView["state"] => (!account ? "none" : !live ? "stopped" : session === "none" ? "trying" : session);
+      const more = (bridge: BridgeKind) => ({
+        linked: !!owners[bridge],
+        ...(live && unreachable.has(bridge) ? { unreachableSince: unreachable.get(bridge)! } : {}),
+        ...(unsent.has(bridge) ? { unsent: unsent.get(bridge)! } : {}),
+      });
+      const status = login?.status;
+      return {
+        bridges: [
+          {
+            agent: o.agent,
+            bridge: "telegram",
+            state: state(telegram, tg.session),
+            ...(telegram ? { account: { ...(telegram.bot.name ? { name: telegram.bot.name } : {}), ...(telegram.bot.username ? { username: telegram.bot.username } : {}) } } : {}),
+            ...more("telegram"),
+            ...(telegram?.bot.username && code && !owners.telegram ? { link: `https://t.me/${telegram.bot.username}?start=${code}` } : {}),
+          },
+          {
+            agent: o.agent,
+            bridge: "wechat",
+            state: state(wechat, wx.session),
+            ...more("wechat"),
+            ...(status ? { login: { state: status.state, qr: status.qr, code: status.code, problem: status.problem } } : {}),
+          },
+        ],
+        contacts: book.list().map((c) => {
+          const usage = c.kind === "agent" ? kit?.peers?.usage(c.name) : null;
+          return {
+            agent: o.agent,
+            name: c.name,
+            description: c.description,
+            kind: c.kind,
+            identities: c.identities.flatMap((i) => (isKind(i.bridge) ? [{ bridge: i.bridge, id: i.id }] : [])),
+            ...(usage ? { budget: { turns: usage.turns, notice: usage.notice, limit: usage.limit, parked: usage.parked } } : {}),
+          };
+        }),
+        strangers: strangers.map((s) => ({ agent: o.agent, ...s })),
+      };
+    },
+    bot: () => telegram?.bot.id ?? null,
+    contactOf: (stream) => book.of(stream)?.name ?? null,
+
+    async checkTelegram(given) {
+      const token = given.trim();
+      if (!/^\d+:[\w-]+$/.test(token)) throw new Refused("invalid", "not a bot token", "token");
+      try {
+        return { token, bot: await telegramBot(token, servers.telegram) };
+      } catch (e) {
+        if (e instanceof MessengerError && e.code === "disconnected") throw new Refused("invalid", "Telegram refused the token", "token");
+        throw new Refused("unreachable", text(e));
+      }
+    },
+    async useTelegram(account) {
+      // Another bot is another chat: the owner has to press Start there first.
+      if (telegram && telegram.bot.id !== account.bot.id) await unbind("telegram");
+      await o.secrets.set("telegram", account);
+      telegram = account;
+      unsent.delete("telegram");
+      unreachable.delete("telegram");
+      if (!owners.telegram) await newCode();
+      tg.use(account.token);
+      o.onChange();
+    },
+    async loginWechat() {
+      login?.cancel();
+      login = null;
+      let mine: WechatLogin;
+      try {
+        mine = await wechatLogin({ ...servers.wechat, onStatus: () => o.onChange() });
+      } catch (e) {
+        throw new Refused("unreachable", text(e));
+      }
+      if (closed) return mine.cancel();
+      login = mine;
+      o.onChange();
+      void mine.done.then(async (account) => {
+        if (closed || login !== mine) return;
+        if (account) {
+          await setWechat(account).catch((e) => o.log(`wechat: ${text(e)}`));
+          login = null;
+        }
+        // One that came to nothing stays to say why, until it is closed or begun again.
+        o.onChange();
+      });
+    },
+    enterCode(given) {
+      if (!login?.status.code) throw new Refused("not_found", "no number is asked for");
+      login.enter(given.trim());
+    },
+    cancelLogin() {
+      login?.cancel();
+      login = null;
+      o.onChange();
+    },
+    retry(bridge) {
+      unreachable.delete(bridge);
+      if (bridge === "telegram") tg.use(telegram?.token ?? null);
+      else wx.use(wechat);
+      soon();
+    },
+    async disconnect(bridge) {
+      await o.secrets.set(bridge, undefined);
+      if (bridge === "telegram") {
+        telegram = null;
+        tg.use(null);
+        code = null;
+        await o.kv.put("code", undefined);
+      } else {
+        wechat = null;
+        wx.use(null);
+      }
+      unsent.delete(bridge);
+      unreachable.delete(bridge);
+      await unbind(bridge);
+      o.onChange();
+    },
+
+    async saveContact(spec) {
+      const name = String(spec.name ?? "").replace(/\s+/g, " ").trim();
+      const refuse = (why: string): never => {
+        throw new Refused("invalid", `contact: ${why}`, "contact");
+      };
+      if (!name || name.length > 40) refuse("a name of 1 to 40 characters");
+      if (name === o.owner || name === o.agent) refuse("that name is taken");
+      if (spec.kind !== "person" && spec.kind !== "agent") refuse("kind");
+      const identities = (spec.identities ?? []).map(({ bridge, id }) => {
+        const bare = String(id ?? "").trim().replace(new RegExp(`^${bridge}:`), "");
+        if (!isKind(bridge) || !bare || /\s/.test(bare) || (bridge === "telegram" && !/^\d+$/.test(bare))) refuse(`${bridge} id`);
+        if (owners[bridge]?.id === `${bridge}:${bare}`) refuse("that is the owner");
+        return { bridge, id: `${bridge}:${bare}`, bare };
+      });
+      const [first] = identities;
+      const contact: Contact = {
+        name,
+        description: String(spec.description ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
+        kind: spec.kind,
+        identities: identities.map(({ bridge, id }) => ({ bridge, id })),
+        // A private chat has the id of who is in it.
+        ...(first ? { reach: { bridge: first.bridge, target: { chat: first.bare } } } : {}),
+      };
+      await book.save(contact).catch((e) => refuse(text(e)));
+      strangers = strangers.filter((s) => !identities.some((i) => i.bridge === s.bridge && i.id === s.id));
+      await keepStrangers();
+      o.onChange();
+    },
+    async removeContact(name) {
+      if (!book.list().some((c) => c.name === name)) throw new Refused("not_found", `no contact ${name}`);
+      await book.remove(name);
+      o.onChange();
+    },
+    async forgetStranger(bridge, id) {
+      strangers = strangers.filter((s) => s.bridge !== bridge || s.id !== id);
+      await keepStrangers();
+      o.onChange();
+    },
+    async letGoOn(name) {
+      if (!kit?.peers?.usage(name)) throw new Refused("not_found", `no peer ${name}`);
+      await kit.peers.attention(name);
+      o.onChange();
+    },
+  };
+}

@@ -12,6 +12,7 @@ export * from "./base/TextField";
 export * from "./base/Segmented";
 export * from "./base/Choices";
 export * from "./base/Field";
+export * from "./base/QrCode";
 export * from "./base/ListRow";
 export * from "./base/Row";
 export * from "./base/Tag";
