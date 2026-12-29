@@ -34,6 +34,16 @@ test("tokens are counted by day and by who used them, what came from the cache a
   expect((await countUsage(o)).view("a").days).toEqual(days);
 });
 
+test("what it cost is added up where the runtime says it, and absent where it does not", async () => {
+  const u = await countUsage({ kv: memoryKv(), now: () => at(29, 9), onChange: () => {} });
+  u.hear({ kind: "usage", turn: null, tokens: { input: 10, output: 1 } } as never);
+  expect(u.view("a").days[0]).not.toHaveProperty("cost");
+  u.hear({ kind: "usage", turn: null, tokens: { input: 10, output: 1, cost: 0.25 } } as never);
+  u.hear({ kind: "worker", agent: "w", event: { kind: "usage", turn: null, tokens: { input: 10, output: 1, cost: 0.5 } } } as never);
+  expect(u.view("a").days[0]?.cost).toBe(0.75);
+  await u.close();
+});
+
 test("a fortnight goes to the app, a season is kept", async () => {
   const kv = memoryKv();
   let now = 0;

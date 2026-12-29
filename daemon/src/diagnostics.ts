@@ -6,9 +6,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, release, userInfo } from "node:os";
 import { join } from "node:path";
-import { maskTokens } from "@rien7/agent/tools";
 import type { DiagnosticsView, LogLine, Snapshot } from "../../protocol/src/index.ts";
 import { logPath } from "./log.ts";
+import { scrubText } from "./scrub.ts";
 
 const LINE = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/;
 
@@ -50,7 +50,7 @@ export function cleaner(s: Snapshot, more: { userHome?: string; user?: string } 
   // The longest first: a name may be part of another.
   const known = [...names].sort((a, b) => b[0].length - a[0].length).map(([name, as]) => [new RegExp(/^[\w-]+$/.test(name) ? `(?<![A-Za-z0-9])${escaped(name)}(?![A-Za-z0-9])` : escaped(name), "gi"), as] as const);
   return (text) => {
-    let out = maskTokens(text)
+    let out = scrubText(text)
       // Keys with a number first (a Telegram bot's), and other long runs of letters and digits.
       .replace(/\b\d{6,}:[\w-]{20,}/g, "•••")
       .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@]*@)?([^\s/?#"'<>)]+)([^\s"'<>)]*)/gi, (_, scheme: string, host: string, rest: string) => `${scheme}${host}${rest.length > 1 ? "/…" : rest}`)
@@ -92,10 +92,10 @@ export function report(s: Snapshot, log: LogLine[], clean = cleaner(s)): string 
         approvals: a.approvals,
         held: a.held.map((h) => h.by),
         turns: turns.length,
-        failed: turns.filter((t) => t.outcome && !["completed", "aborted"].includes(t.outcome)).map((t) => ({ at: at(t.startedAt), reason: t.reason, outcome: t.outcome, ms: t.ms, steps: t.steps.length, failure: said(t.failure) })),
+        failed: turns.filter((t) => t.abandoned || (t.outcome && !["completed", "aborted"].includes(t.outcome))).map((t) => ({ at: at(t.startedAt), reason: t.reason, outcome: t.outcome, abandoned: t.abandoned, ms: t.ms, steps: t.steps.length, failure: said(t.failure) })),
         openAsks: s.asks.filter((x) => x.agent === a.id && x.decision.state === "open").length,
         tasksUnderWay: s.tasks.filter((t) => t.agent === a.id && ["queued", "running", "waiting", "question"].includes(t.status)).length,
-        messengers: s.bridges.filter((b) => b.agent === a.id && b.state !== "none").map((b) => ({ bridge: b.bridge, state: b.state, linked: b.linked, unreachableSince: at(b.unreachableSince), unsent: b.unsent?.why })),
+        messengers: s.bridges.filter((b) => b.agent === a.id && b.state !== "none").map((b) => ({ bridge: b.bridge, state: b.state, linked: b.linked, connection: b.connection && { state: b.connection.state, downSince: at(b.connection.downSince), failures: b.connection.failures, error: said(b.connection.error) }, unsent: b.unsent?.why })),
         plugins: s.plugins.flatMap((p, i) => (p.agent === a.id ? [{ plugin: `plugin-${i + 1}`, kind: p.kind, on: p.on, state: p.state, late: p.late, tools: p.tools, login: p.login, detail: said(p.detail) }] : [])),
       };
     }),
@@ -105,7 +105,8 @@ export function report(s: Snapshot, log: LogLine[], clean = cleaner(s)): string 
 }
 
 export const diagnose = (s: Snapshot, home: string): DiagnosticsView => {
-  const log = home ? logTail(home) : [];
+  // Lines from before the log was scrubbed as it is written are in it still.
+  const log = home ? logTail(home).map((l) => ({ ...l, text: scrubText(l.text) })) : [];
   return { path: home ? logPath(home) : "", log, report: report(s, log) };
 };
 

@@ -172,6 +172,18 @@ test("an answer is noted once, by the label picked, wherever it was given; a mes
   expect(await d.actions()).toHaveLength(1);
 });
 
+test("a secret in what was asked does not come out with the log", async () => {
+  const d = await open();
+  const key = `sk-${"aB3".repeat(8)}`;
+  await d.command({ kind: "text", agent: "work", text: `用 ${key} 吗？` });
+  const ask = await until(async () => (await d.snapshot()).asks.find((a) => a.decision.state === "open"), "an open ask");
+  await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: ask.options[0]!.id });
+  const [noted] = await until(async () => (await d.actions()).length && (await d.actions()), "the answer in the log");
+  expect(noted!.did).toMatchObject({ kind: "answer", choice: "好" });
+  expect(JSON.stringify(noted)).toContain("用 ");
+  expect(JSON.stringify(noted)).not.toContain(key);
+});
+
 test("served with the token; what an agent's data said goes with it", async () => {
   const d = await open();
   await does(d, { kind: "contact_save", agent: "work", contact: { name: "Bo", description: "a friend", kind: "person", identities: [] } });

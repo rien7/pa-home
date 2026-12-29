@@ -14,6 +14,7 @@ export * from "./base/Choices";
 export * from "./base/Field";
 export * from "./base/QrCode";
 export * from "./base/ListRow";
+export * from "./base/Notice";
 export * from "./base/Row";
 export * from "./base/Tag";
 export * from "./base/TextLink";

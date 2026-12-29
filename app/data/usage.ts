@@ -54,7 +54,7 @@ export function short(n: number): string {
 /** What a day is measured by: read anew and written; what the cache gave is told apart. */
 export const fresh = (t: TokenCount) => t.input + t.output;
 
-export type DayUse = { day: string; at: number; own: TokenCount; workers: TokenCount; turns: number; total: number };
+export type DayUse = { day: string; at: number; own: TokenCount; workers: TokenCount; turns: number; total: number; /** Dollars; 0 when the runtime says none. */ cost: number };
 
 /** The last `n` days up to today, the empty ones too. */
 export function lastDays(u: UsageView | undefined, now: number, n = 14): DayUse[] {
@@ -67,6 +67,6 @@ export function lastDays(u: UsageView | undefined, now: number, n = 14): DayUse[
     const got = u?.days.find((x) => x.day === day);
     const own = got?.own ?? zero;
     const workers = got?.workers ?? zero;
-    return { day, at: at.getTime(), own, workers, turns: got?.turns ?? 0, total: fresh(own) + fresh(workers) };
+    return { day, at: at.getTime(), own, workers, turns: got?.turns ?? 0, total: fresh(own) + fresh(workers), cost: got?.cost ?? 0 };
   });
 }

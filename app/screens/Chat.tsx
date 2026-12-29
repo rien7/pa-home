@@ -1,20 +1,23 @@
 // 对话: the conversations an agent is in, and one opened. You talk to an agent
 // in its chat; other conversations read as their log. History is fetched
-// when one opens and again whenever its latest entry changes.
-import { effect, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
+// when one opens and again whenever its latest entry changes. Beside a message
+// is how the agent's turn over it stands, and the way to that turn.
+import { effect, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
 
-import { Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, type } from "../components";
-import type { BridgeKind, Message, Snapshot, StreamView } from "../../protocol/src/index.ts";
+import { Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, TextLink, type } from "../components";
+import type { BridgeKind, Message, Snapshot, StreamView, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, bridgeName, dayWord, fixWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
+import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
 
-export function ChatPage(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void }) {
+type Open = { agent: string; id: string; /** The message led here. */ seq?: number };
+
+export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const streams = () => s().streams.filter((x) => inScope(props.scope, x.agent)).sort((a, b) => (b.latest?.at ?? 0) - (a.latest?.at ?? 0));
-  const picked = signal<string | null>(null);
+  const picked = signal<string | null>(props.open ? `${props.open.agent}/${props.open.id}` : null);
   const open = () => streams().find((x) => keyOf(x) === picked()) ?? streams().find((x) => x.id === "chat") ?? streams()[0] ?? null;
   return (
     <View class="flex-1 flex-row">
@@ -49,28 +52,46 @@ export function ChatPage(props: { desk: Desk; scope: Scope; onFix?: (runtime: st
         </View>
       </If>
       <If when={open()} else={<View style={{ padding: padX() }}><Quiet text={agentOf(s(), props.scope)?.state === "starting" ? "正在启动，马上就能说话" : "还没有对话"} /></View>}>
-        {(st) => <Thread desk={props.desk} stream={st()} onFix={props.onFix} />}
+        {(st) => <Thread desk={props.desk} stream={st()} at={props.open && keyOf(st()) === `${props.open.agent}/${props.open.id}` ? props.open.seq : undefined} onTurn={props.onTurn} onFix={props.onFix} />}
       </If>
     </View>
   );
 }
 
-function Thread(props: { desk: Desk; stream: StreamView; onFix?: (runtime: string) => void }) {
+function Thread(props: { desk: Desk; stream: StreamView; /** The message to show first. */ at?: number; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agent = () => agentOf(s(), props.stream.agent);
   const messages = signal<Message[]>([]);
   const draft = signal("");
   const failed = signal<string | null>(null);
   let log: ScrollRef | undefined;
+  let target: ViewRef | undefined;
+  let shown = false;
   // Fetch again when the stream or its latest entry changes.
   effect(() => {
     const st = props.stream;
     void st.latest?.at;
     void props.desk.history(st.agent, st.id, 80).then((m) => {
       messages.set(m);
-      setTimeout(() => log?.scrollTo({ y: 1e6, animated: false }), 0);
+      setTimeout(() => {
+        // The message led here comes first, once; then the newest.
+        if (props.at !== undefined && !shown && target) target.reveal({ vertical: "center", animated: false });
+        else log?.scrollTo({ y: 1e6, animated: false });
+        shown = true;
+      }, 0);
     });
   });
+  /** By message, the turn over it: told once, at the first message of a turn. */
+  const turns = () => {
+    const seen = new Set<string>();
+    const by = new Map<number, TurnView>();
+    for (const m of messages()) {
+      const t = turnOf(s(), props.stream.agent, props.stream.id, m.seq);
+      if (t && !seen.has(t.id)) by.set(m.seq, t);
+      if (t) seen.add(t.id);
+    }
+    return by;
+  };
   const canSend = () => props.stream.id === "chat";
   const send = () => {
     const text = draft().trim();
@@ -104,13 +125,29 @@ function Thread(props: { desk: Desk; stream: StreamView; onFix?: (runtime: strin
                 <If when={i() === 0 || dayWord(messages()[i() - 1]!.at, s().now) !== dayWord(m().at, s().now)}>
                   <DayBreak text={dayWord(m().at, s().now)} />
                 </If>
-                <View class="flex-row items-start gap-3" style={{ paddingVertical: 10 }}>
+                <View
+                  ref={(r: ViewRef) => {
+                    if (m().seq === props.at) target = r;
+                  }}
+                  class="flex-row items-start gap-3"
+                  style={{ paddingVertical: 10, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: token("radius-row"), backgroundColor: m().seq === props.at ? token("accent") : "transparent" }}
+                >
                   <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, paddingTop: 4 }}>{hm(m().at)}</Text>
                   <If when={m().person} else={<Face tone={agent()?.tone ?? "blue"} mood="idle" size={24} />}>
                     <Mark name={m().author === s().owner.id ? (s().owner.name ?? "你") : m().author} size={24} />
                   </If>
                   <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                    <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{`${m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}${m().via ? ` · ${bridgeName[m().via as BridgeKind] ?? m().via}` : ""}`}</Text>
+                    <View class="flex-row items-center gap-3">
+                      <Text class="flex-1" style={{ ...type.caption, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{`${m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}${m().via ? ` · ${bridgeName[m().via as BridgeKind] ?? m().via}` : ""}`}</Text>
+                      <If when={turns().get(m().seq)}>
+                        {(t) => (
+                          <View class="flex-row items-center gap-2" style={{ flexShrink: 0 }}>
+                            <Glyph status={turnStatus(t())} size={10} />
+                            <TextLink label={handledWord(t())} onPress={() => props.onTurn?.(t().agent, t().id)} />
+                          </View>
+                        )}
+                      </If>
+                    </View>
                     <If when={m().text}>
                       <Text style={{ ...type.read, color: token("foreground") }}>{m().text}</Text>
                     </If>

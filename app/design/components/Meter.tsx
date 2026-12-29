@@ -28,6 +28,20 @@ export default definePage({
       ),
     },
     {
+      id: "lead",
+      title: "A length with a lead: waited, then worked",
+      titleZh: "长度带前段：先等，再做",
+      category: "style",
+      size: [320, 120],
+      render: () => (
+        <Stage card>
+          <Meter value={1} width={240} tone="muted" track={false} lead={0.12} />
+          <Meter value={0.5} width={240} tone="muted" track={false} lead={0.7} />
+          <Meter value={0.3} width={240} tone="failed" track={false} lead={1} />
+        </Stage>
+      ),
+    },
+    {
       id: "ends",
       title: "Empty, full, over",
       titleZh: "空、满、超出",

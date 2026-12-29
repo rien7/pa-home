@@ -15,6 +15,7 @@ import { editMemory, type LineBack, memorySummary, memoryView, putBack } from ".
 import { type Machine, thisMachine } from "./machine.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
+import { scrubActions, scrubText } from "./scrub.ts";
 import { quietUntil } from "./settings.ts";
 import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
@@ -360,7 +361,7 @@ export function createDesk(o: DeskOptions): Desk {
       else soon();
       return { ok: true, ...made };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
+      return { ok: false, error: scrubText(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
     }
   };
 
@@ -393,7 +394,7 @@ export function createDesk(o: DeskOptions): Desk {
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
     backups: () => backups.list(),
     backup: (path) => backups.look(path),
-    actions: async () => o.host.actions.list(),
+    actions: async () => scrubActions(o.host.actions.list()),
     async close() {
       closed = true;
       clearInterval(tick);

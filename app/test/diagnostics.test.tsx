@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
 
-import { lifeDown, usual } from "../data/fixture";
+import { contactsWrong, lifeDown, usual } from "../data/fixture";
 import { troublesOf } from "../data/words";
 
 test("what is wrong with an agent: its state, its plugins and messengers, then its failed turns", () => {
   expect(troublesOf(usual, "work")).toEqual([]);
+  expect(troublesOf(contactsWrong, "life").find((t) => t.id === "bridge/telegram")).toMatchObject({ status: "held", said: "Telegram answered getUpdates with HTTP 502 and no JSON" });
   expect(troublesOf(lifeDown, "life").map((t) => t.text)).toEqual(["Claude Code 没装", "微信：13:05 有一条没发出去：要你先在微信里写一句，它才能回", "有人找它的一轮没做成"]);
 });
 

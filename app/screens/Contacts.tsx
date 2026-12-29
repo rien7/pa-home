@@ -4,10 +4,10 @@
 // contacts, so with several agents the page repeats per agent.
 import { openUrl, Scroll, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, Notice, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
 import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, hm, loginWord, refusalWord, unsentWord } from "../data/words";
+import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, outOfReach, refusalWord, unsentWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
@@ -109,6 +109,20 @@ function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many
   );
 }
 
+/** Said on 现在 while a messenger is deaf: without it, silence there reads as nobody writing. */
+export function BridgeNotice(props: { s: Snapshot; scope: Scope; onContacts?: () => void }) {
+  const deaf = () => deafBridges(props.s, (a) => inScope(props.scope, a));
+  return (
+    <If when={deaf().length}>
+      <View class="gap-2">
+        <Each of={deaf()} key={(b) => `${b.agent}/${b.bridge}`}>
+          {(b) => <Notice status={bridgeStatus(b())} text={deafWord(b(), props.s)} act={props.onContacts && { label: "看联系人", press: () => props.onContacts?.() }} />}
+        </Each>
+      </View>
+    </If>
+  );
+}
+
 type Hold = (what: string, c: Command, done: string, not: string) => void;
 
 /** The messengers of one agent, each with what it takes to be reached there. */
@@ -123,7 +137,7 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
       const begin = b().bridge === "telegram" ? () => opened.set("telegram") : () => void props.send({ kind: "wechat_login", agent: props.agent.id }, "没拿到二维码");
       if (!connected()) return { label: "接上", press: begin };
       if (b().state === "expired") return { label: b().bridge === "telegram" ? "换口令" : "重新扫码", press: begin };
-      if (b().unreachableSince) return { label: "马上重试", press: () => void props.send({ kind: "bridge_retry", agent: props.agent.id, bridge: b().bridge }, "没重试") };
+      if (outOfReach(b())) return { label: "马上重试", press: () => void props.send({ kind: "bridge_retry", agent: props.agent.id, bridge: b().bridge }, "没重试") };
       return null;
     };
     const name = () => bridgeName[b().bridge];
@@ -136,7 +150,12 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
           <View class="flex-row flex-wrap items-center gap-3">
             <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }} accessibilityLiveRegion="polite">
               <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
-              <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground") }}>{bridgeLine(b())}</Text>
+              <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground") }}>{bridgeLine(b(), props.s.now)}</Text>
+              <If when={outOfReach(b()) && b().connection?.error}>
+                <View selectable>
+                  <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 3 }}>{b().connection!.error}</Text>
+                </View>
+              </If>
               <If when={b().unsent}>
                 <Text style={{ ...type.caption, color: token("wait") }}>{unsentWord(b())}</Text>
               </If>

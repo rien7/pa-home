@@ -1,23 +1,34 @@
 // 日志: every turn an agent took — why it woke, what it came to, how many
-// steps, how long (a length bar), how much. A day strip per agent on top for
-// rhythm; a selected turn opens its steps on a rail. The other half of the
-// page is the owner's own log (Actions.tsx).
+// steps, how long (a length bar, its paler part the wait before the first
+// word), how much. A day strip per agent on top for rhythm, then the failures
+// that came back; a selected turn opens what it read, its steps on a rail and
+// what it said, each the way to that conversation. The other half of the page
+// is the owner's own log (Actions.tsx).
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Card, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Segmented, type } from "../components";
+import { Back, Card, CardHead, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, Segmented, TextLink, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayMarks, hm, reasonWord, seconds, streamName, turnResult, turnStatus } from "../data/words";
+import { agentOf, dayMarks, dayShort, hm, money, reasonWord, repeated, seconds, streamName, turnResult, turnStatus } from "../data/words";
 import { ActionList } from "./Actions";
 import { inScope, Quiet, type Scope } from "./parts";
 
 const wan = (n: number) => (n >= 10_000 ? `${(n / 10_000).toFixed(1)} 万` : String(n));
 
-export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean }) {
+const keyOf = (t: { agent: string; id: string }) => `${t.agent}/${t.id}`;
+/** Of its time, the part before the model put anything out. */
+const leadOf = (t: TurnView) => (t.firstOutputMs !== undefined && t.ms ? t.firstOutputMs / t.ms : 0);
+const meterTone = (t: TurnView) => (turnStatus(t) === "failed" ? "failed" : turnStatus(t) === "live" ? "live" : turnStatus(t) === "waiting" ? "wait" : "muted");
+/** The conversations the app can open. */
+const known = (s: Snapshot, agent: string, stream: string) => s.streams.some((x) => x.agent === agent && x.id === stream);
+
+type OnStream = (agent: string, id: string, seq: number) => void;
+
+export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; open?: { agent: string; id: string }; onStream?: OnStream }) {
   const mine = signal(!!props.mine);
   const which = () => <Segmented items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
   return (
-    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope}>{which()}</Turns>}>
+    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope} open={props.open} onStream={props.onStream}>{which()}</Turns>}>
       <ActionList desk={props.desk} scope={props.scope}>
         {which()}
       </ActionList>
@@ -25,19 +36,28 @@ export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean })
   );
 }
 
-function Turns(props: { desk: Desk; scope: Scope; children?: any }) {
+function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: string }; onStream?: OnStream; children?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const turns = () => s().turns.filter((t) => inScope(props.scope, t.agent));
-  const picked = signal<string | null>(null);
-  const sel = () => turns().find((t) => `${t.agent}/${t.id}` === picked()) ?? turns().find((t) => t.outcome) ?? null;
+  const picked = signal<string | null>(props.open ? keyOf(props.open) : null);
+  const sel = () => turns().find((t) => keyOf(t) === picked()) ?? turns().find((t) => t.outcome) ?? null;
+  const again = () => repeated(turns());
+  /** One kind of failure, to see only its turns. */
+  const kind = signal<string | null>(null);
+  const only = () => again().find((r) => r.shape === kind()) ?? null;
+  const listed = () => only()?.turns ?? turns();
   const maxMs = () => Math.max(1, ...turns().map((t) => t.ms ?? 0));
   const totalS = () => Math.round(turns().reduce((n, t) => n + (t.ms ?? 0), 0) / 1000);
+  const cost = () => turns().reduce((n, t) => n + (t.cost ?? 0), 0);
   const tokens = () => turns().reduce((n, t) => n + (t.tokens ?? 0), 0);
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   return (
+    <If
+      when={narrow() && picked() && sel()}
+      else={
     <View class="flex-1 flex-row">
       <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}` : "agent 每醒来一次，这里记一轮"}>
+        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}${cost() ? ` · 花了 ${money(cost())}` : ""}` : "agent 每醒来一次，这里记一轮"}>
           {props.children}
         </PageHead>
         <Card gap={12}>
@@ -55,11 +75,31 @@ function Turns(props: { desk: Desk; scope: Scope; children?: any }) {
             )}
           </Each>
         </Card>
+        <If when={again().length}>
+          <Card gap={0}>
+            <CardHead title="反复没做成" count={again().length > 1 ? `${again().length} 种` : ""} />
+            <Each of={again()} key={(r) => r.shape}>
+              {(r, i) => (
+                <Row first={i() === 0} top>
+                  <View style={{ paddingTop: 4 }}>
+                    <Glyph status="failed" />
+                  </View>
+                  <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+                    <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{r().turns[0]!.failure ?? r().shape}</Text>
+                    <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Text>
+                  </View>
+                  <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} mood="idle" size={16} />}</Each>
+                  <TextLink label={kind() === r().shape ? "看全部" : "只看这些"} onPress={() => kind.set(kind() === r().shape ? null : r().shape)} />
+                </Row>
+              )}
+            </Each>
+          </Card>
+        </If>
         <Card gap={0} pad={8}>
           <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
-            <Each of={turns()} key={(t) => `${t.agent}/${t.id}`}>
+            <Each of={listed()} key={keyOf}>
               {(t) => (
-                <ListRow fixed inCard selected={sel() === t()} onPress={() => picked.set(`${t().agent}/${t().id}`)}>
+                <ListRow fixed inCard selected={!narrow() && sel() === t()} onPress={() => picked.set(keyOf(t()))}>
                   <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40 }}>{hm(t().startedAt)}</Text>
                   <Glyph status={turnStatus(t())} />
                   <Face tone={agentOf(s(), t().agent)?.tone ?? "blue"} mood="idle" size={16} />
@@ -70,8 +110,10 @@ function Turns(props: { desk: Desk; scope: Scope; children?: any }) {
                   <If when={!narrow()}>
                     <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
                   </If>
-                  <Meter track={false} width={narrow() ? 32 : 64} value={(t().ms ?? 0) / maxMs()} tone={turnStatus(t()) === "failed" ? "failed" : turnStatus(t()) === "live" ? "live" : turnStatus(t()) === "waiting" ? "wait" : "muted"} />
-                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : "…"}</Text>
+                  <If when={!t().abandoned} else={<View style={{ width: narrow() ? 32 : 64 }} />}>
+                    <Meter track={false} width={narrow() ? 32 : 64} value={(t().ms ?? 0) / maxMs()} lead={leadOf(t())} tone={meterTone(t())} />
+                  </If>
+                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : t().abandoned ? "" : "…"}</Text>
                 </ListRow>
               )}
             </Each>
@@ -79,16 +121,57 @@ function Turns(props: { desk: Desk; scope: Scope; children?: any }) {
         </Card>
       </Scroll>
       <If when={!narrow() && sel()}>
-        <TurnDetail s={s()} t={sel()!} />
+        <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
       </If>
     </View>
+      }
+    >
+      <View class="flex-1">
+        <Back label="日志" onPress={() => picked.set(null)} />
+        <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
+      </View>
+    </If>
   );
 }
 
-function TurnDetail(props: { s: Snapshot; t: TurnView }) {
-  const t = () => props.t;
+/** From the first to the last of them, in hours and minutes. */
+function span(turns: TurnView[], now: number): string {
+  const when = (ms: number) => `${dayShort(ms, now) === "今天" ? "" : `${dayShort(ms, now)} `}${hm(ms)}`;
+  const last = when(turns[0]!.startedAt);
+  const first = when(turns.at(-1)!.startedAt);
+  return first === last ? last : `${first} 到 ${last}`;
+}
+
+/** What it was given, or what it said: each line the way to the conversation, where the app has it. */
+function Exchange(props: { s: Snapshot; t: TurnView; title: string; lines: { stream: string; seq: number; text: string; ask?: boolean }[]; onStream?: OnStream }) {
   return (
-    <Scroll style={{ width: token("width-inspector"), borderLeftWidth: 1, borderColor: token("border"), backgroundColor: token("card") }} contentClass="gap-5 px-6 pt-8 pb-10">
+    <If when={props.lines.length}>
+      <View class="gap-2">
+        <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{props.title}</Text>
+        <Each of={props.lines}>
+          {(l) => (
+            <View class="gap-1">
+              <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{l().text}</Text>
+              <View class="flex-row items-center gap-2">
+                <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${l().ask ? "问你 · " : ""}${streamName(props.s, props.t.agent, l().stream)}`}</Text>
+                <If when={props.onStream && known(props.s, props.t.agent, l().stream)}>
+                  <TextLink label="看对话" onPress={() => props.onStream?.(props.t.agent, l().stream, l().seq)} />
+                </If>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+    </If>
+  );
+}
+
+function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
+  const t = () => props.t;
+  const read = () => t().read.map((r) => ({ stream: r.stream, seq: r.to, text: `${r.to - r.from + 1} 条消息` }));
+  const posted = () => t().posted.map((p) => ({ stream: p.stream, seq: p.seq, text: p.text || "很早的一条，这里没有原文", ...(p.ask ? { ask: true } : {}) }));
+  return (
+    <Scroll style={{ ...(narrow() ? { flex: 1 } : { width: token("width-inspector"), borderLeftWidth: 1 }), borderColor: token("border"), backgroundColor: token("card") }} contentClass="gap-5 px-6 pt-8 pb-10">
       <View class="gap-2">
         <View class="flex-row items-center gap-2">
           <Glyph status={turnStatus(t())} />
@@ -98,9 +181,21 @@ function TurnDetail(props: { s: Snapshot; t: TurnView }) {
         </View>
         <Text style={{ ...type.title, color: token("foreground") }}>{turnResult(t())}</Text>
         <Text style={{ ...type.body, color: token("muted-foreground") }}>
-          {[t().focus.length ? `关于 ${t().focus.map((f) => streamName(props.s, t().agent, f)).join("、")}` : "", `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : "还在进行", t().tokens ? `用量 ${wan(t().tokens!)} tokens` : ""].filter(Boolean).join(" · ")}
+          {[t().focus.length ? `关于 ${t().focus.map((f) => streamName(props.s, t().agent, f)).join("、")}` : "", `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "还在进行", t().tokens ? `用量 ${wan(t().tokens!)} tokens` : "", t().cost ? `花了 ${money(t().cost!)}` : ""].filter(Boolean).join(" · ")}
         </Text>
+        <If when={t().abandoned}>
+          <Text style={{ ...type.body, color: token("foreground-secondary") }}>做到一半，它或者 daemon 停了，所以没有结果</Text>
+        </If>
+        <If when={t().firstOutputMs !== undefined}>
+          <View class="gap-1" style={{ paddingTop: 4 }}>
+            <If when={t().ms}>
+              <Meter track={false} width={240} value={1} lead={leadOf(t())} tone={meterTone(t())} />
+            </If>
+            <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{`等了 ${seconds(t().firstOutputMs!)}才有第一个字`}</Text>
+          </View>
+        </If>
       </View>
+      <Exchange s={props.s} t={t()} title="它看了" lines={read()} onStream={props.onStream} />
       <View class="gap-2">
         <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>每一步</Text>
         <If when={t().steps.length} else={<Quiet text="这一轮没有调用工具" />}>
@@ -134,6 +229,7 @@ function TurnDetail(props: { s: Snapshot; t: TurnView }) {
           </Each>
         </If>
       </View>
+      <Exchange s={props.s} t={t()} title="它说了" lines={posted()} onStream={props.onStream} />
     </Scroll>
   );
 }

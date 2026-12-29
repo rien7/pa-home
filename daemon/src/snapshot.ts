@@ -26,10 +26,11 @@ import type {
   TurnView,
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
-import { CHAT, type HostedAgent } from "./agent.ts";
+import type { HostedAgent } from "./agent.ts";
 import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
+import { scrub } from "./scrub.ts";
 
 const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 
@@ -150,7 +151,10 @@ export function taskView(agent: string, t: Task, act: TaskActivity | null, lines
 
 type Journaled = Awaited<ReturnType<HostedAgent["journal"]["list"]>>[number];
 
-export function turnView(agent: string, j: Journaled, said?: string, passed?: ReadonlySet<string>): TurnView {
+/** What an entry reads, for a turn that posted it. Null: it is not among those read back. */
+type EntryAt = (stream: string, seq: number) => { text: string; ask: boolean } | null;
+
+export function turnView(agent: string, j: Journaled, entryAt: EntryAt = () => null, passed?: ReadonlySet<string>): TurnView {
   const tokens = j.usage ? j.usage.input + j.usage.output : undefined;
   return {
     agent,
@@ -160,10 +164,18 @@ export function turnView(agent: string, j: Journaled, said?: string, passed?: Re
     startedAt: ms(j.startedAt),
     ...(j.endedAt ? { endedAt: ms(j.endedAt) } : {}),
     ...(j.outcome ? { outcome: j.outcome as TurnOutcome } : {}),
+    ...(j.abandoned ? { abandoned: true } : {}),
     ...(j.failure ? { failure: j.failure } : {}),
+    ...(j.errorShape ? { errorShape: j.errorShape } : {}),
     ...(j.ms !== undefined ? { ms: j.ms } : {}),
+    ...(j.firstOutputMs !== undefined ? { firstOutputMs: j.firstOutputMs } : {}),
     ...(tokens !== undefined ? { tokens } : {}),
-    ...(said ? { said } : {}),
+    ...(j.usage?.cost ? { cost: j.usage.cost } : {}),
+    read: (j.read ?? []).map(({ stream, from, to }) => ({ stream, from, to })),
+    posted: (j.posted ?? []).map(({ stream, seq }) => {
+      const e = entryAt(stream, seq);
+      return { stream, seq, ...(e ? { text: e.text } : {}), ...(e?.ask ? { ask: true } : {}) };
+    }),
     // What was never asked of anyone is no step to tell.
     steps: j.steps.filter((s) => s.kind !== "approval" || !passed?.has(s.requestId)).map(
       (s): TurnStep =>
@@ -197,32 +209,22 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   }
   const journaled = await h.journal.list({ limit: 50 }).catch(() => []);
   const askSeqs = new Set(asks.map((a) => `${a.stream}#${a.seq}`));
-  // What each turn said: the agent's own last message while it ran, in a stream it was about or its chat.
-  const ownIn = new Map<string, { at: number; text: string }[]>();
-  const where = (j: Journaled) => [...new Set([...j.focus, CHAT])];
-  for (const sid of new Set(journaled.flatMap(where))) {
+  // What the turns posted, read back; what they gave their workers is on the tasks.
+  const taskIds = new Set(tasks.map((t) => t.id));
+  const told = journaled.map((j) => (j.posted ? { ...j, posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : j));
+  const texts = new Map<string, { text: string; ask: boolean }>();
+  for (const sid of new Set(told.flatMap((j) => (j.posted ?? []).map((p) => p.stream)))) {
     const entries = await h.inbox.history(sid, { limit: 200 }).catch(() => []);
-    ownIn.set(
-      sid,
-      // Its asks are asks, not what it said.
-      entries.filter((e) => e.kind === "message" && !e.wiped && e.author.id === id && !askSeqs.has(`${sid}#${e.seq}`)).map((e) => ({ at: ms(e.at), text: e.text })),
-    );
+    // Without its words when it was forgotten.
+    for (const e of entries) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
   }
-  const saidIn = (j: Journaled) => {
-    const from = ms(j.startedAt);
-    // The record of a post can land a moment after the turn's end is noted.
-    const to = j.endedAt ? ms(j.endedAt) + 250 : Number.POSITIVE_INFINITY;
-    const own = where(j).flatMap((f) => ownIn.get(f) ?? []).filter((m) => m.at >= from && m.at <= to);
-    return own.sort((a, b) => a.at - b.at).at(-1)?.text;
-  };
   const passed = await h.passed();
-  const turns = journaled.map((j) => turnView(id, j, saidIn(j), passed));
+  const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
   const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream }));
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
-  const taskStreams = new Set(tasks.map((t) => t.id));
   const itemOf = new Map(items.map((i) => [i.stream, i]));
   const streamViews: StreamView[] = streams
-    .filter((st) => !taskStreams.has(st.id) && !st.parent)
+    .filter((st) => !taskIds.has(st.id) && !st.parent)
     .map((st) => {
       const i = itemOf.get(st.id);
       return {
@@ -250,7 +252,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
 }
 
 export function merge(whole: Whole, parts: Part[]): Snapshot {
-  return {
+  return scrub({
     protocol: PROTOCOL,
     ...whole,
     agents: parts.flatMap((p) => p.agents),
@@ -266,7 +268,7 @@ export function merge(whole: Whole, parts: Part[]): Snapshot {
     plugins: parts.flatMap((p) => p.plugins),
     strangers: parts.flatMap((p) => p.strangers).sort((a, b) => b.at - a.at),
     grants: parts.flatMap((p) => p.grants).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
-  };
+  });
 }
 
 export async function history(h: HostedAgent, stream: string, limit = 50): Promise<Message[]> {

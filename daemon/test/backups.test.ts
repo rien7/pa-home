@@ -248,7 +248,12 @@ test("old messages are forgotten, with their files; an open ask and what is new 
   expect(sent.map((f) => existsSync(f))).toEqual([false, true]);
   const left = await u.desk.history("work", "chat");
   expect(left.some((m) => m.text.includes("记住"))).toBe(false);
+  // A turn goes on saying that it posted, no more what.
+  const bare = await until(async () => ((t) => t.length && t)((await u.desk.snapshot()).turns.flatMap((t) => t.posted).filter((p) => !p.text)), "the turns forget it too");
+  expect(bare.some((p) => left.some((m) => m.seq === p.seq))).toBe(false);
   const s = await u.desk.snapshot();
+  const there = new Set([...left.map((m) => m.seq), ask.seq]);
+  expect(s.turns.flatMap((t) => t.posted).filter((p) => p.text && !there.has(p.seq))).toEqual([]);
   expect(s.asks.find((a) => a.id === ask.id)?.decision.state).toBe("open");
   await remember(u, "二");
 });

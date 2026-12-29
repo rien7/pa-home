@@ -1,18 +1,19 @@
 // 用量: how much of the accounts' limits is used and whether it lasts, then the
-// tokens each agent used by day. The runtimes say tokens, not money.
+// tokens each agent used by day, and what they cost where the runtime says it.
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, DayBars, Face, Glyph, Meter, narrow, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Card, CardHead, DayBars, Face, Meter, narrow, Notice, num, PageHead, padX, Row, TextLink, type } from "../components";
 import type { AgentView, QuotaView, QuotaWindow, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { type DayUse, fresh, lastDays, paceOf, quotaWarnings, short } from "../data/usage";
-import { dayWord, hm, quotaProblemWord, quotaTitle, refusalWord, resetWord, warningWord, windowName } from "../data/words";
+import { dayWord, hm, money, quotaProblemWord, quotaTitle, refusalWord, resetWord, warningWord, windowName } from "../data/words";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 export function UsagePage(props: { desk: Desk; scope: Scope }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const runtimes = () => s().runtimes.filter((r) => agents().some((a) => a.runtime === r.id));
+  const priced = () => s().usage.some((u) => inScope(props.scope, u.agent) && u.days.some((d) => d.cost));
   const reading = signal(false);
   const failed = signal<string | null>(null);
   const read = async () => {
@@ -24,7 +25,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
   };
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead title="用量" sub="账号的额度，和每个 agent 每天用掉的 token。运行时只报 token，不报花了多少钱" />
+      <PageHead title="用量" sub={`账号的额度，和每个 agent 每天用掉的 token。${priced() ? "有的运行时还报了花多少钱" : "这些运行时只报 token，不报花了多少钱"}`} />
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <Card gap={0}>
@@ -123,13 +124,14 @@ function Days(props: { s: Snapshot; agent: AgentView }) {
   const picked = signal<string | null>(null);
   const day = () => days().find((d) => d.day === picked()) ?? days().at(-1)!;
   const sum = () => days().reduce((n, d) => n + d.total, 0);
+  const cost = () => days().reduce((n, d) => n + d.cost, 0);
   const md = (d: DayUse) => `${new Date(d.at).getMonth() + 1}/${new Date(d.at).getDate()}`;
   return (
     <Card gap={12}>
       <View class="flex-row items-center gap-3">
         <Face tone={props.agent.tone} mood={props.agent.up ? "idle" : "offline"} size={20} />
         <View class="flex-1">
-          <CardHead title={props.agent.name} count={sum() ? `两周 ${short(sum())}` : ""} />
+          <CardHead title={props.agent.name} count={sum() ? `两周 ${short(sum())}${cost() ? ` · ${money(cost())}` : ""}` : ""} />
         </View>
       </View>
       <If when={sum()} else={<Quiet text="这两周还没用过" />}>
@@ -143,7 +145,7 @@ function Days(props: { s: Snapshot; agent: AgentView }) {
           />
         </View>
         <View class="gap-1" accessibilityLiveRegion="polite">
-          <Text style={{ ...type.body, color: token("foreground") }}>{`${dayWord(day().at, props.s.now)} ${day().total ? `${short(day().total)} token · ${day().turns} 轮` : "没用"}`}</Text>
+          <Text style={{ ...type.body, color: token("foreground") }}>{`${dayWord(day().at, props.s.now)} ${day().total ? `${short(day().total)} token · ${day().turns} 轮${day().cost ? ` · ${money(day().cost)}` : ""}` : "没用"}`}</Text>
           <If when={day().total}>
             <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{split(day())}</Text>
           </If>
@@ -166,13 +168,11 @@ export function QuotaNotice(props: { s: Snapshot; scope: Scope; onUsage?: () => 
   return (
     <If when={first()}>
       {(q) => (
-        <View class="flex-row items-center gap-3" style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: token("radius-row"), backgroundColor: token("muted") }} accessibilityLiveRegion="polite">
-          <Glyph status={q().pace.level === "out" ? "failed" : "waiting"} />
-          <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>{`${q().runtime.name}：${windowName(q().window)}的额度用了 ${Math.round(q().window.used * 100)}%，${warningWord(q().pace, q().window, q().runtime.quota, props.s.now)}`}</Text>
-          <If when={props.onUsage}>
-            <Button small label="看用量" onPress={() => props.onUsage?.()} />
-          </If>
-        </View>
+        <Notice
+          status={q().pace.level === "out" ? "failed" : "waiting"}
+          text={`${q().runtime.name}：${windowName(q().window)}的额度用了 ${Math.round(q().window.used * 100)}%，${warningWord(q().pace, q().window, q().runtime.quota, props.s.now)}`}
+          act={props.onUsage && { label: "看用量", press: () => props.onUsage?.() }}
+        />
       )}
     </If>
   );

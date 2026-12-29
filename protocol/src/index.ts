@@ -20,7 +20,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -193,13 +193,23 @@ export interface TurnView {
   focus: string[];
   startedAt: number;
   endedAt?: number;
-  /** Absent while it runs. */
+  /** Absent while it runs, and of one that is `abandoned`. */
   outcome?: TurnOutcome;
+  /** It has no end and nobody runs it: its agent or the daemon stopped in the middle of it. */
+  abandoned?: true;
   failure?: string;
+  /** The failure without what differs from time to time: the same for each of its kind. */
+  errorShape?: string;
   ms?: number;
+  /** From when it was sent to the first thing the model put out. */
+  firstOutputMs?: number;
   tokens?: number;
-  /** What the agent said in it, last (its own message in a stream it was about). */
-  said?: string;
+  /** In US dollars, where the runtime says it. */
+  cost?: number;
+  /** The entries it was given, by stream: from the first to the last. */
+  read: { stream: string; from: number; to: number }[];
+  /** What the agent posted in it, in order; `text` of those that are still to be read back. */
+  posted: { stream: string; seq: number; text?: string; /** It is a question to the owner. */ ask?: true }[];
   steps: TurnStep[];
 }
 
@@ -221,6 +231,21 @@ export type BridgeKind = "telegram" | "wechat";
 /** Why a message could not be sent there (`MessengerErrorCode`). */
 export type UnsentReason = "disconnected" | "window_closed" | "refused" | "unavailable";
 
+/**
+ * `connecting`: tried, and nothing answered yet. `connected`: the platform
+ * answers, so when nothing comes, nobody wrote. `down`: it cannot be reached.
+ */
+export interface BridgeConnection {
+  state: "connecting" | "connected" | "down";
+  since: number;
+  /** Not connected after it failed: since when, how often it was tried since, and what it last failed with (raw). */
+  downSince?: number;
+  failures?: number;
+  error?: string;
+  /** `down`: tried again by itself then. */
+  retryAt?: number;
+}
+
 /** One messenger of an agent. Every agent has each of them, connected or not. */
 export interface BridgeView {
   agent: string;
@@ -231,8 +256,8 @@ export interface BridgeView {
    * one, and the agent does not run.
    */
   state: "none" | "trying" | "open" | "expired" | "stopped";
-  /** The platform cannot be reached since; it is tried again by itself. */
-  unreachableSince?: number;
+  /** How the connection stands, whatever the account's `state`. Absent: there is nothing to connect. */
+  connection?: BridgeConnection;
   account?: { name?: string; username?: string };
   /** The owner's own chat there is known: it is the same conversation as the app's. */
   linked: boolean;
@@ -266,6 +291,8 @@ export interface UsageDay {
   workers: TokenCount;
   /** The agent's own turns. */
   turns: number;
+  /** What both cost in US dollars, as far as the runtime says it. */
+  cost?: number;
 }
 
 /** The tokens an agent used on its last days, oldest first; a day without any is not there. */

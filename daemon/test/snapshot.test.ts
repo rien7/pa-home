@@ -1,0 +1,103 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { memoryKv } from "@rien7/agent/kit";
+import { createJournal } from "@rien7/agent/kit/journal";
+import type { Snapshot } from "../../protocol/src/index.ts";
+import { PROTOCOL } from "../../protocol/src/index.ts";
+import { logPath, openLog } from "../src/log.ts";
+import { scrub } from "../src/scrub.ts";
+import { turnView } from "../src/snapshot.ts";
+
+/** Shaped like a key, and nobody's. */
+const KEY = `sk-${"aB3".repeat(8)}`;
+let dir: string | null = null;
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = null;
+});
+
+const base = { turn: "t1", reason: "person", focus: ["chat"], attempt: 1, startedAt: "2026-12-29T10:00:00.000Z", steps: [] };
+
+test("a turn carries what it cost, when the first output came, what kind of error ended it, what it read and posted", () => {
+  const v = turnView(
+    "work",
+    {
+      ...base,
+      endedAt: "2026-12-29T10:00:09.000Z",
+      outcome: "failed",
+      failure: 'no such file "/a/b"',
+      errorShape: "failed: no such file <text>",
+      ms: 9000,
+      firstOutputMs: 1200,
+      usage: { input: 100, output: 20, cost: 0.03 },
+      read: [{ stream: "chat", from: 4, to: 5 }],
+      posted: [{ stream: "chat", seq: 6 }, { stream: "chat", seq: 7 }, { stream: "chat", seq: 8 }],
+    } as never,
+    (_, seq) => (seq === 6 ? { text: "好", ask: false } : seq === 7 ? { text: "去吗？", ask: true } : null),
+  );
+  expect(v).toMatchObject({ outcome: "failed", errorShape: "failed: no such file <text>", firstOutputMs: 1200, tokens: 120, cost: 0.03, read: [{ stream: "chat", from: 4, to: 5 }] });
+  // The last one is too old to be read back.
+  expect(v.posted).toEqual([{ stream: "chat", seq: 6, text: "好" }, { stream: "chat", seq: 7, text: "去吗？", ask: true }, { stream: "chat", seq: 8 }]);
+  expect(turnView("work", base as never)).toMatchObject({ read: [], posted: [] });
+  expect(turnView("work", { ...base, usage: { input: 1, output: 1 } } as never)).not.toHaveProperty("cost");
+});
+
+test("a turn its process left in the middle is abandoned, not running", async () => {
+  const kv = memoryKv();
+  const turn = { id: "t1", reason: "person", focus: ["chat"], attempt: 1, startedAt: Date.now(), state: "active" };
+  const first = createJournal(kv);
+  first.run({ kind: "turn_started", turn, items: [] } as never);
+  await first.flush();
+  const [running] = await first.list();
+  expect(turnView("work", running!)).not.toHaveProperty("abandoned");
+  // The process is gone; the next one reads what it left.
+  const [left] = await createJournal(kv).list();
+  const v = turnView("work", left!);
+  expect(v.abandoned).toBe(true);
+  expect(v).not.toHaveProperty("outcome");
+});
+
+test("what looks like a secret stays in the daemon, whoever said it; what is only good for being used goes through", () => {
+  const said = `401 for ${KEY}`;
+  const link = "https://t.me/a_bot?start=synthetic-code-0001";
+  const s = {
+    protocol: PROTOCOL,
+    now: 0,
+    owner: { id: "owner" },
+    removed: [],
+    agents: [{ id: "work", problem: { kind: "failed", detail: said }, calls: [{ id: "c", tool: "bash", title: `curl -H "Authorization: Bearer ${KEY}"`, startedAt: 0 }], background: null }],
+    asks: [{ title: `run ${KEY}`, options: [], id: "a" }],
+    tasks: [{ id: "t", last: said, lines: [{ text: said }], actions: [{ tool: "bash", detail: said }] }],
+    turns: [{ id: "t1", failure: said, steps: [{ kind: "tool", tool: "bash", summary: said }], posted: [{ stream: "chat", seq: 1, text: said }] }],
+    reminders: [{ text: said }],
+    bridges: [{ bridge: "telegram", state: "open", linked: false, connection: { state: "down", since: 0, error: said }, link }],
+    plugins: [{ name: "p", detail: said, signIn: { url: "https://example.com/authorize?state=synthetic-1", expiresAt: 0 } }],
+    runtimes: [{ id: "claude", auth: { state: "unknown", detail: said }, job: { kind: "login", state: "running", url: "https://example.com/device", code: "ABCD-1234", detail: said } }],
+    streams: [{ id: "chat", latest: { text: "自己写的话", at: 0, author: "owner" } }],
+    backup: { making: false, problem: { at: 0, detail: said } },
+    grants: [],
+    memory: [],
+    contacts: [],
+    strangers: [],
+    usage: [],
+  } as unknown as Snapshot;
+  const out = scrub(s);
+  expect(JSON.stringify(out)).not.toContain(KEY);
+  expect(out.turns[0]?.failure).toBe("401 for •••");
+  expect(JSON.stringify(out)).toContain(link);
+  expect(out.runtimes[0]?.job).toMatchObject({ url: "https://example.com/device", code: "ABCD-1234" });
+  expect(out.plugins[0]?.signIn).toEqual(s.plugins[0]!.signIn);
+  expect(out.streams).toEqual(s.streams);
+  // What was given is as it was: the daemon goes on with it.
+  expect(s.turns[0]?.failure).toBe(said);
+});
+
+test("nor does it get into the log", () => {
+  dir = mkdtempSync(join(tmpdir(), "pa-home-log-"));
+  const lines: string[] = [];
+  openLog(dir, { echo: (l) => lines.push(l) })(`mcp notes: refused ${KEY}`);
+  expect(lines).toEqual(["mcp notes: refused •••"]);
+  expect(readFileSync(logPath(dir), "utf8")).not.toContain(KEY);
+});

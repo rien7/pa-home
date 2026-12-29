@@ -86,7 +86,7 @@ test("the app sees the settings, changes them, and they outlive the daemon", asy
   const host = place.host();
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), machine: thisMachine({ home: "/h", service, command: ["pa-homed"] }), settleMs: 10, tickMs: 200, now: () => utc(16) });
   await host.idle();
-  expect(await desk.snapshot()).toMatchObject({ settings: DEFAULTS, host: { home: "/h", versions: { daemon: pkg.version, kit: "0.8.3" }, service: { kind: "systemd", on: false } } });
+  expect(await desk.snapshot()).toMatchObject({ settings: DEFAULTS, host: { home: "/h", versions: { daemon: pkg.version, kit: pkg.dependencies["@rien7/agent"] }, service: { kind: "systemd", on: false } } });
 
   expect(await desk.command({ kind: "settings_update", settings: { timeZone: "Asia/Shanghai", quiet: { from: 1380, to: 480 } } })).toEqual({ ok: true });
   expect(await desk.command({ kind: "settings_update", settings: { timeZone: "Mars/Base" } })).toMatchObject({ ok: false, code: "invalid", field: "timeZone" });

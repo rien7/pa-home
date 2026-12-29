@@ -75,7 +75,7 @@ test("the report has states and errors, no words of anyone, and is written for t
   place = makePlace();
   place.add({ id: "work", name: "Workhorse" });
   const h = home();
-  writeFileSync(logPath(h), "2026-12-29T06:00:00.000Z [work] mcp files: Workhorse said no\n");
+  writeFileSync(logPath(h), "2026-12-29T06:00:00.000Z [work] mcp files: Workhorse said no\n2026-12-29T06:00:01.000Z [work] refused Bearer abcdefghijklmnop.qrstuv\n");
   const host = place.host();
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), machine: thisMachine({ home: h, service: null }), settleMs: 10, tickMs: 200 });
   await host.idle();
@@ -85,11 +85,11 @@ test("the report has states and errors, no words of anyone, and is written for t
   stop = served.stop;
   const got = (await (await fetch(`${served.url}/diagnostics`, { headers: { authorization: "Bearer t" } })).json()) as DiagnosticsView;
   expect((await fetch(`${served.url}/diagnostics`)).status).toBe(401);
-  expect(got).toMatchObject({ path: logPath(h), log: [{ agent: "work", text: "mcp files: Workhorse said no" }] });
+  expect(got).toMatchObject({ path: logPath(h), log: [{ agent: "work", text: "mcp files: Workhorse said no" }, { agent: "work", text: "refused •••" }] });
   const report = JSON.parse(got.report);
   expect(report.agents[0]).toMatchObject({ agent: "agent-1", runtime: "demo", state: "running", failed: [] });
   expect(report.agents[0].turns).toBeGreaterThan(0);
-  expect(report.log).toEqual(["2026-12-29T06:00:00.000Z [agent-1] mcp files: agent-1 said no"]);
+  expect(report.log).toEqual(["2026-12-29T06:00:00.000Z [agent-1] mcp files: agent-1 said no", "2026-12-29T06:00:01.000Z [agent-1] refused •••"]);
   for (const x of ["体检", "Workhorse", "Owner", h]) expect(got.report).not.toContain(x);
 
   const saved = await desk.command({ kind: "diagnostics_save" });

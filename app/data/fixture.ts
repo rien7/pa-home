@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -96,10 +96,10 @@ export const usual: Snapshot = {
   ],
   removed: [],
   bridges: [
-    { agent: "work", bridge: "telegram", state: "open", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true },
+    { agent: "work", bridge: "telegram", state: "open", connection: { state: "connected", since: at(9, 12) }, account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true },
     off("work", "wechat"),
     off("life", "telegram"),
-    { agent: "life", bridge: "wechat", state: "open", linked: true, unsent: { at: at(13, 5), why: "window_closed" } },
+    { agent: "life", bridge: "wechat", state: "open", connection: { state: "connected", since: at(8, 2) }, linked: true, unsent: { at: at(13, 5), why: "window_closed" } },
   ],
   contacts: [
     { agent: "work", name: "Ann", description: "一起做供应商项目，报价和周会的事", kind: "person", identities: [{ bridge: "telegram", id: "telegram:100200300" }] },
@@ -344,7 +344,7 @@ export const usual: Snapshot = {
     },
   ],
   turns: [
-    { agent: "work", id: "u9", reason: "person", focus: ["feishu-ann"], startedAt: at(14, 19, 16), steps: [{ kind: "tool", tool: "read_message", outcome: "ok", summary: "读 Ann 的消息", ms: 300 }] },
+    { agent: "work", id: "u9", reason: "person", focus: ["feishu-ann"], startedAt: at(14, 19, 16), read: [{ stream: "feishu-ann", from: 21, to: 21 }], posted: [], steps: [{ kind: "tool", tool: "read_message", outcome: "ok", summary: "读 Ann 的消息", ms: 300 }] },
     {
       agent: "work",
       id: "u8",
@@ -354,6 +354,9 @@ export const usual: Snapshot = {
       endedAt: at(14, 8, 13),
       outcome: "completed",
       ms: 21000,
+      firstOutputMs: 2400,
+      read: [{ stream: "feishu-ann", from: 18, to: 19 }],
+      posted: [{ stream: "feishu-ann", seq: 20, text: "好，今天下班前给你" }],
       tokens: 18000,
       steps: [
         { kind: "tool", tool: "read_message", outcome: "ok", summary: "读 Ann 的消息", ms: 210 },
@@ -372,6 +375,9 @@ export const usual: Snapshot = {
       endedAt: at(13, 50, 38),
       outcome: "completed",
       ms: 38000,
+      firstOutputMs: 5200,
+      read: [],
+      posted: [{ stream: "chat", seq: 40, text: "第 52 周周报写好了，发到团队频道前要你点头" }],
       tokens: 24000,
       steps: [
         { kind: "tool", tool: "write_file", outcome: "ok", summary: "写好第 52 周周报", ms: 9000 },
@@ -387,6 +393,9 @@ export const usual: Snapshot = {
       endedAt: at(12, 40, 12),
       outcome: "completed",
       ms: 12000,
+      firstOutputMs: 1800,
+      read: [{ stream: "chat", from: 8, to: 8 }],
+      posted: [{ stream: "chat", seq: 9, text: "周六晚饭订哪家？", ask: true }],
       tokens: 7000,
       steps: [{ kind: "tool", tool: "ask_person", outcome: "ok", summary: "问你周六晚饭订哪家", ms: 200 }],
     },
@@ -399,11 +408,15 @@ export const usual: Snapshot = {
       endedAt: at(12, 5, 6),
       outcome: "completed",
       ms: 6000,
+      firstOutputMs: 1500,
+      read: [{ stream: "chat", from: 5, to: 5 }],
+      posted: [{ stream: "chat", seq: 6, text: "约了周四上午修热水器" }],
       tokens: 3000,
       steps: [{ kind: "tool", tool: "message_post", outcome: "ok", summary: "约了周四上午修热水器", ms: 300 }],
     },
-    { agent: "work", id: "u6", reason: "person", focus: ["design-review"], startedAt: at(10, 0, 30), endedAt: at(10, 1), outcome: "completed", ms: 29000, tokens: 21000, steps: [{ kind: "tool", tool: "task_start", outcome: "ok", summary: "开任务：把会议纪要发给 Ann", ms: 100 }] },
-    { agent: "life", id: "l2", reason: "person", focus: ["landlord"], startedAt: at(8, 10), endedAt: at(8, 10, 2), outcome: "failed", failure: "额度用完", ms: 2000, steps: [] },
+    { agent: "work", id: "u6b", reason: "person", focus: ["chat"], startedAt: at(10, 20, 6), endedAt: at(10, 20, 41), outcome: "completed", ms: 35000, firstOutputMs: 2200, tokens: 16000, read: [{ stream: "chat", from: 36, to: 36 }], posted: [{ stream: "chat", seq: 37, text: "收好了，和 A 的放在一起" }], steps: [{ kind: "tool", tool: "save_file", outcome: "ok", summary: "把报价单-B 放进供应商目录", ms: 900 }] },
+    { agent: "work", id: "u6", reason: "person", focus: ["chat"], startedAt: at(10, 0, 30), endedAt: at(10, 1), outcome: "completed", ms: 29000, firstOutputMs: 3100, read: [{ stream: "chat", from: 30, to: 30 }], posted: [{ stream: "chat", seq: 31, text: "好，交给一个 worker 去做，做完告诉你" }], tokens: 21000, steps: [{ kind: "tool", tool: "task_start", outcome: "ok", summary: "开任务：把会议纪要发给 Ann", ms: 100 }] },
+    { agent: "life", id: "l2", reason: "person", focus: ["landlord"], startedAt: at(8, 10), endedAt: at(8, 10, 2), outcome: "failed", failure: "额度用完", errorShape: "failed: 额度用完", ms: 2000, read: [{ stream: "landlord", from: 3, to: 3 }], posted: [], steps: [] },
   ],
   reminders: [
     { agent: "work", id: "r1", at: at(15, 0), text: "跟进供应商 C 的回信", stream: "chat" },
@@ -488,10 +501,36 @@ export const contactsWrong: Snapshot = {
   bridges: [
     { agent: "work", bridge: "telegram", state: "expired", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true, unsent: { at: at(13, 5), why: "disconnected" } },
     { ...off("work", "wechat"), login: { state: "expired", qr: "https://example.com/wechat/synthetic-code-0004", code: null, problem: null } },
-    { agent: "life", bridge: "telegram", state: "open", unreachableSince: at(14, 2), account: { username: "life_pa_example_bot" }, linked: true, unsent: { at: at(14, 3), why: "unavailable" } },
+    { agent: "life", bridge: "telegram", state: "open", connection: { state: "down", since: at(14, 19, 40), downSince: at(14, 2), failures: 19, error: "Telegram answered getUpdates with HTTP 502 and no JSON", retryAt: at(14, 20, 40) }, account: { username: "life_pa_example_bot" }, linked: true, unsent: { at: at(14, 3), why: "unavailable" } },
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
+};
+
+/** Turns that went wrong the same way again and again, one its process left in the middle, and a runtime that says what it costs. */
+export const journalWrong: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, runtime: "pi" } : a)),
+  turns: ([
+    ...[at(14, 11), at(13, 32), at(11, 2)].map((startedAt, i): TurnView => ({
+      agent: "life",
+      id: `l${9 - i}`,
+      reason: i ? "auto" : "retry",
+      focus: ["landlord"],
+      startedAt,
+      endedAt: startedAt + 31_000,
+      outcome: "failed",
+      failure: `connect ETIMEDOUT 192.0.2.${10 + i}:443`,
+      errorShape: "failed: connect ETIMEDOUT <n>",
+      ms: 31000,
+      read: [{ stream: "landlord", from: 4, to: 4 }],
+      posted: [],
+      steps: [],
+    })),
+    { agent: "work", id: "u8b", reason: "person", focus: ["chat"], startedAt: at(12, 58), abandoned: true, firstOutputMs: 1900, read: [{ stream: "chat", from: 38, to: 39 }], posted: [], steps: [{ kind: "tool", tool: "read_file", outcome: "ok", summary: "读供应商 B 的合同", ms: 700 }] },
+    ...usual.turns.map((t) => (t.agent === "life" && t.outcome === "completed" ? { ...t, cost: (t.tokens ?? 0) / 220_000 } : t)),
+  ] satisfies TurnView[]).sort((a, b) => b.startedAt - a.startedAt),
+  usage: usual.usage.map((u) => (u.agent === "life" ? { ...u, days: u.days.map((d) => ({ ...d, cost: (d.own.input + d.workers.input) / 280_000 })) } : u)),
 };
 
 /** One account whose week will not last, and one that is used up; a read that failed. */

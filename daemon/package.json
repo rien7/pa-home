@@ -5,7 +5,7 @@
   "type": "module",
   "dependencies": {
     "@botiverse/oar": "0.159.1",
-    "@rien7/agent": "0.8.3"
+    "@rien7/agent": "0.9.1"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

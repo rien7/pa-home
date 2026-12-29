@@ -20,6 +20,7 @@ import { type Command, type Hello, PROTOCOL, type ServerEvent } from "../../prot
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
+import { scrubDeep, scrubText } from "./scrub.ts";
 
 export const SIGNED_IN = "/signed-in";
 
@@ -86,12 +87,12 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
             case "/diagnostics":
               return json(await desk.diagnostics());
             case "/install-plan":
-              return json(await runtimes.plan(q("runtime"), q("line") || undefined));
+              return json(scrubDeep(await runtimes.plan(q("runtime"), q("line") || undefined)));
             case "/models":
-              return json(await runtimes.models(q("runtime"), q("cwd") ? expand(q("cwd")) : undefined));
+              return json(scrubDeep(await runtimes.models(q("runtime"), q("cwd") ? expand(q("cwd")) : undefined)));
           }
         } catch (e) {
-          return json({ error: e instanceof Error ? e.message : String(e) }, 404);
+          return json({ error: scrubText(e) }, 404);
         }
       }
       return json({ error: "not found" }, 404);
