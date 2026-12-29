@@ -10,5 +10,5 @@
     "noUncheckedIndexedAccess": true,
     "types": ["bun"]
   },
-  "include": ["src", "test", "../protocol/src"]
+  "include": ["src", "test", "../protocol/src", "../sealed", "../relay"]
 }

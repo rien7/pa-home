@@ -1,69 +1,119 @@
-# Reaching the agents from a phone: a shape
+# Reaching a daemon from elsewhere: a relay of your own
 
-Nothing here is built. It says what a relay and a phone app would be, what of it
-is there already, and what has to be decided first.
-
-## What is there
-
-- A device gets in with a one-time code and has a token of its own that is
-  listed and taken back (设置 → 电脑). The daemon keeps only its hash.
-- The app follows several daemons and works at a phone's width.
-- The daemon listens on 127.0.0.1 only. Another machine is reached by an SSH
-  tunnel, which a phone does not keep open.
-- When the app is closed, only a messenger (Telegram, WeChat) tells you that
-  something waits.
-
-## The shape
+The daemon listens on its own machine only. To follow it from another network
+without keeping an SSH tunnel open, run a relay somewhere both can reach:
 
 ```
-phone app ──wss──▶ relay ◀──wss── daemon      both dial out; no open port
-              sees who is connected and how much, not what is said
+app ──wss──▶ relay ◀──wss── daemon      both dial out; no open port at home
+       sees who is connected and how much, not what is said
 ```
 
-- **Relay.** A small service that joins two connections with the same channel
-  number and passes sealed frames on. It keeps nothing but channel numbers, the
-  public keys that may use each, and a push address per device. If it is gone,
-  the app at the computer goes on as now.
-- **Sealed end to end.** The daemon and the phone each have a key pair. The code
-  on the daemon's screen becomes a QR code with the relay's address, the channel
-  and the daemon's public key, so the relay cannot put itself between them. An
-  established handshake is used (Noise IK), not one of our own.
-- **The same protocol inside.** `/hello`, `/command`, `/events` and the rest go
-  through as they are; the token stays as the second lock and as what is taken
-  back. The API is not put on the internet by itself.
-- **Less data.** Today every change sends the whole snapshot. For a phone the
-  daemon sends the first one whole and then only what changed, and asks and
-  chats before journals. The same change helps the desktop.
-- **Notifications.** The daemon tells the relay "something waits" for a device;
-  the relay sends a push with no content; the phone fetches what it is and shows
-  it. Apple and Google learn that something came, not what.
-- **What a phone may do.** Answer, read, write to an agent, pause. Not: install
-  runtimes or plugins, approve what a plugin runs, change backups, let other
-  devices in. This is a role on the device's row, checked by the daemon.
+It is optional, and nobody runs one for you. If it is gone, everything at the
+computer goes on as before, and so do tunnels.
 
-## The phone app
+## Running the relay
 
-nsh builds for iOS and Android, so it can be this app with fewer pages: 现在,
-对话, 任务 and 提醒, with the rest behind 更多. nsh 0.11.1 has no module for the
-system's key store, for push, or for scanning a code: each needs a small native
-module of ours. Extensions would have to be left out on iOS until it is clear
-that the store takes them.
+It is `relay/` in this repository: a small Bun server with no dependencies and
+nothing to store. It needs a key, a secret of at least 32 characters that your
+daemons show it:
 
-## The way there
+```sh
+openssl rand -hex 32        # keep it; the daemon is asked for it once
+```
 
-1. Changes instead of whole snapshots, and roles for devices. Useful without a relay.
-2. The relay and the sealed channel, tried between two desktops.
-3. The phone app without push.
-4. Push.
+With Docker:
 
-## To decide
+```sh
+docker build -t pa-home-relay relay
+docker run -d --restart unless-stopped --name pa-home-relay \
+  -e RELAY_KEY=<the key> -e BEHIND_PROXY=1 -p 127.0.0.1:8787:8787 pa-home-relay
+```
 
-1. Who runs the relay: we do for everyone, each owner runs their own, or both?
-   Running it for others brings cost, abuse and a privacy statement.
-2. Is a relay wanted at all? A private network (Tailscale and the like) needs
-   none, but the owner has to set it up, and there is no push.
-3. Which platform first, iOS or Android? Under whose developer account?
-4. In the stores, or TestFlight and an APK for a few people?
-5. May a phone do everything the desktop does, or the shorter list above?
-6. Is a push without content enough, or should it show the question? That needs
-   an extension of the notification on iOS that opens the sealed text.
+or without: `RELAY_KEY=<the key> HOST=127.0.0.1 BEHIND_PROXY=1 bun relay/src/main.ts`.
+
+| Variable | |
+|---|---|
+| `RELAY_KEY` | required |
+| `PORT` | 8787 |
+| `HOST` | every address |
+| `BEHIND_PROXY` | `1`: the last `X-Forwarded-For` says who calls, for the limit per address. Only with a proxy in front that sets it: without one, anybody could write it |
+
+It speaks plain HTTP. **Put it behind something that does TLS** and passes
+WebSockets on: the app and the daemon take `wss://` only (`ws://` works for
+127.0.0.1, to try it out). With Caddy that is all of the configuration:
+
+```
+relay.example.com {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+With nginx, pass `Upgrade` and `Connection` on, set `X-Forwarded-For`, and raise
+`proxy_read_timeout` above a minute. `GET /health` answers 200.
+
+Run one instance: the two ends of a channel must meet in the same process.
+
+## Using it
+
+1. On the computer with the agents: 设置 → 电脑 → 中继 → 接上中继, with
+   `wss://relay.example.com` and the key. Without an app there:
+   `pa-homed relay wss://relay.example.com`, which asks for the key.
+2. There, 给一个码 (or `pa-homed pair`). Where the relay is connected, it also
+   shows a line that begins with `wss://`. Copy all of it.
+3. On the other computer: 设置 → 电脑 → 加一台电脑 → 经中继, and paste it.
+
+The line has the relay's address, the daemon's public key and the code. It is
+good for one device and ten minutes; whoever has it in that time gets in, so do
+not post it anywhere.
+
+A device is shut out where it was let in: 设置 → 电脑 → 收回. It is cut off at
+once. Another relay's address means adding the devices again; another key for
+the same relay does not.
+
+## What the relay can and cannot do
+
+It sees the addresses that connect, when, how much goes through, and the
+channel's number. It cannot read or change what is said, nor pass itself off as
+your daemon: the app knows the daemon's key from the line. It can refuse, delay
+or cut a connection, as any network can.
+
+- **Two locks.** A device is known by its own key pair, and carries the token it
+  got for the code. The daemon checks both, for every request.
+- **The relay's key** only lets a daemon open a channel. It does not lead to any
+  agent. If it gets out, others can use your relay: set another and give it to
+  your daemons.
+- **A channel's number** (from the daemon's public key) lets one knock. The
+  daemon answers devices it knows and, while a code is good, one that brings it.
+- **What is kept where.** The relay: nothing; its log has times and the first
+  letters of channel numbers. The daemon: address, relay's key and its own key
+  pair in `~/.pa-home/relay.json` (0600), in no backup. Do not copy the
+  directory to a second computer and run both: they would push each other off
+  the channel, and the app says so. The app: its key pair and tokens in its
+  storage.
+- **Limits**: 100 daemons, 32 devices each, 120 connections a minute from one
+  address, 4 MB waiting for one device.
+- A device may do whatever the app on the computer may.
+
+## How it is made
+
+- `relay/src/frames.ts` is what is said to the relay; `sealed/` is what the
+  daemon and the app run between them, the same code on both sides.
+- The handshake is Noise IK (`Noise_IK_25519_AESGCM_SHA256`) over WebCrypto,
+  checked byte for byte against published test vectors. Every connection has
+  keys of its own; a message that is changed, repeated or missing ends it.
+- Inside go the calls of the local API as they are (`/hello`, `/command`,
+  `/events`, …), many at a time. `daemon/src/relay.ts` passes them to the API on
+  its machine; `app/data/wire.ts` is the app's end.
+- At most 1 MB is under way to a side that has not taken it. A snapshot that
+  waits for the one before is replaced by a newer one.
+- The app may open `wss://` connections to any host (`app/nsh.json`), as it
+  cannot know yours; other requests still go to this machine only.
+
+## Not there
+
+- **A phone app and notifications.** Decided against for now. They would use
+  this channel; a relay that sends a push needs an address per device, and the
+  phone's app a place for keys, push and a way to scan the line.
+- **Changes instead of whole snapshots.** Each change sends the whole snapshot,
+  sealed but not compressed. On a slow line some are skipped, none are late.
+- **Fewer rights for a device** than the app at the computer has.

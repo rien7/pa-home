@@ -6,6 +6,8 @@ import { cli } from "../src/cli.ts";
 import { holdHome, joinPath, runningDaemon, selfCommand, shellPath, writeLaunch } from "../src/instance.ts";
 import { logPath, openLog } from "../src/log.ts";
 import { LABEL, LABEL_BEFORE, launchdPlist, type Service, service, systemdUnit } from "../src/service.ts";
+import { serveRelay } from "../../relay/src/relay.ts";
+import { readLine } from "../../sealed/src/index.ts";
 
 let home: string;
 beforeEach(() => {
@@ -42,6 +44,27 @@ describe("one daemon per directory", () => {
     const [code, how] = said.splice(-2);
     expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}, good for one device until /);
     expect(how).toContain(`-L 4320:127.0.0.1:${new URL(on!.url).port} `);
+    // Through a relay the code comes in a line with where to go. Its key is asked for, not in the command.
+    const key = "synthetic-relay-key-0123456789abcdef";
+    const relay = serveRelay({ port: 0, hostname: "127.0.0.1", key });
+    const asked: string[] = [];
+    const keyed = (given: string, ...words: string[]) => cli(words, { home, say: (l) => said.push(l), service: null, ask: async (w) => (asked.push(w), given) });
+    try {
+      expect(await keyed("another-synthetic-key-0123456789", "relay", relay.url)).toBe(1);
+      expect(said.pop()).toBe("the relay does not take that key");
+      expect(await keyed(key, "relay", "ws://relay.example.com")).toBe(1);
+      expect(said.pop()).toContain("not done: ");
+      expect(await keyed(key, "relay", relay.url)).toBe(0);
+      expect(said.pop()).toStartWith(`reachable through ${relay.url}; `);
+      expect(await run("pair")).toBe(0);
+      const [given, line] = said.splice(-3);
+      expect(readLine(line!.split(" ").at(-1)!)).toMatchObject({ relay: relay.url, code: given!.slice(0, 9) });
+      expect(await keyed("", "relay", "off")).toBe(0);
+      expect(said.pop()).toBe("no longer reachable through a relay");
+      expect(asked).toEqual(Array(3).fill("the relay's key: "));
+    } finally {
+      await relay.stop();
+    }
     // One run by hand meanwhile sees it and leaves.
     const second = Bun.spawnSync([process.execPath, main, "--home", home]);
     expect([second.exitCode, second.stdout.toString()]).toEqual([0, `another daemon runs on ${home}\n`]);

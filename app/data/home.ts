@@ -1,6 +1,6 @@
 // Where the daemon is and the token it takes, read from its directory
 // (`~/.pa-home`), the same place it writes them. nsh.json grants the app that
-// directory and 127.0.0.1, no more. A daemon run on another port or directory
+// directory and 127.0.0.1; elsewhere only WebSockets over TLS, for relays. A daemon run on another port or directory
 // is named by PA_DESK_URL and PA_DESK_TOKEN.
 import { readFile } from "fs/promises";
 import { homedir } from "os";

@@ -84,6 +84,8 @@ const MIGRATIONS = [
      at integer not null
    );`,
   "alter table agents add column moved_to text;",
+  `alter table devices add column key text;
+   create unique index devices_key on devices (key);`,
 ];
 
 type Raw = {
