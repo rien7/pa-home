@@ -216,6 +216,26 @@ test("where a project stands is written as a whole, by one that has it open", as
   expect(line?.via?.kind).toBe("turn");
 });
 
+test("the notes of a project are one space for all: what an agent writes goes through the one the app has", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  const space = await u.host.projects.space(id);
+  const wrote: string[] = [];
+  const { write, apply } = space;
+  Object.assign(space, {
+    write: (...a: Parameters<typeof write>) => (wrote.push(a[2].author), write(...a)),
+    apply: (...a: Parameters<typeof apply>) => (wrote.push(a[1].author), apply(...a)),
+  });
+  for (const agent of ["work", "life"])
+    await u.turn(async (call) => {
+      await call("project_open", { project: "报价" });
+      expect(await call("project_status", { project: "报价", text: `${agent} 写的` })).toMatchObject({ ok: true });
+    }, agent);
+  await u.send({ kind: "memory_edit", project: id, edits: [{ key: "MEMORY.md", index: 0, was: null, text: "- 用含税价" }] });
+  expect(wrote).toEqual(["agent", "agent", "owner"]);
+  expect(await u.host.projects.space(id)).toBe(space);
+});
+
 test("it is not written over what another agent wrote since", async () => {
   const u = await up();
   const id = await u.make("报价", ["work", "life"]);

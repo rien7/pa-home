@@ -9,7 +9,7 @@
 
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
-import { createSqliteStore, type MemorySpace, openMemory, type Revision } from "@rien7/agent/memory";
+import { createSqliteStore, defaultMemoryPolicy, type MemorySpace, openMemory, type Revision } from "@rien7/agent/memory";
 import type { LineMeta } from "@rien7/agent/memory/core";
 import { type MemorySummary, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
 import { memorySummary } from "./memory.ts";
@@ -28,7 +28,8 @@ export const MOST_OPEN = 10;
  * Of the first line of where a project stands, in the list every session starts
  * from. A line that changed since counts there and back against what a session
  * may drift before it is replaced (768 tokens at a window of 128k): in Chinese
- * this is some 50 tokens a line, so about seven projects may have moved.
+ * this is some 50 tokens a line, so with nothing else changed seven to nine
+ * projects may have moved. Another change of the same line adds nothing.
  */
 const LINE_CHARS = 40;
 /** The same line in the app, which cuts it to its own width. */
@@ -46,13 +47,6 @@ export interface ProjectRow {
 
 /** Why it was closed for an agent that had it open. */
 export type Shut = "archived" | "left";
-
-/** Where a project stands, as it is kept. `version` 0: nobody wrote it yet. */
-export interface Status {
-  text: string;
-  at: number;
-  version: number;
-}
 
 export interface ProjectStore {
   /** By name. */
@@ -75,6 +69,10 @@ export interface ProjectStore {
   /** Nothing is left to tell of it: it is back. */
   back(project: string): void;
   forget(agent: string): void;
+  /**
+   * Its notes. One object for each, which all agents and the app share: who
+   * watches a space hears only what is written through the same one.
+   */
   space(id: string): Promise<MemorySpace>;
 }
 
@@ -123,7 +121,10 @@ export function projectStore(db: Database): ProjectStore {
       let s = spaces.get(id);
       if (!s) {
         // In its turn: a store is not made while another's write is under way on this connection.
-        s = sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space: id }) }));
+        // Where a project stands is written as a whole, so how much of the notes one write may
+        // remove is not limited here. Every version is kept. To be limited again, but for that
+        // note, before agents write the others: the limit is the space's, not a write's.
+        s = sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space: id }), policy: { guard: { ...defaultMemoryPolicy.guard, massDeleteRatio: 1 } } }));
         s.catch(() => spaces.delete(id));
         spaces.set(id, s);
       }
@@ -141,12 +142,13 @@ export function firstLine(text: string, max = LINE_CHARS): string {
   return "";
 }
 
-const NONE: Status = { text: "", at: 0, version: 0 };
-
-export async function statusOf(space: MemorySpace): Promise<Status> {
-  const d = await space.store.read(STATUS_NOTE);
-  return d ? { text: d.deleted ? "" : d.content, at: Date.parse(d.updatedAt), version: d.version } : NONE;
+/** `version` 0: nobody wrote it yet. */
+export async function noteOf(space: MemorySpace, key: string): Promise<{ text: string; at: number; version: number }> {
+  const d = await space.store.read(key);
+  return d ? { text: d.deleted ? "" : d.content, at: Date.parse(d.updatedAt), version: d.version } : { text: "", at: 0, version: 0 };
 }
+/** Where a project stands, as it is kept. */
+const statusOf = (space: MemorySpace) => noteOf(space, STATUS_NOTE);
 
 /** A space as it goes into a backup: every version of every note, and who wrote each line. */
 export interface KeptNotes {

@@ -123,7 +123,11 @@ export interface LineBack {
   after: string | null;
 }
 
-/** Writes notes as the owner, on the versions they were read at. */
+/**
+ * Writes notes as the owner, on the versions they were read at. The one way to
+ * change a line the owner wrote: what they agree to when an agent asks goes
+ * through here too, as the kit's next version refuses it from an agent.
+ */
 async function write(space: MemorySpace, changes: Map<string, string | null>, docs: Map<string, { version: number }>, now: number): Promise<void> {
   const bases = new Map([...changes.keys()].map((key) => [key, docs.get(key)?.version ?? 0]));
   const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
