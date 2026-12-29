@@ -1,14 +1,14 @@
 // 现在: every agent's live state, then the day by tense — what waits on you,
 // what is under way, what comes next, what just happened. Scoped to one agent
 // it is that agent's page: its card on top, the same blocks below.
-import { Scroll, Text, token, View } from "nsh";
+import { Scroll, signal, Text, token, View } from "nsh";
 
-import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, type } from "../components";
+import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, TextLink, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
-import { inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
+import { Failed, inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
 
 const HELD: Record<string, string> = {
   burst: "消息太密，先攒一攒",
@@ -176,15 +176,32 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void; onTask?: (agent: string, id: string) => void }) {
+export function Home(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
+  const failed = signal<string | null>(null);
+  const hold = async (a: AgentView) => {
+    const paused = a.state === "paused";
+    const r = await props.desk.command({ kind: paused ? "agent_resume" : "agent_pause", agent: a.id });
+    failed.set(r.ok ? null : `${paused ? "没能继续" : "没能暂停"}：${refusalWord(r)}`);
+  };
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <View class="flex-row items-baseline gap-3">
         <Text style={{ ...type.title, color: token("foreground") }}>{day(s().now)}</Text>
         <Text style={{ ...type.body, ...num, color: token("muted-foreground") }}>{hm(s().now)}</Text>
+        <View class="flex-1" />
+        <If when={props.scope === "all" ? undefined : agents()[0]}>
+          {(a) => (
+            <View class="flex-row items-center gap-4">
+              <TextLink label="设置" onPress={() => props.onEdit?.(a().id)} />
+              <TextLink label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
+              <TextLink label="移除" tone="danger" onPress={() => props.onRemove?.(a().id, a().name)} />
+            </View>
+          )}
+        </If>
       </View>
+      <Failed text={failed()} />
       <If
         when={agents().length > 2}
         else={

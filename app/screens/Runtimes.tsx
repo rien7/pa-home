@@ -7,24 +7,51 @@ import { Clipboard, effect, openUrl, Scroll, signal, Text, token, View } from "n
 import { Button, Card, CardHead, Face, Glyph, Meter, num, PageHead, padX, Row, Segmented, TextField, TextLink, type } from "../components";
 import type { Command, InstallPlanView, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { fixWord, jobWord, planWord, refusalWord, runtimeLine, runtimeStatus, usable } from "../data/words";
+import { fixWord, jobWord, planWord, ready, refusalWord, runtimeLine, runtimeStatus, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, Quiet } from "./parts";
 
 /** How long the end of something that went well stays said. */
 const SAID_MS = 10 * 60_000;
 
-export function RuntimesPage(props: { desk: Desk; first?: string }) {
+export function RuntimesPage(props: { desk: Desk; first?: string; /** Back to what led here. */ back?: { label: string; press: () => void } }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const failed = signal<string | null>(null);
   const checking = signal(false);
+  const check = async () => {
+    if (checking()) return;
+    checking.set(true);
+    const r = await props.desk.command({ kind: "runtime_check" });
+    failed.set(r.ok ? null : `没检查成：${refusalWord(r)}`);
+    checking.set(false);
+  };
+  const sub = () => {
+    const n = s().runtimes.filter(ready).length;
+    return n ? `agent 靠它们思考和动手；daemon 这台电脑上现在有 ${n} 个能用` : "agent 靠它们思考和动手；装好一个、登录上，就能用了";
+  };
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <PageHead title="运行时" sub={sub()}>
+        <Button label={checking() ? "正在检查" : "重新检查"} onPress={() => void check()} />
+        <If when={props.back}>{(b) => <Button label={b().label} onPress={() => b().press()} />}</If>
+      </PageHead>
+      <Failed text={failed()} />
+      <RuntimeList desk={props.desk} first={props.first} />
+    </Scroll>
+  );
+}
+
+/** Every runtime with what can be done to it, for a page that holds more. */
+export function RuntimeList(props: { desk: Desk; first?: string; /** Nothing said where there is none. */ brief?: boolean }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const failed = signal<string | null>(null);
   /** The one whose install is being looked at. */
   const planned = signal<string | null>(props.first ?? null);
   const held = heldChange();
 
   const users = (r: RuntimeView) => s().agents.filter((a) => a.runtime === r.id);
   // One nobody uses can stay as it is, unless there is none to use at all.
-  const needs = (r: RuntimeView) => users(r).some((a) => fixWord(a)) || (!usable(r) && (users(r).length > 0 || r.job?.state === "running" || !s().runtimes.some(usable)));
+  const needs = (r: RuntimeView) => users(r).some((a) => fixWord(a)) || (!usable(r) && (users(r).length > 0 || r.job?.state === "running" || !s().runtimes.some(ready)));
   // The one that was asked for, then those that need you, then those in use.
   const rank = (r: RuntimeView) => (r.id === props.first ? 0 : 1) * 4 + (needs(r) ? 0 : 2) + (users(r).length ? 0 : 1);
   const sorted = (rs: RuntimeView[]) => rs.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
@@ -39,22 +66,12 @@ export function RuntimesPage(props: { desk: Desk; first?: string }) {
     if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
     return r.ok;
   };
-  const check = async () => {
-    if (checking()) return;
-    checking.set(true);
-    await send({ kind: "runtime_check" }, "没检查成");
-    checking.set(false);
-  };
   const logout = (r: RuntimeView) =>
     held.start(`退出 ${r.name} 的登录`, async () => {
       const got = await props.desk.command({ kind: "runtime_logout", runtime: r.id });
       return got.ok ? `在退出 ${r.name} 的登录` : `没退出：${refusalWord(got)}`;
     });
 
-  const sub = () => {
-    const ok = s().runtimes.filter(usable).length;
-    return ok ? `agent 靠它们思考和动手；daemon 这台电脑上现在有 ${ok} 个能用` : "agent 靠它们思考和动手；装好一个、登录上，就能用了";
-  };
   const row = (r: () => RuntimeView, first: () => boolean) => (
     <RuntimeRow
       desk={props.desk}
@@ -70,20 +87,19 @@ export function RuntimesPage(props: { desk: Desk; first?: string }) {
     />
   );
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead title="运行时" sub={sub()}>
-        <Button label={checking() ? "正在检查" : "重新检查"} onPress={() => void check()} />
-      </PageHead>
+    <>
       <HeldBar held={held} />
       <Failed text={failed()} />
-      <Card gap={0}>
-        <CardHead icon="runtimes" title="装了的" count={here().length} />
-        <If when={here().length} else={<Quiet text="一个都没有。从下面选一个装上" />}>
-          <Each of={here()} key={(r) => r.id}>
-            {(r, i) => row(r, () => i() === 0)}
-          </Each>
-        </If>
-      </Card>
+      <If when={here().length || !props.brief}>
+        <Card gap={0}>
+          <CardHead icon="runtimes" title="装了的" count={here().length} />
+          <If when={here().length} else={<Quiet text="一个都没有。从下面选一个装上" />}>
+            <Each of={here()} key={(r) => r.id}>
+              {(r, i) => row(r, () => i() === 0)}
+            </Each>
+          </If>
+        </Card>
+      </If>
       <If when={more().length}>
         <Card gap={0}>
           <CardHead title="还能装" count={more().length} />
@@ -92,7 +108,7 @@ export function RuntimesPage(props: { desk: Desk; first?: string }) {
           </Each>
         </Card>
       </If>
-    </Scroll>
+    </>
   );
 }
 
@@ -105,6 +121,8 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
     const j = r().job;
     return j && (j.state === "running" || j.state === "failed" || props.s.now - (j.endedAt ?? 0) < SAID_MS) ? j : null;
   };
+  /** There is a line to say under its name: more than that it could be installed. */
+  const said = () => r().install?.state !== "not_found" || props.users.length > 0;
   /** The one thing to do about it. */
   const act = (): { label: string; press: () => void } | null => {
     const id = r().id;
@@ -118,14 +136,14 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
   const byHand = () => r().auth?.state === "logged_out" && !r().can.login;
   return (
     <Row first={props.first} top>
-      <View style={{ paddingTop: 4 }}>
+      <View style={{ paddingTop: said() ? 4 : 8 }}>
         <Glyph status={runtimeStatus(r(), props.users.length > 0)} />
       </View>
       <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
         <View class="flex-row flex-wrap items-center gap-3">
           <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{r().name}</Text>
-            <If when={r().install?.state !== "not_found" || props.users.length}>
+            <If when={said()}>
               <Text style={{ ...type.caption, color: token("muted-foreground") }}>{runtimeLine(r())}</Text>
             </If>
           </View>
@@ -145,7 +163,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
           <If when={act()}>{(a) => <Button small kind={props.lead ? "primary" : "secondary"} label={a().label} onPress={() => a().press()} />}</If>
         </View>
         <If when={byHand()}>
-          <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{`登录要在 ${r().name} 自己的程序里做，做完点「重新检查」`}</Text>
+          <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{r().install?.state === "available" && (r().install as { bundled?: true }).bundled ? "它要一个模型服务的 API key，写在 daemon 的环境变量里" : `登录要在 ${r().name} 自己的程序里做，做完点「重新检查」`}</Text>
         </If>
         <If when={props.plan && r().can.install && !busy()}>
           <Plan desk={props.desk} r={r()} send={props.send} onClose={() => props.onPlan(false)} />

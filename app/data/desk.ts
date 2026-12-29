@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
 import type { Where } from "./home";
 
 /**
@@ -28,6 +28,8 @@ export interface Desk {
   memory(agent: string): Promise<MemoryView | null>;
   /** What installing a runtime would run; null when the daemon cannot be asked. */
   installPlan(runtime: string, line?: string): Promise<InstallPlanView | null>;
+  /** The models a runtime takes; null when the daemon cannot be asked. */
+  models(runtime: string, cwd?: string): Promise<ModelsView | null>;
   close(): void;
 }
 
@@ -120,6 +122,14 @@ export function liveDesk(where: () => Promise<Where>): Desk {
         return null;
       }
     },
+    async models(runtime, cwd) {
+      try {
+        const res = await get(`/models?runtime=${encodeURIComponent(runtime)}${cwd ? `&cwd=${encodeURIComponent(cwd)}` : ""}`);
+        return res.ok ? ((await res.json()) as ModelsView) : null;
+      } catch {
+        return null;
+      }
+    },
     close() {
       closed = true;
       if (retry) clearTimeout(retry);
@@ -129,7 +139,7 @@ export function liveDesk(where: () => Promise<Where>): Desk {
 }
 
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
-export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}): Desk & { sent: Command[] } {
+export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}): Desk & { sent: Command[] } {
   const sent: Command[] = [];
   return {
     snapshot: () => s,
@@ -149,6 +159,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };
+    },
+    async models(runtime) {
+      return models[runtime] ?? { ok: false, reason: "unavailable" };
     },
     close() {},
   };

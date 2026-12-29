@@ -11,7 +11,7 @@ import { narrow, num, toneFill, type, type Mood, type Tone } from "../theme";
 export type ShellAgent = { id: string; name: string; sub: string; tone: Tone; mood: Mood; badge?: boolean };
 export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
-type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; onScope?: (id: string) => void; onSection?: (id: string) => void };
+type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
 
 function AllMark(props: { tones: Tone[] }) {
   return (
@@ -50,10 +50,13 @@ function Sidebar(props: Props) {
       {/* Agents and plugins scroll when there are many agents; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
         <View class="gap-1">
-          <ScopeRow label="全部" selected={props.scope === "all"} lead={<AllMark tones={props.agents.map((a) => a.tone)} />} onPress={() => props.onScope?.("all")} />
+          <ScopeRow label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark tones={props.agents.map((a) => a.tone)} />} onPress={() => props.onScope?.("all")} />
           <Each of={props.agents}>
-            {(a) => <ScopeRow label={a().name} sub={a().sub} selected={props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />}
+            {(a) => <ScopeRow label={a().name} sub={a().sub} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />}
           </Each>
+          <If when={props.onAdd}>
+            <ScopeRow label="新 agent" selected={!!props.adding} lead={<View class="items-center justify-center" style={{ width: 24, height: 24 }}><Icon name="add" /></View>} onPress={() => props.onAdd?.()} />
+          </If>
         </View>
         <View class="gap-1">
           <Each of={props.sections}>
@@ -90,7 +93,7 @@ function Sidebar(props: Props) {
 }
 
 function TopBar(props: Props) {
-  const s = () => props.sections.find((x) => x.id === props.section)!;
+  const s = () => props.sections.find((x) => x.id === props.section) ?? { icon: "add" as const, label: "新 agent" };
   return (
     <View class="flex-row items-center gap-3 px-4" style={{ height: 52, marginTop: 44, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") }}>
       <Icon name={s().icon} color={token("sidebar-foreground")} />
@@ -122,6 +125,11 @@ function TopBar(props: Props) {
           </View>
         )}
       </Each>
+      <If when={props.onAdd}>
+        <View role="button" onPress={() => props.onAdd?.()} accessibilityLabel="新 agent" class="items-center justify-center" style={{ width: token("height-control"), height: token("height-control"), borderRadius: 10 }} focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}>
+          <Icon name="add" />
+        </View>
+      </If>
     </View>
   );
 }

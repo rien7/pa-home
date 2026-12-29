@@ -1,7 +1,7 @@
 // The plugin icons: one family, 1.5pt strokes on a 16pt grid.
 import { Canvas, token, type CanvasRenderingContext2D } from "nsh";
 
-export type IconName = "now" | "tasks" | "reminders" | "memory" | "contacts" | "grants" | "streams" | "journal" | "runtimes" | "bridges";
+export type IconName = "now" | "tasks" | "reminders" | "memory" | "contacts" | "grants" | "streams" | "journal" | "runtimes" | "bridges" | "add";
 
 export function Icon(props: { name: IconName; size?: number; color?: string }) {
   const s = () => props.size ?? 16;
@@ -92,6 +92,9 @@ function drawIcon(cx: CanvasRenderingContext2D, n: IconName, s: number, col: str
       cx.arc(2.75, y, 0.9, 0, Math.PI * 2);
       cx.fill();
     }
+  } else if (n === "add") {
+    line([8, 3.5, 8, 12.5]);
+    line([3.5, 8, 12.5, 8]);
   } else if (n === "runtimes") {
     rr(2, 3, 12, 10, 2);
     line([5, 6.5, 7, 8.25, 5, 10]);

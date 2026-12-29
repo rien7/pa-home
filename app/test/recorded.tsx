@@ -2,21 +2,26 @@
 // it gets on screen, so a test can read what was sent.
 import { signal, Text, View } from "nsh";
 
-import type { Command, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
 import { fixedDesk } from "../data/desk";
-import { memory, messages } from "../data/fixture";
+import { memory, messages, models } from "../data/fixture";
 import { Root } from "../screens/Root";
 
 const line = (c: Command) =>
+  c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${c.kind === "agent_update" ? `${c.agent} v${c.version} ` : ""}${JSON.stringify(c.spec)}` :
   c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.agent} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
-export function Recorded(props: { snapshot: Snapshot }) {
+export function Recorded(props: { snapshot: Snapshot; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {
   const sent = signal<Command[]>([]);
+  const now = signal(props.snapshot);
   const desk = {
-    ...fixedDesk(props.snapshot, messages, memory),
+    ...fixedDesk(props.snapshot, messages, memory, models),
+    snapshot: () => now(),
     async command(c: Command) {
       sent.set([...sent(), c]);
-      return { ok: true as const };
+      const did = props.apply?.(c, now());
+      if (did?.snapshot) now.set(did.snapshot);
+      return did?.result ?? { ok: true as const };
     },
   };
   return (

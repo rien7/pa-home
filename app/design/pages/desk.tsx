@@ -1,6 +1,6 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { fresh, lifeDown, memory, messages, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
+import { firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -20,20 +20,23 @@ const which = defineParams({
       { value: "busy", label: "Runtimes at work", labelZh: "运行时忙着" },
       { value: "wrong", label: "Runtimes with problems", labelZh: "运行时出了问题" },
       { value: "none", label: "No runtime", labelZh: "一个运行时都没有" },
+      { value: "first", label: "First run", labelZh: "第一次打开" },
+      { value: "first_agent", label: "First run, ready for an agent", labelZh: "第一次打开，该建 agent 了" },
+      { value: "removed", label: "One agent removed", labelZh: "移除过一个 agent" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
     ],
   },
 });
 
 const unmet: Record<string, Link> = { never: "down", refused: "refused", old: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
-  const desk = fixedDesk(data[d] ?? usual, messages, notes);
+  const desk = fixedDesk(data[d] ?? usual, messages, notes, models);
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1 };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319" } : desk;
 };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "refused" | "old" | "busy" | "wrong" | "none") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -57,6 +60,12 @@ export default definePage({
     { id: "runtimes-wrong", title: "Runtimes · problems", titleZh: "运行时 · 出了问题", size: [1280, 900], category: "state", ...screen({ section: "runtimes", scope: "all" }, "wrong") },
     { id: "runtimes-none", title: "Runtimes · none yet", titleZh: "运行时 · 一个都没有", size: [1280, 900], category: "state", ...screen({ section: "runtimes", scope: "all" }, "none") },
     { id: "runtimes-narrow", title: "Runtimes · narrow", titleZh: "运行时 · 窄窗口", size: [390, 844], category: "usage", ...screen({ section: "runtimes", scope: "all" }, "busy") },
+    { id: "first", title: "First run", titleZh: "第一次打开", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "first") },
+    { id: "first-agent", title: "First run · the first agent", titleZh: "第一次打开 · 建第一个 agent", size: [1280, 1200], category: "state", ...screen({ section: "now", scope: "all" }, "first_agent") },
+    { id: "first-narrow", title: "First run · narrow", titleZh: "第一次打开 · 窄窗口", size: [390, 844], category: "state", ...screen({ section: "now", scope: "all" }, "first") },
+    { id: "agent-new", title: "New agent", titleZh: "新 agent", size: [1280, 1100], category: "usage", ...screen({ section: "agent", scope: "all" }, "removed") },
+    { id: "agent-edit", title: "An agent's settings", titleZh: "agent 的设置", size: [1280, 900], category: "usage", ...screen({ section: "agent", scope: "work", edit: "work" }) },
+    { id: "agent-narrow", title: "New agent · narrow", titleZh: "新 agent · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "agent", scope: "all" }) },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
     { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },
