@@ -65,6 +65,17 @@ before it runs, and what a sign-in is given goes to the runtime and is kept
 nowhere. Agents that waited for a runtime start again once it works, also when
 it was fixed in a terminal.
 
+An agent can also be reached in Telegram (a bot you make with @BotFather) and in
+WeChat (a code you scan), both set up on the 联系人 page. Your own chat there is
+the same conversation as the one in the app; the first time, a link that works
+once tells a Telegram bot which account is yours. Others reach the agent only
+once you made them its contacts: until then the page shows you what they wrote
+and the agent does not get it. Tokens are kept in `agent.db`, sealed with
+`~/.pa-home/key` (mode 0600); without that file, for example after moving an
+export to another machine, messengers have to be connected again. Files that
+came in are in `files/` in the agent's directory; of what is on disk, only the
+agent's own files, none hidden, can be sent out.
+
 The local API listens on 127.0.0.1 and takes only calls that carry the
 daemon's token. The daemon makes it once, in `~/.pa-home/token` (mode 0600;
 `PA_HOME_DIR` moves the directory), and writes where it listens to

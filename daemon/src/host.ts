@@ -11,6 +11,7 @@ import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import type { AgentProblem, AgentSpec, AgentState, RemovedAgent } from "../../protocol/src/index.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
+import type { MessengerServers } from "./channels.ts";
 import { exportAgent } from "./export.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
@@ -51,6 +52,10 @@ export interface HostOptions {
   /** The runtime of an agent; `agent` gives the agent once it is up. */
   runtime(id: string, agent: () => HostedAgent | null): RuntimeUse;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
+  /** Seals the agents' secrets (`sealingKey`). */
+  key?: Uint8Array;
+  /** Stand-ins for the messengers' servers. */
+  servers?: MessengerServers;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -162,9 +167,14 @@ export function createHost(o: HostOptions): Host {
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
+      ...(o.key ? { key: o.key } : {}),
+      files: join(row.dir, "files"),
+      cwd,
+      ...(o.servers ? { servers: o.servers } : {}),
+      log,
       ...use.extra,
     });
-    e.offs.push(hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
+    e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
     return hosted;
   };
 
@@ -352,6 +362,7 @@ export function createHost(o: HostOptions): Host {
         if (!row.removed || row.removed.purgeAt > now()) continue;
         // What the daemon made, by name: the directory may hold more, and a chosen work directory is the owner's.
         for (const f of ["agent.db", "agent.db-wal", "agent.db-shm"]) rmSync(join(row.dir, f), { force: true });
+        rmSync(join(row.dir, "files"), { recursive: true, force: true });
         if (!row.cwd) rmSync(join(row.dir, "work"), { recursive: true, force: true });
         if (existsSync(row.dir) && !readdirSync(row.dir).length) rmdirSync(row.dir);
         o.store.forget(row.id);

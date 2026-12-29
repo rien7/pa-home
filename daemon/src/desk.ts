@@ -157,6 +157,32 @@ export function createDesk(o: DeskOptions): Desk {
         });
       case "memory_edit":
         return data(c.agent, async (h) => void (await editMemory(h.memory.space(), c.edits, now())));
+      case "telegram_connect":
+        return data(c.agent, async (h) => {
+          const account = await h.channels.checkTelegram(String(c.token ?? ""));
+          // Two agents on one bot would take each other's messages.
+          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot() === account.bot.id);
+          if (other) throw new Refused("taken", `${other.row.name} has that bot`, "token");
+          await h.channels.useTelegram(account);
+        });
+      case "wechat_login":
+        return data(c.agent, (h) => h.channels.loginWechat());
+      case "wechat_code":
+        return data(c.agent, async (h) => h.channels.enterCode(String(c.code ?? "")));
+      case "wechat_cancel":
+        return data(c.agent, async (h) => h.channels.cancelLogin());
+      case "bridge_retry":
+        return live(c.agent, async (h) => h.channels.retry(c.bridge));
+      case "bridge_disconnect":
+        return data(c.agent, (h) => h.channels.disconnect(c.bridge));
+      case "contact_save":
+        return data(c.agent, (h) => h.channels.saveContact(c.contact));
+      case "contact_remove":
+        return data(c.agent, (h) => h.channels.removeContact(c.name));
+      case "stranger_forget":
+        return data(c.agent, (h) => h.channels.forgetStranger(c.bridge, c.id));
+      case "peer_continue":
+        return live(c.agent, (h) => h.channels.letGoOn(c.name));
       case "owner_update":
         return o.host.setOwnerName(String(c.name ?? ""));
       case "agent_create":

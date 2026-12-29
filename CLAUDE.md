@@ -1,7 +1,7 @@
 # Rules for agents working in this repository
 
 - `protocol/` is types only: no IO, no runtime imports. Change it in one step with the daemon mappers (`daemon/src/snapshot.ts`) and the app.
-- The daemon sends facts (ids, times, kinds, raw text). Every word a person reads is chosen in the app (`app/data/words.ts`, the screens). The one exception is text the kit writes into the record when it happens (approval asks, their options, the lines about a held call): that is given in `daemon/src/approval-text.ts`, through the kit's own text option.
+- The daemon sends facts (ids, times, kinds, raw text). Every word a person reads is chosen in the app (`app/data/words.ts`, the screens). The one exception is text the kit writes into the record when it happens (approval asks, their options, the lines about a held call, what stands for a file in a messenger's message, the lines about two agents talking on): that is given in `daemon/src/approval-text.ts`, through the kit's own text option.
 - The app holds no agent state: what it shows comes from the snapshot, what it does goes out as a `Command`.
 - Fixtures and test data are synthetic. Never commit real config (`pa.config.json`), `host.db`, agent data, transcripts or screenshots of real use.
 - Read `app/design/design.md` before changing the UI; check rendered frames with `seji shot desk/<frame>` and `seji check --a11y`.

@@ -9,6 +9,7 @@ import type { Desk } from "../data/desk";
 import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
 import { ChatPage } from "./Chat";
+import { ContactsPage } from "./Contacts";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
 import { JournalPage } from "./Journal";
@@ -21,8 +22,8 @@ import { TaskPage, TasksPage } from "./Tasks";
 import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal" | "runtimes";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "runtimes";
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
@@ -60,6 +61,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       { id: "tasks", label: "任务", icon: "tasks", count: snap.tasks.filter((t) => inScope(scope, t.agent) && underWay(t)).length },
       { id: "reminders", label: "提醒", icon: "reminders", count: snap.reminders.filter((r) => inScope(scope, r.agent) && r.at > snap.now).length },
       { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
+      { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length },
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
@@ -119,6 +121,9 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             </If>
             <If when={nav().section === "streams"}>
               <ChatPage desk={props.desk} scope={nav().scope} onFix={(runtime) => go({ section: "runtimes", runtime })} />
+            </If>
+            <If when={nav().section === "contacts"}>
+              <ContactsPage desk={props.desk} scope={nav().scope} open={props.nav?.contacts} />
             </If>
             <If when={nav().section === "memory"}>
               <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />

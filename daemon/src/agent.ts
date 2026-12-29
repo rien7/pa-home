@@ -3,12 +3,14 @@
 // events), the crew plugin (a worker's plan and calls), the journal, the
 // reminder store, the notes and the approvals.
 
+import { join } from "node:path";
 import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { createInbox, createMemoryStore, createSqliteStore, type Inbox } from "@rien7/agent/inbox";
 import type { SqlDatabase } from "@rien7/agent/index";
-import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, prefixKv, sqliteKv, type TurnScope } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
 import type { ToolPolicy } from "@rien7/agent/tools";
+import { agentPeers } from "@rien7/agent/kit/agent-peers";
 import { asks } from "@rien7/agent/kit/asks";
 import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
@@ -16,7 +18,8 @@ import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
-import { approvalText } from "./approval-text.ts";
+import { approvalText, peersText } from "./approval-text.ts";
+import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
 export const CHAT = "chat";
@@ -32,6 +35,13 @@ export interface HostedAgentOptions {
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
   maxWorkers?: number;
+  /** Seals its secrets. Absent: one of this run's own, so nothing secret outlives it. */
+  key?: Uint8Array;
+  /** Where files that came in are kept, and where it works. */
+  files?: string;
+  cwd?: string;
+  servers?: MessengerServers;
+  log?: (line: string) => void;
   /** More plugins (tools of the host's own), and policies over every kit call. */
   plugins?: AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -48,6 +58,10 @@ export interface HostedAgent {
   reminders: ReminderStore;
   memory: MemoryPlugin;
   approvals: InboxApprover;
+  /** The messengers and people it can be reached by. */
+  channels: Channels;
+  /** Hears what the messengers have to tell: an account, someone new, a message not sent. */
+  onChannels(listener: () => void): () => void;
   /** The runtime's requests nobody was asked about: they were for the agent's own tools. */
   passed(): Promise<ReadonlySet<string>>;
   start(): Promise<void>;
@@ -60,9 +74,29 @@ export interface HostedAgent {
 
 export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   const store = o.db ? sqliteKv({ db: o.db }) : memoryKv();
+  const heard = new Set<() => void>();
+  const secrets = sealedSecrets({ kv: prefixKv(store, "secrets/"), keys: [o.key ?? crypto.getRandomValues(new Uint8Array(32))] });
+  const work = o.cwd ?? process.cwd();
+  const channels = createChannels({
+    agent: o.id,
+    owner: o.owner.id,
+    chat: CHAT,
+    kv: prefixKv(store, "desk/channels/"),
+    secrets,
+    files: o.files ?? join(work, "files"),
+    cwd: work,
+    ...(o.servers ? { servers: o.servers } : {}),
+    onChange: () => {
+      for (const l of heard) l();
+    },
+    log: (line) => o.log?.(`[${o.id}] ${line}`),
+  });
   const inbox = createInbox({
     store: o.db ? createSqliteStore({ db: o.db }) : createMemoryStore(),
     actions: askActions,
+    identify: (who) => channels.identify(who),
+    route: (input) => channels.route(input),
+    deliver: (out) => channels.deliver(out),
   });
   // The chat's members carry the names people go by now.
   const nameChat = async (owner: string | undefined) => {
@@ -102,9 +136,17 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       serverName: SERVER,
       ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
     }),
-    plugins: [notes, reminders({ store: due }), team, asks(), turns, ...(o.plugins ?? [])],
+    secrets,
+    bridges: channels.bridges,
+    bridging: { onError: channels.failed, ...(o.servers?.reconnectMs ? { reconnectMs: o.servers.reconnectMs } : {}) },
+    // The owner is no contact of its own: their chat is always one it may write in.
+    writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
+    files: channels.files,
+    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(o.plugins ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
+
+  await channels.attach({ inbox, kit });
 
   return {
     id: o.id,
@@ -118,12 +160,21 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     memory: notes,
     approvals,
     passed: own.passed,
-    start: () => kit.start(),
+    channels,
+    onChannels(l) {
+      heard.add(l);
+      return () => heard.delete(l);
+    },
+    async start() {
+      await kit.start();
+      channels.start();
+    },
     setOwnerName: async (name) => void (await nameChat(name)),
     async text(text, stream = CHAT) {
       await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });
     },
     async close() {
+      channels.close();
       await kit.close();
       approvals.close();
     },

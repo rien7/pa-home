@@ -108,7 +108,7 @@ export function AgentForm(props: Props) {
     const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given });
     sending.set(false);
     if (r.ok) return props.onDone(id ?? r.agent ?? "");
-    if (r.code === "invalid" && r.field) return wrong.set(r.field);
+    if (r.code === "invalid" && r.field) return wrong.set(r.field as AgentField);
     if (r.code === "changed" && id) {
       props.onDraft({ ...props.draft, version: agentOf(s(), id)?.version ?? props.draft.version });
       return failed.set("它的设置刚在别处改过。再按一次保存，就按这里填的来");

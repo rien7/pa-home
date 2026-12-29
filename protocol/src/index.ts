@@ -16,7 +16,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -202,6 +202,74 @@ export interface ReminderView {
   stream: string;
 }
 
+/** The messengers an agent can be reached in. */
+export type BridgeKind = "telegram" | "wechat";
+
+/** Why a message could not be sent there (`MessengerErrorCode`). */
+export type UnsentReason = "disconnected" | "window_closed" | "refused" | "unavailable";
+
+/** One messenger of an agent. Every agent has each of them, connected or not. */
+export interface BridgeView {
+  agent: string;
+  bridge: BridgeKind;
+  /**
+   * `none`: no account. `trying`: one that was not used yet. `open`: it works.
+   * `expired`: the platform refused it; it takes another. `stopped`: there is
+   * one, and the agent does not run.
+   */
+  state: "none" | "trying" | "open" | "expired" | "stopped";
+  /** The platform cannot be reached since; it is tried again by itself. */
+  unreachableSince?: number;
+  account?: { name?: string; username?: string };
+  /** The owner's own chat there is known: it is the same conversation as the app's. */
+  linked: boolean;
+  /** Telegram, not linked yet: opens the bot with the code that says who the owner is. Works once. */
+  link?: string;
+  /** WeChat: a sign-in under way, or the last one that came to nothing. */
+  login?: {
+    state: "waiting" | "scanned" | "confirmed" | "expired" | "cancelled" | "failed";
+    /** What to draw as a QR code. */
+    qr: string;
+    /** WeChat shows a number on their phone, to be typed in here. `wrong`: the last one was not it. */
+    code: "needed" | "wrong" | null;
+    problem: "code_blocked" | "no_account" | "bound_elsewhere" | null;
+  };
+  /** The last message that could not be sent, until one is. */
+  unsent?: { at: number; why: UnsentReason };
+}
+
+/** Who somebody is on a messenger, as it names them (`telegram:12345`). */
+export interface IdentityView {
+  bridge: BridgeKind;
+  id: string;
+}
+
+/** Someone an agent knows and may write to. Its name is what the agent calls them. */
+export interface ContactSpec {
+  name: string;
+  /** Who they are and what for: the agent chooses by it. */
+  description: string;
+  kind: "person" | "agent";
+  identities: IdentityView[];
+}
+
+export interface ContactView extends ContactSpec {
+  agent: string;
+  /** For another agent: the turns spent on it since the owner last looked, and where it stops (`parked`). */
+  budget?: { turns: number; notice: number; limit: number; parked: boolean };
+}
+
+/** Someone who wrote and is no contact. The agent did not get it. */
+export interface StrangerView extends IdentityView {
+  agent: string;
+  /** What they call themselves there. */
+  name?: string;
+  /** The last thing they wrote, cut short. */
+  text: string;
+  at: number;
+  times: number;
+}
+
 /** A conversation the agent is in. */
 export interface StreamView {
   agent: string;
@@ -209,6 +277,10 @@ export interface StreamView {
   kind: string;
   title?: string;
   unread: number;
+  /** The contact it is with, by name. */
+  contact?: string;
+  /** The messengers it goes to. */
+  bridges?: BridgeKind[];
   /** Something in it waits on the agent. */
   waiting: boolean;
   latest?: { text: string; at: number; author: string };
@@ -221,6 +293,10 @@ export interface Message {
   /** The author is a person (the owner, a contact), not an agent or the system. */
   person: boolean;
   text: string;
+  /** The messenger it came in through; absent: written here. */
+  via?: string;
+  /** What came or went with it, by name. */
+  files?: string[];
 }
 
 /** What wrote to the notes: an agent's turn, an upkeep job, the owner, or the system. */
@@ -428,6 +504,9 @@ export interface Snapshot {
   streams: StreamView[];
   memory: MemorySummary[];
   grants: GrantView[];
+  bridges: BridgeView[];
+  contacts: ContactView[];
+  strangers: StrangerView[];
 }
 
 export type Command =
@@ -453,6 +532,24 @@ export type Command =
   | { kind: "agent_remove"; agent: string }
   /** Take a removed agent back, before its data is gone. */
   | { kind: "agent_restore"; agent: string }
+  /** Give the agent a Telegram bot, or another one. Refused (`invalid`, `token`) when Telegram does not take the token, `taken` when another agent here has the bot. */
+  | { kind: "telegram_connect"; agent: string; token: string }
+  /** Begin a sign-in to WeChat; it goes on as the bridge's `login`. */
+  | { kind: "wechat_login"; agent: string }
+  /** The number the owner's phone shows. */
+  | { kind: "wechat_code"; agent: string; code: string }
+  /** End the sign-in, or put away one that came to nothing. */
+  | { kind: "wechat_cancel"; agent: string }
+  /** Try the same account again now. */
+  | { kind: "bridge_retry"; agent: string; bridge: BridgeKind }
+  /** Forget the account, and who the owner is there. */
+  | { kind: "bridge_disconnect"; agent: string; bridge: BridgeKind }
+  /** Add a contact, or change the one of that name. */
+  | { kind: "contact_save"; agent: string; contact: ContactSpec }
+  | { kind: "contact_remove"; agent: string; name: string }
+  | { kind: "stranger_forget"; agent: string; bridge: BridgeKind; id: string }
+  /** The owner looked: a conversation with another agent that was stopped may go on. */
+  | { kind: "peer_continue"; agent: string; name: string }
   /** Look again at what is installed, signed in and newer: one runtime, or all. */
   | { kind: "runtime_check"; runtime?: string }
   /** Run its own installer, sign-in, sign-out or updater. They go on after the answer, as its `job`. */
@@ -469,11 +566,15 @@ export type Command =
  * Why a command was not done, where the app has words for it. `invalid` names
  * the setting (`field`); `changed`: made on a version that is no longer the
  * latest; `not_running`: the agent has to run for it; `busy`: something else is
- * being done to that runtime; `unsupported`: the daemon cannot do that to it.
+ * being done to that runtime; `unsupported`: the daemon cannot do that to it;
+ * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported";
+export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken";
 
-export type CommandResult = { ok: true; agent?: string } | { ok: false; error: string; code?: RefusalCode; field?: AgentField };
+/** What a refused command was about: a setting of an agent, a bot's token, a contact. */
+export type RefusedField = AgentField | "token" | "contact";
+
+export type CommandResult = { ok: true; agent?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

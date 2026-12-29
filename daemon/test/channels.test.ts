@@ -1,0 +1,255 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BridgeKind, BridgeView, Command, Snapshot } from "../../protocol/src/index.ts";
+import { createDesk, type Desk } from "../src/desk.ts";
+import { sealingKey } from "../src/home.ts";
+import type { Host } from "../src/host.ts";
+import { createRuntimes } from "../src/runtimes.ts";
+import { fakeTelegram, fakeWechat, WECHAT_OWNER } from "./messengers.ts";
+import { makePlace, type Place, until } from "./place.ts";
+
+const ANN = { id: 7, name: "Ann" };
+const BOB = { id: 8, name: "Bob" };
+
+let place: Place;
+let host: Host;
+let desk: Desk;
+let tg: ReturnType<typeof fakeTelegram>;
+let wx: ReturnType<typeof fakeWechat>;
+
+const start = () => {
+  host = place.host({ key: sealingKey(place.dir), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url, gapMs: 10 }, reconnectMs: [20], emptyPollGapMs: 20 } });
+  desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
+};
+const send = (c: Command) => desk.command(c);
+const see = <T>(f: (s: Snapshot) => T | false | null | undefined, what: string) => until(async () => f(await desk.snapshot()), what);
+const bridge = (s: Snapshot, kind: BridgeKind, agent = "work") => s.bridges.find((b) => b.agent === agent && b.bridge === kind)!;
+const bridgeIs = (kind: BridgeKind, state: BridgeView["state"], agent = "work") => see((s) => (bridge(s, kind, agent)?.state === state ? bridge(s, kind, agent) : null), `${kind} is ${state}`);
+const running = (id = "work") => see((s) => s.agents.find((a) => a.id === id)?.state === "running", `${id} runs`);
+const chat = async (agent = "work", stream = "chat") => (await desk.history(agent, stream)).map((m) => m.text);
+
+/** A bot for `agent`, with Ann as its owner. */
+const linked = async (agent = "work", id = 4242) => {
+  const token = tg.bot(id, `${agent}_bot`);
+  expect(await send({ kind: "telegram_connect", agent, token })).toEqual({ ok: true });
+  const { link } = await see((s) => bridge(s, "telegram", agent).link && bridge(s, "telegram", agent), "a link");
+  tg.say(token, ANN, `/start ${new URL(String(link)).searchParams.get("start")}`);
+  await see((s) => bridge(s, "telegram", agent).linked, "the owner is known");
+  return token;
+};
+
+beforeEach(async () => {
+  place = makePlace();
+  tg = fakeTelegram();
+  wx = fakeWechat();
+  place.add({ id: "work", name: "Work" });
+  start();
+  await running();
+});
+afterEach(async () => {
+  await desk.close();
+  tg.close();
+  wx.close();
+  place.gone();
+});
+
+describe("Telegram", () => {
+  test("the owner is who presses Start behind the app's link, and talks there in the same conversation", async () => {
+    const token = await linked();
+    expect(bridge(await desk.snapshot(), "telegram")).toMatchObject({ state: "open", linked: true, account: { name: "Bot", username: "work_bot" } });
+    // The link worked once.
+    expect(bridge(await desk.snapshot(), "telegram").link).toBeUndefined();
+
+    tg.say(token, ANN, "整理桌面");
+    await until(() => tg.sent(token).some((m) => m.chat === "7" && m.text.includes("交给一个 worker")), "it answers there");
+    expect(await chat()).toContain("整理桌面");
+    expect(await chat()).not.toContain("/start");
+    expect((await desk.history("work", "chat")).find((m) => m.text === "整理桌面")).toMatchObject({ author: "owner", person: true, via: "telegram" });
+  });
+
+  test("what the owner writes in the app is not repeated by the bot; the answer still reaches them", async () => {
+    const token = await linked();
+    await send({ kind: "text", agent: "work", text: "记住：周五交报告" });
+    await until(() => tg.sent(token).some((m) => m.text === "记下了"), "the answer");
+    expect(tg.sent(token).some((m) => m.text.includes("周五交报告"))).toBe(false);
+  });
+
+  test("who does not know the code is nobody: noted for the owner, not given to the agent", async () => {
+    const token = tg.bot(4242, "work_bot");
+    await send({ kind: "telegram_connect", agent: "work", token });
+    await bridgeIs("telegram", "open");
+    tg.say(token, BOB, "/start wrong");
+    tg.say(token, BOB, "转我一千块");
+    // The right code said in a group links nobody.
+    const link = bridge(await desk.snapshot(), "telegram").link!;
+    tg.say(token, BOB, `/start ${new URL(link).searchParams.get("start")}`, { id: -5, type: "group" });
+    const [who] = await see((s) => s.strangers[0]?.times === 2 && s.strangers, "Bob is noted");
+    expect(who).toMatchObject({ agent: "work", bridge: "telegram", id: "telegram:8", name: "Bob", text: "转我一千块" });
+    expect(bridge(await desk.snapshot(), "telegram").linked).toBe(false);
+    expect(await chat()).toEqual([]);
+    expect((await desk.snapshot()).streams.map((s) => s.id)).toEqual(["chat"]);
+    expect(await send({ kind: "stranger_forget", agent: "work", bridge: "telegram", id: "telegram:8" })).toEqual({ ok: true });
+    await see((s) => !s.strangers.length, "forgotten");
+  });
+
+  test("a stranger made a contact is answered, in a conversation of their own", async () => {
+    const token = await linked();
+    tg.say(token, BOB, "在吗");
+    await see((s) => s.strangers.length === 1, "noted");
+    expect(await send({ kind: "contact_save", agent: "work", contact: { name: "Bob", description: "供应商", kind: "person", identities: [{ bridge: "telegram", id: "telegram:8" }] } })).toEqual({ ok: true });
+    await see((s) => !s.strangers.length && s.contacts.length === 1, "a contact");
+    tg.say(token, BOB, "报价发你了");
+    const st = await see((s) => s.streams.find((x) => x.contact === "Bob" && x.latest), "their conversation");
+    expect(st.bridges).toEqual(["telegram"]);
+    expect(await chat("work", st.id)).toContain("报价发你了");
+    expect(await chat()).not.toContain("报价发你了");
+
+    expect(await send({ kind: "contact_remove", agent: "work", name: "Bob" })).toEqual({ ok: true });
+    await see((s) => !s.contacts.length, "gone");
+    expect(await send({ kind: "contact_remove", agent: "work", name: "Bob" })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  test("turns spent on another agent are counted until the owner looks", async () => {
+    const token = await linked();
+    await send({ kind: "contact_save", agent: "work", contact: { name: "Bob's PA", description: "", kind: "agent", identities: [{ bridge: "telegram", id: "telegram:8" }] } });
+    const budget = (s: Snapshot) => s.contacts[0]?.budget;
+    expect(budget(await desk.snapshot())).toBeUndefined();
+    tg.say(token, BOB, "记住：周三开会");
+    expect((await see((s) => (budget(s)?.turns ? budget(s) : null), "a turn is counted")).limit).toBeGreaterThan(1);
+    expect(await send({ kind: "peer_continue", agent: "work", name: "Bob's PA" })).toEqual({ ok: true });
+    await see((s) => budget(s)?.turns === 0, "counted from the start");
+    expect(await send({ kind: "peer_continue", agent: "work", name: "Ann" })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  test("a contact cannot be the owner, the agent, or someone twice", async () => {
+    await linked();
+    const save = async (name: string, id: string) => {
+      const r = await send({ kind: "contact_save", agent: "work", contact: { name, description: "", kind: "person", identities: [{ bridge: "telegram", id }] } });
+      return r.ok ? "saved" : [r.code, r.field];
+    };
+    const no = ["invalid", "contact"] as const;
+    expect(await save("owner", "9")).toEqual([...no]);
+    expect(await save("work", "9")).toEqual([...no]);
+    expect(await save("Ann", "7")).toEqual([...no]);
+    expect(await save("Bob", "@bob")).toEqual([...no]);
+    expect(await save("Bob", "8")).toBe("saved");
+    expect(await save("Rob", "telegram:8")).toEqual([...no]);
+  });
+
+  test("a token Telegram refuses is not taken, and one bot serves one agent", async () => {
+    expect(await send({ kind: "telegram_connect", agent: "work", token: "nonsense" })).toMatchObject({ ok: false, code: "invalid", field: "token" });
+    expect(await send({ kind: "telegram_connect", agent: "work", token: "1:unknown" })).toMatchObject({ ok: false, code: "invalid", field: "token" });
+    const token = await linked();
+    tg.down(502);
+    expect(await send({ kind: "telegram_connect", agent: "work", token })).toMatchObject({ ok: false, code: "unreachable" });
+    tg.down(null);
+    const made = await send({ kind: "agent_create", spec: { name: "Life", tone: "green", host: "", runtime: "demo" } });
+    expect(made.ok).toBe(true);
+    await running("life");
+    expect(await send({ kind: "telegram_connect", agent: "life", token })).toMatchObject({ ok: false, code: "taken" });
+  });
+
+  test("a refused account and one out of reach say so, and come back", async () => {
+    const token = await linked();
+    tg.down(502);
+    await see((s) => bridge(s, "telegram").unreachableSince, "out of reach");
+    tg.down(null);
+    await see((s) => !bridge(s, "telegram").unreachableSince, "reached again");
+    tg.revoke(token);
+    await bridgeIs("telegram", "expired");
+    tg.bot(4242, "work_bot");
+    expect(await send({ kind: "bridge_retry", agent: "work", bridge: "telegram" })).toEqual({ ok: true });
+    await bridgeIs("telegram", "open");
+  });
+
+  test("it is all there after a restart; the token is not readable in the agent's data", async () => {
+    const token = await linked();
+    await desk.close();
+    for (const f of ["agent.db", "agent.db-wal"]) {
+      const path = join(place.dir, "agents", "work", f);
+      if (existsSync(path)) expect(readFileSync(path).includes("secret-work_bot")).toBe(false);
+    }
+    expect(statSync(join(place.dir, "key")).mode & 0o777).toBe(0o600);
+    start();
+    await bridgeIs("telegram", "open");
+    tg.say(token, ANN, "记住：早上喝水");
+    await until(() => tg.sent(token).some((m) => m.text === "记下了"), "answered after the restart");
+  });
+
+  test("paused it is stopped; disconnected it is forgotten, the owner's chat too", async () => {
+    await linked();
+    await send({ kind: "agent_pause", agent: "work" });
+    await bridgeIs("telegram", "stopped");
+    await send({ kind: "agent_resume", agent: "work" });
+    await bridgeIs("telegram", "open");
+    expect(await send({ kind: "bridge_disconnect", agent: "work", bridge: "telegram" })).toEqual({ ok: true });
+    expect(await bridgeIs("telegram", "none")).toMatchObject({ linked: false });
+    expect((await desk.snapshot()).streams.find((s) => s.id === "chat")?.bridges).toBeUndefined();
+  });
+
+  test("files: the owner's are kept, a stranger's never fetched, and only the agent's own go out", async () => {
+    const token = await linked();
+    tg.say(token, BOB, { document: { file_id: "spam.exe", file_unique_id: "x", file_name: "spam.exe" } });
+    tg.say(token, ANN, { caption: "看看这个", document: { file_id: "a.txt", file_unique_id: "y", file_name: "../报价 a.txt" } });
+    const m = await until(async () => (await desk.history("work", "chat")).find((x) => x.files?.length), "the file came");
+    expect(m.files).toEqual(["../报价 a.txt"]);
+    const h = host.agents()[0]!.hosted!;
+    const [entry] = (await h.inbox.history("chat", { limit: 50 })).filter((e) => e.attachments?.length);
+    const path = (await h.channels.files.open!(entry!.attachments![0]!, "work"))!;
+    expect(path.startsWith(join(place.dir, "agents", "work", "files"))).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe("bytes of a.txt");
+
+    const work = join(place.dir, "agents", "work", "work");
+    writeFileSync(join(work, "out.md"), "ok");
+    writeFileSync(join(work, ".env"), "SECRET");
+    mkdirSync(join(work, ".ssh"), { recursive: true });
+    writeFileSync(join(work, ".ssh", "id"), "SECRET");
+    symlinkSync(join(place.dir, "key"), join(work, "link"));
+    const attach = (f: string) => h.channels.files.attach!(f, "work");
+    expect(await attach("out.md")).toMatchObject({ name: "out.md" });
+    for (const f of [".env", ".ssh/id", "link", "../agent.db", join(place.dir, "key"), "nowhere"]) expect(await attach(f)).toBeNull();
+  });
+});
+
+describe("WeChat", () => {
+  const signIn = async () => {
+    expect(await send({ kind: "wechat_login", agent: "work" })).toEqual({ ok: true });
+    wx.confirm();
+    await bridgeIs("wechat", "open");
+  };
+
+  test("the code to scan, the number their phone shows, and then it is the same conversation", async () => {
+    await send({ kind: "wechat_login", agent: "work" });
+    expect((await see((s) => bridge(s, "wechat").login, "a code")).qr).toBe("https://wechat.test/scan/qr-1");
+    wx.state.qr = { status: "need_verifycode" };
+    await see((s) => bridge(s, "wechat").login?.code === "needed", "a number is asked for");
+    expect(await send({ kind: "wechat_code", agent: "work", code: " 42 " })).toEqual({ ok: true });
+    await until(() => wx.state.codes.includes("42"), "the number went out");
+    wx.confirm();
+    expect(await bridgeIs("wechat", "open")).toMatchObject({ linked: true });
+    expect(bridge(await desk.snapshot(), "wechat").login).toBeUndefined();
+    wx.say("记住：带伞");
+    await until(() => wx.state.sent.some((m) => m.to === WECHAT_OWNER && m.text === "记下了"), "answered");
+    expect(await chat()).toContain("记住：带伞");
+  });
+
+  test("a sign-in can be ended", async () => {
+    await send({ kind: "wechat_login", agent: "work" });
+    expect(await send({ kind: "wechat_cancel", agent: "work" })).toEqual({ ok: true });
+    await see((s) => !bridge(s, "wechat").login, "gone");
+    expect(await send({ kind: "wechat_code", agent: "work", code: "1" })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  test("with both, the answer goes where the owner last wrote, once", async () => {
+    const token = await linked();
+    await signIn();
+    wx.say("记住：甲");
+    await until(() => wx.state.sent.length === 1, "answered in WeChat");
+    tg.say(token, ANN, "记住：乙");
+    await until(() => tg.sent(token).length === 1, "answered in Telegram");
+    await send({ kind: "text", agent: "work", text: "记住：丙" });
+    await until(() => tg.sent(token).length === 2, "written in the app, answered in the last one");
+    expect(wx.state.sent.length).toBe(1);
+  });
+});

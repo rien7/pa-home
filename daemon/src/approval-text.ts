@@ -6,7 +6,9 @@
 // held call run, expired, withdrawn), which the owner reads there too. What
 // only the model reads, as a call's result, keeps the kit's words.
 
+import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenger";
 import type { ApprovalText } from "@rien7/agent/kit";
+import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
 
 /** A name followed by Chinese: a space after a Latin end. */
@@ -50,3 +52,23 @@ export function approvalText(agentName: string): Partial<ApprovalText> {
     options: { once: "允许一次", always: "以后都允许", deny: "拒绝", stop: "拒绝并停下" },
   };
 }
+
+const withPeer = (p: { id: string; name?: string }) => `和「${p.name ?? p.id}」`;
+
+/** What the record says when two agents have talked long without a person looking. */
+export const peersText: Pick<AgentPeersText, "notice" | "parked"> = {
+  notice: (p, u) => `${withPeer(p)}已经自己聊了 ${u.turns} 轮，再聊 ${u.limit - u.turns} 轮就会停下，等你看一眼`,
+  parked: (p, u) => `${withPeer(p)}自己聊了 ${u.turns} 轮，先停下了：你看过或者写一句，才会继续`,
+};
+
+const FILE: Record<string, string> = { image: "图片", file: "文件", voice: "语音", audio: "音频", video: "视频" };
+
+/** What stands in a messenger's message for what is not text: part of the record, and read by the people there. */
+export const messengerWords: MessengerText = {
+  quote: (t) => messengerText.quote(t),
+  notTaken: ({ kind, name }, why) => `[${FILE[kind] ?? "文件"}${name ? ` ${name}` : ""}：${why === "too_large" ? "太大了，没有收" : why === "failed" ? "没能取到" : "没有收"}]`,
+  notSent: ({ name }) => `[文件 ${name} 没能发出]`,
+  voice: (words) => (words === null ? "[语音，没有转成文字]" : `[语音] ${words}`),
+  sticker: (emoji) => (emoji ? `[表情 ${emoji}]` : "[表情]"),
+  other: () => "[一条这里显示不了的消息]",
+};

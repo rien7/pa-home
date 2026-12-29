@@ -3,7 +3,7 @@
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Desk, Link } from "./desk";
-import type { AgentField, AgentState, AgentView, AskView, CommandResult, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentField, AgentState, AgentView, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -159,6 +159,10 @@ export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
       return "这期间又变了，已经换成最新的";
     case "busy":
       return "它正忙着上一件事";
+    case "unreachable":
+      return "连不上对方的服务器，过一会再试";
+    case "taken":
+      return "另一个 agent 在用它";
     default:
       return r.error;
   }
@@ -522,3 +526,72 @@ export function fieldWord(f: AgentField): string {
 
 /** What an install will do, in a line above its commands. */
 export const planWord = (p: InstallPlanView) => (p.ok ? "会在 daemon 那台电脑上运行它的官方安装程序：" : p.steps?.length ? `${reasonOf(p.reason)}：` : reasonOf(p.reason));
+
+export const bridgeName: Record<BridgeKind, string> = { telegram: "Telegram", wechat: "微信" };
+
+/** Working and yours is done; what needs you waits; the rest is held or not begun. */
+export function bridgeStatus(b: BridgeView): Status {
+  if (b.state === "expired" || b.login) return "waiting";
+  if (b.state === "none") return "planned";
+  if (b.state === "stopped" || b.unreachableSince) return "held";
+  if (b.state === "trying") return "live";
+  return b.linked ? "done" : "waiting";
+}
+
+/** One line for a messenger: whose bot it is, and whether it works. */
+export function bridgeLine(b: BridgeView): string {
+  const who = b.account?.username ? `@${b.account.username}` : (b.account?.name ?? "");
+  const with_ = (t: string) => (who ? `${who} · ${t}` : t);
+  switch (b.state) {
+    case "none":
+      if (b.login) return "正在接";
+      return b.bridge === "telegram" ? "没接上。要先建一个机器人" : "没接上。用微信扫个码就行";
+    case "expired":
+      return with_(b.bridge === "telegram" ? "口令失效了，换一个新的" : "登录失效了，要重新扫码");
+    case "stopped":
+      return with_("agent 停着，这会儿没在收");
+    case "trying":
+      return with_("正在连");
+    case "open":
+      if (b.unreachableSince) return with_(`从 ${hm(b.unreachableSince)} 起连不上，一直在重试`);
+      return with_(b.linked ? "和这里是同一段对话" : "接上了，还不知道哪个是你");
+  }
+}
+
+/** Why the last message there did not go out. */
+export function unsentWord(b: BridgeView): string {
+  if (!b.unsent) return "";
+  const when = `${hm(b.unsent.at)} 有一条没发出去`;
+  switch (b.unsent.why) {
+    case "window_closed":
+      return `${when}：要你先在${bridgeName[b.bridge]}里写一句，它才能回`;
+    case "disconnected":
+      return `${when}：账号用不了了`;
+    case "refused":
+      return `${when}：${bridgeName[b.bridge]}不收这条`;
+    case "unavailable":
+      return `${when}，会再试`;
+  }
+}
+
+export function loginWord(l: NonNullable<BridgeView["login"]>): string {
+  if (l.code === "wrong") return "数字不对，再看一眼手机上的";
+  if (l.code === "needed") return "手机上显示了一个数字，填到这里";
+  switch (l.state) {
+    case "waiting":
+      return "用你的微信扫这个码。谁扫，它就认谁是主人";
+    case "scanned":
+      return "扫到了，在手机上点确认";
+    case "confirmed":
+      return "确认了，马上就好";
+    case "expired":
+      return l.problem === "code_blocked" ? "数字错了太多次，换一个码重来" : "这个码过期了";
+    case "cancelled":
+      return "停下了";
+    case "failed":
+      return l.problem === "bound_elsewhere" ? "这个微信机器人已经接在别的程序上了" : "微信没给出账号，换一个码再试";
+  }
+}
+
+/** The turns two agents spent on each other since the owner last looked. */
+export const budgetWord = (b: NonNullable<ContactView["budget"]>) => (b.parked ? `它们自己聊了 ${b.turns} 轮，先停下了` : `你上次看过之后聊了 ${b.turns} 轮，到 ${b.limit} 轮会停下等你`);

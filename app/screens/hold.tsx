@@ -11,6 +11,7 @@ export function heldChange(hold = 5) {
   const pending = signal<Pending | null>(null);
   const note = signal<string | null>(null);
   let timer: number | undefined;
+  let waiting: (() => Promise<string>) | undefined;
   const stop = () => {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
@@ -18,12 +19,16 @@ export function heldChange(hold = 5) {
   cleanup(stop);
   const start = (what: string, send: () => Promise<string>) => {
     stop();
+    // The one before it was asked for too: it goes now.
+    void waiting?.();
+    waiting = send;
     note.set(null);
     const started = Date.now();
     const tick = () => {
       const gone = (Date.now() - started) / 1000;
       if (gone >= hold) {
         stop();
+        waiting = undefined;
         pending.set(null);
         void send().then((n) => note.set(n));
         return;
@@ -36,6 +41,7 @@ export function heldChange(hold = 5) {
   const undo = () => {
     const p = pending();
     stop();
+    waiting = undefined;
     pending.set(null);
     if (p) note.set(`撤回了「${p.what}」，还没改`);
   };

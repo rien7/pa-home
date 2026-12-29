@@ -4,9 +4,9 @@
 import { effect, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 
 import { Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, type } from "../components";
-import type { Message, Snapshot, StreamView } from "../../protocol/src/index.ts";
+import type { BridgeKind, Message, Snapshot, StreamView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, fixWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
+import { agentOf, bridgeName, dayWord, fixWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
@@ -110,8 +110,13 @@ function Thread(props: { desk: Desk; stream: StreamView; onFix?: (runtime: strin
                     <Mark name={m().author === s().owner.id ? (s().owner.name ?? "你") : m().author} size={24} />
                   </If>
                   <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                    <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}</Text>
-                    <Text style={{ ...type.read, color: token("foreground") }}>{m().text}</Text>
+                    <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{`${m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}${m().via ? ` · ${bridgeName[m().via as BridgeKind] ?? m().via}` : ""}`}</Text>
+                    <If when={m().text}>
+                      <Text style={{ ...type.read, color: token("foreground") }}>{m().text}</Text>
+                    </If>
+                    <If when={m().files?.length}>
+                      <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{`附件：${m().files!.join("、")}`}</Text>
+                    </If>
                   </View>
                 </View>
               </View>
