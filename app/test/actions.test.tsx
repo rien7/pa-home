@@ -28,11 +28,13 @@ const page = async () => {
 
 test("undone where it can be; what moved on says so at its line", async () => {
   const app = await page();
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(4);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(5);
   await app.press("撤销 >> nth=0");
   await app.wait(50);
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(3);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(4);
   expect(app.texts().filter((t) => t === "撤销了")).toHaveLength(2);
+  await app.press("撤销 >> nth=0");
+  await app.wait(50);
   await app.press("撤销 >> nth=0");
   await app.waitFor("text:没撤销：那之后又变过了，撤不回去");
 });

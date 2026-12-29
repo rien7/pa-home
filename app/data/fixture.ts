@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PackageView, type PartView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -77,6 +77,9 @@ function part(over: Partial<PartView>): PartView {
   return { agent: "work", plugin: "field-notes", id: "server:web", kind: "mcp", state: "ready", since: at(14, 2), ...over };
 }
 
+/** An agent's own project: its notes. */
+const home = (id: string, name: string): ProjectView => ({ id: `home:${id}`, kind: "home", name, agents: [id], open: true, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] });
+
 export const usual: Snapshot = {
   protocol: PROTOCOL,
   now: NOW,
@@ -99,6 +102,7 @@ export const usual: Snapshot = {
       held: [{ stream: "邮件 · 行业周刊", by: "screen_later" }],
       background: null,
       workers: 2,
+      projects: [],
     },
     {
       id: "life",
@@ -115,7 +119,16 @@ export const usual: Snapshot = {
       held: [],
       background: { name: "比较周末去杭州的高铁车次", startedAt: at(14, 12) },
       workers: 1,
+      projects: ["p-move"],
     },
+  ],
+  projects: [
+    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 2, updatedAt: at(9, 40), findings: 0 }] },
+    home("work", "工作 PA"),
+    home("life", "生活 PA"),
+    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 8, updatedAt: at(12, 20), findings: 0 }], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
+    { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] },
+    { id: "p-trip", kind: "project", name: "国庆去云南", agents: ["life"], open: false, archivedAt: at(20, 0, 0, 10), mounts: [{ plugin: "memory", notes: 2, lines: 6, updatedAt: at(19, 0, 0, 8), findings: 0 }], status: { text: "回来了，报销也交了", at: at(19, 0, 0, 8) } },
   ],
   removed: [],
   bridges: [
@@ -491,7 +504,8 @@ export const messages: Record<string, Message[]> = {
 /** The daemon just started: no turns, tasks or asks yet. */
 export const fresh: Snapshot = {
   ...usual,
-  agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0 })),
+  agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0, projects: [] })),
+  projects: usual.projects.filter((p) => p.kind !== "project").map((p) => ({ ...p, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] })),
   removed: [],
   backup: { making: false },
   bridges: usual.bridges.map((b) => off(b.agent, b.bridge)),
@@ -512,7 +526,7 @@ export const fresh: Snapshot = {
 };
 
 function fresh0(): Snapshot {
-  return { ...fresh, agents: [], streams: [], memory: [] };
+  return { ...fresh, agents: [], projects: fresh.projects.filter((p) => p.kind === "owner").map((p) => ({ ...p, agents: [] })), streams: [], memory: [] };
 }
 
 const running = (job: Partial<RuntimeView["job"]> & { kind: "install" | "login" | "upgrade" | "logout" }): RuntimeView["job"] => ({ state: "running", startedAt: at(14, 19), ...job });
@@ -759,9 +773,42 @@ const lifeNotes = [
   ),
 ];
 
+const ownerNotes = [
+  note("MEMORY.md", "我", 2, ["# 我", ["- 早上九点前别发消息", "owner", at(9, 40)], ["- 说话直接一点，先说结论", "owner", at(9, 38)]], [["owner", at(9, 40)], ["owner", at(9, 38)]]),
+];
+const moveNotes = [
+  note(
+    "MEMORY.md",
+    "老房翻新",
+    3,
+    [
+      "# 老房翻新",
+      ["- 总预算二十万，超过要先问我", "owner", at(20, 0, 0, 12)],
+      ["- 春节前要能住进去", "owner", at(20, 2, 0, 12), { was: [{ text: "- 元旦前要能住进去", by: "owner", at: at(20, 1, 0, 12) }] }],
+    ],
+    [
+      ["owner", at(20, 2, 0, 12)],
+      ["owner", at(20, 0, 0, 12)],
+    ],
+  ),
+  note("notes/people.md", "找谁", 1, ["# 找谁", ["- 监理姓陈，只在工作日接电话", "turn", at(11, 0, 0, 20)], ["- 水电是周师傅那队", "turn", at(11, 0, 0, 20)]], [["turn", at(11, 0, 0, 20)]]),
+  note(
+    "notes/status.md",
+    "status",
+    7,
+    [["水电改完，等周四验收", "turn", at(12, 20)], "", ["- 下一步：周四下午陪监理看一遍", "turn", at(12, 20)], ["- 在等：瓷砖店回复到货时间", "turn", at(12, 20)], ["- 花了 8.6 万，还剩 11.4 万", "turn", at(12, 20)]],
+    [["turn", at(12, 20)]],
+  ),
+];
+
+/** By project. */
 export const memory: Record<string, MemoryView> = {
-  work: {
-    agent: "work",
+  owner: { project: "owner", notes: ownerNotes, findings: [] },
+  "p-move": { project: "p-move", notes: moveNotes, findings: [] },
+  "p-bids": { project: "p-bids", notes: [], findings: [] },
+  "p-trip": { project: "p-trip", notes: [note("MEMORY.md", "国庆去云南", 1, [["- 不去人多的地方", "owner", at(9, 0, 0, 1)]], [["owner", at(9, 0, 0, 1)]]), note("notes/status.md", "status", 3, [["回来了，报销也交了", "turn", at(19, 0, 0, 8)]], [["turn", at(19, 0, 0, 8)]])], findings: [] },
+  "home:work": {
+    project: "home:work",
     notes: workNotes,
     findings: [
       { kind: "duplicate", key: "dup-b", lines: [{ id: workLine(1, 2), path: "notes/suppliers.md" }, { id: workLine(1, 4), path: "notes/suppliers.md" }], exact: false },
@@ -769,8 +816,8 @@ export const memory: Record<string, MemoryView> = {
       { kind: "stale", key: "old-billing", path: "notes/billing-2025.md", days: 118 },
     ],
   },
-  life: {
-    agent: "life",
+  "home:life": {
+    project: "home:life",
     notes: lifeNotes,
     findings: [{ kind: "duplicate", key: "dup-window", lines: [{ id: lifeNotes[0]!.lines[4]!.id!, path: "MEMORY.md" }, { id: lifeNotes[0]!.lines[5]!.id!, path: "MEMORY.md" }], exact: false }],
   },
@@ -808,6 +855,7 @@ export const diagnostics: DiagnosticsView = {
 
 /** What the owner did lately, newest first: one of each kind that reads differently. */
 export const actions: ActionView[] = [
+  { id: 22, at: at(14, 5), did: { kind: "memory_edit", project: "老房翻新", lines: [{ was: null, text: "- 总预算二十万，超过要先问我" }] }, undo: true },
   { id: 21, at: at(14, 2), agent: { id: "work", name: "工作 PA" }, did: { kind: "answer", title: "把周会挪到周三上午", choice: "以后都允许", lasting: true } },
   { id: 20, at: at(13, 48), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 常去的干洗店：楼下「洁家」，周日不营业", text: "- 常去的干洗店：楼下「洁家」，周一不营业" }] }, undo: true },
   { id: 19, at: at(13, 47), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 喜欢靠窗的座位", text: null }] }, undoneAt: at(13, 47, 20) },
@@ -837,7 +885,8 @@ export const mini: Snapshot = {
   ...fresh,
   settings: { ...usual.settings, approvals: "allow" },
   host: { ...usual.host, home: "/Users/owner/.pa-home", service: { kind: "launchd", on: true } },
-  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0 }],
+  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, projects: [] }],
+  projects: [{ ...fresh.projects[0]!, agents: ["work"] }, home("work", "家务 PA"), { id: "p-tank", kind: "project", name: "鱼缸换水", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 1, lines: 1, updatedAt: at(9, 0), findings: 0 }], status: { text: "滤芯到了，等周末", at: at(9, 0) } }],
   runtimes: usual.runtimes.filter((r) => r.id === "claude"),
   asks: [{ agent: "work", stream: "chat", seq: 4, id: "m1", kind: "agent", title: "滤芯到了，今天换吗？", options: [{ id: "a", label: "今天换" }, { id: "b", label: "周末再说" }], at: at(13, 20), decision: { state: "open" } }],
   streams: [{ agent: "work", id: "chat", kind: "chat", unread: 1, waiting: false, latest: { text: "滤芯到了，今天换吗？", at: at(13, 20), author: "work" } }],

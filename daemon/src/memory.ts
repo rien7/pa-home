@@ -1,9 +1,9 @@
-// An agent's notes for the desk: a summary for every snapshot (read again only
+// A project's notes for the desk (an agent's own among them): a summary for every snapshot (read again only
 // when a note changed or the day turned, since findings age), the notes in full
 // on request, and the owner's edits, which go through the memory's own guard
 // and are attributed to the owner.
 
-import type { MemorySpace, Revision } from "@rien7/agent/memory";
+import { inLayout, type MemorySpace, type Revision } from "@rien7/agent/memory";
 import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
 import { Refused } from "./refused.ts";
 import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemorySummary, MemoryView } from "../../protocol/src/index.ts";
@@ -45,7 +45,7 @@ export function lineView(raw: { index: number; raw: string; kind: MemoryLine["ki
   };
 }
 
-export async function memoryView(agent: string, space: MemorySpace): Promise<MemoryView> {
+export async function memoryView(project: string, space: MemorySpace): Promise<MemoryView> {
   const entry = space.policy.layout.entry;
   const [{ snapshot, docs }, meta, findings, all] = await Promise.all([space.load(), space.meta(), space.findings(), space.store.meta?.load() ?? Promise.resolve([])]);
   const history = new Map<string, Revision[]>();
@@ -89,7 +89,7 @@ export async function memoryView(agent: string, space: MemorySpace): Promise<Mem
     });
   }
   notes.sort((a, b) => Number(b.entry) - Number(a.entry) || b.updatedAt - a.updatedAt);
-  return { agent, notes, findings: findings.map(findingView) };
+  return { project, notes, findings: findings.map(findingView) };
 }
 
 /** A summary that is read again only when a note changed or the day turned. */
@@ -114,11 +114,11 @@ export function memorySummary(agent: string, space: () => MemorySpace, now: () =
 const violation = (r: { reason: string; violations?: { kind: string }[]; detail?: string; key?: string }) =>
   r.reason === "guard" ? `refused: ${(r.violations ?? []).map((v) => v.kind).join(", ")}` : r.reason === "conflict" ? `changed meanwhile: ${r.key}` : `refused: ${r.detail ?? r.reason}`;
 
-/** A line as it was: put back in the place of `now`, or, when it was removed (`now` null), below `after`. */
+/** A line as it was: put back in the place of `now`, or, when it was removed (`now` null), below `after`. `was` null: it was new, and goes. */
 export interface LineBack {
   key: string;
   index: number;
-  was: string;
+  was: string | null;
   now: string | null;
   after: string | null;
 }
@@ -142,8 +142,8 @@ const byNote = <T extends { key: string }>(all: readonly T[]) => {
 };
 
 /**
- * The owner changes lines; every line must still read as the edit says it did,
- * or nothing changes. Returns what puts them back.
+ * The owner changes lines, or adds some at the end of a note; every line that
+ * was there must still read as the edit says it did, or nothing changes. Returns what puts them back.
  */
 export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[], now: number): Promise<LineBack[]> {
   if (!edits.length) throw new Error("nothing to change");
@@ -151,18 +151,29 @@ export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[
   const changes = new Map<string, string | null>();
   const back: LineBack[] = [];
   for (const [key, es] of byNote(edits)) {
-    const text = snapshot.get(key);
-    if (text === undefined) throw new Error(`no note ${key}`);
+    const added = es.filter((e) => e.was === null);
+    const text = snapshot.get(key) ?? (added.length === es.length && inLayout(key, space.policy.layout) ? "" : undefined);
+    if (text === undefined) throw new Refused("invalid", `no note ${key}`);
     const lines = text.split(/\r?\n/);
-    for (const e of es) {
+    const old = es.filter((e): e is MemoryEdit & { was: string } => e.was !== null);
+    if (added.some((e) => !e.text?.trim())) throw new Refused("invalid", "nothing to add");
+    if (es.some((e) => e.text !== null && /[\r\n]/.test(e.text))) throw new Refused("invalid", "one line only");
+    for (const e of old) {
       if (lines[e.index] !== e.was) throw new Refused("changed", `changed meanwhile: ${key}`);
-      if (e.text !== null && /[\r\n]/.test(e.text)) throw new Error("one line only");
       back.push({ key, index: e.index, was: e.was, now: e.text, after: lines[e.index - 1] ?? null });
     }
     // Remove from the bottom up so the indexes hold.
-    for (const e of [...es].sort((a, b) => b.index - a.index)) {
+    for (const e of old.sort((a, b) => b.index - a.index)) {
       if (e.text === null) lines.splice(e.index, 1);
       else lines[e.index] = e.text;
+    }
+    if (added.length) {
+      while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+      for (const e of added) {
+        back.push({ key, index: lines.length, was: null, now: e.text, after: lines.at(-1) ?? null });
+        lines.push(e.text!);
+      }
+      lines.push("");
     }
     changes.set(key, lines.join("\n"));
   }
@@ -183,18 +194,22 @@ export async function putBack(space: MemorySpace, back: readonly LineBack[], now
     const text = snapshot.get(key);
     if (text === undefined) throw new Refused("changed", `no note ${key} any more`);
     const lines = text.split(/\r?\n/);
+    const gone: number[] = [];
     // From the top down: each index then counts the lines above that are back.
     for (const b of all) {
       if (b.now !== null) {
         const at = lines[b.index] === b.now ? b.index : lines.indexOf(b.now);
         if (at < 0) throw new Refused("changed", `changed meanwhile: ${key}`);
-        lines[at] = b.was;
+        if (b.was === null) gone.push(at);
+        else lines[at] = b.was;
         continue;
       }
       const under = b.after === null || lines[b.index - 1] === b.after || !b.after.trim() ? -1 : lines.indexOf(b.after);
-      lines.splice(under >= 0 ? under + 1 : Math.min(b.index, lines.length), 0, b.was);
+      lines.splice(under >= 0 ? under + 1 : Math.min(b.index, lines.length), 0, b.was ?? "");
     }
-    changes.set(key, lines.join("\n"));
+    for (const at of gone.sort((a, b) => b - a)) lines.splice(at, 1);
+    // A note that was begun with the line goes with it.
+    changes.set(key, gone.length && !lines.some((l) => l.trim()) ? null : lines.join("\n"));
   }
   await write(space, changes, docs, now);
 }

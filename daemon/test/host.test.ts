@@ -79,7 +79,7 @@ describe("making and changing an agent", () => {
     expect(await inState("work", "running")).toMatchObject({ name: "Office", version: 2, maxWorkers: 2 });
     expect(host.agents()[0]!.hosted).not.toBe(work);
     expect(host.agents()[1]!.hosted).toBe(life);
-    expect((await desk.memory("work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
+    expect((await desk.memory("home:work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
     // The chat knows it by its new name.
     expect((await host.agents()[0]!.hosted!.inbox.stream("chat"))?.members.map((m) => m.name)).toEqual(["Owner", "Office"]);
 
@@ -123,14 +123,14 @@ describe("pausing", () => {
     expect(s.turns.length).toBeGreaterThan(0);
     expect((await desk.history("work", "chat"))[0]?.text).toBe("记住：周会改到周三");
     expect(await send({ kind: "text", agent: "work", text: "在吗" })).toMatchObject({ ok: false, code: "not_running" });
-    const line = (await desk.memory("work")).notes[0]!.lines.find((l) => l.kind === "text")!;
-    expect(await send({ kind: "memory_edit", agent: "work", edits: [{ key: "MEMORY.md", index: line.index, was: line.text, text: "- 周会改到周四" }] })).toEqual({ ok: true });
+    const line = (await desk.memory("home:work")).notes[0]!.lines.find((l) => l.kind === "text")!;
+    expect(await send({ kind: "memory_edit", project: "home:work", edits: [{ key: "MEMORY.md", index: line.index, was: line.text, text: "- 周会改到周四" }] })).toEqual({ ok: true });
 
     await desk.close();
     start();
     await host.idle();
     expect(await view("work")).toMatchObject({ state: "paused", up: false });
-    expect((await desk.memory("work")).notes[0]!.lines.some((l) => l.text === "- 周会改到周四")).toBe(true);
+    expect((await desk.memory("home:work")).notes[0]!.lines.some((l) => l.text === "- 周会改到周四")).toBe(true);
     expect(await send({ kind: "agent_resume", agent: "work" })).toEqual({ ok: true });
     await inState("work", "running");
     expect(await send({ kind: "text", agent: "work", text: "发：好了" })).toEqual({ ok: true });
@@ -242,7 +242,7 @@ describe("removing", () => {
     expect(await send({ kind: "text", agent: "work", text: "在吗" })).toMatchObject({ ok: false, code: "not_found" });
     expect(await send({ kind: "agent_restore", agent: "work" })).toEqual({ ok: true });
     await inState("work", "running");
-    expect((await desk.memory("work")).notes[0]!.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
+    expect((await desk.memory("home:work")).notes[0]!.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
     expect((await desk.snapshot()).removed).toEqual([]);
   });
 

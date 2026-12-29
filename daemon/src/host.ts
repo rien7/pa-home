@@ -17,6 +17,8 @@ import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
+import { projectPlugin } from "./project-plugin.ts";
+import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
 import { changed as changedSettings, ownerNote } from "./settings.ts";
@@ -95,6 +97,7 @@ export interface Host {
   templates: TemplateStore;
   /** The plugins of this machine. An agent that has one starts again when it is replaced, and goes without it when it is removed. */
   packages: Packages;
+  projects: Projects;
   /** `first`: gives it what it starts with; when that fails there is no new agent. */
   create(spec: AgentSpec, first?: (h: HostedAgent) => Promise<void>): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
@@ -176,6 +179,8 @@ export function createHost(o: HostOptions): Host {
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
 
+  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.keys()], now, changed });
+
   const exportsDir = join(o.home, "exports");
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
 
@@ -229,6 +234,7 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
+      plugins: [projectPlugin(projects, row.id), ...(use.extra?.plugins ?? [])],
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
     return hosted;
@@ -335,6 +341,7 @@ export function createHost(o: HostOptions): Host {
 
     actions: o.store.actions,
     templates: o.store.templates,
+    projects,
     packages: {
       ...packages,
       async install(path) {
@@ -459,6 +466,7 @@ export function createHost(o: HostOptions): Host {
             o.store.setRemoved(id, null);
             o.store.update(id, row.version, spec);
           });
+          projects.reset(id);
           const made = add(o.store.agent(id)!);
           void next(made, () => bring(made));
           changed();
@@ -469,6 +477,8 @@ export function createHost(o: HostOptions): Host {
           try {
             const kept = await exportAgent(e.row, exportsDir, now());
             putInPlace(dir, e.row.dir);
+            // It goes on in another session than the one that had them open.
+            projects.reset(id);
             o.store.update(id, e.row.version, spec);
             reread(e);
             return kept;

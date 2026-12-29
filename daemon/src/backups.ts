@@ -1,12 +1,13 @@
 // Backups of everything the daemon hosts, and what becomes of old data.
 //
 // `backups/pa-home-<time>.tar` holds `backup.json` (who the owner is, the
-// settings, the templates, which agents) and each agent's archive as `export.ts` makes it.
+// settings, the templates, which agents), `projects.json` (the projects, with their notes
+// and those about the owner) and each agent's archive as `export.ts` makes it.
 // The key that seals the messengers' and servers' secrets is not in there: on
 // another machine they are connected again, unless the owner brings the key.
 // Once an hour what is due is made, and what is past its time goes.
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_PIECE, type BackupView, type Settings, type Snapshot, type Tone } from "../../protocol/src/index.ts";
 import pkg from "../package.json";
@@ -15,10 +16,12 @@ import { exported } from "./export.ts";
 import { expand } from "./home.ts";
 import type { Host } from "./host.ts";
 import { forgetMessages } from "./forget.ts";
+import type { KeptProjects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import type { Template } from "./templates.ts";
 
 const FORMAT = 1;
+const PROJECTS = "projects.json";
 const DAY = 24 * 3_600_000;
 
 /** `backup.json`. */
@@ -31,7 +34,12 @@ interface Manifest {
   agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
   /** Absent in one from before there were any. */
   templates?: Template[];
+  /** There is a `projects.json`: not in one from before there were any. */
+  projects?: true;
 }
+
+/** What a backup has that is no agent's. */
+type Rest = Pick<Manifest, "owner" | "settings" | "templates"> & { projects?: KeptProjects };
 
 export interface Backups {
   view(): Snapshot["backup"];
@@ -43,7 +51,7 @@ export interface Backups {
   look(path: string): Promise<BackupView>;
   make(auto?: boolean): Promise<string>;
   /** Brings agents back, one after another; stops at the first that does not come. */
-  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void, paused?: boolean): Promise<Pick<Manifest, "owner" | "settings" | "templates"> | null>;
+  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void, paused?: boolean): Promise<Rest | null>;
   remove(path: string): Promise<void>;
   /** A piece of one of the archives of `list`. */
   piece(path: string, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
@@ -131,11 +139,13 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
             settings: o.host.settings(),
             agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
             templates: o.host.templates.all(),
+            projects: true,
           };
           writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));
+          writeFileSync(join(staging, PROJECTS), JSON.stringify(await o.host.projects.keep()));
           for (const a of agents) await o.host.export(a.id, staging, a.id);
           const made = join(staging, "out.tar");
-          await tar(["-cf", made, "-C", staging, "backup.json", ...agents.map((a) => `${a.id}.tar.gz`)]);
+          await tar(["-cf", made, "-C", staging, "backup.json", PROJECTS, ...agents.map((a) => `${a.id}.tar.gz`)]);
           return made;
         });
         problem = undefined;
@@ -219,10 +229,13 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
           each(await o.host.load(join(staging, `${id}.tar.gz`), paused || m.agents.find((a) => a.id === id)?.paused));
           rmSync(join(staging, `${id}.tar.gz`), { force: true });
         }
+        const rest: Rest = { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
+        if (!m.projects) return rest;
+        await tar(["-xf", path, "-C", staging, PROJECTS]);
+        return { ...rest, projects: JSON.parse(readFileSync(join(staging, PROJECTS), "utf8")) as KeptProjects };
       } finally {
         rmSync(staging, { recursive: true, force: true });
       }
-      return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
     },
     async remove(path) {
       mine(path);

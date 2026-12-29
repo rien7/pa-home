@@ -23,7 +23,7 @@ test("everything or one agent goes back, five seconds later; taken back before, 
   const app = await page();
   await app.press("打开 >> nth=0");
   await app.press("全部恢复");
-  await app.waitFor("text:5 秒后恢复全部，连你的名字和设置到昨天 03:10 的样子");
+  await app.waitFor("text:5 秒后恢复全部，连项目、你的名字和设置到昨天 03:10 的样子");
   await app.press("撤回");
   await app.wait(6000);
   expect(sent(app)).toBe("sent: none");

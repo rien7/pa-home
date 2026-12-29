@@ -10,7 +10,7 @@ import { linkSaid } from "../data/words";
 export type Scope = "all" | string;
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics`, `backups` and `hosts` are pages of 设置. `x:…`: an extension's. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts" | `x:${string}`;
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "projects" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts" | `x:${string}`;
 export const ofExtension = (id: string): Section => `x:${id}`;
 
 export const inScope = (scope: Scope, agent: string) => scope === "all" || scope === agent;

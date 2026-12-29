@@ -6,10 +6,10 @@ import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
 import type { NotIn } from "./shop";
-import { hostOf, awayOf } from "./ids";
+import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -440,7 +440,7 @@ export function writerWord(by: MemoryWriter, agent: string): string {
 export function lineSource(l: MemoryLine, agent: string, now: number): string {
   if (!l.via) return "记录开始前就有";
   const when = `${dayWord(l.via.at, now)} ${hm(l.via.at)}`;
-  const what = l.via.kind === "turn" ? nameThen(agent, "记下的") : l.via.kind === "owner" ? "你改的" : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
+  const what = l.via.kind === "turn" ? nameThen(agent, "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
   return `${what} · ${when}`;
 }
 
@@ -482,6 +482,32 @@ export function lineById(notes: MemoryNote[], id: string, path?: string): { note
     if (line) return { note, line };
   }
   return null;
+}
+
+// Projects.
+
+/** What a project is called: the one about the owner is 我. */
+export const projectName = (p: ProjectView) => [p.kind === "owner" ? "我" : p.name, onOf(p)].filter(Boolean).join(" · ");
+
+/** Under its name in the list: where it stands, or what is in it. */
+export function projectLine(p: ProjectView, now: number): string {
+  const notes = p.mounts.find((m) => m.plugin === "memory");
+  const lines = notes?.lines ? `${notes.lines} 条` : "";
+  if (p.kind === "owner") return `关于你的事 · ${lines || "还没写什么"}`;
+  return p.status ? `${p.status.text} · ${dayWord(p.status.at, now)} ${hm(p.status.at)}` : ["还没有现状", lines].filter(Boolean).join(" · ");
+}
+
+/** Which agents have it open now; empty: none. */
+export const inHand = (s: Snapshot, p: ProjectView) => {
+  const names = s.agents.filter((a) => a.projects.includes(p.id)).map((a) => a.name);
+  return !names.length ? "" : p.agents.length === 1 ? "正开着它" : nameThen(names.join("、"), "开着它");
+};
+
+/** What an agent has open, by name: some, and how many more. */
+export function openWord(a: AgentView, s: Snapshot, most = 2): string {
+  const names = a.projects.flatMap((id) => s.projects.find((p) => p.id === id)?.name ?? []);
+  if (!names.length) return "";
+  return `开着${names.slice(0, most).map((n) => `「${n}」`).join("")}${names.length > most ? `等 ${names.length} 个项目` : ""}`;
 }
 
 // Grants.

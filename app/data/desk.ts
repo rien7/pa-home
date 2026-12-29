@@ -35,8 +35,8 @@ export interface Desk {
   replacing: () => "now" | NotStarted | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
-  /** One agent's notes in full; null when they cannot be read. */
-  memory(agent: string): Promise<MemoryView | null>;
+  /** One project's notes in full (an agent's own among them); null when they cannot be read. */
+  memory(project: string): Promise<MemoryView | null>;
   /** What installing a runtime would run; null when the daemon cannot be asked. */
   installPlan(runtime: string, line?: string): Promise<InstallPlanView | null>;
   /** The models a runtime takes; null when the daemon cannot be asked. */
@@ -226,9 +226,9 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
       if (!res.ok) return [];
       return (await res.json()) as Message[];
     },
-    async memory(agent) {
+    async memory(project) {
       try {
-        const res = await get(`/memory?agent=${encodeURIComponent(agent)}`);
+        const res = await get(`/memory?project=${encodeURIComponent(project)}`);
         return res.ok ? ((await res.json()) as MemoryView) : null;
       } catch {
         return null;
@@ -366,8 +366,8 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     async history(agent, stream) {
       return messages[`${agent}/${stream}`] ?? [];
     },
-    async memory(agent) {
-      return memory[agent] ?? null;
+    async memory(project) {
+      return memory[project] ?? null;
     },
     async diagnostics() {
       return diagnostics;

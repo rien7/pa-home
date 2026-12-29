@@ -58,11 +58,12 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "stop_task":
       return { text: `停下了任务${quoted(d.title)}` };
     case "memory_edit": {
-      const gone = d.lines.every((l) => l.text === null);
+      const did = d.lines.every((l) => l.text === null) ? "删了" : d.lines.every((l) => l.was === null) ? "写了" : "改了";
       const n = d.lines.length;
+      const where = d.owner ? "在「我」里" : d.project ? `在${quoted(d.project)}里` : "";
       return {
-        text: gone ? (n > 1 ? `删了 ${n} 条记忆` : "删了一条记忆") : n > 1 ? `改了 ${n} 条记忆` : "改了一条记忆",
-        detail: d.lines.map((l) => (l.text === null ? bare(l.was) : `${bare(l.was)}\n→ ${bare(l.text)}`)).join("\n"),
+        text: `${where}${did}${n > 1 ? ` ${n} ` : "一"}条${where ? "" : "记忆"}`,
+        detail: d.lines.map((l) => [l.was, l.text].flatMap((t) => (t === null ? [] : [bare(t)])).join("\n→ ")).join("\n"),
       };
     }
     case "owner_update":
@@ -129,6 +130,17 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让插件 ${d.package} 的 ${d.server} 运行` };
     case "package_untrust":
       return { text: `不让插件 ${d.package} 的 ${d.server} 运行了` };
+    case "project_add":
+      return { text: `建了项目${quoted(d.project)}` };
+    case "project_change":
+      return {
+        text: `改了项目${quoted(d.project)}`,
+        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : ""].filter(Boolean).join("\n"),
+      };
+    case "project_archive":
+      return { text: `收起了项目${quoted(d.project)}` };
+    case "project_restore":
+      return { text: `拿回了项目${quoted(d.project)}` };
     case "runtime":
       return { text: `${jobWord[d.job]} ${runtimeName(s, d.runtime)}` };
   }

@@ -51,6 +51,7 @@ describe("what is taken out", () => {
     agents: [{ id: "work", name: "工作 PA", host: "Lin's laptop", cwd: "/srv/secret-project" }],
     removed: [],
     templates: [{ name: "做研究的" }],
+    projects: [{ kind: "project", name: "老房翻新" }],
     devices: [{ name: "阳台平板" }],
     contacts: [{ name: "Ann" }],
     strangers: [{ name: "周予" }],

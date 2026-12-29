@@ -2,17 +2,20 @@
 // it said before. What the memory's health finds comes first, each with what
 // settles it. The owner edits or removes a line; the change is held five
 // seconds with 撤回 before it goes, and fails as a whole if the note changed
-// meanwhile. Across all agents the page is a list to pick one.
+// meanwhile. Across all agents the page is a list to pick one. A project's
+// page (`Projects.tsx`) has its notes in the same form, `NotesView`.
 import { effect, Scroll, signal, Text, token, View } from "nsh";
 
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
-import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemoryView, MemoryWriter, Snapshot } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Snapshot, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, well, writerWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
 const HOLD = 5;
+/** The note read first; the kit makes it with its first line. */
+const ENTRY = "MEMORY.md";
 const FILTERS = ["全部", "它记下的", "你改的", "整理时改的"] as const;
 const FILTER_KIND: (MemoryWriter | null)[] = [null, "turn", "owner", "job"];
 
@@ -64,22 +67,49 @@ function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
 
 function AgentMemory(props: { desk: Desk; agent: string }) {
   const s = () => props.desk.snapshot() as Snapshot;
-  const agent = () => agentOf(s(), props.agent);
-  const name = () => agent()?.name ?? props.agent;
+  const name = () => agentOf(s(), props.agent)?.name ?? props.agent;
   const summary = () => s().memory.find((m) => m.agent === props.agent);
+  /** Its notes are those of a project of its own. */
+  const home = () => s().projects.find((p) => p.kind === "home" && p.agents[0] === props.agent)?.id;
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <PageHead
+        title="记忆"
+        sub={
+          summary()?.lines
+            ? `${name()} · ${summary()!.lines} 条 · ${summary()!.notes} 份笔记 · 最近改动 ${summary()!.updatedAt ? when(summary()!.updatedAt!, s().now) : "—"}`
+            : `${name()} · 还没有记下什么`
+        }
+      />
+      <Each of={[home() ?? ""]} key={(id) => id}>
+        {(id) => <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" />}
+      </Each>
+    </Scroll>
+  );
+}
+
+/**
+ * The notes of one project, to read and change. `name`: who the agent is that
+ * writes in them. `shared`: not an agent's own notes, but the owner's or those
+ * of a project of the owner's making: there the owner writes lines too, and
+ * where a project stands is apart.
+ */
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project" }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const name = () => props.name;
   const view = signal<MemoryView | null | undefined>(undefined);
   const picked = signal<string | null>(null);
   const filter = signal(0);
   const editing = signal<string | null>(null);
   const draft = signal("");
+  const adding = signal("");
 
-  const load = () => void props.desk.memory(props.agent).then((v) => view.set(v));
-  // Read again when the agent or what the summary says changes.
+  const load = () => void props.desk.memory(props.project).then((v) => view.set(v));
+  // Read again when what the summary says changes.
   effect(() => {
-    void props.agent;
-    void summary()?.updatedAt;
-    void summary()?.findings;
-    void summary()?.lines;
+    void props.summary?.updatedAt;
+    void props.summary?.findings;
+    void props.summary?.lines;
     load();
   });
 
@@ -87,14 +117,21 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
   const hold = (what: string, edits: MemoryEdit[]) => {
     editing.set(null);
     held.start(what, async () => {
-      const r = await props.desk.command({ kind: "memory_edit", agent: props.agent, edits });
+      const r = await props.desk.command({ kind: "memory_edit", project: props.project, edits });
       load();
       return r.ok ? `${what}，已经改好` : `没改成：${refusalWord(r)}`;
     });
   };
+  const add = () => {
+    const text = adding().trim().replace(/^[-*]\s+/, "");
+    if (!text) return;
+    adding.set("");
+    hold(`写下「${text}」`, [{ key: ENTRY, index: 0, was: null, text: `- ${text}` }]);
+  };
 
-  const notes = () => view()?.notes ?? [];
-  const findings = () => view()?.findings ?? [];
+  const notes = () => (view()?.notes ?? []).filter((n) => !props.shared || n.key !== STATUS_NOTE);
+  const status = () => view()?.notes.find((n) => n.key === STATUS_NOTE);
+  const findings = () => (view()?.findings ?? []).filter((f) => !props.shared || (f.path !== STATUS_NOTE && !f.lines?.some((l) => l.path === STATUS_NOTE)));
   const all = () => notes().flatMap((n) => textLines(n).map((l) => ({ note: n, line: l })));
   const flagged = () => new Set(findings().flatMap((f) => (f.lines ?? []).map((l) => l.id)));
   const selected = () => all().find((x) => lineKey(x.note.key, x.line) === picked()) ?? all()[0] ?? null;
@@ -133,27 +170,22 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
           />
         )}
       </If>
-      <If when={selected()}>{(x) => <NoteCard note={x().note} agent={name()} now={s().now} />}</If>
+      <If when={selected()}>{(x) => <NoteCard note={x().note} agent={name()} now={s().now} shared={props.shared} />}</If>
     </>
   );
 
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead
-        title="记忆"
-        sub={
-          summary()?.lines
-            ? `${name()} · ${summary()!.lines} 条 · ${summary()!.notes} 份笔记 · 最近改动 ${summary()!.updatedAt ? when(summary()!.updatedAt!, s().now) : "—"}`
-            : `${name()} · 还没有记下什么`
-        }
-      />
+    <>
       <HeldBar held={held} />
       <If when={view() !== undefined} else={<Quiet text="正在读…" />}>
-        <If when={view()} else={<Quiet text={nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
-          <If when={all().length} else={<Quiet text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
+        <If when={view()} else={<Quiet text={props.shared ? "笔记读不到，daemon 那边出了问题" : nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
+          <If when={all().length || props.shared} else={<Quiet text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
             <If when={narrow(960) && picked()} else={
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
+                  <If when={props.shared === "project"}>
+                    <StatusCard note={status()} agent={name()} now={s().now} />
+                  </If>
                   <If when={findings().length}>
                     <Card gap={0}>
                       <CardHead title="要你看一眼" count={findings().length} />
@@ -165,9 +197,11 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
                   <Card gap={0}>
                     <View class="flex-row items-center gap-3" style={{ paddingBottom: 8 }}>
                       <Text class="flex-1" style={{ ...type.body, fontWeight: "600", color: token("foreground"), minWidth: 28 }}>
-                        全部
+                        {props.shared ? "笔记" : "全部"}
                       </Text>
-                      <Segmented items={[...FILTERS]} on={filter()} onChange={(i) => filter.set(i)} />
+                      <If when={!props.shared}>
+                        <Segmented items={[...FILTERS]} on={filter()} onChange={(i) => filter.set(i)} />
+                      </If>
                     </View>
                     <Each of={notes().filter((n) => shown(n).length)} key={(n) => n.key}>
                       {(n) => (
@@ -189,6 +223,9 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
                                 <If when={l().was.length}>
                                   <Tag text={`改过 ${l().was.length} 次`} />
                                 </If>
+                                <If when={props.shared && l().via?.kind === "owner"}>
+                                  <Tag text="固定" />
+                                </If>
                               </ListRow>
                             )}
                           </Each>
@@ -196,7 +233,16 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
                       )}
                     </Each>
                     <If when={!notes().some((n) => shown(n).length)}>
-                      <Quiet text="这一类还没有" />
+                      <Quiet text={props.shared === "owner" ? "写下 agent 都该知道的事：怎么称呼你、作息、忌口" : props.shared ? "写下它的要求和背景：预算、截止时间、找谁" : "这一类还没有"} />
+                    </If>
+                    <If when={props.shared}>
+                      <View class="gap-2" style={{ paddingTop: 12 }}>
+                        <View class="flex-row items-center gap-2">
+                          <TextField grow label="写一条" placeholder="写一条" value={adding()} onChange={(v) => adding.set(v)} onSubmit={add} />
+                          <Button label="写下" onPress={add} />
+                        </View>
+                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>你写的标着「固定」，agent 不会改</Text>
+                      </View>
                     </If>
                   </Card>
                 </View>
@@ -208,14 +254,32 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
               </View>
             }>
               <View class="gap-4">
-                <TextLink label="‹ 记忆" onPress={() => picked.set(null)} />
+                <TextLink label={`‹ ${props.title}`} onPress={() => picked.set(null)} />
                 {detail()}
               </View>
             </If>
           </If>
         </If>
       </If>
-    </Scroll>
+    </>
+  );
+}
+
+/** Where a project stands, as it was written last: the agents', whole each time, so not the owner's to change here. */
+function StatusCard(props: { note?: MemoryNote; agent: string; now: number }) {
+  const lines = () => (props.note?.lines ?? []).filter((l) => l.kind !== "blank");
+  return (
+    <Card gap={8}>
+      <CardHead title="现状" />
+      <If when={lines().length} else={<Quiet text="还没有人写。agent 打开它、事情有了变化，会把做到哪了写在这里" />}>
+        <View class="gap-1" selectable>
+          <Each of={lines()} key={(l) => l.index}>
+            {(l) => <Text style={{ ...type.body, fontWeight: l().kind === "heading" ? "600" : "400", color: token("foreground") }}>{l().text.replace(/^#+\s*/, "")}</Text>}
+          </Each>
+        </View>
+        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(props.agent, "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}`}</Text>
+      </If>
+    </Card>
   );
 }
 
@@ -355,12 +419,15 @@ function LineDetail(props: {
   );
 }
 
-function NoteCard(props: { note: MemoryNote; agent: string; now: number }) {
+/** What the entry note is to those who read it. */
+const ENTRY_WORD = { home: "每次开始干活前它都会先读这一份", owner: "以后每个 agent 开始干活前都会先读这一份", project: "agent 打开这个项目时先读这一份" };
+
+function NoteCard(props: { note: MemoryNote; agent: string; now: number; shared?: "owner" | "project" }) {
   return (
     <Card gap={0}>
       <CardHead title={noteName(props.note)} count={`第 ${props.note.version} 版`} />
       <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>
-        {props.note.entry ? "每次开始干活前它都会先读这一份" : `${textLines(props.note).length} 条 · ${props.note.key}`}
+        {props.note.entry ? ENTRY_WORD[props.shared ?? "home"] : `${textLines(props.note).length} 条 · ${props.note.key}`}
       </Text>
       <Each of={props.note.revisions} key={(r) => r.version}>
         {(r, i) => (

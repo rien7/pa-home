@@ -13,7 +13,7 @@
     "demo": "bun daemon/src/main.ts --demo",
     "relay": "bun relay/src/main.ts",
     "package": "bun scripts/package.ts",
-    "check": "bun run --cwd daemon typecheck && bun test daemon scripts relay sealed && cd app && nsh check && nsh test",
-    "test": "bun test daemon scripts relay sealed"
+    "check": "bun run --cwd daemon typecheck && bun test ./daemon ./scripts ./relay ./sealed && cd app && nsh check && nsh test",
+    "test": "bun test ./daemon ./scripts ./relay ./sealed"
   }
 }

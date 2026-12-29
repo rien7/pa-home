@@ -59,6 +59,17 @@ and what can be taken back is, there, as long as nothing done since was about
 the same thing. It is in `host.db`, the last 5000 of them; what is about an
 agent goes with that agent's data.
 
+The 项目 page has what agents work on over many sessions, each with notes of its
+own and the agents that take part. An agent starts every session from the list
+of its projects, each with a line on where it stands; it opens the one a
+message is about, which gives it the project's first note and all of where it
+stands, and writes the latter anew when that changed. What you write in a
+project is marked 固定. 我, on the same page, is for what is about you; agents do
+not read it yet. A project put away is closed for the agents and keeps its
+notes. Projects are in `host.db`, and so are their notes; the notes an agent
+keeps for itself stay in its own data, under 记忆. The design, with what is
+still to come: [docs/projects.md](docs/projects.md).
+
 备份, another page of 设置, keeps copies of everything: when you press it, or
 every day or week with as many kept as you choose. Each is one file in
 `~/.pa-home/backups`, made while the agents run; the archives of single agents

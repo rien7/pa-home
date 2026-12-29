@@ -14,7 +14,8 @@ const line = (c: Command) =>
   c.kind === "plugin_add" || c.kind === "plugin_update" ? `${c.kind} ${c.agent} ${JSON.stringify(c.plugin)}` :
   c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.package ? `${c.package}/` : ""}${c.name}` :
   c.kind === "package_set" && (c.values || c.ask) ? `package_set ${c.agent} ${c.package} ${JSON.stringify({ ask: c.ask, values: c.values })}` :
-  c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.agent} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
+  c.kind === "project_save" ? `project_save ${c.project ?? "-"} ${c.name} [${c.agents.join(",")}]` :
+  c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.project} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
 export function Recorded(props: { snapshot: Snapshot; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {
   const sent = signal<Command[]>([]);

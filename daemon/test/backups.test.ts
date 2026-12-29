@@ -52,7 +52,7 @@ const remember = async ({ desk }: Up, what: string) => {
   await desk.command({ kind: "text", agent: "work", text: `记住：${what}` });
   await until(async () => ((await desk.snapshot()).memory[0]?.lines ?? 0) > lines, `${what} noted`);
 };
-const notes = async ({ desk }: Up) => (await desk.memory("work")).notes.flatMap((n) => n.lines.filter((l) => l.kind === "text").map((l) => l.text));
+const notes = async ({ desk }: Up) => (await desk.memory("home:work")).notes.flatMap((n) => n.lines.filter((l) => l.kind === "text").map((l) => l.text));
 
 test("everything goes into one file, made while the agents run, and comes back on an empty daemon as it was", async () => {
   const a = await up(oneAgent());

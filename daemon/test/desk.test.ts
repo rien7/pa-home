@@ -136,7 +136,7 @@ describe("memory", () => {
     await d.command({ kind: "text", agent: "work", text: "记住：报价单放在共享盘" });
     await until(async () => (await d.snapshot()).memory[0]?.lines === 2, "two lines noted");
 
-    const view = await d.memory("work");
+    const view = await d.memory("home:work");
     const note = view.notes[0];
     expect(note).toMatchObject({ key: "MEMORY.md", entry: true, title: "记住的事" });
     const line = note?.lines.find((l) => l.text === "- 周会改到周三");
@@ -146,25 +146,25 @@ describe("memory", () => {
     expect(turnIds.has(line?.via?.id ?? "")).toBe(true);
 
     const edit = { key: "MEMORY.md", index: line?.index ?? -1, was: "- 周会改到周三", text: "- 周会改到周四" };
-    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toEqual({ ok: true });
+    expect(await d.command({ kind: "memory_edit", project: "home:work", edits: [edit] })).toEqual({ ok: true });
     // The same edit again: the line no longer reads as it says.
-    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toMatchObject({ ok: false, code: "changed" });
-    const edited = (await d.memory("work")).notes[0]?.lines.find((l) => l.text === "- 周会改到周四");
+    expect(await d.command({ kind: "memory_edit", project: "home:work", edits: [edit] })).toMatchObject({ ok: false, code: "changed" });
+    const edited = (await d.memory("home:work")).notes[0]?.lines.find((l) => l.text === "- 周会改到周四");
     expect(edited?.via?.kind).toBe("owner");
     // An edit keeps what the line said before, and who wrote that.
     expect(edited?.was.map((w) => [w.text, w.by])).toEqual([["- 周会改到周三", "turn"]]);
 
-    const other = (await d.memory("work")).notes[0]?.lines.find((l) => l.text === "- 报价单放在共享盘");
-    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [{ key: "MEMORY.md", index: other?.index ?? -1, was: other?.text ?? "", text: null }] })).toEqual({ ok: true });
-    const after = await d.memory("work");
+    const other = (await d.memory("home:work")).notes[0]?.lines.find((l) => l.text === "- 报价单放在共享盘");
+    expect(await d.command({ kind: "memory_edit", project: "home:work", edits: [{ key: "MEMORY.md", index: other?.index ?? -1, was: other?.text ?? "", text: null }] })).toEqual({ ok: true });
+    const after = await d.memory("home:work");
     expect(after.notes[0]?.lines.filter((l) => l.kind === "text").map((l) => l.text)).toEqual(["- 周会改到周四"]);
     expect(after.notes[0]?.revisions[0]?.by).toBe("owner");
     await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "the summary follows");
 
     const api = serve(d);
-    const got = (await (await api.get("/memory?agent=work")).json()) as { notes: unknown[] };
+    const got = (await (await api.get("/memory?project=home:work")).json()) as { notes: unknown[] };
     expect(got.notes.length).toBe(1);
-    expect((await api.get("/memory?agent=nobody")).status).toBe(404);
+    expect((await api.get("/memory?project=home:nobody")).status).toBe(404);
   });
 
   test("notes outlive the daemon", async () => {
@@ -175,7 +175,7 @@ describe("memory", () => {
     const host = place!.host();
     desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 10, tickMs: 200 });
     await host.idle();
-    expect((await desk.memory("work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
+    expect((await desk.memory("home:work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
   });
 });
 

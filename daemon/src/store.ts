@@ -1,12 +1,13 @@
 // What this daemon hosts, in `<home>/host.db`: who the owner is, the agents
-// and their settings, what is removed but not deleted yet, and what the owner did. Each agent's
-// own data (inbox, tasks, notes, journal) is in its directory, not here.
+// and their settings, what is removed but not deleted yet, what the owner did, and the
+// projects with their notes. Each agent's own data (inbox, tasks, notes, journal) is in its directory, not here.
 
 import { Database } from "bun:sqlite";
 import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
 import { type DeviceStore, deviceStore } from "./devices.ts";
 import { type PackageStore, packageStore } from "./packages.ts";
+import { type ProjectStore, projectStore } from "./projects.ts";
 import { DEFAULTS } from "./settings.ts";
 import { type TemplateStore, templateStore } from "./templates.ts";
 
@@ -86,6 +87,25 @@ const MIGRATIONS = [
   "alter table agents add column moved_to text;",
   `alter table devices add column key text;
    create unique index devices_key on devices (key);`,
+  `create table projects (
+     id text primary key,
+     name text not null unique,
+     at integer not null,
+     archived_at integer
+   );
+   create table project_agents (
+     project text not null,
+     agent text not null,
+     primary key (project, agent)
+   );
+   create table project_open (
+     agent text not null,
+     project text not null,
+     at integer not null,
+     seen integer not null,
+     shut text,
+     primary key (agent, project)
+   );`,
 ];
 
 type Raw = {
@@ -149,6 +169,8 @@ export interface Store {
   templates: TemplateStore;
   /** The plugins installed here, and what the owner let them run. */
   packages: PackageStore;
+  /** What there are notes about besides the agents, and what each has open. */
+  projects: ProjectStore;
   /** All or nothing. */
   tx(f: () => void): void;
   close(): void;
@@ -170,6 +192,7 @@ export function openStore(path: string): Store {
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
   const actions = actionLog(db);
+  const projects = projectStore(db);
   return {
     get,
     set,
@@ -195,11 +218,13 @@ export function openStore(path: string): Store {
     forget(id) {
       db.query("delete from agents where id = ?").run(id);
       actions.forget(id);
+      projects.forget(id);
     },
     actions,
     devices: deviceStore(db),
     templates: templateStore(db),
     packages: packageStore(db),
+    projects,
     tx: (f) => db.transaction(f)(),
     close: () => db.close(),
   };

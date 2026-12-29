@@ -6,7 +6,7 @@
 //   GET  /events (WebSocket)             → ServerEvent, the current one first
 //   POST /command  (Command)             → CommandResult
 //   GET  /history?agent=&stream=&limit=  → Message[]
-//   GET  /memory?agent=                  → MemoryView
+//   GET  /memory?project=                → MemoryView
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
 //   GET  /diagnostics                    → DiagnosticsView
 //   GET  /models?runtime=&cwd=           → ModelsView
@@ -134,7 +134,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
             case "/history":
               return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
             case "/memory":
-              return json(await desk.memory(q("agent")));
+              return json(await desk.memory(q("project")));
             case "/backups":
               return json(await desk.backups());
             case "/backup":

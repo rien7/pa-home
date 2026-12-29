@@ -6,10 +6,11 @@
 import type { Database } from "bun:sqlite";
 import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack } from "./memory.ts";
+import { agentOfHome, OWNER, type ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
 
 /** What takes an action back: a command, or lines of the notes as they were. */
-export type Undo = Command | { kind: "lines"; agent: string; back: LineBack[] };
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] };
 
 export interface Act {
   did: Did;
@@ -85,6 +86,7 @@ export interface Before {
   row(agent: string): AgentRow | undefined;
   /** The plugins of this machine. */
   packages: PackageView[];
+  projects: ProjectRow[];
   snapshot: Pick<Snapshot, "contacts" | "plugins" | "uses" | "tasks" | "grants">;
 }
 
@@ -100,7 +102,7 @@ const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Objec
 /** A name somebody gave, on one line. */
 export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
 
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; package?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -109,8 +111,31 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     }
     case "stop_task":
       return [{ agent: c.agent, did: { kind: c.kind, title: s.tasks.find((t) => t.agent === c.agent && t.id === c.task)?.title ?? c.task } }];
-    case "memory_edit":
-      return [{ agent: c.agent, did: { kind: c.kind, lines: c.edits.map((e) => ({ was: e.was, text: e.text })) }, ...(made.back ? { undo: { kind: "lines", agent: c.agent, back: made.back } } : {}) }];
+    case "memory_edit": {
+      const agent = agentOfHome(c.project);
+      const project = after.projects.find((p) => p.id === c.project)?.name;
+      return [{ ...(agent ? { agent } : {}), did: { kind: c.kind, lines: c.edits.map((e) => ({ was: e.was, text: e.text })), ...(c.project === OWNER ? { owner: true as const } : project ? { project } : {}) }, ...(made.back ? { undo: { kind: "lines", project: c.project, back: made.back } } : {}) }];
+    }
+    case "project_save": {
+      const id = c.project ?? made.project;
+      const [a, b] = [was, after].map((x) => x.projects.find((p) => p.id === id));
+      if (!b) return [];
+      const topic = `project:${b.id}`;
+      if (!a) return [{ topic, did: { kind: "project_add", project: b.name } }];
+      // By the names they have now; of one that is gone there is nothing to say.
+      const names = (ids: string[]) => ids.flatMap((x) => after.row(x)?.name ?? []);
+      const joined = names(b.agents.filter((x) => !a.agents.includes(x)));
+      const left = names(a.agents.filter((x) => !b.agents.includes(x)));
+      if (a.name === b.name && !joined.length && !left.length) return [];
+      const did = { kind: "project_change" as const, project: b.name, ...(a.name === b.name ? {} : { was: a.name }), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}) };
+      return [{ topic, did, undo: { kind: c.kind, project: b.id, name: a.name, agents: a.agents.filter((x) => after.row(x)) } }];
+    }
+    case "project_archive":
+    case "project_restore": {
+      const [a, b] = [was, after].map((x) => x.projects.find((p) => p.id === c.project));
+      if (!b || !a?.archivedAt === !b.archivedAt) return [];
+      return [{ topic: `project:${b.id}`, did: { kind: c.kind, project: b.name }, undo: { kind: c.kind === "project_archive" ? "project_restore" : "project_archive", project: b.id } }];
+    }
     case "owner_update": {
       const { name } = was.owner;
       if (name === after.owner.name) return [];

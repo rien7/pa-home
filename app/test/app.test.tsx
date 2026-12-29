@@ -75,7 +75,7 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
   await app.wait(2000);
   expect(sent(app)).toBe("sent: none");
   await app.wait(3200);
-  expect(sent(app)).toBe("sent: memory_edit work MEMORY.md:2=- 报价对比用公司模板，放在共享盘「采购」（2026）");
+  expect(sent(app)).toBe("sent: memory_edit home:work MEMORY.md:2=- 报价对比用公司模板，放在共享盘「采购」（2026）");
 });
 
 test("memory: keeping one of two duplicates removes the other; undo sends nothing", async () => {
@@ -89,7 +89,7 @@ test("memory: keeping one of two duplicates removes the other; undo sends nothin
   expect(app.texts().some((t) => t.startsWith("撤回了"))).toBe(true);
   await app.press("只留这条 >> nth=0");
   await app.wait(5200);
-  expect(sent(app)).toBe("sent: memory_edit work notes/suppliers.md:4=-");
+  expect(sent(app)).toBe("sent: memory_edit home:work notes/suppliers.md:4=-");
 });
 
 test("memory across agents is a list to pick one", async () => {
