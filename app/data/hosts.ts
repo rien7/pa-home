@@ -81,6 +81,9 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; open?: (h: Kep
   };
 }
 
+/** What the daemon calls the servers the owner gave an agent by hand, as one plugin. */
+const BY_HAND = "mcp";
+
 /** One host's share of the whole. */
 function shareOf(h: HostState, s: Snapshot): Snapshot {
   if (!h.key) return s;
@@ -112,6 +115,10 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     contacts: of(s.contacts),
     strangers: of(s.strangers),
     plugins: of(s.plugins),
+    packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
+    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package) })),
+    // The servers given by hand are no plugin of a host's.
+    parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin) })),
     usage: of(s.usage),
   };
 }
@@ -151,6 +158,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       contacts: of("contacts"),
       strangers: by(of("strangers"), (x) => -x.at),
       plugins: of("plugins"),
+      packages: of("packages"),
+      uses: of("uses"),
+      parts: of("parts"),
       usage: of("usage"),
       actions: parts.reduce((n, p) => n + p.actions, 0),
     };
@@ -181,7 +191,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
       return first!;
     }
-    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : "runtime" in c ? c.runtime : undefined;
+    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
     if (named === undefined) return base().command(c);
     const [desk, there, key] = at(named);
     if (!desk) return gone;
@@ -190,6 +200,8 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "template_remove" ? { ...c, template: there }
+      : c.kind === "package_remove" ? { ...c, package: there }
+      : "agent" in c && "package" in c && c.package ? ({ ...c, agent: there, package: hostOf(c.package)[1] } as Command)
       : "agent" in c ? ({ ...c, agent: there } as Command)
       : ({ ...c, runtime: there } as Command);
     const r = await desk.command(sent);
@@ -225,6 +237,10 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     models: async (runtime, cwd) => {
       const [desk, there] = at(runtime);
       return desk?.models(there, cwd) ?? null;
+    },
+    trust: async (agent, plugin, name) => {
+      const [desk, there] = at(agent);
+      return desk?.trust(there, hostOf(plugin)[1], name) ?? null;
     },
     diagnostics: () => base().diagnostics(),
     backups: () => base().backups(),

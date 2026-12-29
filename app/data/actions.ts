@@ -113,6 +113,16 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `退出了插件 ${d.plugin} 的登录` };
     case "plugin_set":
       return { text: d.on === undefined ? `改了插件 ${d.plugin} 什么时候问你` : d.on ? `打开了插件 ${d.plugin}` : `关掉了插件 ${d.plugin}`, ...(d.ask ? { detail: askModeWord[d.ask] } : {}) };
+    case "package_install":
+      return d.was === undefined ? { text: `装了插件 ${d.package}${d.version ? ` ${d.version}` : ""}` } : { text: `更新了插件 ${d.package}`, ...(d.was || d.version ? { detail: `${d.was || "没写版本"} → ${d.version ?? "没写版本"}` } : {}) };
+    case "package_remove":
+      return { text: `移除了插件 ${d.package}` };
+    case "package_set":
+      return { text: d.on === undefined ? `改了插件 ${d.package} 的设置` : d.on ? `给它用插件 ${d.package}` : `停用了它的插件 ${d.package}`, ...(d.ask || d.values ? { detail: [d.ask ? askModeWord[d.ask] : "", d.values ? "填了它要的值" : ""].filter(Boolean).join("，") } : {}) };
+    case "package_trust":
+      return { text: `让插件 ${d.package} 的 ${d.server} 运行` };
+    case "package_untrust":
+      return { text: `不让插件 ${d.package} 的 ${d.server} 运行了` };
     case "runtime":
       return { text: `${jobWord[d.job]} ${runtimeName(s, d.runtime)}` };
   }

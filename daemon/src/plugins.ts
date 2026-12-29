@@ -11,12 +11,14 @@
 // One that never answered is left out until it is tried again and does.
 
 import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore } from "@rien7/agent/kit";
-import { connectMcp, mcpPlugin, mcpPool } from "@rien7/agent/kit/external";
-import type { AskMode, PluginSpec, PluginState, PluginView, SignInProblem } from "../../protocol/src/index.ts";
+import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
+import type { AskMode, PartView, PluginSpec, PluginState, PluginView } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
+import { canonical, type SignIns } from "./sign-ins.ts";
 
-const PLUGIN = "mcp";
+/** What the kit knows these by, as one plugin. */
+export const PLUGIN = "mcp";
 /** How long a server may take to answer the first time (a command may be downloaded first). */
 const TRY_MS = 45_000;
 /** How much of what a command said last is kept, to tell why it failed. */
@@ -41,11 +43,14 @@ interface Sealed {
   values: Record<string, string>;
   clientSecret?: string;
 }
-type SignIn = { url: string; expiresAt: number; state: string; problem?: SignInProblem };
 
 export interface PluginsOptions {
   kv: KeyValue;
   secrets: SecretStore;
+  signIns: SignIns;
+  pool: McpPool;
+  /** Whether a plugin of the agent's has tools that could be called as this server's. */
+  clash(name: string): boolean;
   onChange(): void;
   /** Start the agent again, to have the servers as they are now. */
   reload(): void;
@@ -59,6 +64,8 @@ export interface Plugins {
   plugin(): Promise<AgentPlugin | null>;
   attach(kit: Agent): void;
   view(agent: string, live: boolean): PluginView[];
+  /** The same as the parts of a plugin. */
+  parts(agent: string, live: boolean): PartView[];
   add(spec: PluginSpec): Promise<void>;
   update(spec: PluginSpec): Promise<void>;
   set(name: string, to: { ask?: AskMode; on?: boolean }): Promise<void>;
@@ -79,12 +86,6 @@ export interface Plugins {
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isUrl = (at: string) => /^https?:\/\//i.test(at);
 const partOf = (name: string) => ({ plugin: PLUGIN, id: `server:${name}` });
-/** What the kit keeps a server's sign-in under. */
-const canonical = (at: string) => {
-  const u = new URL(at);
-  u.hash = u.username = u.password = "";
-  return u.href;
-};
 
 /** A command line as its words: quotes and backslashes as in a shell, `~/` at a word's start, and nothing else of one. */
 export function commandWords(line: string): string[] {
@@ -111,31 +112,19 @@ export function commandWords(line: string): string[] {
   return words;
 }
 
-const PROBLEMS = new Set<SignInProblem>(["not_offered", "no_client", "expired", "mismatch", "refused", "failed"]);
-const problemOf = (e: unknown): SignInProblem => {
-  const r = (e as { reason?: SignInProblem }).reason;
-  return r && PROBLEMS.has(r) ? r : "failed";
-};
-
 export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
   const now = o.now ?? Date.now;
-  const pool = mcpPool();
+  const { pool, signIns } = o;
+  const { credentials } = signIns;
   const cache = prefixKv(o.kv, "tools/");
-  const credentials = {
-    get: async (url: string) => (await o.secrets.get(`mcp-login/${url}`)) as never,
-    put: (url: string, c: unknown) => o.secrets.set(`mcp-login/${url}`, c),
-    delete: (url: string) => o.secrets.set(`mcp-login/${url}`, undefined),
-  };
   let servers: Kept[] = ((await o.kv.get("servers")) as Kept[] | undefined) ?? [];
   let kit: Agent | null = null;
   let closed = false;
   /** Being tried on the side; the token tells a try from a later one of the same server. */
   const trying = new Map<string, object>();
   const said = new Map<string, string>();
-  const signIns = new Map<string, SignIn>();
   /** The sealed values, opened: null when they cannot be. */
   const opened = new Map<string, Sealed | null>();
-  const loggedIn = new Set<string>();
 
   const keep = async (next: Kept[]) => {
     servers = next;
@@ -147,11 +136,8 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     if (!s) throw new Refused("not_found", `no server ${name}`);
     return s;
   };
-  const readSignIns = async () => {
-    loggedIn.clear();
-    // One that does not open is none.
-    for (const s of servers) if (isUrl(s.at) && (await credentials.get(canonical(s.at)).catch(() => undefined))) loggedIn.add(s.name);
-  };
+  const readSignIns = () => signIns.know(servers.flatMap((s) => (isUrl(s.at) ? [s.at] : [])));
+  const loggedIn = (s: Kept) => isUrl(s.at) && signIns.has(s.at);
 
   for (const s of servers) opened.set(s.name, s.values.length || s.client ? (((await o.secrets.get(`mcp/${s.name}`).catch(() => undefined)) as Sealed | undefined) ?? null) : { values: {} });
   await readSignIns();
@@ -271,7 +257,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
   };
   /** Its sign-in goes with it, unless another of the agent's servers is at the same place. */
   const forgetLogin = async (s: Kept) => {
-    signIns.delete(s.name);
+    signIns.drop(partOf(s.name));
     if (isUrl(s.at) && !servers.some((x) => x.name !== s.name && isUrl(x.at) && canonical(x.at) === canonical(s.at))) await credentials.delete(canonical(s.at));
   };
 
@@ -279,7 +265,39 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
 
   const parts = () => kit?.plugins().find((p) => p.plugin === PLUGIN)?.parts ?? [];
 
+  const view = (agent: string, live: boolean): PluginView[] => {
+    const now = new Map(parts().map((p) => [p.name, p]));
+    return servers.map((s): PluginView => {
+      const p = now.get(s.name);
+      const lost = missing(s);
+      const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, ...(s.client ? { client: s.client } : {}) };
+      const login = p?.loginable || loggedIn(s) ? { login: loggedIn(s) ? ("done" as const) : ("none" as const) } : {};
+      const is = (state: PluginState, more: Partial<PluginView> = {}): PluginView => ({ ...base, ...login, ...signIns.view(partOf(s.name)), state, ...more });
+      if (!s.on) return is("off");
+      if (lost.length) return is("needs_setup", { missing: lost });
+      if (s.out) {
+        const detail = detailOf(s.name, s.out.why);
+        return is("failed", { since: s.out.at, ...(s.out.why === undefined ? { late: true } : {}), ...(detail ? { detail } : {}) });
+      }
+      if (trying.has(s.name)) return is("starting");
+      if (!live) return is("stopped");
+      // Not in this run of the agent yet: it is being started with it.
+      if (!p) return is("starting");
+      const state = p.state === "needs_approval" || p.state === "unsupported" ? "failed" : p.state;
+      const detail = state === "failed" ? detailOf(s.name, p.message) : p.message;
+      return is(state, { since: p.since, ...(detail ? { detail } : {}), ...(p.tools === undefined ? {} : { tools: p.tools }), ...(p.retryAt ? { retryAt: p.retryAt } : {}) });
+    });
+  };
+
   return {
+    view,
+    parts(agent, live) {
+      const can = new Map(parts().map((p) => [p.name, p]));
+      return view(agent, live).map(({ name, state, since, detail, late, missing, tools, retryAt, login, signIn }): PartView => {
+        const { fetchable } = can.get(name) ?? {};
+        return { agent, plugin: PLUGIN, id: partOf(name).id, kind: "mcp", name, state, ...(since ? { since } : {}), ...(detail ? { detail } : {}), ...(late ? { late } : {}), ...(missing ? { missing } : {}), ...(tools === undefined ? {} : { tools }), ...(retryAt ? { retryAt } : {}), ...(login ? { login } : {}), ...(signIn ? { signIn } : {}), ...(fetchable && live ? { fetchable } : {}) };
+      });
+    },
     async plugin() {
       const use = servers.filter((s) => s.on && s.known && !missing(s).length);
       if (!use.length) return null;
@@ -297,33 +315,10 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       // Cut off while it was being tried: again.
       for (const s of servers) if (s.on && !s.known && !s.out && !missing(s).length) tryIt(s.name);
     },
-    view(agent, live) {
-      const now = new Map(parts().map((p) => [p.name, p]));
-      return servers.map((s): PluginView => {
-        const p = now.get(s.name);
-        const lost = missing(s);
-        const signIn = signIns.get(s.name);
-        const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, ...(s.client ? { client: s.client } : {}) };
-        const login = p?.loginable || loggedIn.has(s.name) ? { login: loggedIn.has(s.name) ? ("done" as const) : ("none" as const) } : {};
-        const is = (state: PluginState, more: Partial<PluginView> = {}): PluginView => ({ ...base, ...login, ...(signIn ? { signIn: { url: signIn.url, expiresAt: signIn.expiresAt, ...(signIn.problem ? { problem: signIn.problem } : {}) } } : {}), state, ...more });
-        if (!s.on) return is("off");
-        if (lost.length) return is("needs_setup", { missing: lost });
-        if (s.out) {
-          const detail = detailOf(s.name, s.out.why);
-          return is("failed", { since: s.out.at, ...(s.out.why === undefined ? { late: true } : {}), ...(detail ? { detail } : {}) });
-        }
-        if (trying.has(s.name)) return is("starting");
-        if (!live) return is("stopped");
-        // Not in this run of the agent yet: it is being started with it.
-        if (!p) return is("starting");
-        const state = p.state === "needs_approval" || p.state === "unsupported" ? "failed" : p.state;
-        const detail = state === "failed" ? detailOf(s.name, p.message) : p.message;
-        return is(state, { since: p.since, ...(detail ? { detail } : {}), ...(p.tools === undefined ? {} : { tools: p.tools }), ...(p.retryAt ? { retryAt: p.retryAt } : {}) });
-      });
-    },
     async add(given) {
       const { kept, sealed } = clean(given, undefined);
       if (servers.some((s) => s.name === kept.name)) throw new Refused("taken", `there is a server ${kept.name}`, "name");
+      if (o.clash(kept.name)) throw new Refused("taken", `there is a plugin whose tools begin as ${kept.name}'s`, "name");
       await seal(kept.name, sealed);
       await keep([...servers, kept]);
       tryIt(kept.name);
@@ -366,37 +361,14 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     async login(name, redirectUrl) {
       find(name);
       if (!kit || !parts().some((p) => p.name === name && p.loginable)) throw new Refused("not_running", `${name} cannot be signed in to now`);
-      try {
-        const begun = await kit.login(partOf(name), { redirectUrl });
-        signIns.set(name, begun);
-        o.onChange();
-        return begun;
-      } catch (e) {
-        throw new Refused(problemOf(e), text(e));
-      }
+      return signIns.begin(kit, partOf(name), redirectUrl);
     },
-    async finish(name, given) {
-      const s = signIns.get(name);
-      if (!s || !kit) throw new Refused("not_found", "no sign-in is under way");
-      try {
-        await kit.completeLogin(s.state, given);
-        signIns.delete(name);
-      } catch (e) {
-        const problem = problemOf(e);
-        // One given what belongs to another goes on.
-        if (problem !== "mismatch" && signIns.get(name) === s) signIns.set(name, { ...s, problem });
-        throw new Refused(problem, text(e));
-      } finally {
-        await readSignIns();
-        o.onChange();
-      }
-    },
+    finish: (name, given) => signIns.finish(kit, partOf(name), given),
     async logout(name) {
       const s = find(name);
-      signIns.delete(name);
+      signIns.drop(partOf(name));
       if (kit && parts().some((p) => p.name === name && p.loginable)) await kit.logout(partOf(name));
       else await credentials.delete(canonical(s.at));
-      await readSignIns();
       o.onChange();
     },
     shapes: () => servers.map(({ name, at, values, ask, on, client }) => ({ name, at, values, ask, on, ...(client ? { client } : {}) })),

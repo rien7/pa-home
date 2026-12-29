@@ -4,7 +4,7 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Paired, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, Paired, Snapshot, TrustView } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { actsOf, answerOf, type Before } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
@@ -15,6 +15,7 @@ import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
+import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
@@ -60,6 +61,10 @@ export interface Desk {
   backup(path: string): Promise<BackupView>;
   /** What the owner did, newest first. */
   actions(): Promise<ActionView[]>;
+  /** What a server of an agent's plugin would run. */
+  trust(agent: string, plugin: string, name: string): Promise<TrustView>;
+  /** Sends a request to the server of a part of an agent's plugin. */
+  fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk, signal: AbortSignal): Promise<Fetched | FetchRefused>;
   close(): Promise<void>;
 }
 
@@ -131,7 +136,7 @@ export function createDesk(o: DeskOptions): Desk {
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
     const pairing = devices?.pairing();
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -194,7 +199,7 @@ export function createDesk(o: DeskOptions): Desk {
     });
 
   /** Sign-ins under way, by what names them in the address the browser comes back to. */
-  const signIns = new Map<string, { agent: string; name: string; say: { done: string; failed: string } }>();
+  const signIns = new Map<string, { agent: string; name: string; package?: string; say: { done: string; failed: string } }>();
 
   const mayPair = (): Devices => {
     if (!devices) throw new Refused("unsupported", "no other device can be let in here");
@@ -206,13 +211,13 @@ export function createDesk(o: DeskOptions): Desk {
   /** What an action needs to know of how things stand. */
   const standing = (): Omit<Before, "snapshot"> => {
     const rows = new Map(o.host.agents().map((a) => [a.row.id, { ...a.row }]));
-    return { settings: o.host.settings(), owner: o.host.owner(), atLogin: machine.view().service?.on ?? null, row: (id) => rows.get(id) };
+    return { settings: o.host.settings(), owner: o.host.owner(), atLogin: machine.view().service?.on ?? null, packages: o.host.packages.list(), row: (id) => rows.get(id) };
   };
 
   /** The last snapshot, with what the owner may just have changed read anew. */
   const beforeIt = (): Before["snapshot"] => {
     const open = o.host.agents().flatMap((a) => (a.hosted ? [{ id: a.row.id, h: a.hosted, live: a.live }] : []));
-    return { tasks: current?.tasks ?? [], grants: current?.grants ?? [], contacts: open.flatMap((a) => a.h.channels.view(a.live).contacts), plugins: open.flatMap((a) => a.h.servers.view(a.id, a.live)) };
+    return { tasks: current?.tasks ?? [], grants: current?.grants ?? [], contacts: open.flatMap((a) => a.h.channels.view(a.live).contacts), plugins: open.flatMap((a) => a.h.servers.view(a.id, a.live)), uses: open.flatMap((a) => a.h.packages.uses(a.id)) };
   };
 
   const undo = async (id: number) => {
@@ -235,8 +240,10 @@ export function createDesk(o: DeskOptions): Desk {
     return { agent: await o.host.create(spec, (h) => begin(h, start, from, now())), was };
   };
 
+  const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
+
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[]; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; package?: string; open?: string; path?: string; back?: LineBack[]; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -296,18 +303,36 @@ export function createDesk(o: DeskOptions): Desk {
       case "plugin_remove":
         return data(c.agent, (h) => h.servers.remove(c.name));
       case "plugin_retry":
-        return live(c.agent, (h) => h.servers.retry(c.name));
+        return live(c.agent, (h) => (c.package ? h.packages.retry(c.package, c.name) : h.servers.retry(c.name)));
       case "plugin_login":
         return live(c.agent, async (h) => {
-          const begun = await h.servers.login(c.name, o.callback?.() ?? "http://127.0.0.1/callback");
-          for (const [state, s] of signIns) if (s.agent === c.agent && s.name === c.name) signIns.delete(state);
-          signIns.set(begun.state, { agent: c.agent, name: c.name, say: { done: String(c.say?.done ?? ""), failed: String(c.say?.failed ?? "") } });
+          const back = o.callback?.() ?? "http://127.0.0.1/callback";
+          const begun = await (c.package ? h.packages.login(c.package, c.name, back) : h.servers.login(c.name, back));
+          for (const [state, s] of signIns) if (s.agent === c.agent && s.name === c.name && s.package === c.package) signIns.delete(state);
+          signIns.set(begun.state, { agent: c.agent, name: c.name, ...(c.package ? { package: c.package } : {}), say: { done: String(c.say?.done ?? ""), failed: String(c.say?.failed ?? "") } });
           return { open: begun.url };
         });
       case "plugin_login_finish":
-        return live(c.agent, (h) => h.servers.finish(c.name, String(c.given ?? "").trim()));
+        return live(c.agent, (h) => finish(h, c, String(c.given ?? "").trim()));
       case "plugin_logout":
-        return data(c.agent, (h) => h.servers.logout(c.name));
+        return data(c.agent, (h) => (c.package ? h.packages.logout(c.package, c.name) : h.servers.logout(c.name)));
+      case "package_install": {
+        const { name, was } = await o.host.packages.install(String(c.path ?? ""));
+        return { package: name, ...(was === undefined ? {} : { was }) };
+      }
+      case "package_remove":
+        return o.host.packages.remove(String(c.package ?? ""));
+      case "package_set":
+        return data(c.agent, async (h) => {
+          await h.packages.set(String(c.package ?? ""), c);
+          // It starts again now, and shows what it last did: not this as it was.
+          const was = shown.get(c.agent);
+          if (was) shown.set(c.agent, { ...was, uses: h.packages.uses(c.agent) });
+        });
+      case "package_trust":
+        return live(c.agent, (h) => h.packages.trust(c.package, c.name, { hash: String(c.hash ?? ""), by: owner() }));
+      case "package_untrust":
+        return live(c.agent, (h) => h.packages.untrust(c.package, c.name));
       case "owner_update":
         return o.host.setOwnerName(String(c.name ?? ""));
       case "settings_update":
@@ -403,7 +428,7 @@ export function createDesk(o: DeskOptions): Desk {
       const { back, was: from, ...made } = (await run(c)) ?? {};
       for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("template_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
@@ -428,11 +453,11 @@ export function createDesk(o: DeskOptions): Desk {
       const of = signIns.get(state);
       if (!of) return null;
       signIns.delete(state);
-      const ok = await live(of.agent, (h) => h.servers.finish(of.name, url)).then(
+      const ok = await live(of.agent, (h) => finish(h, of, url)).then(
         () => true,
         () => false,
       );
-      if (ok) note({ at: now(), agent: of.agent, did: { kind: "plugin_login", plugin: of.name } });
+      if (ok) note({ at: now(), agent: of.agent, did: { kind: "plugin_login", plugin: of.package ?? of.name } });
       soon();
       return { ok, say: ok ? of.say.done : of.say.failed };
     },
@@ -453,6 +478,15 @@ export function createDesk(o: DeskOptions): Desk {
     backups: () => backups.list(),
     backup: (path) => backups.look(path),
     actions: async () => scrubActions(o.host.actions.list()),
+    trust: (agent, plugin, name) => live(agent, (h) => h.packages.subject(plugin, name)),
+    async fetch({ agent, plugin, part }, ask, signal) {
+      try {
+        // Read to its end while the agent stays open: its sign-in may be renewed on the way.
+        return await live(agent, (h) => pluginFetch(h.kit.serverFetch({ plugin, id: part }), ask, signal));
+      } catch (e) {
+        return refusedFetch(e instanceof Refused && e.code === "not_running" ? "not_running" : "not_found", scrubText(e));
+      }
+    },
     async close() {
       closed = true;
       clearInterval(tick);

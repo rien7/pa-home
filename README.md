@@ -93,12 +93,26 @@ talks to, what it was trusted with, its work directory, or what its plugins were
 given to know: those are filled in again. Templates are in `host.db` and in a
 backup of everything.
 
-The 插件 page gives an agent the tools of MCP servers: a command, or a URL, with
-a sign-in when the server wants one. The daemon talks to them itself, so its
+The 插件 page installs plugins and gives them to agents. A plugin is a directory
+in the common layout: a `plugin.json`, and any of `skills/<name>/SKILL.md`,
+`mcp.json` (its MCP servers) and `INSTRUCTIONS.md`. It is copied into
+`~/.pa-home/plugins/<name>`; installing a directory of the same name again
+updates it. Each agent that has it gives it its own values for the `${NAME}`s in
+`mcp.json`, and a directory to keep things in (`${PLUGIN_DATA}`,
+`packages/<name>` in the agent's). Of the daemon's environment it gets nothing.
+A server that is a program on this machine runs only once you looked at what it
+is, and is asked about again when any of that changes. Installed plugins are not
+in a backup: an agent brought back elsewhere says which it misses.
+
+An agent can also have an MCP server by itself: a command, or a URL, with a
+sign-in when the server wants one. The daemon talks to all of them itself, so its
 approvals, grants and journal hold for their tools too, and the agent's workers
 have them as well. The values they are given and the sign-ins are sealed with
 the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
 path that takes no token: it does something only for a sign-in begun in the app.
+The app can ask a plugin's server things of its own through the daemon
+(`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the
+sign-in and never shows them, and reaches that server's origin only.
 
 The runtimes (Claude Code, Codex, …) are the ones on the daemon's machine. The
 运行时 page installs, signs in and upgrades them by running their own

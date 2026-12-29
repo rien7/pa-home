@@ -12,7 +12,7 @@ const TOOLS = [
 ];
 
 export function fakeMcp() {
-  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], wantsLogin: false, registers: true, down: false, tokens: new Set<string>(), starts: 0 };
+  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], asked: [] as { path: string; method: string; key: string | null; cookie: string | null; signedIn: boolean; body: string }[], wantsLogin: false, registers: true, down: false, tokens: new Set<string>(), starts: 0 };
   let n = 0;
   const server = Bun.serve({
     port: 0,
@@ -35,6 +35,13 @@ export function fakeMcp() {
           state.tokens.add(token);
           return Response.json({ access_token: token, token_type: "Bearer", expires_in: 3600 });
         }
+      }
+      if (url.pathname.startsWith("/api/")) {
+        const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+        if (state.wantsLogin && !state.tokens.has(token)) return new Response("", { status: 401, headers: { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"` } });
+        state.asked.push({ path: url.pathname + url.search, method: req.method, key: req.headers.get("x-key"), cookie: req.headers.get("cookie"), signedIn: state.tokens.has(token), body: await req.text() });
+        if (url.pathname === "/api/away") return new Response(null, { status: 302, headers: { location: "https://example.com/" } });
+        return Response.json({ lines: ["a"] }, { status: url.pathname === "/api/missing" ? 404 : 200, headers: { "set-cookie": "session=synthetic", etag: "v1" } });
       }
       if (url.pathname !== "/mcp") return new Response("", { status: 404 });
       const auth = req.headers.get("authorization");

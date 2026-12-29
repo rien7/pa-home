@@ -11,6 +11,7 @@ export * from "./base/Icon";
 export * from "./base/TextField";
 export * from "./base/Segmented";
 export * from "./base/Choices";
+export * from "./base/Toggles";
 export * from "./base/Field";
 export * from "./base/QrCode";
 export * from "./base/ListRow";

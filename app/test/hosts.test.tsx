@@ -198,3 +198,15 @@ test("a code for another device is shown until it is taken back, and a device is
   expect(app.texts()).not.toContain("旧笔记本");
   expect(sent(app)).toEqual(["here: pair_begin", "here: pair_cancel", "here: device_remove 7"]);
 });
+
+test("a plugin is each computer's own: installed, given and taken away where it is", async () => {
+  const app = await page();
+  await app.press("插件");
+  await app.press("家里的 Mac mini");
+  await app.type("插件的目录", "~/plugins/other");
+  await app.press("装上");
+  await app.press("给谁用 field-notes · 家里的 Mac mini：家务 PA");
+  await app.press("移除 >> nth=1");
+  await app.wait(5500);
+  expect(sent(app)).toEqual(["h1: package_install ~/plugins/other", "h1: package_set work field-notes false", "h1: package_remove field-notes"]);
+});

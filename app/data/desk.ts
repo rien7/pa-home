@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
@@ -45,6 +45,8 @@ export interface Desk {
   backup(path: string): Promise<BackupView | null>;
   /** What the owner did, newest first; null when it cannot be read. */
   actions(): Promise<ActionView[] | null>;
+  /** What a server of an agent's installed plugin would run; null when it cannot be read. */
+  trust(agent: string, plugin: string, name: string): Promise<TrustView | null>;
   /** With several hosts: the desk of the one an agent or a runtime is on. */
   of?(id: string): Desk;
   close(): void;
@@ -194,6 +196,14 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
         return null;
       }
     },
+    async trust(agent, plugin, name) {
+      try {
+        const res = await get(`/trust?agent=${encodeURIComponent(agent)}&package=${encodeURIComponent(plugin)}&name=${encodeURIComponent(name)}`);
+        return res.ok ? ((await res.json()) as TrustView) : null;
+      } catch {
+        return null;
+      }
+    },
     async installPlan(runtime, line) {
       try {
         const res = await get(`/install-plan?runtime=${encodeURIComponent(runtime)}${line ? `&line=${encodeURIComponent(line)}` : ""}`);
@@ -251,6 +261,10 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async actions() {
       return actions;
+    },
+    async trust(_, plugin, name) {
+      const command = s.packages.find((p) => p.id === plugin)?.servers.find((x) => x.name === name);
+      return command ? { hash: "synthetic", command: "/usr/bin/node", args: ["/home/owner/.pa-home/plugins/field-notes/server.js", "--store", "/home/owner/.pa-home/agents/work/packages/field-notes"], cwd: "/home/owner/.pa-home/plugins/field-notes", env: ["LEDGER_KEY"], files: ["server.js"] } : null;
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

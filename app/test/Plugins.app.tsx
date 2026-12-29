@@ -7,7 +7,7 @@ import { Recorded } from "./recorded";
 
 mount(() => (
   <Recorded
-    snapshot={{ ...pluginsWrong, plugins: pluginsWrong.plugins.map((p) => (p.name === "maps" ? { ...p, state: "needs_login" as const, login: "none" as const } : p)) }}
+    snapshot={{ ...pluginsWrong, packages: [], uses: [], parts: [], plugins: pluginsWrong.plugins.map((p) => (p.name === "maps" ? { ...p, state: "needs_login" as const, login: "none" as const } : p)) }}
     apply={(c, s) => {
       if (c.kind === "plugin_login" && c.name === "maps") return { result: { ok: false, error: "no client", code: "no_client" } };
       if (c.kind === "plugin_login") {

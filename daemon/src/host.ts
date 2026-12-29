@@ -15,6 +15,7 @@ import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
+import { createPackages, type Packages } from "./packages.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
 import { changed as changedSettings, ownerNote } from "./settings.ts";
@@ -87,6 +88,8 @@ export interface Host {
   setSettings(by: SettingsChange): void;
   /** What new agents can start from. */
   templates: TemplateStore;
+  /** The plugins of this machine. An agent that has one starts again when it is replaced, and goes without it when it is removed. */
+  packages: Packages;
   /** `first`: gives it what it starts with; when that fails there is no new agent. */
   create(spec: AgentSpec, first?: (h: HostedAgent) => Promise<void>): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
@@ -154,6 +157,8 @@ export function createHost(o: HostOptions): Host {
   const entries = new Map<string, Entry>();
   let closed = false;
 
+  const packages = createPackages({ store: o.store.packages, home: o.home, now });
+
   const exportsDir = join(o.home, "exports");
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
 
@@ -197,6 +202,8 @@ export function createHost(o: HostOptions): Host {
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
       ...(o.key ? { key: o.key } : {}),
       files: join(row.dir, "files"),
+      installed: packages,
+      kept: join(row.dir, "packages"),
       cwd,
       ...(o.servers ? { servers: o.servers } : {}),
       log,
@@ -310,6 +317,22 @@ export function createHost(o: HostOptions): Host {
 
     actions: o.store.actions,
     templates: o.store.templates,
+    packages: {
+      ...packages,
+      async install(path) {
+        const made = await packages.install(path);
+        for (const e of [...entries.values()]) if (e.hosted?.packages.has(made.name) && !e.row.paused) void next(e, () => (entries.get(e.row.id) === e ? bring(e) : Promise.resolve()));
+        changed();
+        return made;
+      },
+      async remove(name) {
+        if (!packages.list().some((p) => p.name === name)) throw new Refused("not_found", `no plugin ${name}`);
+        // While it is there still: what an agent signed in to is read off it.
+        for (const e of [...entries.values()]) await next(e, async () => e.hosted?.packages.drop(name));
+        await packages.remove(name);
+        changed();
+      },
+    },
     settings: () => o.store.settings(),
     setSettings(by) {
       o.store.setSettings(changedSettings(o.store.settings(), by ?? {}));
@@ -463,7 +486,7 @@ export function createHost(o: HostOptions): Host {
         if (!row.removed || row.removed.purgeAt > now()) continue;
         // What the daemon made, by name: the directory may hold more, and a chosen work directory is the owner's.
         for (const f of ["agent.db", "agent.db-wal", "agent.db-shm"]) rmSync(join(row.dir, f), { force: true });
-        rmSync(join(row.dir, "files"), { recursive: true, force: true });
+        for (const d of ["files", "packages"]) rmSync(join(row.dir, d), { recursive: true, force: true });
         if (!row.cwd) rmSync(join(row.dir, "work"), { recursive: true, force: true });
         if (existsSync(row.dir) && !readdirSync(row.dir).length) rmdirSync(row.dir);
         o.store.forget(row.id);

@@ -4,8 +4,8 @@ import type { AskOption as CardOption, DayMark, Mood, Status } from "../componen
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
-import { awayOf } from "./ids";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import { hostOf, awayOf } from "./ids";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -667,7 +667,7 @@ export const budgetWord = (b: NonNullable<ContactView["budget"]>) => (b.parked ?
 
 export const askModeWord: Record<AskMode, string> = { never: "不用问你", writes: "会改东西的先问你", always: "每次都先问你" };
 
-export function pluginStatus(p: PluginView): Status {
+export function pluginStatus(p: { state: PartState }): Status {
   switch (p.state) {
     case "ready":
     case "idle":
@@ -676,6 +676,7 @@ export function pluginStatus(p: PluginView): Status {
       return "live";
     case "needs_login":
     case "needs_setup":
+    case "needs_approval":
       return "waiting";
     case "failed":
       return "failed";
@@ -683,12 +684,13 @@ export function pluginStatus(p: PluginView): Status {
     case "stopped":
       return "held";
     case "off":
+    case "unsupported":
       return "planned";
   }
 }
 
 /** How a server stands, in a line. */
-export function pluginLine(p: PluginView): string {
+export function pluginLine(p: Pick<PluginView, "state" | "tools" | "late" | "retryAt" | "login" | "missing">): string {
   const tools = p.tools === undefined ? "" : `，${p.tools} 个工具`;
   switch (p.state) {
     case "ready":
@@ -711,6 +713,66 @@ export function pluginLine(p: PluginView): string {
       return "停用了，agent 看不到它的工具";
   }
 }
+
+/** How a server of an installed plugin stands. */
+export function partLine(p: PartView): string {
+  if (p.state === "needs_approval") return "要在 daemon 那台电脑上运行程序，你看过才让它跑";
+  if (p.state === "unsupported") return "这一样这里用不了";
+  if (p.state === "needs_setup") return `还差 ${(p.missing ?? []).join("、")}`;
+  return pluginLine({ ...p, state: p.state });
+}
+
+const partKind: Partial<Record<string, string>> = { hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
+/** What of a plugin nobody will have, whatever it is given. */
+export function partProblem(p: PackageView["problems"][number]): string {
+  const what = `${partKind[p.kind] ?? p.kind}${p.name ? ` ${p.name}` : ""}`;
+  return p.state === "unsupported" ? `${what}：这里不支持，不会用到` : `${what}：读不懂，用不了${p.detail ? `（${p.detail}）` : ""}`;
+}
+
+/** What is in a plugin, counted. */
+export function packageHolds(p: PackageView): string {
+  const parts = [p.skills.length ? `${p.skills.length} 个技能` : "", p.servers.length ? `${p.servers.length} 个 MCP 服务器` : "", p.instructions ? "给 agent 的说明" : ""].filter(Boolean);
+  return parts.length ? `带着 ${parts.join("、")}${p.needs.length ? `，要填 ${p.needs.join("、")}` : ""}` : "里面没有这里能用的东西";
+}
+
+export const packageName = (s: Snapshot, id: string) => s.packages.find((p) => p.id === id)?.name ?? hostOf(id)[1];
+
+const WAITS: PartState[] = ["needs_login", "needs_setup", "needs_approval", "failed"];
+/** What of an agent's installed plugins waits for the owner, or does not work. */
+export const partsOff = (s: Snapshot, agent: (id: string) => boolean): PartView[] => s.parts.filter((p) => p.plugin !== "mcp" && agent(p.agent) && WAITS.includes(p.state));
+
+/** An installed plugin in an agent, in a glyph and a line. */
+export function useStatus(u: PackageUse, parts: PartView[], a: AgentView): Status {
+  if (!u.on) return "planned";
+  if (u.problem) return "failed";
+  if (!a.up) return "held";
+  if (!parts.length) return "live";
+  const all = parts.filter((p) => p.state !== "unsupported").map(pluginStatus);
+  return (["failed", "waiting", "live", "held"] as const).find((x) => all.includes(x)) ?? "done";
+}
+export function useLine(u: PackageUse, parts: PartView[], a: AgentView): string {
+  if (u.problem === "gone") return "这台电脑上没装它，在上面装好就能接着用";
+  if (!u.on) return "停用了，agent 看不到它的东西";
+  if (u.problem) return "没能装进去";
+  if (!a.up) return "agent 停着，没在用";
+  if (!parts.length) return "正在装进去";
+  const n = (kind: string) => parts.filter((p) => p.kind === kind && p.state === "ready").length;
+  const tools = parts.reduce((x, p) => x + (p.tools ?? 0), 0);
+  const has = [n("skill") ? `${n("skill")} 个技能` : "", tools ? `${tools} 个工具` : "", n("instructions") ? "说明" : ""].filter(Boolean);
+  const wants = parts.filter((p) => WAITS.includes(p.state)).length;
+  return `${has.length ? `有 ${has.join("、")}` : "还没有能用的"}${wants ? `，${wants} 样要你看一下` : ""}`;
+}
+
+/** Why a directory was not installed, by its code. */
+export const installWord: Partial<Record<string, string>> = {
+  not_found: "那台电脑上没有这个目录",
+  no_manifest: "里面没有读得懂的 plugin.json",
+  bad_name: "它给自己起的名字不能用，只能是小写字母、数字、- 和 .",
+  reserved: "它的名字和 pa-home 自己的一样",
+  leads_outside: "里面有个链接指到目录外面",
+  too_large: "太大了，最多 300 MB、两万个文件",
+  invalid: "这个目录装不了",
+};
 
 /** Why a sign-in to a server did not come about, by its code. */
 export const signInWord: Partial<Record<string, string>> = {
@@ -811,6 +873,8 @@ export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
   if (a && awayOf(a)) now.push({ id: "state", status: "held", text: problemWord(a, s) });
   else if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
   for (const p of s.plugins) if (p.agent === agent && ["failed", "needs_login", "needs_setup"].includes(p.state)) now.push({ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail });
+  for (const u of s.uses) if (u.agent === agent && u.on && u.problem && a) now.push({ id: `package/${u.package}`, status: "failed", text: `插件 ${packageName(s, u.package)}：${useLine(u, [], a)}`, said: u.detail });
+  for (const p of partsOff(s, (x) => x === agent)) now.push({ id: `part/${p.plugin}/${p.id}`, at: p.since, status: pluginStatus(p), text: `插件 ${packageName(s, p.plugin)}${p.name ? ` 的 ${p.name}` : ""}：${partLine(p)}`, said: p.state === "failed" ? p.detail : undefined });
   for (const b of s.bridges)
     if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.connection?.error });
   const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);
