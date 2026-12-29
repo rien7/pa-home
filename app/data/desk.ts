@@ -3,11 +3,11 @@
 // the daemon over a WebSocket and reconnects when it drops, a fixed one
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
-import { connect, type WebSocketConnection } from "websocket";
 
 import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
+import { localWire, type Request, type Missing, type Wire } from "./wire";
 
 /**
  * The link to the daemon. Besides reached or not: `refused`, it does not take
@@ -23,6 +23,8 @@ export interface Desk {
   url: () => string;
   /** The daemon's protocol, once it said it. */
   protocol: () => number | null;
+  /** Through a relay, while it is `down`: what is not there. */
+  trouble?: () => Missing | null;
   /** Starting the daemon: under way, or why the last try did not work. */
   starting: () => "now" | NotStarted | null;
   /** Starts the daemon here; absent when it is not the app's to start. */
@@ -80,7 +82,7 @@ const RETRY_MS = 1500;
  * elsewhere, or have made a new token. `launch` starts one on this machine: by
  * itself once, when none was ever reached, and then when the owner asks.
  */
-export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "restart") => Promise<Started>): Desk {
+export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?: (how: "start" | "restart") => Promise<Started>): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
   const url = signal("");
@@ -89,16 +91,23 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
   let tried = false;
   const own = signal(false);
   let at: Where = { url: "", token: null };
-  let ws: WebSocketConnection | null = null;
+  const trouble = signal<Missing | null>(null);
+  let wire: Wire = localWire("");
+  let ws: { close(): void } | null = null;
+  /** Tries since it was last there. */
+  let tries = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
   const headers = (): Record<string, string> => (at.token ? { authorization: `Bearer ${at.token}` } : {});
-  const get = (path: string) => fetch(`${at.url}${path}`, { headers: headers() });
+  const send = (path: string, init: Request = {}) => wire.fetch(path, { ...init, headers: { ...init.headers, ...headers() } });
+  const get = (path: string) => send(path);
 
   /** One connection, from the first question to its end; what it returns is why it is over. */
   const follow = async (): Promise<Link> => {
-    at = await where();
+    const found = await where();
+    at = found;
+    wire = found.wire ?? localWire(at.url);
     url.set(at.url);
     own.set(!at.named);
     // No daemon ever ran here: what answers on that port is something else.
@@ -110,19 +119,21 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     protocol.set(theirs);
     const old = behind(theirs);
     if (old) return old;
-    const socket = await connect(`${at.url.replace(/^http/, "ws")}/events`, { headers: headers() });
+    const socket = await wire.events(headers());
     if (closed) {
-      void socket.close();
+      socket.close();
       return "down";
     }
     ws = socket;
     for (;;) {
       const text = await socket.read();
-      if (typeof text !== "string") return "down";
+      if (text === null) return "down";
       const ev = JSON.parse(text) as ServerEvent;
       if (ev.kind !== "snapshot") continue;
       snapshot.set(ev.snapshot);
       starting.set(null);
+      tries = 0;
+      trouble.set(null);
       link.set("live");
     }
   };
@@ -146,9 +157,10 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     const over = await follow().catch((): Link => "down");
     ws = null;
     if (closed) return;
+    trouble.set(over === "down" ? (wire.trouble?.() ?? null) : null);
     link.set(over);
     if (over === "down" && !snapshot() && !tried && own()) run("start");
-    retry = setTimeout(() => void open(), RETRY_MS);
+    retry = setTimeout(() => void open(), wire.pauseMs ? Math.min(wire.pauseMs, RETRY_MS * 2 ** Math.min(tries++, 8)) : RETRY_MS);
   };
   void open();
 
@@ -157,12 +169,13 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     link,
     url,
     protocol,
+    trouble,
     starting,
     start: () => (launch && own() ? () => run("start") : null),
     replace: () => (launch && own() ? () => run("restart") : null),
     async command(c) {
       try {
-        const res = await fetch(`${at.url}/command`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(c) });
+        const res = await send("/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) });
         return (await res.json()) as CommandResult;
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -224,7 +237,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     },
     async fetch({ agent, plugin, part }, ask) {
       try {
-        const res = await fetch(`${at.url}/plugins/${[agent, plugin, part].map(encodeURIComponent).join("/")}/fetch`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(ask) });
+        const res = await send(`/plugins/${[agent, plugin, part].map(encodeURIComponent).join("/")}/fetch`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
         if (!res.ok) {
           const no = (await res.json().catch(() => null)) as FetchRefused | null;
           return no?.reason ? no : { error: `the daemon said ${res.status}`, reason: "no_daemon" };
@@ -262,7 +275,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     },
     async give({ id, from, size, bytes }) {
       try {
-        const res = await fetch(`${at.url}/archive?size=${size}&from=${from}${id ? `&id=${id}` : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers() }, body: bytes });
+        const res = await send(`/archive?size=${size}&from=${from}${id ? `&id=${id}` : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
         return (await res.json()) as ArchiveTaken;
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -287,7 +300,8 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
     close() {
       closed = true;
       if (retry) clearTimeout(retry);
-      void ws?.close();
+      ws?.close();
+      wire.close();
     },
   };
 }

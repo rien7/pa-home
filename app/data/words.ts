@@ -8,7 +8,8 @@ import { API, type ExtensionState } from "./extensions";
 import type { NotIn } from "./shop";
 import { hostOf, awayOf } from "./ids";
 import type { Moved } from "./move";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { Missing } from "./wire";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -27,6 +28,19 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
       return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，这个应用只懂 ${PROTOCOL}。升级应用再打开。` };
   }
 }
+
+/** The relay this machine's daemon uses, in a few words. */
+export const relayWord: Record<RelayView["state"], string> = {
+  connecting: "正在连",
+  open: "连着。让进来的设备在哪儿都连得到这台",
+  unreachable: "连不上，一直在重试。看看地址对不对，中继开着没有",
+  key: "它不认这把钥匙。照中继那边设的重新填一次",
+  replaced: "另一个 daemon 顶着这台的身份连在那里。是不是把这台的数据目录整个复制到了别的电脑",
+  busy: "它说接不下了，过一会儿再试",
+};
+
+/** Another host is not there, through a relay: which of the two it is. */
+export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };
 
 /** The link to another host's daemon, in a few words. */
 export const farWord: Record<Link, string> = { live: "连着", connecting: "正在连", down: "连不上。那台没开，或者通道断了，一直在重试", refused: "那边不让它进了。重新要一个码，在这里再加一次", daemon_old: "那边的 daemon 该升级了", app_old: "这个应用该升级了，那边的 daemon 更新" };

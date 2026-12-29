@@ -21,13 +21,14 @@
 // Every call carries a token (`Authorization: Bearer …`); without it the answer
 // is 401. The daemon's own is in its directory, which only the owner can read;
 // an app elsewhere gets one of its own from `/pair`, the one call without, for
-// a code the owner reads off this one (`pair_begin`).
+// a code the owner reads off this one (`pair_begin`). Through a relay
+// (`docs/relay.md`) the same calls go sealed, from devices this daemon knows.
 //
 // Times are epoch milliseconds. Words a person reads are the app's: the
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 17;
+export const PROTOCOL = 18;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -52,6 +53,21 @@ export interface DeviceView {
   at: number;
   /** When it was last here, to a few minutes. */
   lastAt?: number;
+  /** It comes through the relay. */
+  relay?: true;
+}
+
+/**
+ * The relay this daemon can be reached through. `connecting`: not tried to its
+ * end yet; `key`: it does not take ours; `replaced`: another daemon with this
+ * one's key pair answers there; `busy`: it takes no more. All but `open` are tried again.
+ */
+export interface RelayView {
+  /** `wss://…` */
+  url: string;
+  /** This daemon's public key: what a device must know to find it, and to know it is this one. */
+  key: string;
+  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "busy";
 }
 
 export type Tone = "green" | "blue" | "violet";
@@ -927,6 +943,8 @@ export type Did =
   /** One server of it may run, or no longer. */
   | { kind: "package_trust" | "package_untrust"; package: string; server: string }
   | { kind: "device_add" | "device_remove"; device: string }
+  /** `relay`: its host. */
+  | { kind: "relay_set" | "relay_off"; relay: string }
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
@@ -976,6 +994,8 @@ export interface Snapshot {
   devices: DeviceView[];
   /** A code is good now, for one device. */
   pairing?: { code: string; expiresAt: number };
+  /** Absent: this daemon uses none. */
+  relay?: RelayView;
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */
@@ -1061,6 +1081,10 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
+  /** Be reachable through this relay, which takes daemons that have its key. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
+  | { kind: "relay_set"; url: string; key: string }
+  /** No longer; devices that came through it stay known. */
+  | { kind: "relay_off" }
   /** Back everything up now. It goes on after the answer (`Snapshot.backup`). */
   | { kind: "backup_make" }
   /** One agent as an archive, running or not; the result says where. */
@@ -1107,7 +1131,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key";
 
 export type CommandResult = { ok: true; agent?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

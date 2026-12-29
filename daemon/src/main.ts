@@ -25,6 +25,7 @@ import { createHost } from "./host.ts";
 import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
 import { thisMachine } from "./machine.ts";
+import { createRelay } from "./relay.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
 import { serveDesk, SIGNED_IN } from "./server.ts";
 import { openStore } from "./store.ts";
@@ -108,7 +109,8 @@ const readQuota = () => demo ? undefined : void runtimes.readQuota(host.runtimes
 const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
 if (!demo) readQuota();
 
-const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
+const relay = createRelay({ home: data, log });
+const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), relay, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {
@@ -121,6 +123,7 @@ const listen = () => {
   }
 };
 const served = listen();
+relay.start(desk, () => served.url);
 const forget = demo ? () => {} : writeEndpoint(home, served.url);
 log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
 

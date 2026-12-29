@@ -3,12 +3,13 @@ import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
+import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { ui } from "../../screens/Extensions";
+import { AddHost, AtRelay } from "../../screens/Hosts";
 import { Approve } from "../../screens/Packages";
 import { Moving, type Nav, Root } from "../../screens/Root";
 import { Extensions } from "../../screens/Shop";
@@ -60,16 +61,34 @@ const deskOf = (d: string): Desk => {
 /** The owner was never asked about notifications. */
 const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
 /** Two computers; `down`: the other cannot be reached. */
-const two = (here: Snapshot, link: Link): Hosts => {
+const two = (here: Snapshot, link: Link, trouble?: "relay" | "away"): Hosts => {
   const all: HostState[] = [
     { key: "", name: "这台电脑", desk: { ...fixedDesk(here, messages, memory, models, diagnostics, actions, backups), url: () => "http://127.0.0.1:4319" } },
     { key: "h1", name: "家里的 Mac mini", desk: { ...fixedDesk(mini, {}, {}, models, null, [], []), link: () => link, url: () => "http://127.0.0.1:4320" } },
+    ...(trouble ? [{ key: "h2", name: "书房的台式机", relay: "relay.example.com", desk: { ...fixedDesk(mini), snapshot: () => null, link: () => "down" as const, trouble: () => trouble } }] : []),
   ];
-  return { all: () => all, add: async () => ({ ok: false, why: "unreachable" }), rename: () => {}, remove: () => {} };
+  return { all: () => all, add: async () => ({ ok: false, why: "unreachable" }), addByLine: async () => ({ ok: false, why: "away" }), rename: () => {}, remove: () => {} };
 };
-const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual) => {
-  const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link);
+const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual, trouble?: "relay" | "away") => {
+  const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link, trouble);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
+};
+const RELAY_STATES = [undefined, "connecting", "open", "unreachable", "key", "replaced", "busy"] as const;
+const RelayStates = () => (
+  <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
+    <Each of={[...RELAY_STATES]}>{(state) => <AtRelay desk={fixedDesk(usual)} s={{ ...usual, ...(state() ? { relay: { ...relayed.relay!, state: state()! } } : {}) }} />}</Each>
+  </View>
+);
+const RelayForms = () => {
+  const hosts = two(relayed, "live");
+  return (
+    <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
+      <Card pad={20}>
+        <AddHost hosts={hosts} relayed onDone={() => {}} />
+      </Card>
+      <AtRelay desk={fixedDesk(relayed)} s={relayed} open />
+    </View>
+  );
 };
 /** With the example extension; `more`: and others that do not do well. */
 const extended = (nav: Nav, d = "usual", more: Parameters<typeof notesExtended>[1] = []) =>
@@ -222,6 +241,10 @@ export default definePage({
     { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
     { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
+    { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },
+    { id: "relay-states", title: "The relay · every state", titleZh: "中继 · 各种情况", size: [820, 1100], category: "state", ...which.frame(() => <RelayStates />) },
+    { id: "relay-add", title: "Through a relay · the two forms", titleZh: "经中继 · 两张表", size: [820, 780], category: "state", ...which.frame(() => <RelayForms />) },
+    { id: "relay-narrow", title: "Computers · through a relay · narrow", titleZh: "电脑 · 经中继 · 窄窗口", size: [390, 1300], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "relay") },
     { id: "backups", title: "Backups", titleZh: "备份", size: [1280, 1500], category: "usage", ...screen({ section: "backups", scope: "all" }) },
     { id: "backups-own", title: "Backups · by itself, and the last one failed", titleZh: "备份 · 自动的，上次没成", size: [1280, 1500], category: "state", ...screen({ section: "backups", scope: "all" }, "own") },
     { id: "backups-none", title: "Backups · none yet", titleZh: "备份 · 还没有", size: [1280, 1300], category: "state", ...screen({ section: "backups", scope: "all" }, "fresh") },

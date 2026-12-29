@@ -6,6 +6,8 @@ A desktop GUI for personal agents built on [`@rien7/agent`](https://www.npmjs.co
 protocol/  the wire types between daemon and app (pure, no IO)
 daemon/    hosts the agents (kit + oar runtimes) and serves them on 127.0.0.1
 app/       the nsh desktop app; also the Seji design project (app/design)
+relay/     joins a daemon and an app that are not on one network; optional, yours to run
+sealed/    the encrypted channel the two have through it, the same code on both sides
 examples/  a made-up plugin, and an extension that shows its data in the app
 ```
 
@@ -194,6 +196,9 @@ daemon keeps its hash, and 收回 on the same page shuts it out at once. The app
 keeps the tokens it was given in its own storage, unsealed. 设置, 备份 and 诊断 are
 about one machine at a time; everything else shows all of them.
 
+Instead of a tunnel, both can dial out to a relay you run yourself, which passes
+on what it cannot read: [docs/relay.md](docs/relay.md).
+
 An agent can move between them (搬到别的电脑, in its settings). It stops, its
 archive goes through the app to the other daemon in pieces, and it starts there;
 until it has, it can go on where it was, and if the other daemon does not say
@@ -222,7 +227,7 @@ to; [docs/releases.md](docs/releases.md) has what to set up for it.
 ## Check
 
 ```sh
-bun run check   # daemon typecheck + tests, app typecheck + tests
+bun run check   # daemon typecheck + tests, the relay's, app typecheck + tests
 ```
 
 Design: `seji hub add app`, then the `desk` page shows the real screens on

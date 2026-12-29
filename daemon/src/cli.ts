@@ -2,7 +2,8 @@
 // leave, stop it, say how it is, and be a service or not. Each says what came
 // of it in one line, and the app reads the exit code.
 
-import type { Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
+import { lineOf } from "../../sealed/src/index.ts";
 import { apiToken } from "./home.ts";
 import { runningDaemon, type Running, selfCommand, spawnDaemon, stopDaemon, waitFor } from "./instance.ts";
 import { logPath } from "./log.ts";
@@ -17,6 +18,8 @@ export const USAGE = `pa-home daemon
   restart              stop it and start this one
   status               say whether it runs, and whether it is a service
   pair                 make a code that lets the app on another machine in
+  relay <address>      be reachable through that relay; asks for its key
+  relay off            no longer
   service install      start it at login, now and again after a crash
   service uninstall    stop it and no longer start it at login
 
@@ -30,9 +33,13 @@ export interface CliOptions {
   command?: string[];
   service?: Service | null;
   spawn?: typeof spawnDaemon;
+  /** Asks for a line that is not to be seen in the command itself. */
+  ask?: (what: string) => Promise<string | null>;
   /** How long a daemon has to answer after it was started. */
   waitMs?: number;
 }
+
+const askLine = async (what: string) => prompt(what);
 
 /** Runs one of these; the exit code, or null when the words name none of them. */
 export async function cli(words: string[], o: CliOptions): Promise<number | null> {
@@ -46,6 +53,25 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
     say(on ? `running at ${on.url} (${on.pid})` : `it did not come up; see ${logPath(home)}`);
     return on ? 0 : 1;
   };
+
+  const tell = async (on: Running, c: Command) => (await (await fetch(`${on.url}/command`, { method: "POST", headers: { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" }, body: JSON.stringify(c) })).json()) as CommandResult;
+  const see = async (on: Running) => (await (await fetch(`${on.url}/snapshot`, { headers: { authorization: `Bearer ${apiToken(home)}` } })).json()) as Snapshot;
+
+  if (words[0] === "relay" && words.length === 2) {
+    const on = await runningDaemon(home);
+    if (!on) return say("it does not run"), 1;
+    const off = words[1] === "off";
+    const key = off ? "" : ((await (o.ask ?? askLine)("the relay's key: ")) ?? "").trim();
+    const r = await tell(on, off ? { kind: "relay_off" } : { kind: "relay_set", url: words[1]!, key });
+    if (!r.ok) return say(`not done: ${r.error}`), 1;
+    if (off) return say("no longer reachable through a relay"), 0;
+    const got = await waitFor(async () => {
+      const { relay } = await see(on);
+      return relay && relay.state !== "connecting" ? relay : null;
+    }, o.waitMs ?? 15_000);
+    say(got?.state === "open" ? `reachable through ${got.url}; \`pair\` lets a device in` : got?.state === "key" ? "the relay does not take that key" : `the relay is not reached yet (${got?.state ?? "no answer"}); it goes on trying`);
+    return got?.state === "open" ? 0 : 1;
+  }
 
   switch (words.join(" ")) {
     case "start": {
@@ -74,14 +100,14 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
         say("it does not run");
         return 1;
       }
-      const headers = { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" };
-      await fetch(`${on.url}/command`, { method: "POST", headers, body: JSON.stringify({ kind: "pair_begin" }) });
-      const { pairing } = (await (await fetch(`${on.url}/snapshot`, { headers })).json()) as Snapshot;
+      await tell(on, { kind: "pair_begin" });
+      const { pairing, relay } = await see(on);
       if (!pairing) {
         say("it gave no code");
         return 1;
       }
       say(`${pairing.code}, good for one device until ${new Date(pairing.expiresAt).toLocaleTimeString()}`);
+      if (relay?.state === "open") say(`through the relay, give the app all of this line: ${lineOf(relay.url, relay.key, pairing.code)}`);
       say(`it listens on this machine only; from the other one, reach it with: ssh -N -L 4320:127.0.0.1:${new URL(on.url).port} <this machine>`);
       return 0;
     }

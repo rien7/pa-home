@@ -1,0 +1,11 @@
+{
+  "name": "@pa-home/relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./frames": "./src/frames.ts" },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test"
+  }
+}

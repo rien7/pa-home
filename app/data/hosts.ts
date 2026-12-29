@@ -1,27 +1,32 @@
 // The daemons this app follows: the one on this machine, and others the owner
-// added, each reached at an address on this machine (an SSH tunnel's end) with
-// a token of its own, given once for a code. Screens read one `Desk` of all of
+// added, each reached at an address on this machine (an SSH tunnel's end) or
+// through a relay, with a token of its own, given once for a code. Screens read one `Desk` of all of
 // them: what is another host's carries its key before the id (`h1~work`), and
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
 import type { ActionView, Command, CommandResult, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
 import { type Away, hostOf, mark } from "./ids";
+import { type Answer, type Dialed, relayWire, type Wire } from "./wire";
 
-/** A host the owner added, as it is kept. `token`: the app's own there. */
-export type Kept = { key: string; name: string; url: string; token: string };
-/** `key` is empty for this machine. */
-export type HostState = { key: string; name: string; desk: Desk };
+/** A host the owner added, as it is kept. `token`: the app's own there. `peer`: its daemon's public key; `url` is then the relay's. */
+export type Kept = { key: string; name: string; url: string; token: string; peer?: string };
+/** `key` is empty for this machine. `relay`: the host of the relay it is reached through. */
+export type HostState = { key: string; name: string; desk: Desk; relay?: string };
 
-/** `far`: an address that is not on this machine. `known`: one that is followed already. `old`: a daemon that knows no codes. */
-export type NotAdded = "far" | "known" | "unreachable" | "old" | "invalid" | "expired";
+/** `far`: an address that is not on this machine. `known`: one that is followed already. `old`: a daemon that knows no codes. `line`: not what a daemon gives for its relay; `relay`, `away`: what is not there. */
+export type NotAdded = "far" | "known" | "unreachable" | "old" | "invalid" | "expired" | "line" | "relay" | "away";
+type Added = { ok: true; key: string } | { ok: false; why: NotAdded };
 
 export interface Hosts {
   /** This machine first. */
   all: () => HostState[];
-  add(o: { name: string; at: string; code: string; device: string }): Promise<{ ok: true; key: string } | { ok: false; why: NotAdded }>;
+  add(o: { name: string; at: string; code: string; device: string }): Promise<Added>;
+  /** Through a relay: `line` is all the other daemon gives. */
+  addByLine(o: { name: string; line: string; device: string }): Promise<Added>;
   rename(key: string, name: string): void;
   remove(key: string): void;
 }
@@ -33,10 +38,30 @@ export function addressOf(said: string): string | null {
 }
 
 const KEPT = "hosts";
+/** This app's own key pair at relays: made once, when the first is used. */
+const KEY = "relay-key";
 
-export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key: string) => Promise<string | null>; open?: (h: Kept) => Desk; device?: string } = {}): Hosts {
+export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key: string) => Promise<string | null>; open?: (h: Kept) => Desk; connect?: (url: string) => Promise<Dialed> } = {}): Hosts {
   const storage = o.storage ?? Storage;
-  const open = o.open ?? ((h: Kept) => liveDesk(async () => ({ url: h.url, token: h.token, named: true })));
+  let own: Promise<KeptKey> | null = null;
+  const self = () =>
+    (own ??= (async () => {
+      const kept = await storage.getItem(KEY);
+      if (kept) return JSON.parse(kept) as KeptKey;
+      const made = await newKey();
+      await storage.setItem(KEY, JSON.stringify(made));
+      return made;
+    })().catch((e) => {
+      own = null;
+      throw e;
+    }));
+  const through = (relay: string, peer: string): Wire => relayWire({ relay, peer, self, ...(o.connect ? { connect: o.connect } : {}) });
+  const open =
+    o.open ??
+    ((h: Kept) => {
+      const wire = h.peer ? through(h.url, h.peer) : undefined;
+      return liveDesk(async () => ({ url: h.url, token: h.token, named: true, ...(wire ? { wire } : {}) }));
+    });
   const kept = signal<(Kept & { desk: Desk })[]>([]);
   const keep = (list: (Kept & { desk: Desk })[]) => {
     kept.set(list);
@@ -50,30 +75,49 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key:
     if (own === null && list.length) keep(all);
     else kept.set(all);
   })().catch(() => {});
+  /** Gives the code there; what came of it. */
+  const pair = async (ask: (body: string) => Promise<Answer>, code: string, device: string): Promise<{ token: string } | { why: NotAdded }> => {
+    try {
+      const res = await ask(JSON.stringify({ code, name: device } satisfies Pair));
+      // One from before the codes takes nothing without its token.
+      if (res.status === 401 || res.status === 404) return { why: "old" };
+      const r = (await res.json()) as Paired;
+      if (typeof r.ok !== "boolean") return { why: "unreachable" };
+      return r.ok ? { token: r.token } : { why: r.code };
+    } catch {
+      return { why: "unreachable" };
+    }
+  };
+  /** Shut out before and let in again (`before`): it is the same one. */
+  const take = (before: (Kept & { desk: Desk }) | undefined, name: string, to: Pick<Kept, "url" | "token" | "peer">): Added => {
+    const key = before?.key ?? `h${Math.max(0, ...kept().map((h) => Number(h.key.slice(1)) || 0)) + 1}`;
+    before?.desk.close();
+    const h: Kept = { key, name: name.trim().slice(0, 40) || before?.name || "另一台电脑", ...to };
+    keep([...kept().filter((x) => x.key !== key), { ...h, desk: open(h) }]);
+    return { ok: true, key };
+  };
+  const JSON_BODY = { "content-type": "application/json" };
   return {
-    all: () => [{ key: "", name: "这台电脑", desk: here }, ...kept()],
+    all: () => [{ key: "", name: "这台电脑", desk: here }, ...kept().map((h): HostState => (h.peer ? { ...h, relay: h.url.replace(/^wss?:\/\//, "") } : h))],
     async add({ name, at, code, device }) {
       const url = addressOf(at);
       if (!url) return { ok: false, why: "far" };
-      const before = kept().find((h) => h.url === url);
+      const before = kept().find((h) => h.url === url && !h.peer);
       if (here.url() === url || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
-      let r: Paired;
-      try {
-        const res = await fetch(`${url}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: device } satisfies Pair) });
-        // One from before the codes takes nothing without its token.
-        if (res.status === 401 || res.status === 404) return { ok: false, why: "old" };
-        r = (await res.json()) as Paired;
-        if (typeof r.ok !== "boolean") return { ok: false, why: "unreachable" };
-      } catch {
-        return { ok: false, why: "unreachable" };
-      }
-      if (!r.ok) return { ok: false, why: r.code };
-      // Shut out before and let in again: it is the same one.
-      const key = before?.key ?? `h${Math.max(0, ...kept().map((h) => Number(h.key.slice(1)) || 0)) + 1}`;
-      before?.desk.close();
-      const h: Kept = { key, name: name.trim().slice(0, 40) || before?.name || "另一台电脑", url, token: r.token };
-      keep([...kept().filter((x) => x.key !== key), { ...h, desk: open(h) }]);
-      return { ok: true, key };
+      const r = await pair((body) => fetch(`${url}/pair`, { method: "POST", headers: JSON_BODY, body }) as Promise<Answer>, code, device);
+      return "why" in r ? { ok: false, why: r.why } : take(before, name, { url, token: r.token });
+    },
+    async addByLine({ name, line, device }) {
+      const to = readLine(line);
+      if (!to) return { ok: false, why: "line" };
+      const before = kept().find((h) => h.peer === to.key);
+      if (here.snapshot()?.relay?.key === to.key || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
+      const wire = through(to.relay, to.key);
+      const r = await pair((body) => wire.fetch("/pair", { method: "POST", headers: JSON_BODY, body }), to.code, device);
+      wire.close();
+      // Not let in at all: no code is good there now.
+      if ("why" in r) return { ok: false, why: r.why === "old" ? "expired" : r.why === "unreachable" ? (wire.trouble?.() ?? "unreachable") : r.why };
+      return take(before, name, { url: to.relay, token: r.token, peer: to.key });
     },
     rename: (key, name) => name.trim() && keep(kept().map((h) => (h.key === key ? { ...h, name: name.trim().slice(0, 40) } : h))),
     remove(key) {

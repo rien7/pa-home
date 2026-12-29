@@ -75,6 +75,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让${quoted(d.device)}连了进来` };
     case "device_remove":
       return { text: `不让${quoted(d.device)}再连` };
+    case "relay_set":
+      return { text: `让这台经中继${quoted(d.relay)}连得到` };
+    case "relay_off":
+      return { text: `不再用中继${quoted(d.relay)}` };
     case "backup_restore":
       return { text: `把它恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":

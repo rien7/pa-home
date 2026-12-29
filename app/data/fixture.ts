@@ -850,3 +850,9 @@ export const pairing: Snapshot = {
   ],
   pairing: { code: "K7MW-Q2XF", expiresAt: usual.now + 8 * 60_000 },
 };
+/** The same, at a relay of the owner's. The key is made up. */
+export const relayed: Snapshot = {
+  ...pairing,
+  devices: [{ id: 3, name: "家里的 Mac mini", at: at(21, 0, 0, 28), lastAt: at(14, 20), relay: true }, ...pairing.devices],
+  relay: { url: "wss://relay.example.com", key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", state: "open" },
+};

@@ -15,6 +15,7 @@ import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
+import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, Unread } from "./sources.ts";
 import { Refused } from "./refused.ts";
@@ -31,6 +32,8 @@ export interface DeskOptions {
   backups?: Backups;
   /** Absent: no other device gets in. */
   devices?: Devices;
+  /** Absent: this daemon can use none. */
+  relay?: Relay;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -53,9 +56,13 @@ export interface Desk {
   /** The log's end, and the report made of the state now. */
   diagnostics(): Promise<DiagnosticsView>;
   /** A device gives the code it was shown. */
-  pair(code: string, name: string): Promise<Paired>;
+  pair(code: string, name: string, key?: string): Promise<Paired>;
   /** The device whose token this is. */
   who(token: string): number | null;
+  /** The device that has this key at the relay. */
+  known(key: string): number | null;
+  /** A code is good now. */
+  pairing(): boolean;
   /** A piece of an archive of this machine, and how long all of it is. */
   piece(path: string, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
   /** Takes a piece of one from another machine; `path` once it is whole. */
@@ -81,7 +88,7 @@ export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
   const machine = o.machine ?? thisMachine({ home: "", service: null, now });
   const backups = o.backups ?? createBackups({ host: o.host, now });
-  const { devices } = o;
+  const { devices, relay } = o;
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -145,7 +152,8 @@ export function createDesk(o: DeskOptions): Desk {
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
     const pairing = devices?.pairing();
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
+    const through = relay?.view();
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -191,7 +199,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon)];
+  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : [])];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */
@@ -213,6 +221,11 @@ export function createDesk(o: DeskOptions): Desk {
   const mayPair = (): Devices => {
     if (!devices) throw new Refused("unsupported", "no other device can be let in here");
     return devices;
+  };
+
+  const mayRelay = (): Relay => {
+    if (!relay) throw new Refused("unsupported", "no relay can be used here");
+    return relay;
   };
 
   const owner = () => o.host.owner().id;
@@ -388,6 +401,17 @@ export function createDesk(o: DeskOptions): Desk {
       case "device_remove":
         note({ at: now(), did: { kind: "device_remove", device: mayPair().remove(c.id).name } });
         return;
+      case "relay_set": {
+        await mayRelay().set(String(c.url ?? ""), String(c.key ?? ""));
+        note({ at: now(), did: { kind: c.kind, relay: new URL(relay!.view()!.url).host } });
+        return;
+      }
+      case "relay_off": {
+        const at = mayRelay().view()?.url;
+        mayRelay().off();
+        note({ at: now(), did: { kind: c.kind, relay: new URL(at!).host } });
+        return;
+      }
       case "backup_make":
         // It says itself how it goes.
         void backups.make().catch(() => undefined);
@@ -437,7 +461,7 @@ export function createDesk(o: DeskOptions): Desk {
       const { back, was: from, ...made } = (await run(c)) ?? {};
       for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
@@ -472,9 +496,9 @@ export function createDesk(o: DeskOptions): Desk {
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
-    async pair(code, name) {
+    async pair(code, name, key) {
       try {
-        const made = mayPair().pair(code, name);
+        const made = mayPair().pair(code, name, key);
         note({ at: now(), did: { kind: "device_add", device: made.name } });
         // It is among the devices by the time it comes back with its token.
         await afresh();
@@ -484,6 +508,8 @@ export function createDesk(o: DeskOptions): Desk {
       }
     },
     who: (token) => devices?.who(token) ?? null,
+    known: (key) => devices?.known(key) ?? null,
+    pairing: () => devices?.pairing() !== undefined,
     extensions: (signal) => catalog(o.host.settings().sources ?? [], signal),
     async extension(source, id, signal) {
       try {
@@ -512,6 +538,7 @@ export function createDesk(o: DeskOptions): Desk {
       clearInterval(tick);
       if (timer) clearTimeout(timer);
       for (const off of offs) off();
+      relay?.close();
       o.runtimes.close();
       await o.host.close();
     },
