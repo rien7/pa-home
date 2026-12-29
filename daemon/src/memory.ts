@@ -167,7 +167,7 @@ async function write(space: MemorySpace, changes: Map<string, string | null>, do
   const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
   if (r.ok) return;
   if (r.reason === "conflict") throw new Refused("changed", violation(r));
-  throw new Refused(r.reason === "guard" && r.violations.some((v) => v.kind === "mass_delete") ? "too_much" : "invalid", violation(r));
+  throw new Refused(r.reason === "guard" && r.violations.some((v) => v.kind === "quota") ? "too_much" : "invalid", violation(r));
 }
 
 /** The notes for another agent to start with; `owners`: the same with only what the owner wrote. */

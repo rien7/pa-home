@@ -31,8 +31,8 @@ test("looking for a tool, or calling one through its domain, is nothing to tell 
   expect(turnResult(turn({ tool: "mcp__agent__domain_open", summary: '{"domain":"notes"}' }, { tool: "tools_search", summary: '{"tools":[]}' }))).toBe("做了 2 步");
 });
 
-test("taking too much out of the notes at once is told as that", () => {
-  expect(refusalWord({ ok: false, error: "refused: mass_delete", code: "too_much" })).toBe("一次去掉的太多了，超过全部笔记的三成。分几次来");
+test("notes that would be too long are told as that", () => {
+  expect(refusalWord({ ok: false, error: "refused: quota", code: "too_much" })).toBe("笔记太长或者太多了，装不下。先删掉一些再写");
 });
 
 test("a line says who wrote it; one an agent was made with says that", () => {

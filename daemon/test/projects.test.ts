@@ -868,7 +868,7 @@ test("a line the owner wrote is changed only once they agree, and then in their 
   const ask = await asked(u);
   expect(ask).toMatchObject({ agent: "work", stream: "chat", kind: "tool", title: "Work 想改你写在「老房翻新」里的一条，把「总预算二十万，超过要先问我」改成「总预算二十五万，超过要先问我」" });
   // No lasting grant: each one is asked about.
-  expect(ask.options.map((o) => o.label)).toEqual(["允许一次", "拒绝", "拒绝并停下"]);
+  expect(ask.options.map((o) => o.label)).toEqual(["改", "不改", "不改，并停下"]);
   expect(await lines(u, id)).toEqual(["MEMORY.md - 总预算二十万，超过要先问我"]);
 
   // Closed meanwhile, as in a new session: it was asked for, and is done.
@@ -886,7 +886,8 @@ test("refused, or changed before the answer, a line of the owner's stays", async
   await write(u, "owner", "- 住在杭州");
   const ask = (input: object) => u.turn((call) => memory(call, "ask_owner", { space: "owner", key: "MEMORY.md", ...input }));
   expect((await ask({ old: "- 住在杭州" })).did).toMatchObject({ code: "held" });
-  expect((await answer(u, "deny")).title).toBe("Work 想删掉你写在「我」里的一条：「住在杭州」");
+  const no = await answer(u, "deny");
+  expect([no.title, ...no.options.map((o) => o.label)]).toEqual(["Work 想删掉你写在「我」里的一条：「住在杭州」", "删掉", "不删", "不删，并停下"]);
   await until(async () => !(await u.see()).asks.some((a) => a.decision.state === "open"), "it is settled");
   expect(await lines(u, "owner")).toEqual(["MEMORY.md - 住在杭州"]);
 
@@ -982,14 +983,34 @@ test("what the owner agreed to is done also while the host has the agent not at 
   }
 });
 
-test("the owner taking out too much at once is refused with the reason, and nothing changes", async () => {
+test("the owner takes out as much of the notes at once as they like; an agent does not", async () => {
   const u = await up();
   const id = await u.make("报价");
   const long = Array.from({ length: 10 }, (_, i) => `- 第 ${i} 条：${"这一条说的是一件具体的事情".repeat(5)} ${i * 7919}`);
-  const edit = (edits: object[]) => u.send({ kind: "memory_edit", project: id, edits: edits as never });
-  expect(await edit(long.map((text) => ({ key: "MEMORY.md", index: 0, was: null, text })))).toEqual({ ok: true });
-  expect(await edit(long.slice(0, 6).map((was, index) => ({ key: "MEMORY.md", index, was, text: null })))).toMatchObject({ ok: false, code: "too_much" });
-  expect(await lines(u, id)).toHaveLength(10);
+  for (const project of [id, "owner", "home:work"]) {
+    const edit = (edits: object[]) => u.send({ kind: "memory_edit", project, edits: edits as never });
+    expect(await edit(long.map((text) => ({ key: "MEMORY.md", index: 0, was: null, text })))).toEqual({ ok: true });
+    expect(await edit(long.slice(0, 8).map((was, index) => ({ key: "MEMORY.md", index, was, text: null })))).toEqual({ ok: true });
+    expect(await lines(u, project)).toEqual(long.slice(8).map((l) => `MEMORY.md ${l}`));
+  }
+});
+
+test("notes that would be longer than are kept are refused with the reason, and nothing changes", async () => {
+  const u = await up();
+  await write(u, "owner", "- 短的");
+  expect(await write(u, "owner", `- ${"很长".repeat(400_000)}`)).toMatchObject({ ok: false, code: "too_much" });
+  expect(await lines(u, "owner")).toEqual(["MEMORY.md - 短的"]);
+});
+
+test("an agent that opened a project with nothing in it is told what others write there first", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  const { did } = await u.turn((call) => call("project_open", { project: "报价" }));
+  expect(did.text).toContain("nothing is written there yet");
+  await write(u, id, "- 两万以下不用问");
+  await write(u, id, "- 甲：含税", "notes/suppliers.md");
+  await u.turn();
+  await until(() => u.told("MEMORY.md is new") === 1 && u.told("notes/suppliers.md is new") === 1, "it is told");
 });
 
 test("while a project is replaced nothing is written to it; what waited, or comes later from one who still has the old notes, is told so and leaves nothing", async () => {

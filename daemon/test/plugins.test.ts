@@ -168,6 +168,8 @@ describe("a server", () => {
     expect(told[0]).toContain("- notes (2 tools): Keeps the synthetic notes.");
     expect(told[0]).toContain("- plain (2 tools)");
     expect(told[0]).not.toContain("- plain (2 tools):");
+    // How to use one comes with its tools, and is in no opening.
+    expect([told[0]!.includes("Look before you add."), JSON.parse(open.text).instructions]).toEqual([false, "Keeps the synthetic notes. Look before you add."]);
     // Two servers with two tools each: still none is carried by the session.
     expect(given.length).toBeGreaterThan(0);
     for (const t of given) expect([t.includes("domain_open"), t.includes("tool_call"), t.some((n) => /^(notes|plain)-/.test(n))]).toEqual([true, true, false]);

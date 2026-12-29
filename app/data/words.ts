@@ -204,7 +204,7 @@ export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
     case "changed":
       return "这期间又变了，已经换成最新的";
     case "too_much":
-      return "一次去掉的太多了，超过全部笔记的三成。分几次来";
+      return "笔记太长或者太多了，装不下。先删掉一些再写";
     case "busy":
       return "它正忙着上一件事";
     case "unreachable":

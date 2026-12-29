@@ -38,11 +38,14 @@ export function callWords(tool: Tool<unknown>, input: unknown): string {
 /** The tool that asks the owner about a line of theirs (`owner-line.ts`): asked for in words of its own, with all that is to change, as that is what they agree to. */
 export const ASK_OWNER = "memory_ask_owner";
 
-function lineWords(input: unknown): string {
+/** What is asked, and what the answers are called: that it is changed, or removed, or not. What each does is as for any held call. */
+function lineAsk(input: unknown): { what: string; options: { once: string; deny: string; stop: string } } {
   const { space, old, new: to } = input as { space?: string; old: string; new?: string };
   const [was, now] = [old, to].map((t) => t && lineBody(t).replace(/\s+/g, " "));
   const where = space === undefined ? "你写在它记忆里的" : `你写在「${space === OWNER ? "我" : space}」里的`;
-  return now ? `想改${where}一条，把「${was}」改成「${now}」` : `想删掉${where}一条：「${was}」`;
+  return now
+    ? { what: `想改${where}一条，把「${was}」改成「${now}」`, options: { once: "改", deny: "不改", stop: "不改，并停下" } }
+    : { what: `想删掉${where}一条：「${was}」`, options: { once: "删掉", deny: "不删", stop: "不删，并停下" } };
 }
 
 /** What a line of the notes says, without its list marker. */
@@ -54,8 +57,13 @@ const toolWords = (tool: string) => (tool === ASK_OWNER ? "改笔记" : tool);
 export function approvalText(agentName: string): Partial<ApprovalText> {
   const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
   return {
+    ask: (r) => {
+      if (r.kind !== "tool" || r.tool.name !== ASK_OWNER) return undefined;
+      const { what, options } = lineAsk(r.call.input);
+      return { title: then(who(r.context), what), options };
+    },
     // The kit's `input` is the call as JSON; the call itself reads better.
-    tool: (r) => then(who(r.context), r.tool.name === ASK_OWNER ? lineWords(r.call.input) : `想${callWords(r.tool, r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
+    tool: (r) => then(who(r.context), `想${callWords(r.tool, r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
     applied: (tool, outcome) => `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}`,
