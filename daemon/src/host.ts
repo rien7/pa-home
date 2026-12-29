@@ -56,6 +56,8 @@ export interface HostOptions {
   key?: Uint8Array;
   /** Stand-ins for the messengers' servers. */
   servers?: MessengerServers;
+  /** How long a new MCP server is waited for. */
+  tryMs?: number;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -172,6 +174,9 @@ export function createHost(o: HostOptions): Host {
       cwd,
       ...(o.servers ? { servers: o.servers } : {}),
       log,
+      // Only an agent that runs has its MCP servers.
+      ...(serve ? { reload: () => void next(e, () => (entries.get(row.id) === e ? bring(e) : Promise.resolve())) } : {}),
+      ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       ...use.extra,
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));

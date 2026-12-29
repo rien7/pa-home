@@ -16,7 +16,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -236,6 +236,59 @@ export interface BridgeView {
   };
   /** The last message that could not be sent, until one is. */
   unsent?: { at: number; why: UnsentReason };
+}
+
+/** When the owner is asked before a call of a server's tools, besides what else asks: `writes`: every call that is not a read. */
+export type AskMode = "never" | "writes" | "always";
+
+/** An MCP server to give an agent: what the owner fills in. */
+export interface PluginSpec {
+  /** Its tools are `<name>-<tool>`: lowercase letters, digits and hyphens. */
+  name: string;
+  /** A command line, or the URL of a server over HTTP. */
+  at: string;
+  /** Environment of a command, headers of a URL. Without a `value`: the one kept under that name. */
+  values: { name: string; value?: string }[];
+  ask: AskMode;
+  /** A client registered with the server's sign-in beforehand, where it registers none itself. */
+  client?: { id: string; secret?: string };
+}
+
+/**
+ * How it stands (the kit's `PartState`, less what cannot happen here).
+ * `idle`: known, started at its next use. `stopped`: the agent does not run.
+ * `needs_setup`: values it needs cannot be read (`missing`).
+ */
+export type PluginState = "starting" | "ready" | "idle" | "disconnected" | "failed" | "off" | "needs_login" | "needs_setup" | "stopped";
+
+/** Why a sign-in to a server came to nothing (the kit's `LoginProblem`). */
+export type SignInProblem = "not_offered" | "no_client" | "expired" | "mismatch" | "refused" | "failed";
+
+export interface PluginView {
+  agent: string;
+  name: string;
+  kind: "command" | "url";
+  at: string;
+  /** The names of the values kept; never what they are. */
+  values: string[];
+  ask: AskMode;
+  on: boolean;
+  client?: string;
+  state: PluginState;
+  since?: number;
+  /** What went wrong, as said by it or about it. */
+  detail?: string;
+  /** `failed`: it did not answer in time. */
+  late?: true;
+  missing?: string[];
+  /** How many tools the agent has of it. */
+  tools?: number;
+  /** `failed`: tried again by itself at the next use after this. */
+  retryAt?: number;
+  /** One can sign in to it, and whether someone has. */
+  login?: "none" | "done";
+  /** A sign-in under way (opened in the browser), or how the last one ended. */
+  signIn?: { url: string; expiresAt: number; problem?: SignInProblem };
 }
 
 /** Who somebody is on a messenger, as it names them (`telegram:12345`). */
@@ -507,6 +560,7 @@ export interface Snapshot {
   bridges: BridgeView[];
   contacts: ContactView[];
   strangers: StrangerView[];
+  plugins: PluginView[];
 }
 
 export type Command =
@@ -550,6 +604,21 @@ export type Command =
   | { kind: "stranger_forget"; agent: string; bridge: BridgeKind; id: string }
   /** The owner looked: a conversation with another agent that was stopped may go on. */
   | { kind: "peer_continue"; agent: string; name: string }
+  /** Give the agent an MCP server. The agent starts again with it once it was tried. */
+  | { kind: "plugin_add"; agent: string; plugin: PluginSpec }
+  /** Change the one of that name. */
+  | { kind: "plugin_update"; agent: string; plugin: PluginSpec }
+  /** Only whether it is asked about, or used at all. */
+  | { kind: "plugin_set"; agent: string; name: string; ask?: AskMode; on?: boolean }
+  /** Take it away, with its values and its sign-in. */
+  | { kind: "plugin_remove"; agent: string; name: string }
+  /** Connect to it now. */
+  | { kind: "plugin_retry"; agent: string; name: string }
+  /** Begin a sign-in: the answer's `open` is the page for the browser. `say`: what the browser shows at the end. */
+  | { kind: "plugin_login"; agent: string; name: string; say: { done: string; failed: string } }
+  /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
+  | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
+  | { kind: "plugin_logout"; agent: string; name: string }
   /** Look again at what is installed, signed in and newer: one runtime, or all. */
   | { kind: "runtime_check"; runtime?: string }
   /** Run its own installer, sign-in, sign-out or updater. They go on after the answer, as its `job`. */
@@ -569,12 +638,12 @@ export type Command =
  * being done to that runtime; `unsupported`: the daemon cannot do that to it;
  * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken";
+export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | "token" | "contact";
+export type RefusedField = AgentField | "token" | "contact" | "at" | "values";
 
-export type CommandResult = { ok: true; agent?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
+export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

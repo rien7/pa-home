@@ -9,6 +9,9 @@
 //   GET  /memory?agent=                  → MemoryView
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
 //   GET  /models?runtime=&cwd=           → ModelsView
+// One path takes no token: a browser is sent back to it from a sign-in the owner
+// began in the app, and only an address that names that sign-in does anything.
+//   GET  /signed-in?state=&code=         → a page that says how it went
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
@@ -16,6 +19,15 @@ import { type Command, type Hello, PROTOCOL, type ServerEvent } from "../../prot
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
+
+export const SIGNED_IN = "/signed-in";
+
+const escaped = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const page = (say: string, status: number) =>
+  new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>pa-home</title><p style="font:16px system-ui;margin:20vh auto;max-width:24em;padding:0 16px;text-align:center">${escaped(say)}</p>`, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "referrer-policy": "no-referrer", "cache-control": "no-store" },
+  });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -40,8 +52,12 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
     hostname: "127.0.0.1",
     port,
     async fetch(req, srv) {
-      if (!allowed(req)) return json({ error: "unauthorized" }, 401);
       const url = new URL(req.url);
+      if (url.pathname === SIGNED_IN && req.method === "GET") {
+        const r = await desk.signedIn(req.url);
+        return r ? page(r.say, r.ok ? 200 : 400) : json({ error: "no such sign-in" }, 404);
+      }
+      if (!allowed(req)) return json({ error: "unauthorized" }, 401);
       if (url.pathname === "/hello" && req.method === "GET") return json({ protocol: PROTOCOL } satisfies Hello);
       if (url.pathname === "/events") return srv.upgrade(req) ? undefined : json({ error: "websocket expected" }, 400);
       if (url.pathname === "/snapshot" && req.method === "GET") return json(await desk.snapshot());

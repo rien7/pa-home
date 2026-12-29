@@ -1,0 +1,98 @@
+import { expect, open, test } from "nsh/test";
+
+import { pasted, toolName } from "../data/mcp";
+
+const desktop = { clock: {}, width: 1280, height: 2400, platform: "macos" as const };
+const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
+const page = async (entry = "./Plugins.app.tsx") => {
+  const app = await open(entry, desktop);
+  await app.press("插件");
+  return app;
+};
+
+test("each server says how it stands, how many tools it has and when it asks", async () => {
+  const app = await page("./Desk.app.tsx");
+  for (const t of ["接着，12 个工具", "接好了，23 个工具，用到时会启动", "会改东西的先问你", "每次都先问你"]) expect(app.texts()).toContain(t);
+  await app.press("停用 >> nth=0");
+  await app.press("退出登录");
+  expect(sent(app)).toBe("sent: plugin_set work notes false | plugin_logout work tracker");
+});
+
+test("what went wrong is there as it was said, and can be tried again", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("MCP error -32000: Connection closed\nError: cannot open ~/Notes: no such directory");
+  expect(app.texts()).toContain("启动了，但一直没有回应。它要是后来答了，会自己接上");
+  expect(app.texts()).toContain("读不出存着的 HOME_TOKEN，要重新填一下");
+  await app.press("再试一次 >> nth=0");
+  await app.press("启用");
+  expect(sent(app)).toBe("sent: plugin_retry work notes | plugin_set life music true");
+});
+
+test("a server is added by hand, its secret masked and sent once", async () => {
+  const app = await page("./Desk.app.tsx");
+  await app.press("添加 >> nth=1");
+  await app.press("接上");
+  expect(app.texts()).toContain("用小写字母、数字和 -，以字母开头，最多 24 个");
+  await app.type("名字", "home");
+  await app.type("命令或网址", "npx -y @example/home-server");
+  await app.press("加一项");
+  await app.type("第 1 项的名字", "HOME_TOKEN");
+  await app.press("接上");
+  expect(app.texts()).toContain("有一项还没填值");
+  await app.type("第 1 项的值", "synthetic");
+  await app.press("每次都先问你");
+  await app.press("接上");
+  expect(sent(app)).toBe('sent: plugin_add life {"name":"home","at":"npx -y @example/home-server","values":[{"name":"HOME_TOKEN","value":"synthetic"}],"ask":"always"}');
+});
+
+test("the JSON other programs take fills the form in", async () => {
+  const app = await page("./Desk.app.tsx");
+  await app.press("添加 >> nth=0");
+  await app.type("命令或网址", '{"mcpServers":{"My Notes":{"command":"npx","args":["-y","@example/n","/a b"],"env":{"KEY":"synthetic"}}}}');
+  await app.press("接上");
+  expect(sent(app)).toBe(`sent: plugin_add work {"name":"my-notes","at":"npx -y @example/n '/a b'","values":[{"name":"KEY","value":"synthetic"}],"ask":"writes"}`);
+});
+
+test("changing one keeps the values that are not typed again", async () => {
+  const app = await page("./Desk.app.tsx");
+  await app.press("修改 >> nth=0");
+  await app.press("不用问你");
+  await app.press("存下");
+  expect(sent(app)).toBe('sent: plugin_update work {"name":"notes","at":"npx -y @example/notes-server ~/Notes","values":[{"name":"NOTES_KEY"}],"ask":"never"}');
+});
+
+test("a sign-in opens the browser; the address can be pasted when it does not come back", async () => {
+  const app = await page();
+  await app.press("登录 >> nth=0");
+  expect(app.openedUrls()).toEqual(["https://example.com/authorize?state=synthetic-2"]);
+  await app.type("登录完的地址 >> nth=0", "http://127.0.0.1:4319/signed-in?state=x");
+  await app.press("接上 >> nth=0");
+  expect(app.texts()).toContain("这个地址不是这次登录的，再看一眼");
+});
+
+test("a server that registers no clients asks for one", async () => {
+  const app = await page();
+  await app.press("登录 >> nth=1");
+  await app.type("客户端 ID", "mine");
+  await app.press("存下");
+  expect(sent(app)).toContain('"client":{"id":"mine"}');
+});
+
+test("removing is held, and can be taken back", async () => {
+  const app = await page("./Desk.app.tsx");
+  await app.press("移除 >> nth=0");
+  await app.press("撤回");
+  await app.wait(6000);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("移除 >> nth=0");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: plugin_remove work notes");
+});
+
+test("what is pasted is read in the shapes there are, and else left alone", () => {
+  expect(pasted('{"url":"https://example.com/mcp","headers":{"X-Key":"a"}}')).toEqual({ at: "https://example.com/mcp", values: [{ name: "X-Key", value: "a" }] });
+  expect(pasted('{"tracker":{"url":"https://example.com/mcp"}}')).toEqual({ name: "tracker", at: "https://example.com/mcp", values: [] });
+  expect(pasted(`{"command":"run","args":["it's"]}`)!.at).toBe(`run "it's"`);
+  for (const t of ["npx -y a", "{", "{}", '{"a":1}']) expect(pasted(t)).toBeNull();
+  expect(toolName("1 Géant Server!")).toBe("g-ant-server");
+});

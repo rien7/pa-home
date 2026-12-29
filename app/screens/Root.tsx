@@ -17,13 +17,14 @@ import { HeldBar, heldChange } from "./hold";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
+import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
 import { TaskPage, TasksPage } from "./Tasks";
 import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "runtimes";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "runtimes";
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
@@ -65,6 +66,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
+      { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length },
       { id: "runtimes", label: "运行时", icon: "runtimes" },
     ];
   };
@@ -133,6 +135,9 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             </If>
             <If when={nav().section === "journal"}>
               <JournalPage desk={props.desk} scope={nav().scope} />
+            </If>
+            <If when={nav().section === "plugins"}>
+              <PluginsPage desk={props.desk} scope={nav().scope} form={props.nav?.plugin} />
             </If>
             <If when={nav().section === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />

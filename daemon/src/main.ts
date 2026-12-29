@@ -23,7 +23,7 @@ import { createHost } from "./host.ts";
 import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
-import { serveDesk } from "./server.ts";
+import { serveDesk, SIGNED_IN } from "./server.ts";
 import { openStore } from "./store.ts";
 
 const args = process.argv.slice(2);
@@ -93,7 +93,7 @@ const watching = setInterval(async () => {
   }
 }, 60_000);
 
-const desk = createDesk({ host, runtimes });
+const desk = createDesk({ host, runtimes, callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {

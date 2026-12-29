@@ -1,0 +1,401 @@
+// The MCP servers the owner gave an agent. They are one plugin of the kit
+// (`mcp`), which serves their tools itself, so what asks before a call, the
+// journal and the grants hold for them as for the agent's own tools. The
+// workers have them too, over the same connections.
+//
+// What a server is given to know (its environment, its headers, sign-ins) is
+// sealed, and never sent to the app; the rest is plain in the agent's data.
+// The kit takes its servers when an agent is assembled, so a change starts the
+// agent again. A new or changed server is tried first, on the side: its tools
+// are then known, and the agent is not held up by one that is slow to start.
+// One that never answered is left out until it is tried again and does.
+
+import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore } from "@rien7/agent/kit";
+import { connectMcp, mcpPlugin, mcpPool } from "@rien7/agent/kit/external";
+import type { AskMode, PluginSpec, PluginState, PluginView, SignInProblem } from "../../protocol/src/index.ts";
+import { expand } from "./home.ts";
+import { Refused } from "./refused.ts";
+
+const PLUGIN = "mcp";
+/** How long a server may take to answer the first time (a command may be downloaded first). */
+const TRY_MS = 45_000;
+/** How much of what a command said last is kept, to tell why it failed. */
+const SAID = 600;
+
+interface Kept {
+  name: string;
+  at: string;
+  /** Names of the values, sealed apart. */
+  values: string[];
+  ask: AskMode;
+  on: boolean;
+  client?: string;
+  /** It was tried as it is now, and may start with the agent. */
+  known?: true;
+  /** It did not start when it was tried (`why`; absent: it did not answer in time): the agent goes without it. */
+  out?: { at: number; why?: string };
+}
+interface Sealed {
+  values: Record<string, string>;
+  clientSecret?: string;
+}
+type SignIn = { url: string; expiresAt: number; state: string; problem?: SignInProblem };
+
+export interface PluginsOptions {
+  kv: KeyValue;
+  secrets: SecretStore;
+  onChange(): void;
+  /** Start the agent again, to have the servers as they are now. */
+  reload(): void;
+  log(line: string): void;
+  now?: () => number;
+  tryMs?: number;
+}
+
+export interface Plugins {
+  /** The kit's plugin with the servers as they are now, for one assembly of the agent; null: none. */
+  plugin(): Promise<AgentPlugin | null>;
+  attach(kit: Agent): void;
+  view(agent: string, live: boolean): PluginView[];
+  add(spec: PluginSpec): Promise<void>;
+  update(spec: PluginSpec): Promise<void>;
+  set(name: string, to: { ask?: AskMode; on?: boolean }): Promise<void>;
+  remove(name: string): Promise<void>;
+  retry(name: string): Promise<void>;
+  /** Begins a sign-in: the page to open, and what names it. */
+  login(name: string, redirectUrl: string): Promise<{ url: string; state: string }>;
+  /** Where the browser was sent back to. */
+  finish(name: string, given: string): Promise<void>;
+  logout(name: string): Promise<void>;
+  close(): void;
+}
+
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const isUrl = (at: string) => /^https?:\/\//i.test(at);
+const partOf = (name: string) => ({ plugin: PLUGIN, id: `server:${name}` });
+/** What the kit keeps a server's sign-in under. */
+const canonical = (at: string) => {
+  const u = new URL(at);
+  u.hash = u.username = u.password = "";
+  return u.href;
+};
+
+/** A command line as its words: quotes and backslashes as in a shell, `~/` at a word's start, and nothing else of one. */
+export function commandWords(line: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quote) {
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"' && /["\\]/.test(line[i + 1] ?? "")) word += line[++i]!;
+      else word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      word ??= "";
+    } else if (c === "\\" && i + 1 < line.length) word = (word ?? "") + line[++i]!;
+    else if (/\s/.test(c)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else word = c === "~" && word === null && /^(\/|\s|$)/.test(line.slice(i + 1, i + 2)) ? expand("~") : (word ?? "") + c;
+  }
+  if (quote) throw new Refused("invalid", "at: a quote is not closed", "at");
+  if (word !== null) words.push(word);
+  return words;
+}
+
+const PROBLEMS = new Set<SignInProblem>(["not_offered", "no_client", "expired", "mismatch", "refused", "failed"]);
+const problemOf = (e: unknown): SignInProblem => {
+  const r = (e as { reason?: SignInProblem }).reason;
+  return r && PROBLEMS.has(r) ? r : "failed";
+};
+
+export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
+  const now = o.now ?? Date.now;
+  const pool = mcpPool();
+  const cache = prefixKv(o.kv, "tools/");
+  const credentials = {
+    get: async (url: string) => (await o.secrets.get(`mcp-login/${url}`)) as never,
+    put: (url: string, c: unknown) => o.secrets.set(`mcp-login/${url}`, c),
+    delete: (url: string) => o.secrets.set(`mcp-login/${url}`, undefined),
+  };
+  let servers: Kept[] = ((await o.kv.get("servers")) as Kept[] | undefined) ?? [];
+  let kit: Agent | null = null;
+  let closed = false;
+  /** Being tried on the side; the token tells a try from a later one of the same server. */
+  const trying = new Map<string, object>();
+  const said = new Map<string, string>();
+  const signIns = new Map<string, SignIn>();
+  /** The sealed values, opened: null when they cannot be. */
+  const opened = new Map<string, Sealed | null>();
+  const loggedIn = new Set<string>();
+
+  const keep = async (next: Kept[]) => {
+    servers = next;
+    await o.kv.put("servers", next);
+  };
+  const patch = (name: string, to: Partial<Kept>) => keep(servers.map((s) => (s.name === name ? { ...s, ...to } : s)));
+  const find = (name: string): Kept => {
+    const s = servers.find((x) => x.name === name);
+    if (!s) throw new Refused("not_found", `no server ${name}`);
+    return s;
+  };
+  const readSignIns = async () => {
+    loggedIn.clear();
+    // One that does not open is none.
+    for (const s of servers) if (isUrl(s.at) && (await credentials.get(canonical(s.at)).catch(() => undefined))) loggedIn.add(s.name);
+  };
+
+  for (const s of servers) opened.set(s.name, s.values.length || s.client ? (((await o.secrets.get(`mcp/${s.name}`).catch(() => undefined)) as Sealed | undefined) ?? null) : { values: {} });
+  await readSignIns();
+
+  const missing = (s: Kept): string[] => {
+    const have = opened.get(s.name);
+    return have ? s.values.filter((n) => have.values[n] === undefined) : s.values;
+  };
+  const kitSpec = (s: Kept) => {
+    const { values = {}, clientSecret } = opened.get(s.name) ?? {};
+    if (isUrl(s.at)) return { name: s.name, url: s.at, headers: values, ...(s.client ? { oauth: { clientId: s.client, ...(clientSecret ? { clientSecret } : {}) } } : {}) };
+    const [command = "", ...args] = commandWords(s.at);
+    return { name: s.name, command, args, env: values };
+  };
+
+  /** Without the values it was given: a command may print its environment. */
+  const masked = (name: string, t: string) => {
+    let out = t;
+    for (const v of Object.values(opened.get(name)?.values ?? {})) if (v.length >= 4) out = out.replaceAll(v, "•••");
+    return out;
+  };
+  const heard = (name: string, t: string) => void said.set(name, ((said.get(name) ?? "") + t).slice(-SAID * 2));
+  const detailOf = (name: string, why: string | undefined) => {
+    const last = said.get(name)?.trim().split("\n").slice(-6).join("\n");
+    return masked(name, [why, last].filter(Boolean).join("\n")).slice(0, SAID) || undefined;
+  };
+
+  /** Connects once, on the side, so that its tools are known; then the agent starts again with it, or without. */
+  const attempt = async (name: string) => {
+    const mine = {};
+    trying.set(name, mine);
+    said.delete(name);
+    o.onChange();
+    const current = () => trying.get(name) === mine && !closed && servers.some((s) => s.name === name);
+    let login = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connecting = connectMcp(kitSpec(find(name)), {
+      prefix: name,
+      cache,
+      credentials,
+      onStderr: (t) => trying.get(name) === mine && heard(name, t),
+      onEvent: (e) => {
+        if (e.kind === "needs_auth") login = true;
+      },
+    });
+    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.tryMs ?? TRY_MS)));
+    let out: Kept["out"];
+    try {
+      const got = await Promise.race([connecting, late]);
+      if (got === "late") {
+        out = { at: now() };
+        // It may still answer: then it is taken after all.
+        void connecting.then(
+          async (c) => {
+            await c.close().catch(() => undefined);
+            if (!current() || !servers.find((s) => s.name === name)?.out) return;
+            await patch(name, { out: undefined, known: true });
+            o.reload();
+          },
+          () => undefined,
+        );
+      } else await got.close().catch(() => undefined);
+    } catch (e) {
+      if (!login) out = { at: now(), why: text(e) };
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!current()) return;
+    if (out) o.log(`mcp ${name}: ${out.why === undefined ? "did not answer" : `did not start (${masked(name, out.why)})`}`);
+    const had = parts().some((p) => p.name === name);
+    await patch(name, { out, known: out ? undefined : true });
+    if (!out || out.why !== undefined) trying.delete(name);
+    // One the agent does not have, and still cannot, changes nothing for it.
+    if (!out || had) o.reload();
+    o.onChange();
+  };
+
+  const clean = (given: PluginSpec, was: Kept | undefined): { kept: Kept; sealed: Sealed } => {
+    const bad = (field: "name" | "at" | "values", why: string): never => {
+      throw new Refused("invalid", `${field}: ${why}`, field);
+    };
+    const name = String(given?.name ?? "").trim();
+    if (!/^[a-z][a-z0-9-]{0,23}$/.test(name)) bad("name", "lowercase letters, digits and hyphens, from a letter");
+    const at = String(given.at ?? "").trim();
+    if (!at) bad("at", "empty");
+    if (isUrl(at)) {
+      try {
+        new URL(at);
+      } catch {
+        bad("at", "not a URL");
+      }
+    } else if (!commandWords(at).length) bad("at", "empty");
+    if (!["never", "writes", "always"].includes(given.ask)) bad("name", "ask");
+    const before = (was && opened.get(was.name)) ?? { values: {} };
+    const values: Record<string, string> = {};
+    for (const v of given.values ?? []) {
+      const n = String(v.name ?? "").trim();
+      const value = v.value ?? before.values[n];
+      if (!n && !v.value) continue;
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(n) || n in values) bad("values", "a name that cannot be one, or twice");
+      // What was kept for one place does not go to another.
+      if (value === undefined || (v.value === undefined && was && isUrl(was.at) && (!isUrl(at) || new URL(was.at).origin !== new URL(at).origin))) bad("values", `${n}: no value`);
+      if (/[\r\n]/.test(value!) && isUrl(at)) bad("values", `${n}: a header is one line`);
+      values[n] = value!;
+    }
+    const client = String(given.client?.id ?? "").trim();
+    const clientSecret = given.client?.secret || (client && client === was?.client ? before.clientSecret : undefined);
+    return {
+      kept: { name, at, values: Object.keys(values), ask: given.ask, on: was?.on ?? true, ...(client && isUrl(at) ? { client } : {}) },
+      sealed: { values, ...(clientSecret ? { clientSecret } : {}) },
+    };
+  };
+  const seal = async (name: string, sealed: Sealed | undefined) => {
+    await o.secrets.set(`mcp/${name}`, sealed && (Object.keys(sealed.values).length || sealed.clientSecret) ? sealed : undefined);
+    if (sealed) opened.set(name, sealed);
+    else opened.delete(name);
+  };
+  /** Its sign-in goes with it, unless another of the agent's servers is at the same place. */
+  const forgetLogin = async (s: Kept) => {
+    signIns.delete(s.name);
+    if (isUrl(s.at) && !servers.some((x) => x.name !== s.name && isUrl(x.at) && canonical(x.at) === canonical(s.at))) await credentials.delete(canonical(s.at));
+  };
+
+  const tryIt = (name: string) => void attempt(name).catch((e) => o.log(`mcp ${name}: ${text(e)}`));
+
+  const parts = () => kit?.plugins().find((p) => p.plugin === PLUGIN)?.parts ?? [];
+
+  return {
+    async plugin() {
+      const use = servers.filter((s) => s.on && s.known && !missing(s).length);
+      if (!use.length) return null;
+      return mcpPlugin(PLUGIN, use.map(kitSpec), {
+        cache,
+        pool,
+        credentials,
+        login: { clientName: "pa-home" },
+        onStderr: heard,
+        policy: { servers: Object.fromEntries(use.map((s) => [s.name, { ask: s.ask }])) },
+      });
+    },
+    attach(k) {
+      kit = k;
+      // Cut off while it was being tried: again.
+      for (const s of servers) if (s.on && !s.known && !s.out && !missing(s).length) tryIt(s.name);
+    },
+    view(agent, live) {
+      const now = new Map(parts().map((p) => [p.name, p]));
+      return servers.map((s): PluginView => {
+        const p = now.get(s.name);
+        const lost = missing(s);
+        const signIn = signIns.get(s.name);
+        const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, ...(s.client ? { client: s.client } : {}) };
+        const login = p?.loginable || loggedIn.has(s.name) ? { login: loggedIn.has(s.name) ? ("done" as const) : ("none" as const) } : {};
+        const is = (state: PluginState, more: Partial<PluginView> = {}): PluginView => ({ ...base, ...login, ...(signIn ? { signIn: { url: signIn.url, expiresAt: signIn.expiresAt, ...(signIn.problem ? { problem: signIn.problem } : {}) } } : {}), state, ...more });
+        if (!s.on) return is("off");
+        if (lost.length) return is("needs_setup", { missing: lost });
+        if (s.out) {
+          const detail = detailOf(s.name, s.out.why);
+          return is("failed", { since: s.out.at, ...(s.out.why === undefined ? { late: true } : {}), ...(detail ? { detail } : {}) });
+        }
+        if (trying.has(s.name)) return is("starting");
+        if (!live) return is("stopped");
+        // Not in this run of the agent yet: it is being started with it.
+        if (!p) return is("starting");
+        const state = p.state === "needs_approval" || p.state === "unsupported" ? "failed" : p.state;
+        const detail = state === "failed" ? detailOf(s.name, p.message) : p.message;
+        return is(state, { since: p.since, ...(detail ? { detail } : {}), ...(p.tools === undefined ? {} : { tools: p.tools }), ...(p.retryAt ? { retryAt: p.retryAt } : {}) });
+      });
+    },
+    async add(given) {
+      const { kept, sealed } = clean(given, undefined);
+      if (servers.some((s) => s.name === kept.name)) throw new Refused("taken", `there is a server ${kept.name}`, "name");
+      await seal(kept.name, sealed);
+      await keep([...servers, kept]);
+      tryIt(kept.name);
+    },
+    async update(given) {
+      const was = find(String(given?.name ?? "").trim());
+      const { kept, sealed } = clean(given, was);
+      if (was.at !== kept.at) await forgetLogin(was);
+      await seal(kept.name, sealed);
+      await keep(servers.map((s) => (s.name === kept.name ? kept : s)));
+      await readSignIns();
+      tryIt(kept.name);
+    },
+    async set(name, to) {
+      const s = find(name);
+      if (to.ask !== undefined && !["never", "writes", "always"].includes(to.ask)) throw new Refused("invalid", "ask");
+      await patch(name, { ...(to.ask ? { ask: to.ask } : {}), ...(to.on === undefined ? {} : { on: to.on === true }) });
+      if (to.on && !s.known) return tryIt(name);
+      o.reload();
+      o.onChange();
+    },
+    async remove(name) {
+      const s = find(name);
+      trying.delete(name);
+      await forgetLogin(s);
+      await keep(servers.filter((x) => x.name !== name));
+      await seal(name, undefined);
+      said.delete(name);
+      o.reload();
+      o.onChange();
+    },
+    async retry(name) {
+      const s = find(name);
+      if (s.out) await patch(name, { out: undefined });
+      if (!s.known || !parts().some((p) => p.name === name)) return tryIt(name);
+      said.delete(name);
+      // How it went is its state's to say.
+      void kit?.reconnect(partOf(name)).then(o.onChange, o.onChange);
+    },
+    async login(name, redirectUrl) {
+      find(name);
+      if (!kit || !parts().some((p) => p.name === name && p.loginable)) throw new Refused("not_running", `${name} cannot be signed in to now`);
+      try {
+        const begun = await kit.login(partOf(name), { redirectUrl });
+        signIns.set(name, begun);
+        o.onChange();
+        return begun;
+      } catch (e) {
+        throw new Refused(problemOf(e), text(e));
+      }
+    },
+    async finish(name, given) {
+      const s = signIns.get(name);
+      if (!s || !kit) throw new Refused("not_found", "no sign-in is under way");
+      try {
+        await kit.completeLogin(s.state, given);
+        signIns.delete(name);
+      } catch (e) {
+        const problem = problemOf(e);
+        // One given what belongs to another goes on.
+        if (problem !== "mismatch" && signIns.get(name) === s) signIns.set(name, { ...s, problem });
+        throw new Refused(problem, text(e));
+      } finally {
+        await readSignIns();
+        o.onChange();
+      }
+    },
+    async logout(name) {
+      const s = find(name);
+      signIns.delete(name);
+      if (kit && parts().some((p) => p.name === name && p.loginable)) await kit.logout(partOf(name));
+      else await credentials.delete(canonical(s.at));
+      await readSignIns();
+      o.onChange();
+    },
+    close() {
+      closed = true;
+      trying.clear();
+    },
+  };
+}
