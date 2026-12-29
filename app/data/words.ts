@@ -2,7 +2,7 @@
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
-import type { Link } from "./desk";
+import type { Desk, Link } from "./desk";
 import type { AgentField, AgentState, AgentView, AskView, CommandResult, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
@@ -21,6 +21,15 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
     case "app_old":
       return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，这个应用只懂 ${PROTOCOL}。升级应用再打开。` };
   }
+}
+
+/** The link, with what came of starting the daemon while there is none. */
+export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting">): { title: string; body: string; detail?: string } {
+  const st = desk.starting();
+  if (desk.link() !== "down" || !st) return linkWord(desk.link(), desk.protocol());
+  if (st === "now") return { title: "正在启动 daemon", body: "agent 都跑在它里面。通常几秒就好。" };
+  if (st.why === "missing") return { title: "这台电脑上没找到 daemon", body: "从源码用的话，在终端里运行一次 bun run daemon，以后应用就能自己启动它。" };
+  return { title: "没能启动 daemon", body: st.detail ? "可以再试一次。它是这么说的：" : "可以再试一次。", ...(st.detail ? { detail: st.detail } : {}) };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

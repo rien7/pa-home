@@ -24,7 +24,24 @@ bun run demo                 # two agents on a scripted runtime, no model needed
 cd app && nsh run App.tsx    # the window
 ```
 
-For real agents, `bun run daemon`. It keeps what it hosts in `~/.pa-home/host.db`:
+For real agents, open the app: with no daemon to reach, it starts the one it
+ships, or the one that last ran here from source (`launch.json` in the
+daemon's directory says where that is), so run `bun run daemon` once first
+when working from source. The daemon goes on when the app is closed. In a
+terminal:
+
+```sh
+bun run daemon                    # in this terminal, until ctrl-c
+bun run daemon start              # in the background; also stop, status
+bun run daemon service install    # at every login, and again when it crashes:
+                                  #   launchd on macOS, systemd --user on Linux
+bun run daemon service uninstall
+```
+
+One daemon runs per directory; a second one says so and leaves. It logs to
+`daemon.log` there.
+
+The daemon keeps what it hosts in `~/.pa-home/host.db`:
 who you are and each agent's settings, made and changed from the app. A
 `pa.config.json` from before (`--config`, else beside the daemon or in
 `~/.pa-home`) is imported the first time and not read again; its agents keep
@@ -53,6 +70,16 @@ directory, start the app with `PA_DESK_URL` and `PA_DESK_TOKEN`.
 On connecting the app asks the daemon's protocol (`GET /hello`) and, when the
 two differ, says which side to upgrade. Raise `PROTOCOL` with every change an
 older app or daemon would misread.
+
+## Package
+
+```sh
+bun run package             # the daemon as one program, then `nsh package`
+bun run package --target linux --run    # what follows goes to `nsh package`
+```
+
+The program holds Bun and the daemon and is built for the machine it is built
+on; the runtimes themselves are not in it.
 
 ## Check
 

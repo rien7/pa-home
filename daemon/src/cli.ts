@@ -1,0 +1,87 @@
+// What the daemon's program does besides being the daemon: start one and
+// leave, stop it, say how it is, and be a service or not. Each says what came
+// of it in one line, and the app reads the exit code.
+
+import { runningDaemon, type Running, selfCommand, spawnDaemon, stopDaemon, waitFor } from "./instance.ts";
+import { logPath } from "./log.ts";
+import { type Service, service } from "./service.ts";
+
+export const USAGE = `pa-home daemon
+
+  (nothing)            run it here
+  --demo               run it here on two scripted agents
+  start                start it in the background, if it does not run
+  stop                 stop it
+  status               say whether it runs, and whether it is a service
+  service install      start it at login, now and again after a crash
+  service uninstall    stop it and no longer start it at login
+
+  --home <dir>         its directory (~/.pa-home)
+  --port <n>           where it listens (4319)
+  --config <file>      a pa.config.json to import the first time`;
+
+export interface CliOptions {
+  home: string;
+  say?: (line: string) => void;
+  command?: string[];
+  service?: Service | null;
+  spawn?: typeof spawnDaemon;
+  /** How long a daemon has to answer after it was started. */
+  waitMs?: number;
+}
+
+/** Runs one of these; the exit code, or null when the words name none of them. */
+export async function cli(words: string[], o: CliOptions): Promise<number | null> {
+  const say = o.say ?? console.log;
+  const { home } = o;
+  const command = [...(o.command ?? selfCommand())];
+  const manager = o.service === undefined ? service() : o.service;
+  const asService = [...command, "--home", home];
+  const up = () => waitFor(() => runningDaemon(home), o.waitMs ?? 15_000);
+  const upOrSay = (on: Running | null) => {
+    say(on ? `running at ${on.url} (${on.pid})` : `it did not come up; see ${logPath(home)}`);
+    return on ? 0 : 1;
+  };
+
+  switch (words.join(" ")) {
+    case "start": {
+      const on = await runningDaemon(home);
+      if (on) return upOrSay(on);
+      // By the service where there is one, so it is not run twice; written again when the program has moved.
+      const byService = manager?.installed() ? (manager.current(asService) ? manager.start() : manager.install(asService)).then(() => true, (e) => (say(`the service did not start it: ${e.message}`), false)) : false;
+      if (!(await byService)) (o.spawn ?? spawnDaemon)(home, command);
+      return upOrSay(await up());
+    }
+    case "stop":
+      say((await stopDaemon(home)) ? "stopped" : "it does not run");
+      return 0;
+    case "status": {
+      const on = await runningDaemon(home);
+      say(on ? `running at ${on.url} (${on.pid}), protocol ${on.hello.protocol}` : "it does not run");
+      say(manager?.installed() ? `a ${manager.kind} service: ${manager.path}` : "not a service");
+      return on ? 0 : 1;
+    }
+    case "service install":
+      if (!manager) {
+        say("no service manager here (launchd or systemd)");
+        return 1;
+      }
+      await stopDaemon(home);
+      try {
+        await manager.install(asService);
+      } catch (e) {
+        say(`not installed: ${(e as Error).message}`);
+        return 1;
+      }
+      say(`a ${manager.kind} service now: ${manager.path}`);
+      return upOrSay(await up());
+    case "service uninstall":
+      say((await manager?.uninstall()) ? "no longer a service, and stopped" : "it was not a service");
+      return 0;
+    case "help":
+      say(USAGE);
+      return 0;
+    default:
+      return null;
+  }
+}

@@ -3,9 +3,9 @@
 // an empty card line, and the bar that says the daemon cannot be reached.
 import { Text, token, View } from "nsh";
 
-import { Face, Glyph, Icon, type IconName, num, type Status, type, type Tone } from "../components";
+import { Face, Glyph, Icon, type IconName, num, type Status, TextLink, type, type Tone } from "../components";
 import type { Desk } from "../data/desk";
-import { linkWord } from "../data/words";
+import { linkSaid } from "../data/words";
 
 export type Scope = "all" | string;
 
@@ -53,8 +53,9 @@ export function LinkBar(props: { desk: Desk }) {
       <View class="flex-row items-center gap-2 px-4" style={{ minHeight: 32, paddingVertical: 6, backgroundColor: token("muted"), borderBottomWidth: 1, borderColor: token("border") }} accessibilityLiveRegion="polite">
         <Glyph status={props.desk.link() === "connecting" ? "planned" : "held"} size={10} />
         <Text class="flex-1" style={{ ...type.caption, color: token("foreground") }}>
-          {`${linkWord(props.desk.link(), props.desk.protocol()).title}（${props.desk.url()}），下面是最后一次看到的样子`}
+          {`${linkSaid(props.desk).title}（${props.desk.url()}），下面是最后一次看到的样子`}
         </Text>
+        <If when={props.desk.link() === "down" && props.desk.starting() !== "now" ? props.desk.start() : null}>{(start) => <TextLink label="启动它" tone="strong" onPress={() => start()()} />}</If>
       </View>
     </If>
   );

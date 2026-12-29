@@ -37,11 +37,57 @@ test("a newer daemon: the app is the one to upgrade", async () => {
   await app.waitFor("text:应用该升级了");
 });
 
-test("not reachable: says so, and keeps trying", async () => {
-  const app = await start({ error: "connection refused" }, {});
+type Run = { command: string; args: string[] };
+/** No daemon to reach; `programs` says what running one gives, by command. */
+const alone = async (programs: Record<string, { code: number; stdout?: string }>, dir: Record<string, string> = {}) => {
+  const ran: Run[] = [];
+  const app = await open("../App.tsx", {
+    clock: {},
+    width: 1280,
+    height: 900,
+    platform: "macos",
+    network: { "GET http://127.0.0.1:*/hello": { error: "connection refused" } },
+    modules: {
+      ...files(dir),
+      process: {
+        platform: "macos",
+        run: async (command: string, args: string[]) => {
+          ran.push({ command, args });
+          const p = programs[command];
+          if (!p) throw new Error("ENOENT");
+          return { code: p.code, signal: null, stdout: p.stdout ?? "", stderr: "" };
+        },
+      },
+    },
+  });
+  return { app, ran };
+};
+
+test("no daemon: the app starts the one it knows, once by itself, and keeps trying to reach it", async () => {
+  const { app, ran } = await alone({ bun: { code: 0 } }, { token: "t-1", "launch.json": JSON.stringify({ script: "/src/main.ts" }) });
   await app.waitFor("text:连不上 daemon");
-  expect(app.requests()[0]?.headers.authorization).toBe(undefined);
+  expect(ran).toEqual([
+    { command: "asset:/bin/macos/pa-homed", args: ["start"] },
+    { command: "bun", args: ["/src/main.ts", "start"] },
+  ]);
+  // How many tries fit in a second depends on the machine; that they go on does not.
   const before = app.requests().length;
-  await app.wait(3200);
+  for (let i = 0; i < 20 && app.requests().length === before; i++) await app.wait(1600);
   expect(app.requests().length).toBeGreaterThan(before);
+  expect(ran.length).toBe(2);
+});
+
+test("one that will not start says why, and can be tried again", async () => {
+  const { app, ran } = await alone({ "asset:/bin/macos/pa-homed": { code: 1, stdout: "it did not come up; see the log" } });
+  await app.waitFor("text:没能启动 daemon");
+  expect(app.texts()).toContain("it did not come up; see the log");
+  await app.press("启动 daemon");
+  expect(ran.length).toBe(2);
+});
+
+test("with no daemon on this machine it says so", async () => {
+  const { app } = await alone({});
+  await app.waitFor("text:这台电脑上没找到 daemon");
+  // Without a token none ever ran here, so whatever has the port is not asked.
+  expect(app.requests().length).toBe(0);
 });
