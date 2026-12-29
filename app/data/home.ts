@@ -1,0 +1,29 @@
+// Where the daemon is and the token it takes, read from its directory
+// (`~/.pa-home`), the same place it writes them. nsh.json grants the app that
+// directory and 127.0.0.1, no more. A daemon run on another port or directory
+// is named by PA_DESK_URL and PA_DESK_TOKEN.
+import { readFile } from "fs/promises";
+import { homedir } from "os";
+
+export type Where = { url: string; token: string | null };
+
+const DEFAULT_URL = "http://127.0.0.1:4319";
+
+export const homeDir = () => `${homedir()}/.pa-home`;
+
+const read = (path: string) => readFile(path, "utf8").catch(() => null);
+
+export async function whereDaemon(): Promise<Where> {
+  const home = homeDir();
+  const token = (await read(`${home}/token`))?.trim() || null;
+  if (process.env.PA_DESK_URL) return { url: process.env.PA_DESK_URL, token: process.env.PA_DESK_TOKEN || token };
+  const said = await read(`${home}/endpoint.json`);
+  if (said)
+    try {
+      const { url } = JSON.parse(said) as { url?: unknown };
+      if (typeof url === "string") return { url, token };
+    } catch {
+      // Half written: the next try reads it whole.
+    }
+  return { url: DEFAULT_URL, token };
+}

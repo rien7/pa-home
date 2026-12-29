@@ -5,7 +5,7 @@ import { signal, Text, token, View } from "nsh";
 import { AppShell, Glyph, type ShellSection, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { moodOf, openAsks, underWay } from "../data/words";
+import { linkWord, moodOf, openAsks, underWay } from "../data/words";
 import { ChatPage } from "./Chat";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
@@ -44,7 +44,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
             sections={sections(snap())}
             scope={nav().scope}
             section={nav().section}
-            footer={props.desk.link() === "live" ? "已连上 daemon" : "daemon 没连上"}
+            footer={linkWord(props.desk.link(), props.desk.protocol()).title}
             onScope={(id) => go({ scope: id })}
             onSection={(id) => go({ section: id as Section })}
           >
@@ -78,15 +78,17 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
   );
 }
 
-/** Before the first snapshot: what is being reached, and how to start it. */
+/** Before the first snapshot: what is being reached, and what to do when it cannot be. */
 function Waiting(props: { desk: Desk }) {
+  const word = () => linkWord(props.desk.link(), props.desk.protocol());
   return (
-    <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }}>
+    <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }} accessibilityLiveRegion="polite">
       <View class="flex-row items-center gap-2">
-        <Glyph status={props.desk.link() === "down" ? "held" : "planned"} />
-        <Text style={{ ...type.title, color: token("foreground") }}>{props.desk.link() === "down" ? "连不上 daemon" : "正在连接 daemon"}</Text>
+        <Glyph status={props.desk.link() === "connecting" ? "planned" : "held"} />
+        <Text style={{ ...type.title, color: token("foreground") }}>{word().title}</Text>
       </View>
-      <Text style={{ ...type.body, color: token("muted-foreground"), textAlign: "center" }}>{`在 ${props.desk.url}。还没启动的话，在仓库里运行 bun run daemon（或者 bun run demo 先看看）。`}</Text>
+      <Text style={{ ...type.body, color: token("muted-foreground"), textAlign: "center", maxWidth: 440 }}>{word().body}</Text>
+      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
     </View>
   );
 }

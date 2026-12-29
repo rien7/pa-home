@@ -1,14 +1,25 @@
 // What the daemon tells the app, and what the app asks of it. Plain data: no
 // IO, no runtime APIs, so the nsh app and the Bun daemon import the same file.
 //
+//   app ──GET /hello─────────────────▶ daemon   (→ Hello: do we speak the same protocol?)
 //   app ──GET /snapshot, WS /events──▶ daemon   (a whole Snapshot on every change)
 //   app ──POST /command (Command)────▶ daemon   (→ CommandResult)
 //   app ──GET /history?agent&stream──▶ daemon   (→ Message[])
 //
+// Every call carries the daemon's token (`Authorization: Bearer …`); without it
+// the answer is 401. The token is in the daemon's directory, which only the
+// owner can read.
+//
 // Times are epoch milliseconds. Words a person reads are the app's: the
 // daemon sends kinds and states, never copy.
 
-export const PROTOCOL = 1;
+/** Raised with every change an older app or daemon would misread. */
+export const PROTOCOL = 2;
+
+/** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
+export interface Hello {
+  protocol: number;
+}
 
 export type Tone = "green" | "blue" | "violet";
 

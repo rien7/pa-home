@@ -1,5 +1,5 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
-import { type Desk, fixedDesk } from "../../data/desk";
+import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { fresh, lifeDown, memory, messages, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
@@ -15,17 +15,22 @@ const which = defineParams({
       { value: "fresh", label: "Just started", labelZh: "刚启动" },
       { value: "down", label: "One agent down", labelZh: "一个 agent 没起来" },
       { value: "link", label: "Daemon unreachable", labelZh: "daemon 断了" },
+      { value: "never", label: "Never reached", labelZh: "还没连上过" },
+      { value: "refused", label: "Token refused", labelZh: "口令不对" },
+      { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
     ],
   },
 });
 
+const unmet: Record<string, Link> = { never: "down", refused: "refused", old: "daemon_old" };
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes);
-  return d === "link" ? { ...desk, link: () => "down" } : desk;
+  if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1 };
+  return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319" } : desk;
 };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "refused" | "old") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -46,6 +51,9 @@ export default definePage({
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
     { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },
+    { id: "never", title: "Never reached the daemon", titleZh: "还没连上过 daemon", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "never") },
+    { id: "refused", title: "Token refused", titleZh: "口令不对", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "refused") },
+    { id: "old", title: "Daemon too old", titleZh: "daemon 版本旧", size: [390, 844], category: "state", ...screen({ section: "now", scope: "all" }, "old") },
     { id: "narrow", title: "Narrow window", titleZh: "窄窗口", size: [390, 844], category: "usage", ...screen({ section: "now", scope: "all" }) },
   ],
 });

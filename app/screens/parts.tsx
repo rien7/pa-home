@@ -5,6 +5,7 @@ import { Text, token, View } from "nsh";
 
 import { Face, Glyph, Icon, type IconName, num, type Status, type, type Tone } from "../components";
 import type { Desk } from "../data/desk";
+import { linkWord } from "../data/words";
 
 export type Scope = "all" | string;
 
@@ -34,14 +35,14 @@ export function Quiet(props: { text: string }) {
   return <Text style={{ ...type.body, color: token("muted-foreground"), paddingTop: 8 }}>{props.text}</Text>;
 }
 
-/** Shown over every screen while the daemon cannot be reached; what is on screen is its last word. */
+/** Shown over every screen while the daemon is not followed; what is on screen is its last word. */
 export function LinkBar(props: { desk: Desk }) {
   return (
     <If when={props.desk.link() !== "live"}>
-      <View class="flex-row items-center gap-2 px-4" style={{ height: 32, backgroundColor: token("muted"), borderBottomWidth: 1, borderColor: token("border") }} accessibilityLiveRegion="polite">
-        <Glyph status={props.desk.link() === "down" ? "held" : "planned"} size={10} />
-        <Text style={{ ...type.caption, color: token("foreground") }}>
-          {props.desk.link() === "down" ? `连不上 daemon（${props.desk.url}），下面是最后一次看到的样子；在重连` : `正在连接 daemon（${props.desk.url}）`}
+      <View class="flex-row items-center gap-2 px-4" style={{ minHeight: 32, paddingVertical: 6, backgroundColor: token("muted"), borderBottomWidth: 1, borderColor: token("border") }} accessibilityLiveRegion="polite">
+        <Glyph status={props.desk.link() === "connecting" ? "planned" : "held"} size={10} />
+        <Text class="flex-1" style={{ ...type.caption, color: token("foreground") }}>
+          {`${linkWord(props.desk.link(), props.desk.protocol()).title}（${props.desk.url()}），下面是最后一次看到的样子`}
         </Text>
       </View>
     </If>

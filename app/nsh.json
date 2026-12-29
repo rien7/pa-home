@@ -3,6 +3,27 @@
   "id": "com.example.pahome",
   "version": "1.0.0",
   "build": 1,
+  "capabilities": {
+    "network": {
+      "http": [
+        {
+          "host": "127.0.0.1"
+        }
+      ]
+    },
+    "fs": {
+      "read": [
+        "${homeDir}/.pa-home"
+      ]
+    },
+    "homeDir": true,
+    "process": {
+      "env": [
+        "PA_DESK_URL",
+        "PA_DESK_TOKEN"
+      ]
+    }
+  },
   "theme": {
     "cssVars": {
       "theme": {

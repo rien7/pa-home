@@ -21,7 +21,7 @@ bun run demo                 # two agents on a scripted runtime, no model needed
                              #   a message becomes a task; one with ？ asks you back;
                              #   提醒… sets a reminder, 记住… a note, 发… a notice
                              #   that waits for your approval
-cd app && nsh run App.tsx    # the window; PA_DESK_URL overrides http://127.0.0.1:4319
+cd app && nsh run App.tsx    # the window
 ```
 
 For real agents, copy `pa.config.example.json` to `pa.config.json` and pick
@@ -29,7 +29,15 @@ oar runtime ids (`claude`, `codex`, …) that are installed and signed in, then
 `bun run daemon`. Each agent keeps its data under `dataDir/<id>/agent.db`; an
 agent whose runtime fails to start shows as not running, the others go on.
 
-The local API has no token yet: it listens on 127.0.0.1 only.
+The local API listens on 127.0.0.1 and takes only calls that carry the
+daemon's token. The daemon makes it once, in `~/.pa-home/token` (mode 0600;
+`PA_HOME_DIR` moves the directory), and writes where it listens to
+`~/.pa-home/endpoint.json`; the app reads both. For a daemon on another port or
+directory, start the app with `PA_DESK_URL` and `PA_DESK_TOKEN`.
+
+On connecting the app asks the daemon's protocol (`GET /hello`) and, when the
+two differ, says which side to upgrade. Raise `PROTOCOL` with every change an
+older app or daemon would misread.
 
 ## Check
 
