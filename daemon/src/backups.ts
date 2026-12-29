@@ -1,7 +1,7 @@
 // Backups of everything the daemon hosts, and what becomes of old data.
 //
 // `backups/pa-home-<time>.tar` holds `backup.json` (who the owner is, the
-// settings, which agents) and each agent's archive as `export.ts` makes it.
+// settings, the templates, which agents) and each agent's archive as `export.ts` makes it.
 // The key that seals the messengers' and servers' secrets is not in there: on
 // another machine they are connected again, unless the owner brings the key.
 // Once an hour what is due is made, and what is past its time goes.
@@ -16,6 +16,7 @@ import { expand } from "./home.ts";
 import type { Host } from "./host.ts";
 import { forgetMessages } from "./forget.ts";
 import { Refused } from "./refused.ts";
+import type { Template } from "./templates.ts";
 
 const FORMAT = 1;
 const DAY = 24 * 3_600_000;
@@ -28,6 +29,8 @@ interface Manifest {
   owner?: string;
   settings: Settings;
   agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
+  /** Absent in one from before there were any. */
+  templates?: Template[];
 }
 
 export interface Backups {
@@ -40,7 +43,7 @@ export interface Backups {
   look(path: string): Promise<BackupView>;
   make(auto?: boolean): Promise<string>;
   /** Brings agents back, one after another; stops at the first that does not come. */
-  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void): Promise<Pick<Manifest, "owner" | "settings"> | null>;
+  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void): Promise<Pick<Manifest, "owner" | "settings" | "templates"> | null>;
   remove(path: string): Promise<void>;
   /** What is due: a backup, old archives, old messages. */
   tick(): Promise<void>;
@@ -121,6 +124,7 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
             ...(o.host.owner().name ? { owner: o.host.owner().name } : {}),
             settings: o.host.settings(),
             agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
+            templates: o.host.templates.all(),
           };
           writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));
           for (const a of agents) await o.host.export(a.id, staging, a.id);
@@ -204,7 +208,7 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
       } finally {
         rmSync(staging, { recursive: true, force: true });
       }
-      return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}) };
+      return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
     },
     async remove(path) {
       if (!Object.values(dirs).includes(dirname(path)) || timeOf(basename(path)) === null || !existsSync(path)) throw new Refused("not_found", `no archive ${path}`, "backup");

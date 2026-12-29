@@ -67,6 +67,25 @@ test("an agent stays on its computer: its settings offer the runtimes there", as
   expect(app.texts()).not.toContain("Codex");
 });
 
+test("a new agent like another, or from a template, is made on the same computer", async () => {
+  const app = await page();
+  await app.press("新 agent");
+  await app.press("家务 PA");
+  expect(app.texts()).not.toContain("Pi");
+  await app.type("名字", "园艺");
+  await app.press("建好它");
+  expect(sent(app).at(-1)).toBe("h1: agent_create - 园艺 on claude like work");
+  await app.press("新 agent");
+  await app.press("查资料的 · 家里的 Mac mini");
+  await app.type("名字", "读书");
+  await app.press("建好它");
+  expect(sent(app).at(-1)).toBe("h1: agent_create - 读书 on claude like 1");
+  await app.press("新 agent");
+  await app.press("删掉");
+  await app.wait(5500);
+  expect(sent(app).at(-1)).toBe("h1: template_remove 1");
+});
+
 test("the owner's log is one, and an action is undone where it was done", async () => {
   const app = await page();
   await app.press("家务 PA");

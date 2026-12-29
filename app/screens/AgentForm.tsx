@@ -4,14 +4,15 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, type Choice, Choices, Face, Field, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
-import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot } from "../../protocol/src/index.ts";
+import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { hostOf } from "../data/ids";
 import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
+import { HeldBar, heldChange } from "./hold";
 import { Failed } from "./parts";
 
-/** What is filled in. `agent` and `version`: the one being changed, as it was read. */
-export type Draft = { agent?: string; version?: number; spec: AgentSpec };
+/** What is filled in. `agent` and `version`: the one being changed, as it was read. `from`: what a new one starts from. */
+export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom };
 
 const TONES: { id: Tone; label: string }[] = [
   { id: "blue", label: "蓝" },
@@ -39,6 +40,21 @@ export function draftOf(s: Snapshot, id: string): Draft | null {
   return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
+/** What there is to start from, by its key: an agent, or a template. */
+const keyOf = (f: StartFrom | undefined) => (f?.agent ? `a/${f.agent}` : f?.template ? `t/${f.template}` : BLANK);
+const BLANK = "blank";
+
+/** A new one that starts like another: its settings, less what is its own (name, face, directory); with its notes and plugins. */
+export function likeDraft(s: Snapshot, d: Draft, from: Pick<StartFrom, "agent" | "template"> | undefined): Draft {
+  const like = from?.agent ? agentOf(s, from.agent) : s.templates.find((t) => t.id === from?.template)?.spec;
+  const { name, tone, cwd } = d.spec;
+  const own = { name, tone, ...(cwd ? { cwd } : {}) };
+  if (!from || !like) return { spec: { ...own, host: "", runtime: "" } };
+  const { host, runtime, model, maxWorkers, approvals } = like;
+  const there = s.runtimes.some((r) => r.id === runtime);
+  return { from: { ...from, memory: true, plugins: true }, spec: { ...own, host, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+}
+
 type Props = {
   desk: Desk;
   draft: Draft;
@@ -46,6 +62,8 @@ type Props = {
   /** Made, or its changes taken. */
   onDone: (agent: string) => void;
   onCancel?: () => void;
+  /** To a new one like it. */
+  onLike?: (agent: string) => void;
   /** To a runtime's place, or to all of them. */
   onRuntime: (id?: string) => void;
 };
@@ -63,8 +81,26 @@ export function AgentForm(props: Props) {
     props.onDraft({ ...props.draft, spec: { ...spec(), ...over } });
   };
 
-  /** An agent stays on the computer it is on: it is given a runtime from there. */
-  const near = () => (editing() ? s().runtimes.filter((r) => hostOf(r.id)[0] === hostOf(editing()!)[0]) : s().runtimes);
+  const from = () => props.draft.from;
+  /** An agent stays on the computer it is on, and a new one is made where what it starts from is: it is given a runtime from there. */
+  const near = () => {
+    const at = editing() ?? from()?.agent ?? from()?.template;
+    return at ? s().runtimes.filter((r) => hostOf(r.id)[0] === hostOf(at)[0]) : s().runtimes;
+  };
+  const sources = (): Choice[] => [
+    { id: BLANK, label: "从头开始" },
+    ...s().templates.map((t) => ({ id: keyOf({ template: t.id }), label: t.name, note: "模板" })),
+    ...s().agents.map((a) => ({ id: keyOf({ agent: a.id }), label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> })),
+  ];
+  const start = (key: string) => props.onDraft(likeDraft(s(), props.draft, key === BLANK ? undefined : key.startsWith("a/") ? { agent: key.slice(2) } : { template: key.slice(2) }));
+  /** What there is to bring along. */
+  const brings = () => {
+    const f = from();
+    const t = s().templates.find((x) => x.id === f?.template);
+    if (t) return { lines: t.lines, plugins: t.plugins };
+    return f?.agent ? { lines: s().memory.find((m) => m.agent === f.agent)?.lines ?? 0, plugins: s().plugins.filter((p) => p.agent === f.agent).map((p) => p.name) } : { lines: 0, plugins: [] };
+  };
+  const bring = (over: Pick<StartFrom, "memory" | "plugins">) => props.onDraft({ ...props.draft, from: { ...from(), ...over } });
   // Until one is picked, the first that surely works.
   const runtime = () => spec().runtime || near().find(ready)?.id || "";
   /** What holds for all agents where this one is to be. */
@@ -111,10 +147,11 @@ export function AgentForm(props: Props) {
     const given: AgentSpec = { ...rest, runtime: runtime(), ...(model ? { model } : {}), ...(cwd?.trim() ? { cwd: cwd.trim() } : {}) };
     const id = editing();
     sending.set(true);
-    const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given });
+    const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given, ...(from() ? { from: from() } : {}) });
     sending.set(false);
     if (r.ok) return props.onDone(id ?? r.agent ?? "");
     if (r.code === "invalid" && r.field) return wrong.set(r.field as AgentField);
+    if (r.code === "not_found" && !id) return failed.set("没建成：照着的那个已经不在了，换一个或者从头开始");
     if (r.code === "changed" && id) {
       props.onDraft({ ...props.draft, version: agentOf(s(), id)?.version ?? props.draft.version });
       return failed.set("它的设置刚在别处改过。再按一次保存，就按这里填的来");
@@ -124,6 +161,25 @@ export function AgentForm(props: Props) {
 
   return (
     <View class="gap-6">
+      <If when={!editing() && sources().length > 1}>
+        <Field label="照着哪个建" hint={from() ? "对话、联系人、消息平台和工作目录不带过来。建好以后各是各的" : undefined}>
+          <Choices label="照着哪个建" items={sources()} value={keyOf(from())} onChange={start} />
+        </Field>
+        <If when={brings().lines}>
+          <Field label="记忆" hint={`${brings().lines} 条，照现在的样子抄一份`}>
+            <View class="flex-row">
+              <Segmented items={["带上记忆", "不带记忆"]} on={from()?.memory ? 0 : 1} onChange={(i) => bring({ memory: i === 0 })} />
+            </View>
+          </Field>
+        </If>
+        <If when={brings().plugins.length}>
+          <Field label="插件" hint={`${brings().plugins.join("、")}。给它们填过的值和登录不带，建好后在「插件」里补上`}>
+            <View class="flex-row">
+              <Segmented items={["带上插件", "不带插件"]} on={from()?.plugins ? 0 : 1} onChange={(i) => bring({ plugins: i === 0 })} />
+            </View>
+          </Field>
+        </If>
+      </If>
       <Field label="名字" error={wrong() === "name" ? fieldWord("name") : null}>
         <View class="flex-row items-center gap-3">
           <Face tone={spec().tone} mood="idle" size={32} />
@@ -227,6 +283,72 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
   );
 }
 
+/** Templates, to let go of. */
+function Templates(props: { desk: Desk }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const held = heldChange();
+  const remove = (t: TemplateView) =>
+    held.start(`删掉模板「${t.name}」`, async () => {
+      const r = await props.desk.command({ kind: "template_remove", template: t.id });
+      return r.ok ? `删掉了模板「${t.name}」。照它建的 agent 不受影响` : `没删成：${refusalWord(r)}`;
+    });
+  return (
+    <If when={s().templates.length || held.note()}>
+      <Card gap={0}>
+        <CardHead title="模板" count={s().templates.length || ""} />
+        <HeldBar held={held} />
+        <Each of={s().templates} key={(t) => t.id}>
+          {(t, i) => (
+            <Row first={i() === 0}>
+              <View class="flex-1" style={{ minWidth: 0 }}>
+                <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{t().name}</Text>
+                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[runtimeName(s(), t().spec.runtime), t().lines ? `${t().lines} 条记忆` : "", t().plugins.length ? `插件 ${t().plugins.join("、")}` : "", `${dayWord(t().at, s().now)}存的`].filter(Boolean).join(" · ")}</Text>
+              </View>
+              <TextLink label="删掉" onPress={() => remove(t())} />
+            </Row>
+          )}
+        </Each>
+      </Card>
+    </If>
+  );
+}
+
+/** Another one like this one: now, or kept as a template for later. */
+function Again(props: { desk: Desk; agent: string; onLike?: (agent: string) => void }) {
+  const name = signal("");
+  const wrong = signal<string | null>(null);
+  const said = signal<string | null>(null);
+  const keep = async () => {
+    wrong.set(null);
+    said.set(null);
+    const called = name().trim();
+    if (!called) return wrong.set("给模板起个名字");
+    const r = await props.desk.command({ kind: "template_save", agent: props.agent, name: called });
+    if (!r.ok) return wrong.set(r.code === "taken" ? "已经有一个叫这个的模板" : r.code === "invalid" ? fieldWord("name") : `没存成：${refusalWord(r)}`);
+    name.set("");
+    said.set(`存好了。建新 agent 时能照着「${called}」来`);
+  };
+  return (
+    <Card pad={20} gap={20}>
+      <CardHead title="再建一个像它的" />
+      <Field label="现在就建" hint="设置照抄，记忆和插件可以选带不带">
+        <View class="flex-row">
+          <Button label="照着它建一个" onPress={() => props.onLike?.(props.agent)} />
+        </View>
+      </Field>
+      <Field label="存成模板" hint="把它现在的设置、记忆和插件留一份，以后它变了、移除了也能照着建。插件里填过的值和登录不存" error={wrong()}>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <TextField label="模板的名字" placeholder="查资料的" width={280} value={name()} onChange={(v) => name.set(v)} onSubmit={() => void keep()} />
+          <Button label="存下" onPress={() => void keep()} />
+        </View>
+      </Field>
+      <If when={said()}>
+        <Text style={{ ...type.caption, color: token("muted-foreground") }} accessibilityLiveRegion="polite">{said()}</Text>
+      </If>
+    </Card>
+  );
+}
+
 /** The form as a page of its own. */
 export function AgentPage(props: Props) {
   const s = () => props.desk.snapshot() as Snapshot;
@@ -236,8 +358,8 @@ export function AgentPage(props: Props) {
       <Card pad={20}>
         <AgentForm {...props} />
       </Card>
-      <If when={!props.draft.agent}>
-        <RemovedList desk={props.desk} onBack={props.onDone} />
+      <If when={props.draft.agent} else={<><Templates desk={props.desk} /><RemovedList desk={props.desk} onBack={props.onDone} /></>}>
+        {(id) => <Again desk={props.desk} agent={id()} onLike={props.onLike} />}
       </If>
     </>
   );

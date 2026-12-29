@@ -23,7 +23,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -654,6 +654,29 @@ export interface RemovedAgent {
   export: string;
 }
 
+/** What a new agent gets of another here, or of a template, besides what its own spec says. */
+export interface StartFrom {
+  /** One of the two. */
+  agent?: string;
+  template?: string;
+  /** The notes, as they are now. */
+  memory?: boolean;
+  /** The MCP servers, without the values they were given and their sign-ins. */
+  plugins?: boolean;
+}
+
+/** An agent's settings, notes and MCP servers, kept to make others from. */
+export interface TemplateView {
+  id: string;
+  name: string;
+  at: number;
+  spec: Omit<AgentSpec, "name" | "cwd">;
+  /** How many lines its notes have. */
+  lines: number;
+  /** The names of its MCP servers. */
+  plugins: string[];
+}
+
 /** What the owner sets for all agents. */
 export interface Settings {
   /** An IANA name; absent: the daemon's machine's. */
@@ -731,7 +754,10 @@ export type Did =
   | { kind: "service_set"; on: boolean }
   /** An agent as it was in an archive made then. */
   | { kind: "backup_restore"; madeAt: number }
-  | { kind: "agent_create" | "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
+  /** `from`: the agent or template it started from, by name. */
+  | { kind: "agent_create"; from?: string }
+  | { kind: "template_save" | "template_remove"; template: string }
+  | { kind: "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
   /** Only the fields that changed. */
   | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
   | { kind: "bridge_connect" | "bridge_disconnect"; bridge: BridgeKind }
@@ -765,6 +791,8 @@ export interface Snapshot {
   host: HostView;
   agents: AgentView[];
   removed: RemovedAgent[];
+  /** By name. */
+  templates: TemplateView[];
   runtimes: RuntimeView[];
   asks: AskView[];
   tasks: TaskView[];
@@ -804,7 +832,10 @@ export type Command =
   /** Start the daemon at login, or no longer. The one that runs goes on either way. */
   | { kind: "service_set"; on: boolean }
   /** A new agent, started at once. The result names it. */
-  | { kind: "agent_create"; spec: AgentSpec }
+  | { kind: "agent_create"; spec: AgentSpec; from?: StartFrom }
+  /** Keep what an agent is now to make others from. Refused (`taken`) when there is one of that name. */
+  | { kind: "template_save"; agent: string; name: string }
+  | { kind: "template_remove"; template: string }
   /** New settings, whole. Refused (`changed`) when the agent is past `version`. */
   | { kind: "agent_update"; agent: string; version: number; spec: AgentSpec }
   /** Stop it until it is resumed; what it has stays readable. */

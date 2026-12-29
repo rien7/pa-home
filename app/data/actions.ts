@@ -76,7 +76,11 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "backup_restore":
       return { text: `把它恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":
-      return { text: "建了它" };
+      return { text: d.from ? `照着${quoted(d.from)}建了它` : "建了它" };
+    case "template_save":
+      return { text: `把它存成模板${quoted(d.template)}` };
+    case "template_remove":
+      return { text: `删了模板${quoted(d.template)}` };
     case "agent_update":
       return { text: `改了它的${d.fields.map((f) => fieldName[f]).join("、")}`, detail: d.fields.map((f) => `${d.fields.length > 1 ? `${fieldName[f]}：` : ""}${fieldValue(f, d.was, s)} → ${fieldValue(f, d.now, s)}`).join("\n") };
     case "agent_pause":

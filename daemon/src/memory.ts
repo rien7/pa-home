@@ -130,6 +130,11 @@ async function write(space: MemorySpace, changes: Map<string, string | null>, do
   if (!r.ok) throw new Error(violation(r as never));
 }
 
+/** Notes a new agent starts with. */
+export async function putNotes(space: MemorySpace, notes: Readonly<Record<string, string>>, now: number): Promise<void> {
+  await write(space, new Map(Object.entries(notes)), (await space.load()).docs, now);
+}
+
 const byNote = <T extends { key: string }>(all: readonly T[]) => {
   const m = new Map<string, T[]>();
   for (const x of all) m.set(x.key, [...(m.get(x.key) ?? []), x]);

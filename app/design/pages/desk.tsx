@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
+import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
@@ -26,6 +26,7 @@ const which = defineParams({
       { value: "first", label: "First run", labelZh: "第一次打开" },
       { value: "first_agent", label: "First run, ready for an agent", labelZh: "第一次打开，该建 agent 了" },
       { value: "removed", label: "One agent removed", labelZh: "移除过一个 agent" },
+      { value: "templated", label: "Templates", labelZh: "有模板" },
       { value: "linking", label: "Messengers being connected", labelZh: "正在接消息平台" },
       { value: "unlinked", label: "No messenger", labelZh: "没接消息平台" },
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
@@ -39,7 +40,7 @@ const which = defineParams({
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, journal: journalWrong };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, journal: journalWrong, templated };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
@@ -61,7 +62,7 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual) => {
   const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -99,7 +100,8 @@ export default definePage({
     { id: "first-agent", title: "First run · the first agent", titleZh: "第一次打开 · 建第一个 agent", size: [1280, 1200], category: "state", ...screen({ section: "now", scope: "all" }, "first_agent") },
     { id: "first-narrow", title: "First run · narrow", titleZh: "第一次打开 · 窄窗口", size: [390, 844], category: "state", ...screen({ section: "now", scope: "all" }, "first") },
     { id: "agent-new", title: "New agent", titleZh: "新 agent", size: [1280, 1100], category: "usage", ...screen({ section: "agent", scope: "all" }, "removed") },
-    { id: "agent-edit", title: "An agent's settings", titleZh: "agent 的设置", size: [1280, 900], category: "usage", ...screen({ section: "agent", scope: "work", edit: "work" }) },
+    { id: "agent-like", title: "New agent · like another", titleZh: "新 agent · 照着另一个", size: [1280, 1700], category: "usage", ...screen({ section: "agent", scope: "all", like: "work" }, "templated") },
+    { id: "agent-edit", title: "An agent's settings", titleZh: "agent 的设置", size: [1280, 1500], category: "usage", ...screen({ section: "agent", scope: "work", edit: "work" }) },
     { id: "agent-narrow", title: "New agent · narrow", titleZh: "新 agent · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "agent", scope: "all" }) },
     { id: "contacts", title: "Contacts", titleZh: "联系人", size: [1280, 1000], category: "usage", ...screen({ section: "contacts", scope: "all" }) },
     { id: "contacts-none", title: "Contacts · nothing connected", titleZh: "联系人 · 什么都没接", size: [1280, 900], category: "state", ...screen({ section: "contacts", scope: "work", contacts: { bridge: "telegram" } }, "unlinked") },

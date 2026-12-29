@@ -111,6 +111,7 @@ export const usual: Snapshot = {
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
   ],
   actions: 1,
+  templates: [],
   devices: [],
   backup: { making: false, last: { at: at(9, 15, 0, 27), path: "/home/owner/.pa-home/backups/pa-home-20261227-011500.tar" } },
   usage: [
@@ -595,6 +596,14 @@ export const firstRun: Snapshot = { ...fresh0(), owner: { id: "owner" }, runtime
 /** The first run, up to the first agent. */
 export const firstAgent: Snapshot = { ...fresh0(), runtimes: usual.runtimes };
 
+/** Two templates to start an agent from. */
+export const templated: Snapshot = {
+  ...usual,
+  templates: [
+    { id: "1", name: "查资料的", at: at(9, 30, 0, 12), spec: { tone: "violet", host: "", runtime: "claude", model: "sonnet", maxWorkers: 4 }, lines: 6, plugins: ["notes"] },
+    { id: "2", name: "空手的", at: at(18, 5, 0, 20), spec: { tone: "green", host: "", runtime: "codex", approvals: "allow" }, lines: 0, plugins: [] },
+  ],
+};
 /** One agent was removed two days ago. */
 export const oneRemoved: Snapshot = { ...usual, removed: [{ id: "read", name: "读书 PA", tone: "violet", removedAt: at(9, 30, 0, 27), purgeAt: later(5, 9, 30), export: "/home/owner/.pa-home/exports/read-20261227.tar.gz" }] };
 

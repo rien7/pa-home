@@ -20,6 +20,7 @@ import { checkRuntime, turnProblem } from "./runtimes.ts";
 import { changed as changedSettings, ownerNote } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, Store } from "./store.ts";
+import type { TemplateStore } from "./templates.ts";
 
 type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
@@ -84,7 +85,10 @@ export interface Host {
   /** What the owner did. */
   actions: ActionLog;
   setSettings(by: SettingsChange): void;
-  create(spec: AgentSpec): Promise<string>;
+  /** What new agents can start from. */
+  templates: TemplateStore;
+  /** `first`: gives it what it starts with; when that fails there is no new agent. */
+  create(spec: AgentSpec, first?: (h: HostedAgent) => Promise<void>): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
   pause(id: string): Promise<void>;
   resume(id: string): Promise<void>;
@@ -256,8 +260,9 @@ export function createHost(o: HostOptions): Host {
     return r;
   };
 
+  const entryOf = (row: AgentRow): Entry => ({ row, state: row.paused ? "paused" : "starting", hosted: null, live: false, startedAt: 0, db: null, using: new Set(), queue: Promise.resolve(), offs: [] });
   const add = (row: AgentRow): Entry => {
-    const e: Entry = { row, state: row.paused ? "paused" : "starting", hosted: null, live: false, startedAt: 0, db: null, using: new Set(), queue: Promise.resolve(), offs: [] };
+    const e = entryOf(row);
     entries.set(row.id, e);
     return e;
   };
@@ -304,17 +309,32 @@ export function createHost(o: HostOptions): Host {
     },
 
     actions: o.store.actions,
+    templates: o.store.templates,
     settings: () => o.store.settings(),
     setSettings(by) {
       o.store.setSettings(changedSettings(o.store.settings(), by ?? {}));
       changed();
     },
 
-    async create(given) {
+    async create(given, first) {
       const spec = cleanSpec(given);
       const known = new Set(o.store.agents().map((r) => r.id));
       const id = newId(spec.name, (x) => known.has(x) || existsSync(join(o.home, "agents", x)));
-      o.store.add({ ...spec, id, dir: join(o.home, "agents", id), paused: false, createdAt: now() });
+      const row = { ...spec, id, dir: join(o.home, "agents", id), paused: false, createdAt: now() };
+      if (first) {
+        // Not one of the agents before it has all of it.
+        mkdirSync(row.dir, { recursive: true, mode: 0o700 });
+        const e = entryOf({ ...row, version: 1 });
+        try {
+          await first(await open(e, { runtime: idleRuntime() }, { kind: "available", via: "bundled" }, false));
+          await letGo(e);
+        } catch (x) {
+          await letGo(e);
+          rmSync(row.dir, { recursive: true, force: true });
+          throw x;
+        }
+      }
+      o.store.add(row);
       const e = add(o.store.agent(id)!);
       void next(e, () => bring(e));
       changed();

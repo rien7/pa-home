@@ -12,6 +12,7 @@ import { type Backups, createBackups } from "./backups.ts";
 import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
+import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { Refused } from "./refused.ts";
@@ -130,7 +131,7 @@ export function createDesk(o: DeskOptions): Desk {
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
     const pairing = devices?.pairing();
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -224,8 +225,18 @@ export function createDesk(o: DeskOptions): Desk {
     o.host.actions.undone(id, now());
   };
 
+  const create = async ({ spec, from }: Extract<Command, { kind: "agent_create" }>) => {
+    if (!from) return { agent: await o.host.create(spec) };
+    const t = from.template === undefined ? null : o.host.templates.get(String(from.template));
+    const other = o.host.agents().find((a) => a.row.id === from.agent);
+    const was = t?.name ?? other?.row.name;
+    if (was === undefined) throw new Refused("not_found", "nothing to start from");
+    const start = t ?? (await data(from.agent!, startOf));
+    return { agent: await o.host.create(spec, (h) => begin(h, start, from, now())), was };
+  };
+
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[] } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[]; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -304,7 +315,19 @@ export function createDesk(o: DeskOptions): Desk {
       case "service_set":
         return machine.atLogin(c.on === true);
       case "agent_create":
-        return { agent: await o.host.create(c.spec) };
+        return create(c);
+      case "template_save": {
+        const name = cleanName(c.name);
+        const row = o.host.agents().find((a) => a.row.id === c.agent)?.row;
+        const start = await data(c.agent, startOf);
+        if (!row || o.host.templates.add({ name, at: now(), spec: specOf(row), ...start }) === null) throw new Refused("taken", `there is a template ${name}`, "name");
+        return;
+      }
+      case "template_remove": {
+        const t = o.host.templates.remove(String(c.template ?? ""));
+        if (!t) throw new Refused("not_found", "no such template");
+        return { was: t.name };
+      }
       case "agent_update":
         return o.host.update(c.agent, c.version, c.spec);
       case "agent_pause":
@@ -342,6 +365,8 @@ export function createDesk(o: DeskOptions): Desk {
           if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...(was ? { undo: { kind: "backup_restore", path: was } } : {}) });
         });
         if (!whole || !c.settings) return;
+        // One of that name that is here stays as it is.
+        for (const t of whole.templates ?? []) o.host.templates.add(t);
         const was = o.host.settings();
         const back = Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(whole.settings)])].map((k) => [k, whole.settings[k as keyof typeof was] ?? null]));
         // As the owner would, so each can be undone.
@@ -375,10 +400,10 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}) })) note({ ...a, at: now() });
+      const { back, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("template_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {

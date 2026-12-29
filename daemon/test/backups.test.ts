@@ -62,6 +62,7 @@ test("everything goes into one file, made while the agents run, and comes back o
   await a.desk.command({ kind: "agent_pause", agent: "life-2" });
   await a.desk.command({ kind: "settings_update", settings: { timeZone: "Asia/Tokyo" } });
   await remember(a, "用公司邮箱");
+  await a.desk.command({ kind: "template_save", agent: "work", name: "办公的" });
   writeFileSync(join(a.place.dir, "agents/work/work/draft.txt"), "a draft");
 
   expect(await a.desk.command({ kind: "backup_make" })).toEqual({ ok: true });
@@ -79,6 +80,7 @@ test("everything goes into one file, made while the agents run, and comes back o
   const s = await until(async () => ((s) => s.agents.every((x) => x.state !== "starting") && s)(await b.desk.snapshot()), "they are up");
   expect(s.agents.map((x) => [x.id, x.state])).toEqual([["work", "running"], ["life-2", "paused"]]);
   expect(s.settings.timeZone).toBe("Asia/Tokyo");
+  expect(s.templates).toMatchObject([{ name: "办公的", lines: 1 }]);
   expect(await notes(b)).toEqual(["- 用公司邮箱"]);
   expect(readFileSync(join(b.place.dir, "agents/work/work/draft.txt"), "utf8")).toBe("a draft");
   const served = serveDesk(b.desk, createRuntimes({ list: [] }), { port: 0, token: "t" });
