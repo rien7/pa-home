@@ -17,8 +17,10 @@
 //   agent's count like a message of its, once they are read.
 // - Notes: so is a line of those that agents share, where a project stands
 //   too. An agent's own notes are its own.
-// - What is about the owner, notes and todos, is nobody else's words, whoever
-//   wrote it: it came through this same rule, or is the owner's.
+// - What is about the owner, notes and todos, is nobody else's words, whichever
+//   agent wrote it: it came through this same rule, or is the owner's.
+// - A line that nobody is known to have written counts in any of them: it did
+//   not come through the kit, so not through this rule either.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
 //   kit gives them and none of its own have. What the server says of itself
 //   (that it does not reach outside) is not gone by.
@@ -34,16 +36,16 @@ import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
 import { type OwnPlugin, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
-import { theirsIn, UNATTRIBUTED } from "./memory.ts";
+import { theirsIn } from "./memory.ts";
 import { ownTool } from "./own-tools.ts";
 import { OWNER } from "./project-ids.ts";
 import { noteOf, type Projects } from "./projects.ts";
 import { stateOf, type Todo } from "./todos.ts";
 import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
 
-/** Who or what it is from. `background`: something the runtime left running. */
+/** Who or what it is from. `background`: something the runtime left running. `unknown`: a line of notes that nobody is known to have written. */
 export interface From {
-  kind: "person" | "agent" | "worker" | "tool" | "background";
+  kind: "person" | "agent" | "worker" | "tool" | "background" | "unknown";
   name: string;
 }
 
@@ -78,8 +80,11 @@ const WITH_NOTES = new Set(["memory_read", "memory_search"]);
 const RECALLS = new Set(["context_search", "context_read", "context_resolve"]);
 const STREAM = "inbox:stream/";
 const ENTRY = "inbox:entry/";
+/** A note about the owner, as a reference. */
+const ABOUT_OWNER = `memory:${OWNER}/`;
 
 const BACKGROUND: From = { kind: "background", name: "" };
+const UNKNOWN: From = { kind: "unknown", name: "" };
 
 interface Seen {
   /** Its beginning was heard, so all it had is here. Not of one from before a restart, or that was dropped and came up again. */
@@ -154,16 +159,15 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
   /** Lines of the notes a tool takes by this name: whose they are is known of each. */
   const readNotes = async (t: Seen, name: string, text: string) => {
     const at = projects.spaces(agent).find((x) => x.name === name);
-    if (at?.id === OWNER) return;
     const [meta, writer] = [await at?.space.meta(), at && projects.writer(at.id)];
     for (const { id } of splitLines(text)) {
       if (!id) continue;
       const by = meta?.get(id)?.origin;
-      // The owner's, or pa-home's.
-      if (by && by.kind !== "turn" && by.id !== UNATTRIBUTED) continue;
+      if (by?.kind === "owner") continue;
       const who = by?.kind === "turn" ? writer?.(by.id) : undefined;
-      // Not known, or changed since it was read: not known to be its own.
-      if (who !== agent) add(t, { kind: "agent", name: (who !== undefined && projects.nameOf(who)) || "" });
+      // Also one that changed since it was read.
+      if (who === undefined) add(t, UNKNOWN);
+      else if (who !== agent && at?.id !== OWNER) add(t, { kind: "agent", name: projects.nameOf(who) ?? "" });
     }
   };
   /** One of them as it is now. */
@@ -290,6 +294,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             for (const x of refsOf(r)) {
               // What a server has to read is named so, and is the server's.
               if (x.startsWith("mcp:")) add(t, { kind: "tool", name: x.split("/").slice(0, 2).join("/") });
+              else if (x.startsWith(ABOUT_OWNER)) await readNote(t, OWNER, x.slice(ABOUT_OWNER.length));
               else await readEntry(ctx, t, x);
             }
           }

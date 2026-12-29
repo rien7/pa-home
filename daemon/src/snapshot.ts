@@ -4,7 +4,7 @@
 import { parsePlanCall } from "@rien7/agent/context/core";
 import type { Inbox, ViewEntry } from "@rien7/agent/inbox";
 import type { AskState } from "@rien7/agent/kit";
-import { asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
+import { askOf, asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
 import type { Activity } from "@rien7/agent/kit";
@@ -243,7 +243,6 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     tasks.push(taskView(id, t, act, lines));
   }
   const journaled = await h.journal.list({ limit: 50 }).catch(() => []);
-  const askSeqs = new Set(asks.map((a) => `${a.stream}#${a.seq}`));
   // What the turns posted, read back; what they gave their workers is on the tasks.
   const taskIds = new Set(tasks.map((t) => t.id));
   const told = journaled.map((j) => (j.posted ? { ...j, posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : j));
@@ -252,7 +251,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   for (const sid of new Set(posts.map((p) => p.stream))) {
     const entries = await entriesAt(h.inbox, sid, posts.filter((p) => p.stream === sid).map((p) => p.seq));
     // Without its words when it was forgotten.
-    for (const e of entries.values()) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
+    for (const e of entries.values()) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askOf(e) !== undefined });
   }
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));

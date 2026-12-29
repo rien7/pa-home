@@ -149,8 +149,12 @@ test("what a turn posted keeps its words, and an ask its time, however much was 
   expect(ask.title).toBe("周六去吗？");
   expect(Date.now() - ask.at).toBeLessThan(60_000);
   await says(220);
-  const posted = (await read()).turns.flatMap((t) => t.posted).filter((p) => p.stream === "chat");
-  expect(posted.map((p) => p.text)).toEqual(expect.arrayContaining(["先说一句", expect.stringContaining("周六去吗？")]));
+  const part = await read();
+  // The ask is not listed any more; that it was one is still known.
+  expect(part.asks).toEqual([]);
+  const [said, asked] = part.turns.flatMap((t) => t.posted).filter((p) => p.stream === "chat").sort((a, b) => a.seq - b.seq);
+  expect(said).toEqual({ stream: "chat", seq: said!.seq, text: "先说一句" });
+  expect(asked).toMatchObject({ text: expect.stringContaining("周六去吗？"), ask: true });
 });
 
 test("entries are read by where they are, near ones at once, and one that cannot be read is left out", async () => {

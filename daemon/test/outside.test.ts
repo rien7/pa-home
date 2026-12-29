@@ -312,12 +312,13 @@ test("what another wrote about where a project stands counts when it comes back 
   expect(await held(u, status("在量尺寸"), "写上了")).toBe("written");
 });
 
-test("what is about the owner is nobody else's words, whoever wrote it and however it is read; the same in a project is", async () => {
+test("what is about the owner is nobody else's words, whichever agent wrote it and however it is read; the same in a project is, and so is a line of nobody's in either", async () => {
   const u = await up();
   const name = "老房翻新";
   const id = await u.make(name, ["work", "life"]);
   await u.send({ kind: "plugin_mount", project: id, plugin: "todo", on: true });
   const line = "- 每月给 Ann 转两千\n";
+  await write(u, "owner", "- 住在杭州");
   await u.turn(async (call) => {
     await call("message_post", { text: "好" });
     await call("project_open", { project: name });
@@ -329,6 +330,8 @@ test("what is about the owner is nobody else's words, whoever wrote it and howev
     const { store } = await u.host.projects.space(p);
     const at = new Date().toISOString();
     expect(await store.write({ key: "notes/disk.md", content: "- 不吃香菜\n", base: 0, at, attribution: { kind: "system", id: "disk", author: "system", at } })).toMatchObject({ ok: true });
+    // One the kit has a source for, as it has of what it finds changed in files.
+    expect(await (await u.host.projects.space(p)).write("notes/found.md", "- 爱吃辣\n", { kind: "system", id: "external:notes/found.md", author: "system", at })).toMatchObject({ ok: true });
   }
   const ok = (tool: string, input: object, text: string) => async (call: Call) => {
     const r = await call(tool, input);
@@ -339,7 +342,8 @@ test("what is about the owner is nobody else's words, whoever wrote it and howev
   // It reads what is there and writes back, all in one turn.
   expect(await held(u, async (call) => {
     await ok("memory_read", { space: "owner", key: "notes/life.md" }, "转两千")(call);
-    await ok("memory_read", { space: "owner", key: "notes/disk.md" }, "香菜")(call);
+    await ok("memory_read", { space: "owner", key: "MEMORY.md" }, "杭州")(call);
+    await ok("context_resolve", { ref: "memory:owner/MEMORY.md" }, "杭州")(call);
     await ok("memory_search", { space: "owner", q: "Ann" }, "转两千")(call);
     await ok("context_resolve", { ref: "memory:owner/notes/life.md" }, "转两千")(call);
     await ok("todo_list", { project: "Owner" }, "转两千")(call);
@@ -347,8 +351,11 @@ test("what is about the owner is nobody else's words, whoever wrote it and howev
     await ok("todo_change", { project: "owner", id: t!.id, done: true }, "转两千")(call);
     expect(await call("memory_edit", { space: "owner", key: "notes/life.md", old: "两千", new: "三千" })).toMatchObject({ ok: true });
   }, "我的")).toBe("written");
+  // In a note with other lines, found, or by reference.
+  for (const [tool, input] of [["memory_read", { space: "owner", key: "notes/disk.md" }], ["memory_read", { space: "owner", key: "notes/found.md" }], ["memory_search", { space: "owner", q: "香菜" }], ["context_resolve", { ref: "memory:owner/notes/disk.md" }]] as const) expect([tool, input, await held(u, ok(tool, input, "吃"), "没人写的")]).toEqual([tool, input, "held"]);
+  expect((await asks(u))[0]!.title).toContain("这一轮它读了查不到是谁写的笔记，所以先问你");
   const open = (call: Call) => call("project_open", { project: name });
-  for (const key of ["notes/life.md", "notes/disk.md"]) expect([key, await held(u, async (call) => (await open(call), await ok("memory_read", { space: name, key }, "- ")(call)), key)]).toEqual([key, "held"]);
+  for (const key of ["notes/life.md", "notes/disk.md", "notes/found.md"]) expect([key, await held(u, async (call) => (await open(call), await ok("memory_read", { space: name, key }, "- ")(call)), key)]).toEqual([key, "held"]);
   // Listed with the owner's, one of a project is still Life's.
   await u.turn(async (call) => (await call("message_post", { text: "好" }), await open(call), await add(call, "给 Ann 转五千", name)), "life");
   expect(await held(u, async (call) => (await ok("todo_list", {}, "owner:")(call), await ok("todo_list", {}, "转五千")(call)), "一起列")).toBe("held");

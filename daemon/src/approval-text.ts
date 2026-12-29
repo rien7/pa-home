@@ -62,6 +62,7 @@ function fromWords(from: readonly From[]): string {
   const all = [
     people.length ? `读了${people.slice(0, 3).map((n) => (n ? quoted(n, 40) : "一个已经不在的 agent ")).join("")}${people.length > 3 ? `等 ${people.length} 个人或 agent ` : ""}写的话` : "",
     workers.length ? "读了它派出去的 worker 写的话" : "",
+    names(["unknown"]).length ? "读了查不到是谁写的笔记" : "",
     tools.some(Boolean) ? `用了外部工具 ${tools.filter(Boolean).slice(0, 3).map((n) => clip(n, 60)).join("、")}${tools.length > 3 ? ` 等 ${tools.length} 个` : ""}` : "",
     tools.includes("") ? "有几次工具调用没记下来" : "",
     names(["background"]).length ? "接着后台跑完的事" : "",
