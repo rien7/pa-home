@@ -19,7 +19,7 @@ test("a project is told by where it stands, the one about the owner is 我", () 
   expect([projectName(owner!), projectLine(owner!, usual.now)]).toEqual(["我", "关于你的事 · 3 条"]);
   expect(projectName({ ...p, on: "家里的 Mac mini" } as never)).toBe("老房翻新 · 家里的 Mac mini");
   expect(projectLine(p, usual.now)).toBe("水电改完，等周四验收 · 今天 12:20");
-  expect(projectLine({ ...p, status: undefined }, usual.now)).toBe("还没有现状 · 8 条");
+  expect(projectLine({ ...p, status: undefined }, usual.now)).toBe("还没有现状 · 9 条");
   expect(inHand(usual, p)).toBe("生活 PA 开着它");
   expect(inHand(usual, { ...p, agents: ["life"] })).toBe("正开着它");
   const [work, life] = usual.agents;
@@ -54,7 +54,8 @@ test("a project's page: where it stands apart, the owner's lines marked, and a l
   // Of two agents, which one wrote it.
   expect(texts).toContain("生活 PA 写的 · 今天 12:20");
   expect(texts.filter((t) => t === "工作 PA 记下的 · 12 月 20 日 11:00")).not.toHaveLength(0);
-  // The two lines of the owner's.
+  // The two lines of the owner's, and not what an agent noted elsewhere in the same words.
+  expect(texts.filter((t) => t === "春节前要能住进去")).toHaveLength(2);
   expect(texts.filter((t) => t === "固定")).toHaveLength(2);
   expect(texts).not.toContain("它记下的");
   await app.type("写一条", "瓷砖要防滑的");

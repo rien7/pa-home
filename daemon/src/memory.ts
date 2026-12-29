@@ -41,9 +41,15 @@ const credit = (who: Writer, a: { kind: string; id: string }) => {
 /** The kit's id for the source of a line it has none for. */
 const UNATTRIBUTED = "unattributed";
 
+/** Whether the owner wrote a line in this note. What is known of a line is kept by its words: the same ones in another note may be somebody else's there. */
+const ownerWrote = (key: string, m: LineMeta) => ownersLine(m) && (!m.notes || m.notes.includes(key));
+
+/** Whether the kit keeps a line of this note from everyone but the owner. */
+export const theirsIn = (space: MemorySpace, key: string, m: LineMeta | undefined): boolean => !!m && ownerWrote(key, m) && !space.policy.guard.ownerLinesExempt?.includes(key);
+
 type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
 
-export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody): MemoryLine {
+export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody, theirs = false): MemoryLine {
   return {
     index: raw.index,
     text: raw.raw,
@@ -51,6 +57,7 @@ export function lineView(raw: { index: number; raw: string; kind: MemoryLine["ki
     id: raw.id,
     // One nothing is known of has no source: the kit gives it the time it was read at.
     ...(meta && meta.origin.id !== UNATTRIBUTED ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at), ...credit(who, meta.origin) } } : {}),
+    ...(theirs ? { protected: true as const } : {}),
     heard: (meta?.anchors ?? []).map((a) => ms(a.at)),
     was: earlier(meta),
     ...(meta?.confirmedAt ? { confirmedAt: ms(meta.confirmedAt) } : {}),
@@ -87,6 +94,19 @@ export async function memoryView(project: string, space: MemorySpace, who: Write
     }
     return out.sort((a, b) => b.at - a.at);
   };
+  /** Of the owner's words where somebody else wrote them too: who did, by the version they came in with. */
+  const copied = async (key: string, m: LineMeta): Promise<LineMeta | undefined> => {
+    let from: Revision | undefined;
+    for (const r of (await space.store.history?.(key, { limit: Number.MAX_SAFE_INTEGER })) ?? []) {
+      if (!splitLines(r.content ?? "").some((l) => l.id === m.lineId)) break;
+      from = r;
+    }
+    return from && { lineId: m.lineId, origin: from.attribution, author: from.attribution.author, anchors: [...(from.attribution.anchors ?? [])] };
+  };
+  const lineOf = async (key: string, l: ReturnType<typeof splitLines>[number]): Promise<MemoryLine> => {
+    const m = l.id ? meta.get(l.id) : undefined;
+    return lineView(l, m && ownersLine(m) && !ownerWrote(key, m) ? await copied(key, m) : m, earlier, who, theirsIn(space, key, m));
+  };
   const notes: MemoryNote[] = [];
   for (const [key, text] of snapshot) {
     const info = docs.get(key);
@@ -98,7 +118,7 @@ export async function memoryView(project: string, space: MemorySpace, who: Write
       title: noteTitle(key, text),
       version: info.version,
       updatedAt: ms(info.updatedAt),
-      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier, who)),
+      lines: await Promise.all(splitLines(text).map((l) => lineOf(key, l))),
       revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, ...credit(who, r.attribution), deleted: r.content === null })),
     });
   }
@@ -150,15 +170,12 @@ async function write(space: MemorySpace, changes: Map<string, string | null>, do
   throw new Refused(r.reason === "guard" && r.violations.some((v) => v.kind === "mass_delete") ? "too_much" : "invalid", violation(r));
 }
 
-/** Whether a line is the owner's in this note, and the kit keeps it so. The same words in another note, that they did not write there, are not. */
-export const theirsIn = (m: LineMeta | undefined, key: string): boolean => !!m && ownersLine(m) && (!m.notes || m.notes.includes(key));
-
 /** The notes for another agent to start with; `owners`: the same with only what the owner wrote. */
 export async function notesOf(space: MemorySpace): Promise<{ notes: Record<string, string>; owners: Record<string, string> }> {
   const [{ snapshot }, meta] = await Promise.all([space.load(), space.meta()]);
   const owners: Record<string, string> = {};
   for (const [key, text] of snapshot) {
-    const theirs = splitLines(text).filter((l) => l.id && theirsIn(meta.get(l.id), key));
+    const theirs = splitLines(text).filter((l) => l.id && theirsIn(space, key, meta.get(l.id)));
     if (theirs.length) owners[key] = `${theirs.map((l) => l.raw).join("\n")}\n`;
   }
   return { notes: Object.fromEntries(snapshot), owners };

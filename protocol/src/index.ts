@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 19;
+export const PROTOCOL = 20;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -656,6 +656,8 @@ export interface MemoryLine {
   id: string | null;
   /** The write that brought it in. Absent: written before lines were tracked. `agent`: whose turn it was, in notes that agents share, where that is known. */
   via?: { kind: MemoryWriter; id: string; at: number; agent?: string };
+  /** The owner wrote it in this note, and nobody else may change it there without asking them. The same words in another note may be somebody else's. */
+  protected?: true;
   /** When the messages behind it were sent. */
   heard: number[];
   /** What it said before, newest first: the lines it replaced, as far back as the kept revisions reach. */

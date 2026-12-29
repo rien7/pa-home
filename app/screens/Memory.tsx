@@ -231,7 +231,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                                 <If when={l().was.length}>
                                   <Tag text={`改过 ${l().was.length} 次`} />
                                 </If>
-                                <If when={l().via?.kind === "owner"}>
+                                <If when={l().protected}>
                                   <Tag text="固定" />
                                 </If>
                               </ListRow>

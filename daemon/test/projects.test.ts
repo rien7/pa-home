@@ -934,6 +934,36 @@ test("an ask about a line is still good after a restart", async () => {
   await until(async () => (await lines(b, "home:work"))[0] === "MEMORY.md - 报价先给我看，两万以下不用", "it is changed");
 });
 
+test("a line is shown as the owner's, and as protected, only where they wrote it; in another note it is whose it is there", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  await write(u, id, "- 两万以下不用问");
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    await memory(call, "write", { space: "报价", key: "notes/rules.md", content: "- 两万以下不用问\n- 先问甲\n" });
+    // Written again around it: it is still from the first time.
+    await memory(call, "edit", { space: "报价", key: "notes/rules.md", old: "- 先问甲", new: "- 先问乙" });
+  });
+  // The other way round: the owner writes what the agent had noted first.
+  await write(u, id, "- 先问乙", "notes/order.md");
+  await u.send({ kind: "project_status", project: id, version: 0, text: "等报价" });
+  const seen = Object.fromEntries((await u.desk.memory(id)).notes.map((n) => [n.key, n.lines.filter((l) => l.text.trim()).map((l) => [l.text, l.via?.kind, l.via?.agent, l.protected])]));
+  expect(seen).toEqual({
+    "MEMORY.md": [["- 两万以下不用问", "owner", undefined, true]],
+    "notes/rules.md": [["- 两万以下不用问", "turn", "work", undefined], ["- 先问乙", "turn", "work", undefined]],
+    "notes/order.md": [["- 先问乙", "owner", undefined, true]],
+    // Anyone writes over it, though it is the owner's.
+    "notes/status.md": [["等报价", "owner", undefined, undefined]],
+  });
+  // As the kit has it.
+  const { did } = await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    const change = (key: string, old: string) => memory(call, "edit", { space: "报价", key, old, new: `${old}了` });
+    return [await change("MEMORY.md", "- 两万以下不用问"), await change("notes/order.md", "- 先问乙"), await change("notes/rules.md", "- 两万以下不用问"), await change("notes/rules.md", "- 先问乙")];
+  });
+  expect(did.map((r) => r.ok)).toEqual([false, false, true, true]);
+});
+
 test("what the owner agreed to is done also while the host has the agent not at hand", async () => {
   const u = await up();
   await write(u, "home:work", "- 报价先给我看");

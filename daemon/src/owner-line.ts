@@ -25,7 +25,7 @@ async function lineIn(space: MemorySpace, { key, old, new: to }: Input): Promise
   const said = lineBody(old);
   const [meta, same] = [await space.meta(), splitLines(text).filter((l) => l.id && lineBody(l.raw) === said)];
   if (!same.length) return `${key} has no such line: give one line of it, whole, as it reads`;
-  const theirs = same.find((l) => theirsIn(meta.get(l.id!), key));
+  const theirs = same.find((l) => theirsIn(space, key, meta.get(l.id!)));
   if (!theirs) return "the owner did not write that line: change it yourself";
   if (to === undefined) return { index: theirs.index, was: theirs.raw, text: null };
   if (/[\r\n]/.test(to) || !lineBody(to)) return "new: one line that says something; leave it out to remove the line";
