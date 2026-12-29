@@ -216,6 +216,9 @@ bun run package --target linux --run    # what follows goes to `nsh package`
 The program holds Bun and the daemon and is built for the machine it is built
 on; the runtimes themselves are not in it.
 
+A tag `v1.2.3` builds, signs and publishes a release that installed apps update
+to; [docs/releases.md](docs/releases.md) has what to set up for it.
+
 ## Check
 
 ```sh

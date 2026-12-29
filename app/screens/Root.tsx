@@ -10,6 +10,7 @@ import type { Extended } from "../data/extensions";
 import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
 import { moveAgent } from "../data/move";
+import type { Updates } from "../data/update";
 import { agentSub, farWord, linkSaid, linkWord, moodOf, movedWord, openAsks, partsOff, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
@@ -28,6 +29,7 @@ import { HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
 import { SettingsPage } from "./Settings";
+import { UpdateLine } from "./Update";
 import { TaskPage, TasksPage } from "./Tasks";
 import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
@@ -39,7 +41,7 @@ export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
 
-export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extended?: Extended; nav?: Nav }) {
+export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extended?: Extended; updates?: Updates; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
   const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
@@ -133,7 +135,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     ];
   };
   return (
-    <If when={s()} else={<Waiting desk={props.desk} />}>
+    <If when={s()} else={<Waiting updates={props.updates} desk={props.desk} />}>
       {(snap) => (
         <View class="flex-1">
           <LinkBar desk={props.desk} />
@@ -183,7 +185,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
               </Scroll>
             </If>
             <If when={section() === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={section() === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
@@ -225,9 +227,9 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
             {/* A page each: what is typed and read for one is not the other's. */}
             <Each of={OF_ONE.includes(section()) ? [setting()] : []} key={(k) => k}>
               {() => (
-              <If when={one().snapshot()} else={<Waiting desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
+              <If when={one().snapshot()} else={<Waiting updates={props.updates} desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
                 <If when={section() === "settings"}>
-                  <SettingsPage desk={one()} alerts={props.alerts} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
+                  <SettingsPage desk={one()} alerts={props.alerts} updates={props.updates} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
                 </If>
                 <If when={section() === "backups"}>
                   <BackupsPage desk={one()} onBack={() => go({ section: "settings" })} />
@@ -263,7 +265,7 @@ export function Moving(props: { name: string; to: string; share: number }) {
 const HERE = "here";
 
 /** Before the first snapshot: what is being reached, and what to do when it cannot be. `far`: another computer, by name. */
-function Waiting(props: { desk: Desk; far?: string }) {
+function Waiting(props: { desk: Desk; updates?: Updates; far?: string }) {
   const word = (): ReturnType<typeof linkSaid> => (props.far ? { title: props.far, body: farWord[props.desk.link()] } : linkSaid(props.desk));
   const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now";
   return (
@@ -283,6 +285,13 @@ function Waiting(props: { desk: Desk; far?: string }) {
       </If>
       <If when={props.desk.link() === "down" && !busy() ? props.desk.start() : null}>{(start) => <Button kind="primary" label="启动 daemon" onPress={() => start()()} />}</If>
       <If when={props.desk.link() === "daemon_old" && !busy() ? props.desk.replace() : null}>{(replace) => <Button kind="primary" label="换成新的" onPress={() => replace()()} />}</If>
+      <If when={props.desk.link() === "app_old" && props.updates?.on ? props.updates : null}>
+        {(u) => (
+          <View style={{ width: "100%", maxWidth: 440, paddingVertical: 8 }}>
+            <UpdateLine updates={u()} />
+          </View>
+        )}
+      </If>
       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
     </View>
   );

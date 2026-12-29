@@ -44,6 +44,7 @@
         "${homeDir}/Library/Application Support/com.example.pahome"
       ]
     },
+    "application": true,
     "homeDir": true,
     "clipboard": true,
     "notifications": true,

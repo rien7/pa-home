@@ -9,10 +9,12 @@ import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
+import type { Updates } from "../data/update";
 import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
+import { UpdateNotice } from "./Update";
 import { QuotaNotice } from "./Usage";
 import { Failed, inScope, ofExtension, Quiet, type Scope, type Section, Source, TimeLead } from "./parts";
 
@@ -182,7 +184,7 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
+export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -208,6 +210,7 @@ export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: A
         </If>
       </View>
       <Failed text={failed()} />
+      <UpdateNotice updates={props.updates} desk={props.desk} s={s()} onSettings={props.onSection && (() => props.onSection?.("settings"))} />
       <QuotaNotice s={s()} scope={props.scope} onUsage={props.onUsage} />
       <BridgeNotice s={s()} scope={props.scope} onContacts={props.onContacts} />
       <If
