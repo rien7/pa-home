@@ -16,8 +16,8 @@ import { exported } from "./export.ts";
 import { expand } from "./home.ts";
 import type { Host } from "./host.ts";
 import { forgetMessages } from "./forget.ts";
-import { exportedProject, exportProject, readProject } from "./project-export.ts";
-import { type Brought, type KeptProject, type KeptProjects, OWNERS } from "./projects.ts";
+import { exportedProject, exportProject, projectsIn, readProject } from "./project-export.ts";
+import { type Brought, type KeptProject, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import type { Template } from "./templates.ts";
 
@@ -246,16 +246,20 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
       mkdirSync(under, { recursive: true, mode: 0o700 });
       const staging = mkdtempSync(join(under, ".restoring-"));
       try {
+        // Read before anything is brought back: with projects that are not as they should be, nothing is.
+        let projects: KeptProject[] | null = null;
+        if (all && m.projects) {
+          await tar(["-xf", path, "-C", staging, PROJECTS]);
+          projects = projectsIn(readFileSync(join(staging, PROJECTS), "utf8"));
+        }
         for (const id of wanted) {
           await tar(["-xf", path, "-C", staging, `${id}.tar.gz`]);
           each(await o.host.load(join(staging, `${id}.tar.gz`), paused || m.agents.find((a) => a.id === id)?.paused));
           rmSync(join(staging, `${id}.tar.gz`), { force: true });
         }
         if (!all) return null;
-        if (m.projects) {
-          await tar(["-xf", path, "-C", staging, PROJECTS]);
-          const { owner, projects } = JSON.parse(readFileSync(join(staging, PROJECTS), "utf8")) as KeptProjects;
-          await bring([{ ...OWNERS, ...owner }, ...projects]);
+        if (projects) {
+          await bring(projects);
           changed();
         }
         return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };

@@ -1,7 +1,7 @@
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { CallOutcome } from "@rien7/agent/tools";
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Command, type CommandResult, type ProjectView, type Snapshot, STATUS_MAX } from "../../protocol/src/index.ts";
@@ -386,6 +386,33 @@ test("a compaction closes what is open, also in the middle of a turn; what is op
   await u.shows((s) => !s.agents[0]!.projects.length, "nothing is open");
 });
 
+test("what is opened while the context is not known stays open once it is, and is closed with that context", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  const { engine } = u.host.agents().find((a) => a.row.id === "work")!.hosted!.kit;
+  const ledger = engine.ledger;
+  const { did } = await u.turn(async (call) => {
+    engine.ledger = async () => null;
+    const blind = [await call("project_open", { project: "报价" }), await call("project_status", { project: "报价", text: "等第三家" })];
+    engine.ledger = ledger;
+    return [...blind, await call("project_status", { project: "报价", text: "等第四家" })];
+  });
+  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, true, true]);
+  await u.turn(async (call) => expect(await call("project_status", { project: "报价", text: "都到了" })).toMatchObject({ ok: true }));
+  expect((await u.see()).agents[0]!.projects).toEqual([id]);
+  // Not known all through the turn it was opened in: it is taken to be the one read first.
+  await u.turn(async (call) => {
+    await call("project_close", { project: "报价" });
+    engine.ledger = async () => null;
+    await call("project_open", { project: "报价" });
+  });
+  engine.ledger = ledger;
+  await u.turn(async (call) => expect(await call("project_status", { project: "报价", text: "还开着" })).toMatchObject({ ok: true }));
+  await u.compacted();
+  const next = await u.turn((call) => call("project_status", { project: "报价", text: "x" }));
+  expect(next.did).toMatchObject({ ok: false, code: "denied" });
+});
+
 test("a new session that does not come about closes nothing", async () => {
   const u = await up();
   await u.make("报价");
@@ -633,3 +660,48 @@ test("a replaced project stays so over a restart; a damaged archive replaces not
   }
   expect(await lines(b, id)).toEqual(["MEMORY.md - 旧的"]);
 }, 15_000);
+
+test("a backup in which a project has an id that is none brings nothing back, and writes nowhere", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  await write(u, id, "- 旧的");
+  await write(u, "owner", "- 住在杭州");
+  await u.send({ kind: "backup_make" });
+  const { path } = (await until(async () => (await u.see()).backup.last, "it is made"))!;
+  await write(u, id, "- 新的");
+  await write(u, "owner", "- 不吃香菜");
+  const dir = mkdtempSync(join(tmpdir(), "pa-forged-"));
+  const all = async () => ({ projects: u.host.projects.all(), notes: await lines(u, id), owner: await lines(u, "owner"), exports: existsSync(join(u.place.dir, "exports")) ? readdirSync(join(u.place.dir, "exports")) : [], around: readdirSync(u.place.dir).sort(), agents: u.host.agents().map((a) => a.row) });
+  /** The same archive, with this for its projects. */
+  const forged = async (f: (kept: { owner: object; projects: { id: unknown }[] }) => void) => {
+    await tar(["-xf", path, "-C", dir]);
+    const kept = JSON.parse(readFileSync(join(dir, "projects.json"), "utf8"));
+    f(kept);
+    writeFileSync(join(dir, "projects.json"), JSON.stringify(kept));
+    const to = join(tmpdir(), `pa-home-20261229-000000-${crypto.randomUUID()}.tar`);
+    // In the order they were in.
+    await tar(["-cf", to, "-C", dir, ...(await tar(["-tf", path])).trim().split("\n")]);
+    return to;
+  };
+  const made: string[] = [];
+  try {
+    const before = await all();
+    for (const bad of ["../../x", "home:work", "owner", "p-", "p-a/../../x", "", null, ["p-abc"]]) {
+      const to = await forged((k) => void (k.projects[0]!.id = bad));
+      made.push(to);
+      // With its agents too: none of them is replaced either.
+      expect(await u.send({ kind: "backup_restore", path: to, settings: true })).toMatchObject({ ok: false, code: "invalid", field: "backup" });
+      expect(await all()).toEqual(before);
+    }
+    // What is about the owner is that, whatever it says it is.
+    const to = await forged((k) => void Object.assign(k.owner, { id: "../../x" }));
+    made.push(to);
+    expect(await u.send({ kind: "backup_restore", path: to, agents: [], settings: true })).toEqual({ ok: true });
+    expect([await lines(u, "owner"), await lines(u, id)]).toEqual([["MEMORY.md - 住在杭州"], ["MEMORY.md - 旧的"]]);
+    expect(u.host.projects.all().map((p) => p.id)).toEqual([id]);
+    expect(readdirSync(join(u.place.dir, "exports")).filter((f) => !/^(owner|p-[a-z0-9]+)-[-0-9]+\.tar\.gz$/.test(f))).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    for (const f of made) rmSync(f, { force: true });
+  }
+}, 20_000);

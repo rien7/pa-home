@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
-import { type KeptProject, OWNER } from "./projects.ts";
+import { type KeptProject, type KeptProjects, madeId, OWNER, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
 
 const FORMAT = 1;
@@ -35,9 +35,20 @@ export const exportProject = (p: KeptProject, dir: string, now: number): Promise
 export async function exportedProject(path: string): Promise<ExportedProject | null> {
   try {
     const x = JSON.parse((await firstFile(path, HEAD)) ?? "null") as ExportedProject | null;
-    return x?.format === FORMAT && (x.id === OWNER || /^p-[a-z0-9]{1,40}$/.test(x.id)) && typeof x.name === "string" ? x : null;
+    return x?.format === FORMAT && (x.id === OWNER || madeId(x.id)) && typeof x.name === "string" ? x : null;
   } catch {
     return null;
+  }
+}
+
+/** Those in `projects.json` of a backup of everything, with what is about the owner first. None is taken when one is not what it should be. */
+export function projectsIn(json: string): KeptProject[] {
+  try {
+    const { owner, projects } = JSON.parse(json) as KeptProjects;
+    if (projects.some((p) => !madeId(p.id))) throw new Error("a project has an id that is none");
+    return [{ ...owner, ...OWNERS }, ...projects];
+  } catch (e) {
+    throw new Refused("invalid", `its projects are damaged: ${e instanceof Error ? e.message : String(e)}`, "backup");
   }
 }
 

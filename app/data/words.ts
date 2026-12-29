@@ -309,9 +309,11 @@ const ownDid: Record<string, (n: number) => string> = {
   memory_write: () => "记了笔记",
   memory_edit: () => "改了笔记",
   memory_delete: () => "删了笔记",
+  project_open: (n) => (n > 1 ? `打开了 ${n} 个项目` : "打开了项目"),
+  project_status: () => "写了现状",
 };
 /** The ones that only look something up, or speak: nothing to tell by themselves. */
-const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|task_(list|read|check)|memory_(list|read|search|resolve))$/;
+const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|project_close|task_(list|read|check)|memory_(list|read|search|resolve))$/;
 
 /** What the agent said in it last. A question is an ask, not what it said. */
 export const saidIn = (t: TurnView) => t.posted.filter((p) => !p.ask && p.text).at(-1)?.text;

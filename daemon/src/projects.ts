@@ -22,6 +22,9 @@ export const homeOf = (agent: string) => `home:${agent}`;
 /** The agent whose own project it is; null: it is another kind. */
 export const agentOfHome = (project: string): string | null => (project.startsWith("home:") ? project.slice(5) : null);
 
+/** Whether it is an id `save` gives. One from an archive becomes a file's name, and says whose notes it is: no other is taken from there. */
+export const madeId = (id: unknown): id is string => typeof id === "string" && /^p-[a-z0-9]{1,40}$/.test(id);
+
 /** Most projects an agent has open at once: only against one that never closes any. */
 export const MOST_OPEN = 10;
 /**
@@ -60,7 +63,7 @@ export interface ProjectStore {
   /** `context`: the one it is given in (`project-plugin.ts`). */
   open(agent: string, project: string, seen: number, at: number, context: string | null): void;
   close(agent: string, project: string): boolean;
-  /** All it opened in another context than this one; null: all. */
+  /** All it opened in another context than this one; null: all. What was opened while the context was not known is taken to be in this one. */
   closeAll(agent: string, context: string | null): boolean;
   /** Closes it by the owner's doing, for these agents that have it open or for all; they are to be told. */
   shut(project: string, why: Shut, at: number, agents?: string[]): void;
@@ -119,7 +122,11 @@ export function projectStore(db: Database): ProjectStore {
         .query("insert into project_open (agent, project, at, seen, context) values (?, ?, ?, ?, ?) on conflict (agent, project) do update set seen = excluded.seen, context = excluded.context, at = case when shut is null then at else excluded.at end, shut = null")
         .run(agent, project, at, seen, context),
     close: (agent, project) => db.query("delete from project_open where agent = ? and project = ? and shut is null").run(agent, project).changes > 0,
-    closeAll: (agent, context) => db.query("delete from project_open where agent = ? and shut is null and (? is null or context is not ?)").run(agent, context, context).changes > 0,
+    closeAll(agent, context) {
+      // The first that is read after it was opened: every turn reads it once more at its end.
+      db.query("update project_open set context = ? where agent = ? and shut is null and context is null").run(context, agent);
+      return db.query("delete from project_open where agent = ? and shut is null and (? is null or context is not ?)").run(agent, context, context).changes > 0;
+    },
     shut(project, why, at, agents) {
       const q = db.query("update project_open set shut = ?, at = ? where project = ? and shut is null and (? is null or agent = ?)");
       for (const a of agents ?? [null]) q.run(why, at, project, a, a);
@@ -257,7 +264,7 @@ export interface Projects {
   writer(id: string): (turn: string) => string | undefined;
   /** For an agent: those it takes part in, with the first line of where each stands. */
   list(agent: string): Promise<{ id: string; name: string; line: string }[]>;
-  /** `context`: the one of the agent's it is given in. */
+  /** `context`: the one of the agent's it is given in; null: not known now, and taken to be the next one `reset` names. */
   open(agent: string, id: string, seen: number, context: string | null): void;
   /** The version of its status the agent knows; null: it has it not open. */
   seen(agent: string, id: string): number | null;

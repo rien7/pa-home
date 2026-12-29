@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, StatusBack } from "./memory.ts";
-import { agentOfHome, OWNER, type ProjectRow } from "./projects.ts";
+import { agentOfHome, homeOf, OWNER, type ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
@@ -22,6 +22,12 @@ export interface Act {
 
 /** The log keeps this many. */
 export const KEEP = 5000;
+
+/** As it was noted; one from before there were projects names the agent whose notes it is about. */
+const undoOf = (noted: string | null | undefined): Undo | null => {
+  const u = JSON.parse(noted ?? "null") as Undo | { kind: "lines"; agent: string; project?: undefined; back: LineBack[] } | null;
+  return u?.kind === "lines" && u.project === undefined ? { kind: u.kind, project: homeOf(u.agent), back: u.back } : (u as Undo | null);
+};
 
 type Raw = { id: number; at: number; agent: string | null; name: string | null; did: string; undo: string | null; undone_at: number | null; topic: string | null };
 
@@ -63,7 +69,7 @@ export function actionLog(db: Database): ActionLog {
         ...(r.open ? { undo: true as const } : {}),
         ...(r.undone_at ? { undoneAt: r.undone_at } : {}),
       })),
-    undo: (id) => JSON.parse(row(id)?.undo ?? "null") as Undo | null,
+    undo: (id) => undoOf(row(id)?.undo),
     undone(id, at) {
       db.query("update actions set undone_at = ? where id = ?").run(at, id);
       rev++;
