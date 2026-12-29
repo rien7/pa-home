@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot } from "../../protocol/src/index.ts";
+import { type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -677,4 +677,17 @@ export const settingsOwn: Snapshot = {
   settings: { timeZone: "Australia/Sydney", language: "en", notify: true, quiet: { from: 13 * 60, to: 15 * 60 + 30 }, approvals: "deny" },
   quietUntil: at(15, 30),
   host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, service: { kind: "systemd", on: false } },
+};
+
+/** The end of a daemon's log, and what it makes of it to hand on. */
+export const diagnostics: DiagnosticsView = {
+  path: "/home/owner/.pa-home/daemon.log",
+  log: [
+    { at: at(8, 2, 1), text: "pa-home daemon on http://127.0.0.1:4319: work, life" },
+    { at: at(8, 2, 4), agent: "work", text: "mcp ledger: did not answer" },
+    { at: at(11, 40, 9), agent: "life", text: "telegram: cannot be reached (connect ETIMEDOUT); trying again" },
+    { at: at(12, 6, 33), text: "limits: the account's page did not answer" },
+    { at: at(14, 5, 12), agent: "work", text: "mcp notes: did not start (MCP error -32000: Connection closed\nError: cannot open ~/Notes: no such directory)" },
+  ],
+  report: JSON.stringify({ made: "2026-12-29T06:20:00.000Z", daemon: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1", protocol: PROTOCOL }, machine: { platform: "linux", arch: "x64" }, agents: [{ agent: "agent-1", runtime: "claude", state: "running", failed: [] }], log: ["2026-12-29T06:05:12.000Z [agent-1] mcp plugin-1: did not start"] }, null, 2),
 };

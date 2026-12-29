@@ -738,3 +738,18 @@ export const settingWord: Partial<Record<keyof Settings, string>> = {
 
 /** Starting at login, by what this machine has for it. */
 export const atLoginWord = (h: HostView) => (h.service === null ? "daemon 那台电脑上没有 launchd 或 systemd，要自己启动它" : h.service.on ? "每次登录那台电脑，它就跟着起来；出错退出了也会自己再起" : "现在要打开应用才会启动它。启动后关掉应用它也还在");
+
+/** Something that does not work, and since when, if that is known. `said`: what was said of it, as it was. */
+export type Trouble = { id: string; at?: number; status: Status; text: string; said?: string };
+
+/** What is wrong with an agent now, then its last turns that came to nothing, newest first. */
+export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
+  const a = agentOf(s, agent);
+  const now: Trouble[] = [];
+  if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
+  for (const p of s.plugins) if (p.agent === agent && ["failed", "needs_login", "needs_setup"].includes(p.state)) now.push({ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail });
+  for (const b of s.bridges)
+    if (b.agent === agent && (b.state === "expired" || b.unreachableSince || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: b.unreachableSince ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || b.unreachableSince ? bridgeLine(b) : unsentWord(b)}` });
+  const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);
+  return [...now, ...failed.map((t): Trouble => ({ id: `turn/${t.id}`, at: t.startedAt, status: "failed", text: `${reasonWord[t.reason]}的一轮${t.outcome === "stalled" ? "没有动静，被停下了" : t.outcome === "exited" ? "，运行时自己退出了" : "没做成"}`, said: t.failure }))];
+}

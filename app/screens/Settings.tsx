@@ -14,7 +14,7 @@ import { Failed } from "./parts";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
-export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void }) {
+export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const wrong = signal<keyof Settings | "name" | null>(null);
   const failed = signal<string | null>(null);
@@ -32,7 +32,9 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agen
   const said = (f: keyof Settings) => (wrong() === f ? (settingWord[f] ?? "这个不行，换一个") : null);
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead title="设置" sub="对所有 agent 都管用，选了就生效" />
+      <PageHead title="设置" sub="对所有 agent 都管用，选了就生效">
+        <Button label="诊断" onPress={props.onDiagnostics} />
+      </PageHead>
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />

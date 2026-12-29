@@ -10,6 +10,7 @@ import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay }
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
 import { ChatPage } from "./Chat";
 import { ContactsPage } from "./Contacts";
+import { DiagnosticsPage, WhyNot } from "./Diagnostics";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
 import { JournalPage } from "./Journal";
@@ -25,8 +26,8 @@ import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
-/** `agent`: a new one, or one's settings; it has no place among the plugins. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings";
+/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics` is a page of 设置. */
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
@@ -84,7 +85,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
             sections={sections(snap())}
             scope={nav().scope}
-            section={nav().section}
+            section={nav().section === "diagnostics" ? "settings" : nav().section}
             footer={linkWord(props.desk.link(), props.desk.protocol()).title}
             onAdd={add}
             adding={nav().section === "agent" && !draft()?.agent}
@@ -148,7 +149,10 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "settings"}>
-              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} />
+              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} onDiagnostics={() => go({ section: "diagnostics" })} />
+            </If>
+            <If when={nav().section === "diagnostics"}>
+              <DiagnosticsPage desk={props.desk} scope={nav().scope} onBack={() => go({ section: "settings" })} />
             </If>
             <If when={nav().section === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
@@ -175,6 +179,9 @@ function Waiting(props: { desk: Desk }) {
         <View selectable style={{ maxWidth: 440 }}>
           <Text style={{ ...type.caption, ...num, color: token("foreground-secondary") }}>{word().detail}</Text>
         </View>
+      </If>
+      <If when={word().detail}>
+        <WhyNot desk={props.desk} />
       </If>
       <If when={props.desk.link() === "down" && !busy() ? props.desk.start() : null}>{(start) => <Button kind="primary" label="启动 daemon" onPress={() => start()()} />}</If>
       <If when={props.desk.link() === "daemon_old" && !busy() ? props.desk.replace() : null}>{(replace) => <Button kind="primary" label="换成新的" onPress={() => replace()()} />}</If>
