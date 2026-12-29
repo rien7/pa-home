@@ -10,7 +10,7 @@
     "daemon": "bun daemon/src/main.ts",
     "demo": "bun daemon/src/main.ts --demo",
     "package": "bun scripts/package.ts",
-    "check": "bun run --cwd daemon typecheck && bun test daemon && cd app && nsh check && nsh test",
-    "test": "bun test daemon"
+    "check": "bun run --cwd daemon typecheck && bun test daemon scripts && cd app && nsh check && nsh test",
+    "test": "bun test daemon scripts"
   }
 }

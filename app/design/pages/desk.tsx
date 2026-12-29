@@ -6,11 +6,13 @@ import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
+import { fixedUpdates, type UpdateState } from "../../data/update";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { ui } from "../../screens/Extensions";
 import { Approve } from "../../screens/Packages";
 import { Moving, type Nav, Root } from "../../screens/Root";
 import { Extensions } from "../../screens/Shop";
+import { UpdateCard } from "../../screens/Update";
 import { definePage, defineParams } from "../seji";
 
 const which = defineParams({
@@ -74,6 +76,32 @@ const extended = (nav: Nav, d = "usual", more: Parameters<typeof notesExtended>[
   which.frame(() => {
     const desk = notesDesk(deskOf(d));
     return <Root desk={desk} extended={notesExtended(desk, more)} nav={nav} />;
+  });
+const newer = { version: "1.1.0", notes: "提醒可以按周重复了\n搬 agent 时能看到传了多少\n修好了窄窗口里日志挤在一起", url: "https://example.com/pa-home-1.1.0-linux-x86_64.tar.gz", canInstall: true };
+const UPDATES: (UpdateState | null)[] = [
+  { at: "found", to: newer },
+  { at: "getting", to: newer, share: 0.42 },
+  { at: "got", to: newer },
+  { at: "onquit", to: { ...newer, notes: undefined } },
+  { at: "failed", doing: "get", detail: "the download stopped: connection reset", to: { ...newer, notes: undefined } },
+  { at: "found", to: { ...newer, notes: undefined, canInstall: false } },
+  { at: "latest", when: new Date(2026, 11, 29, 9, 5).getTime() },
+  null,
+];
+/** The card of the app's updates, in every state. */
+const updating = () =>
+  which.frame(() => (
+    <Scroll class="flex-1" contentClass="gap-4" contentStyle={{ padding: 24 }} style={{ backgroundColor: token("background") }}>
+      <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
+        <Each of={UPDATES}>{(u) => <UpdateCard updates={fixedUpdates(u())} />}</Each>
+      </View>
+    </Scroll>
+  ));
+/** The whole app with a newer one to be had; `old`: the daemon is ahead of it. */
+const withUpdate = (nav: Nav, old = false) =>
+  which.frame(() => {
+    const desk = fixedDesk(usual, messages, memory, models);
+    return <Root desk={old ? { ...desk, snapshot: () => null, link: () => "app_old", protocol: () => 99, url: () => "http://127.0.0.1:4319" } : desk} updates={fixedUpdates(UPDATES[0]!)} nav={nav} />;
   });
 /** The app's extensions and where to get others, by themselves. */
 const shopped = (o: { given?: string[]; none?: boolean; more?: typeof troubled; open?: string; typed?: string; shop?: Parameters<typeof playedShop>[2] } = {}) =>
@@ -177,6 +205,10 @@ export default definePage({
     { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1500], category: "usage", ...screen({ section: "settings", scope: "all" }) },
     { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1700], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "update", title: "The app's updates · every state", titleZh: "应用更新 · 各种情况", size: [820, 1150], category: "state", ...updating() },
+    { id: "update-narrow", title: "The app's updates · narrow", titleZh: "应用更新 · 窄窗口", size: [390, 1400], category: "usage", ...updating() },
+    { id: "now-update", title: "Now · a newer app", titleZh: "现在 · 应用有新的", size: [1280, 700], category: "state", ...withUpdate({ section: "now", scope: "all" }) },
+    { id: "link-app-old", title: "The daemon is ahead of the app", titleZh: "应用比 daemon 旧", size: [820, 560], category: "state", ...withUpdate({ section: "now", scope: "all" }, true) },
     { id: "hosts", title: "Two computers", titleZh: "两台电脑", size: [1280, 1000], category: "usage", ...hosted({ section: "now", scope: "all" }) },
     { id: "hosts-down", title: "Two computers · one out of reach", titleZh: "两台电脑 · 一台连不上", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "h1~work" }, "down") },
     { id: "agent-move", title: "An agent's settings · to another computer", titleZh: "agent 的设置 · 搬到别的电脑", size: [1280, 1650], category: "usage", ...hosted({ section: "agent", scope: "life", edit: "life" }, "live", withDirectory) },

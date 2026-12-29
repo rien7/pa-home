@@ -8,13 +8,15 @@ import { Button, Card, CardHead, Choices, Face, Field, Glyph, num, PageHead, pad
 import type { ApprovalMode, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
+import type { Updates } from "../data/update";
 import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, refusalWord, runtimeName, settingWord, zones } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed } from "./parts";
+import { UpdateCard } from "./Update";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
-export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void; onHosts?: () => void }) {
+export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Updates; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void; onHosts?: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const wrong = signal<keyof Settings | "name" | null>(null);
   const failed = signal<string | null>(null);
@@ -45,6 +47,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agen
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
         <Leave s={s()} change={(m) => props.desk.command({ kind: "settings_update", settings: { approvals: m } })} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
         <Data s={s()} />
+        <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
         <About desk={props.desk} s={s()} onService={(on) => void send({ kind: "service_set", on })} />
       </View>
     </Scroll>

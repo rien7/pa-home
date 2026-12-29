@@ -1,0 +1,70 @@
+# Releases and updates
+
+An installed app asks one address for `latest.json` when it starts and twice a
+day. When that names a newer version the app says so; it downloads and installs
+only when you press for it. The manifest is signed, and the app takes only what
+the key in its package signed: whoever gets into the bucket cannot put anything
+into the app. nsh does all of this (`nsh/updater`); the address and the public
+key are `updater` in `app/nsh.json`, written when a release is built. A package
+built without them takes no updates and says so in 设置.
+
+## Once
+
+1. **A key pair.** `nsh keygen update` writes `update.pub` and `update.secret`.
+   Keep a copy of the secret somewhere safe: without it, installed apps can never
+   be updated again. It is not the open key in `signing/`; that one signs
+   extensions and is public.
+2. **A bucket** in Cloudflare R2, with a public address (a domain of yours) and an
+   API token that may read and write objects in that bucket only.
+3. In the repository's settings, under *Secrets and variables → Actions*:
+
+| | Name | |
+|---|---|---|
+| Secret | `UPDATE_SIGNING_KEY` | what is in `update.secret` |
+| Secret | `R2_ACCESS_KEY_ID` | the token's |
+| Secret | `R2_SECRET_ACCESS_KEY` | the token's |
+| Variable | `UPDATE_PUBLIC_KEY` | what is in `update.pub` |
+| Variable | `UPDATE_URL` | the public address of the directory, such as `https://updates.example.com/pa-home` |
+| Variable | `R2_ENDPOINT` | `https://<account id>.r2.cloudflarestorage.com` |
+| Variable | `R2_BUCKET` | the bucket's name |
+| Variable | `R2_PREFIX` | the directory in the bucket (`pa-home` in the example above); none: its top |
+
+The upload speaks plain S3, so another store works with its own endpoint.
+
+## Every time
+
+1. Raise `version` in `app/nsh.json` and in `daemon/package.json`, to the same.
+2. Tag it, with what changed as the message (it is shown in the app), and push:
+
+   ```sh
+   git tag -a v1.1.0 -m "提醒可以按周重复了"
+   git push origin v1.1.0
+   ```
+
+`.github/workflows/release.yml` checks the versions, runs `bun run check`, builds
+for Linux (x86_64) and macOS (Apple silicon), then signs and uploads. The jobs
+that build see no secret. The archives go up first and `latest.json` last; a
+version that is there already is refused. Run by hand (*Run workflow*), it only
+builds, and the packages are kept with the run for a week.
+
+The first install is by hand: unpack `pa-home-<version>-<system>.tar.gz` from
+the same address where you may write. An app in a place it may not write to
+offers the download instead.
+
+## What to know
+
+- **macOS** packages are signed ad hoc, not with an Apple Developer ID. Updates
+  work, but macOS stops the first start of a downloaded one until you allow it in
+  its settings, and may ask for permissions again after an update. For a Developer
+  ID, sign and notarize in the build job (`--sign`, see nsh's packaging guide).
+- **The daemon** comes with the app but goes on running through an update, as
+  agents may be at work. The app says when the two differ, and 设置 replaces it.
+- **Moving** to another address: apps look where their own package says. Keep
+  the old address answering until every app has a version that names the new one.
+
+To build a package that updates by hand:
+
+```sh
+UPDATE_URL=… UPDATE_PUBLIC_KEY=… bun scripts/release.ts configure   # changes app/nsh.json
+bun run package
+```
