@@ -4,12 +4,13 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
+import { actsOf, answerOf, type Before } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
-import { editMemory, memorySummary, memoryView } from "./memory.ts";
+import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -42,6 +43,8 @@ export interface Desk {
   memory(agent: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
   diagnostics(): Promise<DiagnosticsView>;
+  /** What the owner did, newest first. */
+  actions(): Promise<ActionView[]>;
   close(): Promise<void>;
 }
 
@@ -69,6 +72,33 @@ export function createDesk(o: DeskOptions): Desk {
   /** What each agent last showed: it goes on showing while the agent is brought up or down. */
   const shown = new Map<string, Part>();
 
+  /** Answers already in the log, and WeChat accounts that were just signed in. */
+  const noted = new Set<string>();
+  const nameOf = (agent: string) => o.host.agents().find((a) => a.row.id === agent)?.row.name ?? o.host.removed().find((r) => r.id === agent)?.name;
+  const note = (a: Parameters<typeof o.host.actions.add>[0]) => {
+    const name = a.agent && nameOf(a.agent);
+    o.host.actions.add({ ...a, ...(name ? { name } : {}) });
+  };
+  /** What the owner did that no command tells of. */
+  const noteSeen = (parts: Part[]) => {
+    for (const p of parts) {
+      for (const ask of p.asks) {
+        const a = answerOf(ask, o.host.owner().id);
+        if (!a || noted.has(a.key)) continue;
+        noted.add(a.key);
+        note(a);
+      }
+      for (const b of p.bridges) {
+        const key = `${b.agent}/${b.bridge}`;
+        if (b.login?.state !== "confirmed") noted.delete(key);
+        else if (!noted.has(key)) {
+          noted.add(key);
+          note({ at: now(), agent: b.agent, did: { kind: "bridge_connect", bridge: b.bridge } });
+        }
+      }
+    }
+  };
+
   const take = async (): Promise<Snapshot> => {
     const agents = o.host.agents();
     const parts = await Promise.all(
@@ -80,9 +110,10 @@ export function createDesk(o: DeskOptions): Desk {
       }),
     );
     for (const id of shown.keys()) if (!agents.some((a) => a.row.id === id)) shown.delete(id);
+    noteSeen(parts);
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views() }, parts);
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -149,7 +180,29 @@ export function createDesk(o: DeskOptions): Desk {
 
   const owner = () => o.host.owner().id;
 
-  const run = async (c: Command): Promise<{ agent?: string; open?: string; path?: string } | void> => {
+  /** What an action needs to know of how things stand. */
+  const standing = (): Omit<Before, "snapshot"> => {
+    const rows = new Map(o.host.agents().map((a) => [a.row.id, { ...a.row }]));
+    return { settings: o.host.settings(), owner: o.host.owner(), atLogin: machine.view().service?.on ?? null, row: (id) => rows.get(id) };
+  };
+
+  /** The last snapshot, with what the owner may just have changed read anew. */
+  const beforeIt = (): Before["snapshot"] => {
+    const open = o.host.agents().flatMap((a) => (a.hosted ? [{ id: a.row.id, h: a.hosted, live: a.live }] : []));
+    return { tasks: current?.tasks ?? [], grants: current?.grants ?? [], contacts: open.flatMap((a) => a.h.channels.view(a.live).contacts), plugins: open.flatMap((a) => a.h.servers.view(a.id, a.live)) };
+  };
+
+  const undo = async (id: number) => {
+    const u = o.host.actions.undo(id);
+    if (!u) throw new Refused("changed", `action ${id} cannot be undone`);
+    if (u.kind === "lines") await data(u.agent, (h) => putBack(h.memory.space(), u.back, now()));
+    // Its own undo is the last word on that agent's settings: whatever version they are at.
+    else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
+    else await run(u);
+    o.host.actions.undone(id, now());
+  };
+
+  const run = async (c: Command): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[] } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -173,7 +226,7 @@ export function createDesk(o: DeskOptions): Desk {
           if (!(await h.approvals.revoke(c.principal, c.what, { by: owner() }))) throw new Refused("not_found", "no such grant");
         });
       case "memory_edit":
-        return data(c.agent, async (h) => void (await editMemory(h.memory.space(), c.edits, now())));
+        return data(c.agent, async (h) => ({ back: await editMemory(h.memory.space(), c.edits, now()) }));
       case "telegram_connect":
         return data(c.agent, async (h) => {
           const account = await h.channels.checkTelegram(String(c.token ?? ""));
@@ -246,6 +299,8 @@ export function createDesk(o: DeskOptions): Desk {
         if (!home) throw new Refused("unsupported", "this daemon has no directory");
         return { path: saveReport(diagnose(await snapshot(), home), home, now()) };
       }
+      case "action_undo":
+        return undo(c.id);
       case "quota_check":
         return o.runtimes.readQuota(o.host.runtimesInUse());
       case "runtime_install":
@@ -278,9 +333,11 @@ export function createDesk(o: DeskOptions): Desk {
     },
     async command(c) {
       try {
-        const made = await run(c);
+        const was: Before = { ...standing(), snapshot: beforeIt() };
+        const { back, ...made } = (await run(c)) ?? {};
+        for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}) })) note({ ...a, at: now() });
         // What agents there are is shown by the time the command is answered.
-        if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set") await afresh();
+        if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind === "action_undo") await afresh();
         else soon();
         return { ok: true, ...made };
       } catch (e) {
@@ -296,11 +353,13 @@ export function createDesk(o: DeskOptions): Desk {
         () => true,
         () => false,
       );
+      if (ok) note({ at: now(), agent: of.agent, did: { kind: "plugin_login", plugin: of.name } });
       soon();
       return { ok, say: ok ? of.say.done : of.say.failed };
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
+    actions: async () => o.host.actions.list(),
     async close() {
       closed = true;
       clearInterval(tick);

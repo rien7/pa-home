@@ -114,21 +114,45 @@ export function memorySummary(agent: string, space: () => MemorySpace, now: () =
 const violation = (r: { reason: string; violations?: { kind: string }[]; detail?: string; key?: string }) =>
   r.reason === "guard" ? `refused: ${(r.violations ?? []).map((v) => v.kind).join(", ")}` : r.reason === "conflict" ? `changed meanwhile: ${r.key}` : `refused: ${r.detail ?? r.reason}`;
 
-/** The owner changes lines; every line must still read as the edit says it did, or nothing changes. */
-export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[], now: number): Promise<void> {
+/** A line as it was: put back in the place of `now`, or, when it was removed (`now` null), below `after`. */
+export interface LineBack {
+  key: string;
+  index: number;
+  was: string;
+  now: string | null;
+  after: string | null;
+}
+
+/** Writes notes as the owner, on the versions they were read at. */
+async function write(space: MemorySpace, changes: Map<string, string | null>, docs: Map<string, { version: number }>, now: number): Promise<void> {
+  const bases = new Map([...changes.keys()].map((key) => [key, docs.get(key)?.version ?? 0]));
+  const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
+  if (!r.ok) throw new Error(violation(r as never));
+}
+
+const byNote = <T extends { key: string }>(all: readonly T[]) => {
+  const m = new Map<string, T[]>();
+  for (const x of all) m.set(x.key, [...(m.get(x.key) ?? []), x]);
+  return m;
+};
+
+/**
+ * The owner changes lines; every line must still read as the edit says it did,
+ * or nothing changes. Returns what puts them back.
+ */
+export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[], now: number): Promise<LineBack[]> {
   if (!edits.length) throw new Error("nothing to change");
   const { snapshot, docs } = await space.load();
-  const byKey = new Map<string, MemoryEdit[]>();
-  for (const e of edits) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
   const changes = new Map<string, string | null>();
-  const bases = new Map<string, number>();
-  for (const [key, es] of byKey) {
+  const back: LineBack[] = [];
+  for (const [key, es] of byNote(edits)) {
     const text = snapshot.get(key);
     if (text === undefined) throw new Error(`no note ${key}`);
     const lines = text.split(/\r?\n/);
     for (const e of es) {
       if (lines[e.index] !== e.was) throw new Refused("changed", `changed meanwhile: ${key}`);
       if (e.text !== null && /[\r\n]/.test(e.text)) throw new Error("one line only");
+      back.push({ key, index: e.index, was: e.was, now: e.text, after: lines[e.index - 1] ?? null });
     }
     // Remove from the bottom up so the indexes hold.
     for (const e of [...es].sort((a, b) => b.index - a.index)) {
@@ -136,8 +160,36 @@ export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[
       else lines[e.index] = e.text;
     }
     changes.set(key, lines.join("\n"));
-    bases.set(key, docs.get(key)?.version ?? 0);
   }
-  const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
-  if (!r.ok) throw new Error(violation(r as never));
+  await write(space, changes, docs, now);
+  return back.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Puts lines back as they were. The agent may have written around them since:
+ * a changed line is looked for by what it was changed to, a removed one goes
+ * below the line it stood under, else where it was. A changed line that is not
+ * there any more: nothing changes.
+ */
+export async function putBack(space: MemorySpace, back: readonly LineBack[], now: number): Promise<void> {
+  const { snapshot, docs } = await space.load();
+  const changes = new Map<string, string | null>();
+  for (const [key, all] of byNote(back)) {
+    const text = snapshot.get(key);
+    if (text === undefined) throw new Refused("changed", `no note ${key} any more`);
+    const lines = text.split(/\r?\n/);
+    // From the top down: each index then counts the lines above that are back.
+    for (const b of all) {
+      if (b.now !== null) {
+        const at = lines[b.index] === b.now ? b.index : lines.indexOf(b.now);
+        if (at < 0) throw new Refused("changed", `changed meanwhile: ${key}`);
+        lines[at] = b.was;
+        continue;
+      }
+      const under = b.after === null || lines[b.index - 1] === b.after || !b.after.trim() ? -1 : lines.indexOf(b.after);
+      lines.splice(under >= 0 ? under + 1 : Math.min(b.index, lines.length), 0, b.was);
+    }
+    changes.set(key, lines.join("\n"));
+  }
+  await write(space, changes, docs, now);
 }

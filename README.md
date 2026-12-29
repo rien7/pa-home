@@ -48,6 +48,13 @@ what the runtimes may do unasked, and whether the daemon starts at login. It
 also shows the versions that run; when the daemon is not the app's, one press
 puts the app's own in its place, and the agents go on with what they were at.
 
+The 日志 page has two sides: the turns the agents took, and what you did
+yourself: asks you answered (also in a messenger), grants taken back, notes,
+settings, contacts and agents changed. It is searched by the words on screen,
+and what can be taken back is, there, as long as nothing done since was about
+the same thing. It is in `host.db`, the last 5000 of them; what is about an
+agent goes with that agent's data.
+
 诊断, a page of 设置, shows what does not work, the end of the daemon's log, and a
 report to hand to someone who helps: states, versions and errors, with names,
 places and secrets taken out and nothing of what was said or noted. It is shown

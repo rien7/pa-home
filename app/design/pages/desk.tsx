@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
+import { actions, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -40,7 +40,7 @@ const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: 
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
-  const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics);
+  const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions);
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, starting: () => (d === "never" ? "now" : d === "old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   if (d === "own") return { ...desk, replace: () => () => {} };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319", start: () => () => {} } : desk;
@@ -61,6 +61,10 @@ export default definePage({
     { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
     { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
+    { id: "actions", title: "Journal · what you did", titleZh: "日志 · 你做的", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all", mine: true }) },
+    { id: "actions-none", title: "Journal · you did nothing yet", titleZh: "日志 · 你还没做过什么", size: [1280, 500], category: "state", ...screen({ section: "journal", scope: "all", mine: true }, "fresh") },
+    { id: "actions-link", title: "Journal · what you did, unreachable", titleZh: "日志 · 你做的，daemon 断了", size: [1280, 500], category: "state", ...screen({ section: "journal", scope: "all", mine: true }, "link") },
+    { id: "actions-narrow", title: "Journal · what you did, narrow", titleZh: "日志 · 你做的，窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "journal", scope: "life", mine: true }) },
     { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
     { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
     { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },

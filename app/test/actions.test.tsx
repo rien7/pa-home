@@ -1,0 +1,54 @@
+import { expect, open, test } from "nsh/test";
+
+import { actions, usual } from "../data/fixture";
+import { didWord, findActions } from "../data/actions";
+
+test("a line says what was done, and what it was before", () => {
+  expect(didWord({ kind: "answer", title: "去吗？", choice: "去", text: "下午" }, usual)).toEqual({ text: "答了「去吗？」", detail: "去，还说：下午" });
+  expect(didWord({ kind: "settings_update", setting: "timeZone", was: {}, now: { timeZone: "Asia/Tokyo" } }, usual)).toEqual({ text: "改了设置：时区", detail: "跟着 daemon 那台 → 东京" });
+  expect(didWord({ kind: "agent_update", fields: ["runtime"], was: { runtime: "claude" }, now: { runtime: "codex" } }, usual).detail).toBe("Claude Code → Codex");
+  expect(didWord({ kind: "memory_edit", lines: [{ was: "- a", text: null }, { was: "- b", text: null }] }, usual)).toEqual({ text: "删了 2 条记忆", detail: "a\nb" });
+});
+
+test("found by any word on screen, all of them", () => {
+  const ids = (q: string) => findActions(actions, q, usual).map((a) => a.id);
+  expect(ids("洁家")).toEqual([20]);
+  expect(ids("生活 昨天 答了")).toEqual([14]);
+  expect(ids("SEND_MAIL")).toEqual([18]);
+  expect(ids(" ")).toHaveLength(actions.length);
+});
+
+const page = async () => {
+  const app = await open("./Actions.app.tsx", { clock: {}, width: 1280, height: 1600, platform: "macos" });
+  await app.press("日志");
+  await app.press("你做的");
+  await app.waitFor("text:改了一条记忆");
+  return app;
+};
+
+test("undone where it can be; what moved on says so at its line", async () => {
+  const app = await page();
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(4);
+  await app.press("撤销 >> nth=0");
+  await app.wait(50);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(3);
+  expect(app.texts().filter((t) => t === "撤销了")).toHaveLength(2);
+  await app.press("撤销 >> nth=0");
+  await app.waitFor("text:没撤销：那之后又变过了，撤不回去");
+});
+
+test("searched as it is typed; one agent's page has only its own", async () => {
+  const app = await page();
+  await app.type("找你做过的事", "微信");
+  await app.wait(20);
+  expect(app.texts()).toContain("接上了微信");
+  expect(app.texts()).not.toContain("改了一条记忆");
+  await app.clear("找你做过的事");
+  await app.type("找你做过的事", "没有的事");
+  await app.waitFor("text:没有提到「没有的事」的");
+  await app.clear("找你做过的事");
+  await app.press("工作 PA");
+  await app.waitFor("text:收回了长期允许的 send_mail");
+  expect(app.texts()).not.toContain("接上了微信");
+  expect(app.texts()).not.toContain("改了设置：安静时段");
+});

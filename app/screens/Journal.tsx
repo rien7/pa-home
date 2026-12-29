@@ -1,17 +1,31 @@
 // 日志: every turn an agent took — why it woke, what it came to, how many
 // steps, how long (a length bar), how much. A day strip per agent on top for
-// rhythm; a selected turn opens its steps on a rail.
+// rhythm; a selected turn opens its steps on a rail. The other half of the
+// page is the owner's own log (Actions.tsx).
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Card, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, type } from "../components";
+import { Card, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Segmented, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayMarks, hm, reasonWord, seconds, streamName, turnResult, turnStatus } from "../data/words";
+import { ActionList } from "./Actions";
 import { inScope, Quiet, type Scope } from "./parts";
 
 const wan = (n: number) => (n >= 10_000 ? `${(n / 10_000).toFixed(1)} 万` : String(n));
 
-export function JournalPage(props: { desk: Desk; scope: Scope }) {
+export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean }) {
+  const mine = signal(!!props.mine);
+  const which = () => <Segmented items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
+  return (
+    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope}>{which()}</Turns>}>
+      <ActionList desk={props.desk} scope={props.scope}>
+        {which()}
+      </ActionList>
+    </If>
+  );
+}
+
+function Turns(props: { desk: Desk; scope: Scope; children?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const turns = () => s().turns.filter((t) => inScope(props.scope, t.agent));
   const picked = signal<string | null>(null);
@@ -23,7 +37,9 @@ export function JournalPage(props: { desk: Desk; scope: Scope }) {
   return (
     <View class="flex-1 flex-row">
       <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}` : "agent 每醒来一次，这里记一轮"} />
+        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}` : "agent 每醒来一次，这里记一轮"}>
+          {props.children}
+        </PageHead>
         <Card gap={12}>
           <Each of={agents()} key={(a) => a.id}>
             {(a, i) => (

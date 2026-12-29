@@ -28,7 +28,7 @@ import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics` is a page of 设置. */
 export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
@@ -140,7 +140,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               <GrantsPage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "journal"}>
-              <JournalPage desk={props.desk} scope={nav().scope} />
+              <JournalPage desk={props.desk} scope={nav().scope} mine={props.nav?.mine} />
             </If>
             <If when={nav().section === "plugins"}>
               <PluginsPage desk={props.desk} scope={nav().scope} form={props.nav?.plugin} />

@@ -1,9 +1,10 @@
 // What this daemon hosts, in `<home>/host.db`: who the owner is, the agents
-// and their settings, and what is removed but not deleted yet. Each agent's
+// and their settings, what is removed but not deleted yet, and what the owner did. Each agent's
 // own data (inbox, tasks, notes, journal) is in its directory, not here.
 
 import { Database } from "bun:sqlite";
 import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
+import { type ActionLog, actionLog } from "./actions.ts";
 import { DEFAULTS } from "./settings.ts";
 
 export interface Owner {
@@ -44,6 +45,19 @@ const MIGRATIONS = [
      export text
    );`,
   "alter table agents add column approvals text;",
+  `create table actions (
+     id integer primary key autoincrement,
+     at integer not null,
+     agent text,
+     name text,
+     kind text not null,
+     did text not null,
+     topic text,
+     undo text,
+     undone_at integer,
+     key text unique
+   );
+   create index actions_topic on actions (topic);`,
 ];
 
 type Raw = {
@@ -98,6 +112,8 @@ export interface Store {
   setPaused(id: string, paused: boolean): void;
   setRemoved(id: string, removed: NonNullable<AgentRow["removed"]> | null): void;
   forget(id: string): void;
+  /** What the owner did. */
+  actions: ActionLog;
   /** All or nothing. */
   tx(f: () => void): void;
   close(): void;
@@ -118,6 +134,7 @@ export function openStore(path: string): Store {
   const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null];
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
+  const actions = actionLog(db);
   return {
     get,
     set,
@@ -140,7 +157,11 @@ export function openStore(path: string): Store {
         .run(...spec(a), id, version).changes === 1,
     setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
     setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, id),
-    forget: (id) => void db.query("delete from agents where id = ?").run(id),
+    forget(id) {
+      db.query("delete from agents where id = ?").run(id);
+      actions.forget(id);
+    },
+    actions,
     tx: (f) => db.transaction(f)(),
     close: () => db.close(),
   };

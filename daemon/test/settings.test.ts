@@ -128,6 +128,7 @@ test("a store from before the settings is taken over with its agents", () => {
   before.close();
   const db = new Database(path);
   db.run("alter table agents drop column approvals");
+  db.run("drop table actions");
   db.run("pragma user_version = 1");
   db.close();
   const store = openStore(path);
