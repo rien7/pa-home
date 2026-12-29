@@ -16,7 +16,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { type Command, type Hello, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { type Command, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -44,13 +44,23 @@ export interface ServeOptions {
 export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models">, { port, token }: ServeOptions): { url: string; stop(): void } {
   if (!token) throw new Error("the local API needs a token");
   const expected = digest(`Bearer ${token}`);
-  const allowed = (req: Request) => timingSafeEqual(digest(req.headers.get("authorization") ?? ""), expected);
-  const sockets = new Set<ServerWebSocket<unknown>>();
+  /** `own`: the app on this machine; a number: another device; null: nobody. */
+  const who = (req: Request): "own" | number | null => {
+    const said = req.headers.get("authorization") ?? "";
+    if (timingSafeEqual(digest(said), expected)) return "own";
+    return said.startsWith("Bearer ") ? desk.who(said.slice(7)) : null;
+  };
+  type Data = { who: "own" | number };
+  const sockets = new Set<ServerWebSocket<Data>>();
   const off = desk.on((snapshot) => {
     const msg = JSON.stringify({ kind: "snapshot", snapshot } satisfies ServerEvent);
-    for (const ws of sockets) ws.send(msg);
+    const known = new Set(snapshot.devices.map((d) => d.id));
+    for (const ws of sockets)
+      // Shut out: it hears no more.
+      if (ws.data.who !== "own" && !known.has(ws.data.who)) ws.close(1008, "shut out");
+      else ws.send(msg);
   });
-  const server = Bun.serve({
+  const server = Bun.serve<Data>({
     hostname: "127.0.0.1",
     port,
     async fetch(req, srv) {
@@ -59,9 +69,16 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
         const r = await desk.signedIn(req.url);
         return r ? page(r.say, r.ok ? 200 : 400) : json({ error: "no such sign-in" }, 404);
       }
-      if (!allowed(req)) return json({ error: "unauthorized" }, 401);
+      if (url.pathname === "/pair" && req.method === "POST") {
+        // A web page may send plain text here, but not this, and has an origin.
+        if (req.headers.has("origin") || !req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "not from a page" }, 403);
+        const body = (await req.json().catch(() => null)) as Partial<Pair> | null;
+        return json(await desk.pair(String(body?.code ?? ""), String(body?.name ?? "")));
+      }
+      const from = who(req);
+      if (from === null) return json({ error: "unauthorized" }, 401);
       if (url.pathname === "/hello" && req.method === "GET") return json({ protocol: PROTOCOL } satisfies Hello);
-      if (url.pathname === "/events") return srv.upgrade(req) ? undefined : json({ error: "websocket expected" }, 400);
+      if (url.pathname === "/events") return srv.upgrade(req, { data: { who: from } }) ? undefined : json({ error: "websocket expected" }, 400);
       if (url.pathname === "/snapshot" && req.method === "GET") return json(await desk.snapshot());
       if (url.pathname === "/command" && req.method === "POST") {
         // An archive of much takes longer than a connection may be idle.

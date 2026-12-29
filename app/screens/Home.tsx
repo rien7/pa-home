@@ -7,6 +7,7 @@ import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, c
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
+import { awayOf } from "../data/ids";
 import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
@@ -194,7 +195,7 @@ export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: A
         <Text style={{ ...type.title, color: token("foreground") }}>{day(s().now)}</Text>
         <Text style={{ ...type.body, ...num, color: token("muted-foreground") }}>{hm(s().now)}</Text>
         <View class="flex-1" />
-        <If when={props.scope === "all" ? undefined : agents()[0]}>
+        <If when={props.scope === "all" || (agents()[0] && awayOf(agents()[0]!)) ? undefined : agents()[0]}>
           {(a) => (
             <View class="flex-row items-center gap-4">
               <TextLink label="它的设置" onPress={() => props.onEdit?.(a().id)} />

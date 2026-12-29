@@ -111,6 +111,7 @@ export const usual: Snapshot = {
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
   ],
   actions: 1,
+  devices: [],
   backup: { making: false, last: { at: at(9, 15, 0, 27), path: "/home/owner/.pa-home/backups/pa-home-20261227-011500.tar" } },
   usage: [
     { agent: "work", days: spent([120, 180, 95, 0, 12, 210, 160, 175, 240, 130, 0, 8, 260, 145], [300, 420, 80, 0, 0, 610, 380, 290, 720, 200, 0, 0, 540, 310]) },
@@ -760,3 +761,26 @@ export const backups: BackupView[] = [
   { path: "/home/owner/.pa-home/exports/life-20261221-120000.tar.gz", of: "agent", at: at(20, 0, 0, 21), bytes: 6_120_000, agents: [both[1]!] },
   { path: "/home/owner/.pa-home/exports/study-20261220-020000.tar.gz", of: "agent", at: at(10, 0, 0, 20), bytes: 410_000, agents: [{ id: "study", name: "读书 PA", tone: "violet", runtime: "claude" }] },
 ];
+
+/** Another computer's daemon: one agent of its own there, asking something. Its ids are as that daemon gives them. */
+export const mini: Snapshot = {
+  ...fresh,
+  settings: { ...usual.settings, approvals: "allow" },
+  host: { ...usual.host, home: "/Users/owner/.pa-home", service: { kind: "launchd", on: true } },
+  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0 }],
+  runtimes: usual.runtimes.filter((r) => r.id === "claude"),
+  asks: [{ agent: "work", stream: "chat", seq: 4, id: "m1", kind: "agent", title: "滤芯到了，今天换吗？", options: [{ id: "a", label: "今天换" }, { id: "b", label: "周末再说" }], at: at(13, 20), decision: { state: "open" } }],
+  streams: [{ agent: "work", id: "chat", kind: "chat", unread: 1, waiting: false, latest: { text: "滤芯到了，今天换吗？", at: at(13, 20), author: "work" } }],
+  memory: [{ agent: "work", notes: 0, lines: 0, updatedAt: null, findings: 0 }],
+  bridges: [],
+  usage: [],
+};
+/** Devices let in, and a code for another. */
+export const pairing: Snapshot = {
+  ...usual,
+  devices: [
+    { id: 2, name: "公司笔记本", at: at(20, 0, 0, 20), lastAt: at(14, 10) },
+    { id: 1, name: "?", at: at(9, 0, 0, 2) },
+  ],
+  pairing: { code: "K7MW-Q2XF", expiresAt: usual.now + 8 * 60_000 },
+};

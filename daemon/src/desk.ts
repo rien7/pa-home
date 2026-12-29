@@ -4,11 +4,12 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Paired, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { actsOf, answerOf, type Before } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
 import { type Backups, createBackups } from "./backups.ts";
+import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
@@ -25,6 +26,8 @@ export interface DeskOptions {
   /** Absent: a daemon that is nobody's to start. */
   machine?: Machine;
   backups?: Backups;
+  /** Absent: no other device gets in. */
+  devices?: Devices;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -46,6 +49,10 @@ export interface Desk {
   memory(agent: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
   diagnostics(): Promise<DiagnosticsView>;
+  /** A device gives the code it was shown. */
+  pair(code: string, name: string): Promise<Paired>;
+  /** The device whose token this is. */
+  who(token: string): number | null;
   /** The archives there are, newest first. */
   backups(): Promise<BackupView[]>;
   /** One anywhere on this machine; rejects when it is none. */
@@ -59,6 +66,7 @@ export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
   const machine = o.machine ?? thisMachine({ home: "", service: null, now });
   const backups = o.backups ?? createBackups({ host: o.host, now });
+  const { devices } = o;
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -121,7 +129,8 @@ export function createDesk(o: DeskOptions): Desk {
     noteSeen(parts);
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), backup: backups.view(), actions: o.host.actions.rev() }, parts);
+    const pairing = devices?.pairing();
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -185,6 +194,11 @@ export function createDesk(o: DeskOptions): Desk {
 
   /** Sign-ins under way, by what names them in the address the browser comes back to. */
   const signIns = new Map<string, { agent: string; name: string; say: { done: string; failed: string } }>();
+
+  const mayPair = (): Devices => {
+    if (!devices) throw new Refused("unsupported", "no other device can be let in here");
+    return devices;
+  };
 
   const owner = () => o.host.owner().id;
 
@@ -310,6 +324,13 @@ export function createDesk(o: DeskOptions): Desk {
       }
       case "action_undo":
         return undo(c.id);
+      case "pair_begin":
+        return mayPair().begin();
+      case "pair_cancel":
+        return mayPair().cancel();
+      case "device_remove":
+        note({ at: now(), did: { kind: "device_remove", device: mayPair().remove(c.id).name } });
+        return;
       case "backup_make":
         // It says itself how it goes.
         void backups.make().catch(() => undefined);
@@ -357,7 +378,7 @@ export function createDesk(o: DeskOptions): Desk {
       const { back, ...made } = (await run(c)) ?? {};
       for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
@@ -392,6 +413,18 @@ export function createDesk(o: DeskOptions): Desk {
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
+    async pair(code, name) {
+      try {
+        const made = mayPair().pair(code, name);
+        note({ at: now(), did: { kind: "device_add", device: made.name } });
+        // It is among the devices by the time it comes back with its token.
+        await afresh();
+        return { ok: true, token: made.token };
+      } catch (e) {
+        return { ok: false, code: e instanceof Refused && e.code === "invalid" ? "invalid" : "expired" };
+      }
+    },
+    who: (token) => devices?.who(token) ?? null,
     backups: () => backups.list(),
     backup: (path) => backups.look(path),
     actions: async () => scrubActions(o.host.actions.list()),

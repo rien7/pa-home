@@ -14,7 +14,7 @@ import { Failed } from "./parts";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
-export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void }) {
+export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void; onHosts?: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const wrong = signal<keyof Settings | "name" | null>(null);
   const failed = signal<string | null>(null);
@@ -33,6 +33,9 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agen
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <PageHead title="设置" sub="对所有 agent 都管用，选了就生效">
+        <If when={props.onHosts}>
+          <Button label="电脑" onPress={() => props.onHosts!()} />
+        </If>
         <Button label="备份" onPress={props.onBackups} />
         <Button label="诊断" onPress={props.onDiagnostics} />
       </PageHead>

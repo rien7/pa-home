@@ -6,6 +6,7 @@ import { effect, signal, Text, token, View } from "nsh";
 import { Button, Card, CardHead, type Choice, Choices, Face, Field, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
 import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
+import { hostOf } from "../data/ids";
 import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
 import { Failed } from "./parts";
 
@@ -62,13 +63,17 @@ export function AgentForm(props: Props) {
     props.onDraft({ ...props.draft, spec: { ...spec(), ...over } });
   };
 
+  /** An agent stays on the computer it is on: it is given a runtime from there. */
+  const near = () => (editing() ? s().runtimes.filter((r) => hostOf(r.id)[0] === hostOf(editing()!)[0]) : s().runtimes);
   // Until one is picked, the first that surely works.
-  const runtime = () => spec().runtime || s().runtimes.find(ready)?.id || "";
+  const runtime = () => spec().runtime || near().find(ready)?.id || "";
+  /** What holds for all agents where this one is to be. */
+  const forAll = () => (props.desk.of?.(runtime()).snapshot() ?? s()).settings.approvals;
   const pickable = (): Choice[] =>
-    s()
-      .runtimes.filter((r) => usable(r) || r.id === runtime())
+    near()
+      .filter((r) => usable(r) || r.id === runtime())
       .map((r) => ({ id: r.id, label: r.name, note: stuckWord(r) ?? (r.install?.state === "available" ? r.install.version : undefined) }));
-  const stuck = () => s().runtimes.filter((r) => r.install && r.install.state !== "not_found" && !usable(r));
+  const stuck = () => near().filter((r) => r.install && r.install.state !== "not_found" && !usable(r));
 
   const models = signal<ModelsView | null | undefined>(undefined);
   effect(() => {
@@ -167,10 +172,10 @@ export function AgentForm(props: Props) {
           <Segmented items={["默认", ...workers().map(String)]} on={spec().maxWorkers ? workers().indexOf(spec().maxWorkers!) + 1 : 0} onChange={(i) => set({ maxWorkers: i ? workers()[i - 1] : undefined })} />
         </View>
       </Field>
-      <Field label="它要跑命令、改文件时" hint={modeWord[spec().approvals ?? s().settings.approvals].body}>
+      <Field label="它要跑命令、改文件时" hint={modeWord[spec().approvals ?? forAll()].body}>
         <Choices
           label="它要跑命令、改文件时"
-          items={[{ id: "", label: "跟着设置", note: modeWord[s().settings.approvals].label }, ...MODES.map((id) => ({ id, label: modeWord[id].label }))]}
+          items={[{ id: "", label: "跟着设置", note: modeWord[forAll()].label }, ...MODES.map((id) => ({ id, label: modeWord[id].label }))]}
           value={spec().approvals ?? ""}
           onChange={(id) => set({ approvals: (id || undefined) as ApprovalMode | undefined })}
         />

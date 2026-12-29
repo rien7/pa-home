@@ -1,7 +1,8 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
+import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
+import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -48,6 +49,18 @@ const deskOf = (d: string): Desk => {
 };
 /** The owner was never asked about notifications. */
 const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
+/** Two computers; `down`: the other cannot be reached. */
+const two = (here: Snapshot, link: Link): Hosts => {
+  const all: HostState[] = [
+    { key: "", name: "这台电脑", desk: { ...fixedDesk(here, messages, memory, models, diagnostics, actions, backups), url: () => "http://127.0.0.1:4319" } },
+    { key: "h1", name: "家里的 Mac mini", desk: { ...fixedDesk(mini, {}, {}, models, null, [], []), link: () => link, url: () => "http://127.0.0.1:4320" } },
+  ];
+  return { all: () => all, add: async () => ({ ok: false, why: "unreachable" }), rename: () => {}, remove: () => {} };
+};
+const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual) => {
+  const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link);
+  return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
+};
 const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
@@ -108,6 +121,11 @@ export default definePage({
     { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1500], category: "usage", ...screen({ section: "settings", scope: "all" }) },
     { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1700], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "hosts", title: "Two computers", titleZh: "两台电脑", size: [1280, 1000], category: "usage", ...hosted({ section: "now", scope: "all" }) },
+    { id: "hosts-down", title: "Two computers · one out of reach", titleZh: "两台电脑 · 一台连不上", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "h1~work" }, "down") },
+    { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
+    { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
+    { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "backups", title: "Backups", titleZh: "备份", size: [1280, 1500], category: "usage", ...screen({ section: "backups", scope: "all" }) },
     { id: "backups-own", title: "Backups · by itself, and the last one failed", titleZh: "备份 · 自动的，上次没成", size: [1280, 1500], category: "state", ...screen({ section: "backups", scope: "all" }, "own") },
     { id: "backups-none", title: "Backups · none yet", titleZh: "备份 · 还没有", size: [1280, 1300], category: "state", ...screen({ section: "backups", scope: "all" }, "fresh") },

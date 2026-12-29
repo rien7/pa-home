@@ -2,7 +2,7 @@
 //
 //   bun daemon/src/main.ts [--home ~/.pa-home] [--port 4319] [--config pa.config.json]
 //   bun daemon/src/main.ts --demo [--port 4319]
-//   bun daemon/src/main.ts start | stop | status | service install | service uninstall
+//   bun daemon/src/main.ts start | stop | status | pair | service install | service uninstall
 //
 // The agents are in `<home>/host.db`, made and changed from the app. A
 // `pa.config.json` from before that is imported the first time. `--demo` runs
@@ -18,6 +18,7 @@ import { createBackups } from "./backups.ts";
 import { cli, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
 import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
+import { createDevices } from "./devices.ts";
 import { createDesk } from "./desk.ts";
 import { apiToken, homeDir, sealingKey, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
@@ -107,7 +108,7 @@ const readQuota = () => demo ? undefined : void runtimes.readQuota(host.runtimes
 const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
 if (!demo) readQuota();
 
-const desk = createDesk({ host, runtimes, backups, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
+const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {

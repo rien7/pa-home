@@ -4,6 +4,7 @@ import type { AskOption as CardOption, DayMark, Mood, Status } from "../componen
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
+import { awayOf } from "./ids";
 import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
@@ -23,6 +24,9 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
       return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，这个应用只懂 ${PROTOCOL}。升级应用再打开。` };
   }
 }
+
+/** The link to another host's daemon, in a few words. */
+export const farWord: Record<Link, string> = { live: "连着", connecting: "正在连", down: "连不上。那台没开，或者通道断了，一直在重试", refused: "那边不让它进了。重新要一个码，在这里再加一次", daemon_old: "那边的 daemon 该升级了", app_old: "这个应用该升级了，那边的 daemon 更新" };
 
 /** The link, with what came of starting the daemon while there is none. */
 export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting" | "replace">): { title: string; body: string; detail?: string } {
@@ -120,6 +124,7 @@ export const runtimeName = (s: Snapshot, id: string) => s.runtimes.find((r) => r
 
 /** Why an agent cannot run, short enough for a line. */
 export function problemWord(a: AgentView, s: Snapshot): string {
+  if (awayOf(a)) return `连不上${/^[A-Za-z0-9]/.test(awayOf(a)!) ? " " : ""}${awayOf(a)}`;
   const rt = runtimeName(s, a.runtime);
   switch (a.problem?.kind) {
     case "runtime_missing":
@@ -187,6 +192,7 @@ export function moodOf(a: AgentView, s: Snapshot): Mood {
 
 /** The agent's status line. */
 export function statusOf(a: AgentView, s: Snapshot): string {
+  if (awayOf(a)) return problemWord(a, s);
   if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a, s);
   if (!well(a)) return stateWord[a.state];
   if (a.turn) return `正在回复：${streamName(s, a.id, a.turn.focus[0] ?? "chat")} · ${since(a.turn.startedAt, s.now)}`;
@@ -802,7 +808,8 @@ export type Trouble = { id: string; at?: number; status: Status; text: string; s
 export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
   const a = agentOf(s, agent);
   const now: Trouble[] = [];
-  if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
+  if (a && awayOf(a)) now.push({ id: "state", status: "held", text: problemWord(a, s) });
+  else if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
   for (const p of s.plugins) if (p.agent === agent && ["failed", "needs_login", "needs_setup"].includes(p.state)) now.push({ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail });
   for (const b of s.bridges)
     if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.connection?.error });
