@@ -12,7 +12,7 @@ const TOOLS = [
 ];
 
 export function fakeMcp() {
-  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], asked: [] as { path: string; method: string; key: string | null; cookie: string | null; signedIn: boolean; body: string }[], wantsLogin: false, registers: true, down: false, tokens: new Set<string>(), starts: 0 };
+  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], asked: [] as { path: string; method: string; key: string | null; cookie: string | null; signedIn: boolean; body: string }[], wantsLogin: false, registers: true, down: false, /** What it says of itself. */ about: undefined as string | undefined, tokens: new Set<string>(), starts: 0 };
   let n = 0;
   const server = Bun.serve({
     port: 0,
@@ -52,17 +52,17 @@ export function fakeMcp() {
       if (m.id === undefined) return new Response(null, { status: 202 });
       if (m.method === "initialize") state.starts++;
       if (m.method === "tools/call") state.calls.push({ tool: m.params.name, auth, key: req.headers.get("x-key") });
-      return Response.json(answer(m));
+      return Response.json(answer(m, state.about));
     },
   });
   return { url: `http://localhost:${server.port}/mcp`, state, close: () => server.stop(true) };
 }
 
-const answer = (m: Json): Json => ({
+const answer = (m: Json, about?: string): Json => ({
   jsonrpc: "2.0",
   id: m.id,
   ...(m.method === "initialize"
-    ? { result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "stand-in", version: "1" } } }
+    ? { result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "stand-in", version: "1" }, ...(about ? { instructions: about } : {}) } }
     : m.method === "tools/list"
       ? { result: { tools: TOOLS } }
       : m.method === "tools/call"

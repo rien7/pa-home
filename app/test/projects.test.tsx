@@ -16,7 +16,7 @@ const start = async () => {
 test("a project is told by where it stands, the one about the owner is 我", () => {
   const [owner] = usual.projects;
   const p = usual.projects.find((x) => x.id === "p-move")!;
-  expect([projectName(owner!), projectLine(owner!, usual.now)]).toEqual(["我", "关于你的事 · 2 条"]);
+  expect([projectName(owner!), projectLine(owner!, usual.now)]).toEqual(["我", "关于你的事 · 3 条"]);
   expect(projectName({ ...p, on: "家里的 Mac mini" } as never)).toBe("老房翻新 · 家里的 Mac mini");
   expect(projectLine(p, usual.now)).toBe("水电改完，等周四验收 · 今天 12:20");
   expect(projectLine({ ...p, status: undefined }, usual.now)).toBe("还没有现状 · 8 条");
@@ -101,11 +101,15 @@ test("it is written on what was read: when somebody wrote it since, that is said
   expect(sent(app)).toContain('"过时的了"');
 });
 
-test("我: lines about the owner, and that agents do not read them yet", async () => {
+test("我: lines about the owner, whose they are, and that every agent reads and adds to them", async () => {
   const app = await start();
   await app.press("我");
   expect(app.texts()).toContain("早上九点前别发消息");
-  expect(app.texts()).toContain("关于你的事，写给所有 agent。它们现在还读不到这里，以后的版本才接上");
+  expect(app.texts()).toContain("关于你的事。每个 agent 开始时都会读，也会把听到的记在这里");
+  // What an agent heard is told by its name; the owner's own lines are marked, and it asks before it changes one.
+  expect(app.texts()).toContain("生活 PA 记下的 · 12 月 27 日 18:32");
+  expect(app.texts().filter((t) => t === "固定")).toHaveLength(2);
+  expect(app.texts()).toContain("你写的标着「固定」，agent 要改会先问你");
   expect(app.texts()).not.toContain("现状");
   expect(app.texts()).not.toContain("收起来");
   await app.press("‹ 项目");

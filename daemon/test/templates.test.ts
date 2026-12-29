@@ -55,8 +55,10 @@ afterEach(async () => {
 });
 
 test("a new agent has another's notes and servers, and nothing of who it talks to or was trusted with", async () => {
+  const entry = (await desk.memory("home:work")).notes[0]!;
+  await ok({ kind: "memory_edit", project: "home:work", edits: [{ key: entry.key, index: 0, was: null, text: "- 报价先给我看" }] });
   const id = await make("Study", { agent: "work", memory: true, plugins: true });
-  expect(await texts(id)).toEqual(await texts("work"));
+  expect((await texts(id)).sort()).toEqual((await texts("work")).sort());
   const s = await see((s) => s.plugins.some((p) => p.agent === id && p.name === "notes" && p.state === "idle") && s, "its server is there");
   expect(s.plugins.filter((p) => p.agent === id)).toMatchObject([{ name: "notes", ask: "always" }, { name: "tracker", state: "needs_setup", missing: ["X-Key"], ask: "writes" }]);
   expect(s.contacts.filter((c) => c.agent === id)).toEqual([]);
@@ -65,7 +67,8 @@ test("a new agent has another's notes and servers, and nothing of who it talks t
   // Each its own from here on.
   const note = (await desk.memory(`home:${id}`)).notes.find((n) => n.lines.some((l) => l.text.includes("公司邮箱")))!;
   const line = note.lines.find((l) => l.text.includes("公司邮箱"))!;
-  expect(line.via?.kind).toBe("owner");
+  // What the owner wrote is theirs there too; what the agent noted, this one may change.
+  expect(note.lines.flatMap((l) => (l.kind === "text" && l.via ? [[l.text, l.via.kind]] : [])).sort()).toEqual([["- 报价先给我看", "owner"], [line.text, "system"]]);
   await ok({ kind: "memory_edit", project: `home:${id}`, edits: [{ key: note.key, index: line.index, was: line.text, text: null }] });
   expect((await texts("work")).join()).toContain("公司邮箱");
 });

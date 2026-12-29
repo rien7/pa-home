@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
 
-import type { BridgeView, TurnView } from "../../protocol/src/index.ts";
+import type { BridgeView, MemoryLine, TurnView } from "../../protocol/src/index.ts";
 import { usual } from "../data/fixture";
-import { bridgeLine, bridgeStatus, deafBridges, handledWord, money, repeated, routine, turnOf, turnResult, turnStatus } from "../data/words";
+import { bridgeLine, bridgeStatus, deafBridges, handledWord, lineSource, money, repeated, routine, turnOf, turnResult, turnStatus } from "../data/words";
 
 const turn = (...steps: { tool: string; summary?: string; outcome?: string }[]): TurnView => ({
   agent: "work",
@@ -23,6 +23,18 @@ test("what a turn came to is told in the app's words, not in what a tool answers
   expect(turnResult(turn({ tool: "memory_search", summary: "3 results" }))).toBe("做了 1 步");
   expect(turnResult(turn({ tool: "write_file", summary: "写好了周报" }))).toBe("写好了周报");
   expect(turnResult(turn({ tool: "remind", outcome: "error", summary: "bad time" }))).toBe("做了 1 步");
+});
+
+test("looking for a tool, or calling one through its domain, is nothing to tell by itself", () => {
+  const found = turn({ tool: "domain_open", summary: '{"domain":"notes"}' }, { tool: "notes-add", summary: "记下了" });
+  expect(turnResult(found)).toBe("记下了");
+  expect(turnResult(turn({ tool: "mcp__agent__domain_open", summary: '{"domain":"notes"}' }, { tool: "tools_search", summary: '{"tools":[]}' }))).toBe("做了 2 步");
+});
+
+test("a line says who wrote it; one an agent was made with says that", () => {
+  const line = (kind: "turn" | "system"): MemoryLine => ({ index: 0, text: "- a", kind: "text", id: "a", via: { kind, id: "x", at: usual.now }, heard: [], was: [] });
+  const said = (kind: "turn" | "system") => lineSource(line(kind), () => "工作 PA", usual.now).split(" · ")[0];
+  expect([said("turn"), said("system")]).toEqual(["工作 PA 记下的", "新建时带来的"]);
 });
 
 test("what a turn did with projects is told in the app's words", () => {

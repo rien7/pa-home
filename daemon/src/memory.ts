@@ -4,7 +4,7 @@
 // and are attributed to the owner.
 
 import { inLayout, type MemorySpace, type Revision } from "@rien7/agent/memory";
-import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
+import { type Finding, type LineMeta, noteTitle, ownersLine, splitLines } from "@rien7/agent/memory/core";
 import { Refused } from "./refused.ts";
 import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemorySummary, type MemoryView, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 
@@ -135,8 +135,8 @@ export interface LineBack {
 
 /**
  * Writes notes as the owner, on the versions they were read at. The one way to
- * change a line the owner wrote: what they agree to when an agent asks goes
- * through here too, as the kit's next version refuses it from an agent.
+ * change a line the owner wrote, which the kit refuses an agent: what they
+ * agree to when one asks (`owner-line.ts`) goes through here too.
  */
 async function write(space: MemorySpace, changes: Map<string, string | null>, docs: Map<string, { version: number }>, now: number): Promise<void> {
   const bases = new Map([...changes.keys()].map((key) => [key, docs.get(key)?.version ?? 0]));
@@ -144,9 +144,26 @@ async function write(space: MemorySpace, changes: Map<string, string | null>, do
   if (!r.ok) throw new Error(violation(r as never));
 }
 
-/** Notes a new agent starts with. */
-export async function putNotes(space: MemorySpace, notes: Readonly<Record<string, string>>, now: number): Promise<void> {
-  await write(space, new Map(Object.entries(notes)), (await space.load()).docs, now);
+/** The notes for another agent to start with; `owners`: the same with only what the owner wrote. */
+export async function notesOf(space: MemorySpace): Promise<{ notes: Record<string, string>; owners: Record<string, string> }> {
+  const [{ snapshot }, meta] = await Promise.all([space.load(), space.meta()]);
+  const owners: Record<string, string> = {};
+  for (const [key, text] of snapshot) {
+    const theirs = splitLines(text).filter((l) => {
+      const m = l.id ? meta.get(l.id) : undefined;
+      return m && ownersLine(m);
+    });
+    if (theirs.length) owners[key] = `${theirs.map((l) => l.raw).join("\n")}\n`;
+  }
+  return { notes: Object.fromEntries(snapshot), owners };
+}
+
+/** Notes a new agent starts with. What the owner wrote there is theirs here too; the rest is the agent's to change. */
+export async function putNotes(space: MemorySpace, { notes, owners = {} }: { notes: Readonly<Record<string, string>>; owners?: Readonly<Record<string, string>> }, now: number): Promise<void> {
+  // Theirs first: the lines around them are then another's.
+  if (Object.keys(owners).length) await write(space, new Map(Object.entries(owners)), (await space.load()).docs, now);
+  const r = await space.apply(new Map(Object.entries(notes)), { kind: "system", id: `start-${now}`, author: "system", at: new Date(now).toISOString() });
+  if (!r.ok) throw new Error(violation(r as never));
 }
 
 /** Where a project stands, as it was before the owner wrote it and as they left it. */
@@ -157,9 +174,8 @@ export interface StatusBack {
 
 /**
  * The owner writes where a project stands, as a whole like an agent does, on
- * the version they read. Nothing keeps an agent from writing over it later.
- * The kit's next version would: it keeps the owner's lines from an agent
- * wherever they are, so this note has to be let off before it is used.
+ * the version they read. Nothing keeps an agent from writing over it later:
+ * a project's guard lets this note off (`projects.ts`).
  */
 export async function writeStatus(space: MemorySpace, given: string, version: number, now: number): Promise<StatusBack> {
   const text = given.trim();

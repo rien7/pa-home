@@ -1,5 +1,7 @@
 import { scriptedRuntime } from "@botiverse/oar/testing";
+import { createSqliteStore, openMemory } from "@rien7/agent/memory";
 import type { CallOutcome } from "@rien7/agent/tools";
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +13,7 @@ import { createDesk, type Desk } from "../src/desk.ts";
 import type { Host } from "../src/host.ts";
 import { firstLine, MOST_OPEN } from "../src/projects.ts";
 import { createRuntimes } from "../src/runtimes.ts";
+import { openStore } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
 type Call = (tool: string, input?: unknown) => Promise<{ ok: boolean; code?: string; text: string }>;
@@ -28,7 +31,7 @@ interface Up {
   /** A new project; its id. */
   make(name: string, agents?: string[]): Promise<string>;
   /** One turn of the agent's: what it was given (the session's own context apart), and what `run` made of it. */
-  turn<T = void>(run?: (call: Call) => Promise<T>, agent?: string): Promise<{ system: string; input: string; did: T }>;
+  turn<T = void>(run?: (call: Call) => Promise<T>, agent?: string, /** Begins it. Absent: the owner says something. */ by?: () => Promise<unknown>): Promise<{ system: string; input: string; did: T }>;
   /** In how many of all the agent's turns so far it was told this: the kit also begins some by itself. */
   told(text: string, agent?: string): number;
   /** The agent's context starts anew. */
@@ -38,7 +41,7 @@ interface Up {
 }
 const ups: Up[] = [];
 
-const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? "" } : { ok: false, code: r.error.code, text: r.error.message });
+const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? JSON.stringify(r.value) } : { ok: false, code: r.error.code, text: r.error.message });
 
 async function up(place = makePlace()): Promise<Up> {
   if (!place.store.agents().length) {
@@ -80,7 +83,7 @@ async function up(place = makePlace()): Promise<Up> {
       expect(r).toMatchObject({ ok: true });
       return r.ok ? r.project! : "";
     },
-    async turn(run, agent = "work") {
+    async turn(run, agent = "work", by) {
       let out: { system: string; input: string; did: never } | null = null;
       let failed: unknown;
       jobs.set(agent, async (t, call) => {
@@ -90,7 +93,8 @@ async function up(place = makePlace()): Promise<Up> {
           failed = e;
         }
       });
-      await until(async () => (await desk.command({ kind: "text", agent, text: "go on" })).ok, "it takes a message");
+      if (by) await by();
+      else await until(async () => (await desk.command({ kind: "text", agent, text: "go on" })).ok, "it takes a message");
       await until(() => out || failed, "a turn ran", 3000);
       if (failed) throw failed;
       await until(async () => (await desk.snapshot()).agents.find((a) => a.id === agent)?.turn === null, "the turn is over");
@@ -705,3 +709,276 @@ test("a backup in which a project has an id that is none brings nothing back, an
     for (const f of made) rmSync(f, { force: true });
   }
 }, 20_000);
+
+/** A turn's whole context, as it was given. */
+const all = (t: { system: string; input: string }) => t.system + t.input;
+const memory = (call: Call, tool: string, input: object) => call(`memory_${tool}`, input);
+
+test("what is about the owner is in every agent's opening, and an agent writes there for all", async () => {
+  const u = await up();
+  await write(u, "owner", "- 住在杭州");
+  await u.anew();
+  const first = await u.turn(async (call) => {
+    const has = await memory(call, "read", { space: "owner", key: "MEMORY.md" });
+    const wrote = await memory(call, "edit", { space: "owner", key: "MEMORY.md", old: "- 住在杭州", new: "- 住在杭州\n- 周日不约人" });
+    return [has, wrote];
+  });
+  expect(all(first)).toContain("- 住在杭州");
+  expect(all(first)).toContain("memory.owner.entry");
+  expect(first.did).toMatchObject([{ ok: true, text: expect.stringContaining("住在杭州") }, { ok: true }]);
+  const { notes } = await u.desk.memory("owner");
+  expect(notes[0]!.lines.filter((l) => l.text).map((l) => [l.text, l.via?.kind, l.via?.agent])).toEqual([
+    ["- 住在杭州", "owner", undefined],
+    ["- 周日不约人", "turn", "work"],
+  ]);
+  // The other has it in the session it opens, and is told of a later change in it.
+  await u.anew("life");
+  expect(all(await u.turn(undefined, "life"))).toContain("- 周日不约人");
+  await write(u, "owner", "- 不吃香菜");
+  await u.turn(undefined, "life");
+  await until(() => u.told("- 不吃香菜", "life") === 1, "it is told");
+  // Its own notes are not among them.
+  await u.turn((call) => memory(call, "write", { key: "MEMORY.md", content: "- 先列提纲\n" }));
+  expect(await lines(u, "home:work")).toEqual(["MEMORY.md - 先列提纲"]);
+  expect((await lines(u, "owner")).join()).not.toContain("提纲");
+});
+
+test("an agent reads and writes the notes of a project while it is open, and only then", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  await u.make("别人的", ["life"]);
+  const note = { space: "报价", key: "notes/suppliers.md" };
+  const { did } = await u.turn(async (call) => {
+    const shut = await memory(call, "write", { ...note, content: "- 甲：含税\n" });
+    await call("project_open", { project: "报价" });
+    const open = await memory(call, "write", { ...note, content: "- 甲：含税\n" });
+    const not = await memory(call, "read", { space: "别人的", key: "MEMORY.md" });
+    const found = await memory(call, "search", { space: "报价", q: "含税" });
+    await call("project_close", { project: "报价" });
+    return [shut, open, not, found, await memory(call, "read", note)];
+  });
+  expect(did.map((r) => r.code ?? r.ok)).toEqual(["denied", true, "not_found", true, "denied"]);
+  expect(did[0]!.text).toContain("project_open it first");
+  // Whose project it is not in is no more than a name it made up.
+  expect(did[2]!.text).not.toContain("project_open");
+  expect(did[3]!.text).toContain("甲：含税");
+  const [line] = (await u.desk.memory(id)).notes.find((n) => n.key === note.key)!.lines;
+  expect(line!.via).toMatchObject({ kind: "turn", agent: "work" });
+  const { did: next } = await u.turn(async (call) => {
+    const opened = await call("project_open", { project: "报价" });
+    // The context it was opened in is over, in the middle of the turn.
+    await u.compacted();
+    return [opened, await memory(call, "read", note)];
+  });
+  expect(next[0]!.text).toContain("Other notes: notes/suppliers.md");
+  expect(next[1]).toMatchObject({ ok: false, code: "denied" });
+});
+
+test("a project called as the space about the owner is told apart from it", async () => {
+  const u = await up();
+  const id = await u.make("owner");
+  const { did } = await u.turn(async (call) => {
+    const opened = await call("project_open", { project: "owner (project)" });
+    return [opened, await memory(call, "write", { space: "owner (project)", key: "MEMORY.md", content: "- 这是项目\n" }), await memory(call, "write", { space: "owner", key: "MEMORY.md", content: "- 这是主人\n" })];
+  });
+  expect(did.map((r) => r.ok)).toEqual([true, true, true]);
+  expect([await lines(u, id), await lines(u, "owner")]).toEqual([["MEMORY.md - 这是项目"], ["MEMORY.md - 这是主人"]]);
+});
+
+test("a session is told what others change in the notes it was given, not what it wrote itself", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  await write(u, id, "- 用含税价");
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    await call("project_status", { project: "报价", text: "等第三家" });
+  });
+  const own = await u.turn();
+  expect(own.input).not.toContain("memory.spaces.changed");
+  await write(u, id, "- 三家都要问到");
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    await call("project_status", { project: "报价", text: "三家都到了\n\n明天比价" });
+  }, "life");
+  const { input, did } = await u.turn(async (call) => {
+    // It has only been told: what it writes goes by what it read.
+    const early = await call("project_status", { project: "报价", text: "x" });
+    return [early, await call("project_status", { project: "报价", text: "明天比价，周五定" })];
+  });
+  expect(input).toContain("- 三家都要问到");
+  expect(input).toContain("明天比价");
+  expect(did.map((r) => r.code ?? r.ok)).toEqual(["conflict", true]);
+});
+
+test("where a project stands is written one way; read with the memory tools it may be written over", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  const key = "notes/status.md";
+  await u.turn((call) => call("project_open", { project: "报价" }));
+  await u.send({ kind: "project_status", project: id, text: "你写的", version: 0 });
+  const { did } = await u.turn(async (call) => [
+    await memory(call, "write", { space: "报价", key, content: "x\n" }),
+    await memory(call, "delete", { space: "报价", key }),
+    await memory(call, "read", { space: "报价", key }),
+    await call("project_status", { project: "报价", text: "agent 接着写" }),
+  ]);
+  expect(did.map((r) => r.code ?? r.ok)).toEqual(["denied", "denied", true, true]);
+  expect(did[0]!.text).toContain("project_status");
+});
+
+test("no write takes much out of a project's notes at once, but for where it stands; nor out of those about the owner", async () => {
+  const u = await up();
+  await u.make("报价");
+  const long = Array.from({ length: 20 }, (_, i) => `- 第 ${i} 条：${"这一条说的是一件具体的事情".repeat(3)} ${i * 7919}`).join("\n");
+  const { did } = await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    const out = [];
+    for (const space of ["报价", "owner"]) {
+      out.push(await memory(call, "write", { space, key: "notes/a.md", content: `${long}\n` }));
+      out.push(await memory(call, "write", { space, key: "notes/a.md", content: "- 没了\n" }));
+      out.push(await memory(call, "delete", { space, key: "notes/a.md" }));
+    }
+    out.push(await call("project_status", { project: "报价", text: long }));
+    out.push(await call("project_status", { project: "报价", text: "都办完了" }));
+    return out;
+  });
+  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, "held", "held", true, "held", "held", true, true]);
+});
+
+/** The one thing the owner is asked now. */
+const asked = (u: Up) => u.shows((s) => s.asks.find((a) => a.decision.state === "open"), "the owner is asked");
+const answer = async (u: Up, choice: string) => {
+  const a = await asked(u);
+  expect(await u.send({ kind: "answer", agent: a.agent, stream: a.stream, seq: a.seq, choice })).toEqual({ ok: true });
+  return a;
+};
+
+test("a line the owner wrote is changed only once they agree, and then in their name", async () => {
+  const u = await up();
+  const id = await u.make("老房翻新");
+  await write(u, id, "- 总预算二十万，超过要先问我");
+  const change = { space: "老房翻新", key: "MEMORY.md", old: "总预算二十万，超过要先问我", new: "总预算二十五万，超过要先问我" };
+  const { did } = await u.turn(async (call) => {
+    await call("project_open", { project: "老房翻新" });
+    return [await memory(call, "edit", { space: "老房翻新", key: "MEMORY.md", old: "二十万", new: "二十五万" }), await memory(call, "ask_owner", change)];
+  });
+  expect(did.map((r) => r.code)).toEqual(["denied", "held"]);
+  expect(did[0]!.text).toContain("总预算二十万");
+  const ask = await asked(u);
+  expect(ask).toMatchObject({ agent: "work", stream: "chat", kind: "tool", title: "Work 想改你写在「老房翻新」里的一条，把「总预算二十万，超过要先问我」改成「总预算二十五万，超过要先问我」" });
+  // No lasting grant: each one is asked about.
+  expect(ask.options.map((o) => o.label)).toEqual(["允许一次", "拒绝", "拒绝并停下"]);
+  expect(await lines(u, id)).toEqual(["MEMORY.md - 总预算二十万，超过要先问我"]);
+
+  // Closed meanwhile, as in a new session: it was asked for, and is done.
+  await u.anew();
+  await answer(u, "allow");
+  await until(async () => (await lines(u, id))[0] === "MEMORY.md - 总预算二十五万，超过要先问我", "it is changed");
+  const [line] = (await u.desk.memory(id)).notes[0]!.lines;
+  expect(line).toMatchObject({ via: { kind: "owner" }, was: [{ text: "- 总预算二十万，超过要先问我", by: "owner" }] });
+  await until(() => u.told("Changed, as the owner agreed.") === 1, "it is told");
+  expect((await u.desk.history("work", "chat")).some((m) => m.text.includes("你允许的 改笔记 已经执行了"))).toBe(true);
+});
+
+test("refused, or changed before the answer, a line of the owner's stays", async () => {
+  const u = await up();
+  await write(u, "owner", "- 住在杭州");
+  const ask = (input: object) => u.turn((call) => memory(call, "ask_owner", { space: "owner", key: "MEMORY.md", ...input }));
+  expect((await ask({ old: "- 住在杭州" })).did).toMatchObject({ code: "held" });
+  expect((await answer(u, "deny")).title).toBe("Work 想删掉你写在「我」里的一条：「住在杭州」");
+  await until(async () => !(await u.see()).asks.some((a) => a.decision.state === "open"), "it is settled");
+  expect(await lines(u, "owner")).toEqual(["MEMORY.md - 住在杭州"]);
+
+  expect((await ask({ old: "住在杭州", new: "住在上海" })).did).toMatchObject({ code: "held" });
+  await asked(u);
+  await u.send({ kind: "memory_edit", project: "owner", edits: [{ key: "MEMORY.md", index: 0, was: "- 住在杭州", text: "- 住在苏州" }] });
+  await answer(u, "allow");
+  await until(() => u.told("has no such line") > 0, "it is told");
+  expect(await lines(u, "owner")).toEqual(["MEMORY.md - 住在苏州"]);
+});
+
+test("the owner is asked only about a line of theirs, and that is there", async () => {
+  const u = await up();
+  await write(u, "home:work", "- 报价先给我看");
+  await u.make("别人的", ["life"]);
+  const { did } = await u.turn(async (call) => {
+    await memory(call, "edit", { key: "MEMORY.md", old: "- 报价先给我看", new: "- 报价先给我看\n- 我自己记的" });
+    const ask = (input: object) => memory(call, "ask_owner", { key: "MEMORY.md", old: "- 报价先给我看", ...input });
+    return [await ask({ old: "- 我自己记的", new: "- 别的" }), await ask({ old: "- 没有这条" }), await ask({ key: "notes/x.md" }), await ask({ new: "两\n行" }), await ask({ new: "* 报价先给我看" }), await ask({ space: "别人的" })];
+  });
+  expect(did.map((r) => r.code)).toEqual(Array(6).fill("denied"));
+  expect(did[0]!.text).toContain("change it yourself");
+  expect((await u.see()).asks).toEqual([]);
+
+  // Begun by what someone else wrote, it is still the owner who is asked, in their own chat.
+  const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  await inbox.saveStream({ id: "ann", kind: "chat", members: [{ id: "ann", kind: "person", name: "Ann" }, { id: owner, kind: "person" }, { id: "work", kind: "agent" }], bindings: [] });
+  const there = await u.turn((call) => memory(call, "ask_owner", { key: "MEMORY.md", old: "- 报价先给我看" }), "work", () => inbox.append("ann", { author: "ann", body: { text: "hi" }, mentions: ["work"] }, { basis: null }));
+  expect(there.did).toMatchObject({ code: "held" });
+  const at = async (stream: string) => (await inbox.history(stream, { limit: 20 })).filter((x) => JSON.stringify(x).includes("报价先给我看")).length;
+  expect([await at("chat"), await at("ann")]).toEqual([1, 0]);
+});
+
+test("an ask about a line is still good after a restart", async () => {
+  const place = makePlace();
+  const a = await up(place);
+  await write(a, "home:work", "- 报价先给我看");
+  await a.turn((call) => memory(call, "ask_owner", { key: "MEMORY.md", old: "- 报价先给我看", new: "- 报价先给我看，两万以下不用" }));
+  expect((await asked(a)).title).toBe("Work 想改你写在它记忆里的一条，把「报价先给我看」改成「报价先给我看，两万以下不用」");
+  await down(a);
+  const b = await up(place);
+  await answer(b, "allow");
+  await until(async () => (await lines(b, "home:work"))[0] === "MEMORY.md - 报价先给我看，两万以下不用", "it is changed");
+});
+
+test("nothing of a replaced project's notes stays in host.db", async () => {
+  const place = makePlace();
+  const u = await up(place);
+  const id = await u.make("报价");
+  await write(u, id, "- 旧的");
+  await write(u, "owner", "- 关于我");
+  await u.send({ kind: "backup_make" });
+  const { path } = (await until(async () => (await u.see()).backup.last, "it is made"))!;
+  await write(u, id, "- synthetic-later-line");
+  await write(u, "owner", "- synthetic-later-me");
+  expect(await u.send({ kind: "backup_restore", path, agents: [], settings: true })).toEqual({ ok: true });
+  expect([await lines(u, id), await lines(u, "owner")]).toEqual([["MEMORY.md - 旧的"], ["MEMORY.md - 关于我"]]);
+  /** The spaces of notes with something in them, and every row's text. */
+  const kept = () => {
+    const db = new Database(join(place.dir, "host.db"), { readonly: true });
+    try {
+      const tables = (db.query("select name from sqlite_master where type = 'table' and name like 'memory_%'").all() as { name: string }[]).map((t) => t.name).filter((t) => t !== "memory_cleared" && !t.includes("fts"));
+      return { text: JSON.stringify(tables.map((t) => db.query(`select * from ${t}`).all())), spaces: (db.query("select distinct space from memory_doc").all() as { space: string }[]).map((r) => r.space), over: db.query("select * from spaces_over").all() };
+    } finally {
+      db.close();
+    }
+  };
+  await until(() => !kept().over.length, "it is erased");
+  const now = kept();
+  expect(now.text).not.toContain("synthetic-later");
+  expect(now.spaces.map((s) => s.split("@")[0]).sort()).toEqual([id, "owner"].sort());
+  // Undone, they are back, and what the backup had is gone in turn.
+  for (const x of (await u.desk.actions()).filter((x) => x.did.kind === "backup_restore" && x.undo)) expect(await u.send({ kind: "action_undo", id: x.id })).toEqual({ ok: true });
+  expect(await lines(u, id)).toEqual(["MEMORY.md - 旧的", "MEMORY.md - synthetic-later-line"]);
+  expect(kept().spaces).toHaveLength(2);
+}, 15_000);
+
+test("what a daemon stopped in the middle left of a project's notes is erased by the next", async () => {
+  const place = makePlace();
+  const a = await up(place);
+  const id = await a.make("报价");
+  await write(a, id, "- 在用的");
+  await down(a);
+  const db = new Database(join(place.dir, "host.db"));
+  const left = openMemory({ store: createSqliteStore({ db, space: `${id}@left` }) });
+  await left.write("MEMORY.md", "- synthetic-left\n", { kind: "system", id: "x", author: "system", at: new Date().toISOString() });
+  db.query("insert into spaces_over (space) values (?)").run(`${id}@left`);
+  const erased = () => (db.query("select count(*) as n from memory_doc where space like '%@left'").get() as { n: number }).n + (db.query("select count(*) as n from spaces_over").get() as { n: number }).n === 0;
+  expect(erased()).toBe(false);
+  const next = openStore(join(place.dir, "host.db"));
+  await until(erased, "it is erased");
+  next.close();
+  db.close();
+  const b = await up(place);
+  expect(await lines(b, id)).toEqual(["MEMORY.md - 在用的"]);
+});

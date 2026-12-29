@@ -157,6 +157,9 @@ type Journaled = Awaited<ReturnType<HostedAgent["journal"]["list"]>>[number];
 /** What an entry reads, for a turn that posted it. Null: it is not among those read back. */
 type EntryAt = (stream: string, seq: number) => { text: string; ask: boolean } | null;
 
+/** A tool found by domain is called through `tool_call`, which is told after it with the same outcome: one step, the tool's own. */
+const again = (s: Journaled["steps"][number], before: Journaled["steps"]) => s.kind === "tool" && s.tool === "tool_call" && before.some((x) => x.kind === "tool" && x.tool !== s.tool && x.outcome === s.outcome && x.summary === s.summary);
+
 export function turnView(agent: string, j: Journaled, entryAt: EntryAt = () => null, passed?: ReadonlySet<string>): TurnView {
   const tokens = j.usage ? j.usage.input + j.usage.output : undefined;
   return {
@@ -180,7 +183,7 @@ export function turnView(agent: string, j: Journaled, entryAt: EntryAt = () => n
       return { stream, seq, ...(e ? { text: e.text } : {}), ...(e?.ask ? { ask: true } : {}) };
     }),
     // What was never asked of anyone is no step to tell.
-    steps: j.steps.filter((s) => s.kind !== "approval" || !passed?.has(s.requestId)).map(
+    steps: j.steps.filter((s, i) => (s.kind !== "approval" || !passed?.has(s.requestId)) && !again(s, j.steps.slice(0, i))).map(
       (s): TurnStep =>
         s.kind === "tool"
           ? { kind: "tool", tool: s.tool, outcome: s.outcome, summary: s.summary, ms: s.ms }

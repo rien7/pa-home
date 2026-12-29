@@ -154,7 +154,10 @@ describe("an agent that is given one", () => {
     expect(await set({ values: [{ name: "FIELD_KEY", value: "synthetic-secret" }] })).toEqual({ ok: true });
     await is("server:web", "ready");
     await is("instructions", "ready");
-    await until(() => given.some((t) => t.includes("field-notes-look")), "its tools");
+    await until(() => given.some((t) => t.includes("domain_open")), "its tools");
+    // Found by the plugin's name, with what it says of itself; no session carries them.
+    expect(given.flat().filter((t) => t.startsWith("field-notes-"))).toEqual([]);
+    expect(hosted().kit.domains()).toEqual([{ name: "field-notes", about: "Notes from the field", tools: 2 }]);
     expect(JSON.stringify(await desk.snapshot())).not.toContain("synthetic-secret");
     expect(readFileSync(join(place.dir, "agents", "work", "agent.db")).includes("synthetic-secret")).toBe(false);
     expect(await use()).toEqual({ agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] });
@@ -204,7 +207,7 @@ describe("an agent that is given one", () => {
     await see((s) => s.agents[0]?.state === "running" && part(s, "server:web")?.state === "starting", "it runs without");
     answers = true;
     await is("server:web", "idle");
-    await until(() => given.some((t) => t.includes("field-notes-look")), "its tools");
+    await until(() => hosted().kit.domains()[0]?.tools === 2, "its tools");
     slow.stop(true);
   });
 

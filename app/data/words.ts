@@ -313,7 +313,7 @@ const ownDid: Record<string, (n: number) => string> = {
   project_status: () => "写了现状",
 };
 /** The ones that only look something up, or speak: nothing to tell by themselves. */
-const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|project_close|task_(list|read|check)|memory_(list|read|search|resolve))$/;
+const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|project_close|domain_open|tools_search|tool_describe|tool_call|task_(list|read|check)|memory_(list|read|search|resolve))$/;
 
 /** What the agent said in it last. A question is an ask, not what it said. */
 export const saidIn = (t: TurnView) => t.posted.filter((p) => !p.ask && p.text).at(-1)?.text;
@@ -446,7 +446,7 @@ export type Author = ReturnType<typeof authorIn>;
 export function lineSource(l: MemoryLine, author: Author, now: number): string {
   if (!l.via) return "记录开始前就有";
   const when = `${dayWord(l.via.at, now)} ${hm(l.via.at)}`;
-  const what = l.via.kind === "turn" ? nameThen(author(l.via), "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
+  const what = l.via.kind === "turn" ? nameThen(author(l.via), "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "新建时带来的";
   return `${what} · ${when}`;
 }
 

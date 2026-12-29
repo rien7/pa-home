@@ -18,6 +18,7 @@ import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
 import { projectPlugin } from "./project-plugin.ts";
+import { ownerLinePlugin } from "./owner-line.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
@@ -210,6 +211,7 @@ export function createHost(o: HostOptions): Host {
     const cwd = workDir(row);
     if (!row.cwd) mkdirSync(cwd, { recursive: true });
     const db = connect(e);
+    await projects.ready(row.id);
     const hosted = await hostAgent({
       id: row.id,
       name: row.name,
@@ -234,7 +236,12 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      plugins: [projectPlugin(projects, row.id, async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null)), ...(use.extra?.plugins ?? [])],
+      spaces: () => projects.spaces(row.id),
+      plugins: [
+        projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory: () => e.hosted?.memory ?? null }),
+        ownerLinePlugin({ projects, agent: row.id, home: () => e.hosted!.memory.space(), now }),
+        ...(use.extra?.plugins ?? []),
+      ],
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
     return hosted;

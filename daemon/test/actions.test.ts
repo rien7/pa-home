@@ -135,9 +135,9 @@ test("a line of the notes goes back where it was, though the agent wrote around 
   expect(await read()).toEqual(["- zero", "- one", "- two", "- three", "- four", "- five"]);
 
   const changed = await does(d, await line("- four", "- 4"));
-  await write("- zero\n- one\n");
+  await does(d, await line("- 4", null));
   expect(await undo(d, changed.id)).toMatchObject({ ok: false, code: "changed" });
-  expect(await read()).toEqual(["- zero", "- one"]);
+  expect(await read()).toEqual(["- zero", "- one", "- two", "- three", "- five"]);
 });
 
 test("an edit of the notes noted before there were projects is undone in the notes of its agent", async () => {

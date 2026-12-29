@@ -10,6 +10,7 @@ import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenge
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
+import { OWNER } from "./projects.ts";
 
 /** A name followed by Chinese: a space after a Latin end. */
 const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
@@ -34,17 +35,33 @@ export function callWords(tool: Tool<unknown>, input: unknown): string {
   return `${what}：${fields.map(([k, x]) => `${k} ${plain(x, 30)}`).join("，")}`;
 }
 
+/** The tool that asks the owner about a line of theirs (`owner-line.ts`): asked for in words of its own, with all that is to change, as that is what they agree to. */
+export const ASK_OWNER = "memory_ask_owner";
+
+function lineWords(input: unknown): string {
+  const { space, old, new: to } = input as { space?: string; old: string; new?: string };
+  const [was, now] = [old, to].map((t) => t && lineBody(t).replace(/\s+/g, " "));
+  const where = space === undefined ? "你写在它记忆里的" : `你写在「${space === OWNER ? "我" : space}」里的`;
+  return now ? `想改${where}一条，把「${was}」改成「${now}」` : `想删掉${where}一条：「${was}」`;
+}
+
+/** What a line of the notes says, without its list marker. */
+export const lineBody = (line: string) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "");
+
+/** A tool as the record names it to people. */
+const toolWords = (tool: string) => (tool === ASK_OWNER ? "改笔记" : tool);
+
 export function approvalText(agentName: string): Partial<ApprovalText> {
   const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
   return {
     // The kit's `input` is the call as JSON; the call itself reads better.
-    tool: (r) => then(who(r.context), `想${callWords(r.tool, r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
+    tool: (r) => then(who(r.context), r.tool.name === ASK_OWNER ? lineWords(r.call.input) : `想${callWords(r.tool, r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
-    applied: (tool, outcome) => `你允许的 ${tool} 已经执行了，结果：${outcome}`,
-    expired: (tool) => `等你允许的 ${tool} 过期了，没有执行；还需要的话会再问你`,
-    withdrawn: (tool, began) => (began ? `${tool} 已经允许并在执行，这时那件事被停下了：它可能已经生效` : `${tool} 没有执行，也不会了：那件事被停下了`),
-    answered: (tool, d) => (d === "allow" ? `${tool} 被允许了，可以再调用一次` : `${tool} 被拒绝了`),
+    applied: (tool, outcome) => `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}`,
+    expired: (tool) => `等你允许的 ${toolWords(tool)} 过期了，没有执行；还需要的话会再问你`,
+    withdrawn: (tool, began) => (began ? `${toolWords(tool)} 已经允许并在执行，这时那件事被停下了：它可能已经生效` : `${toolWords(tool)} 没有执行，也不会了：那件事被停下了`),
+    answered: (tool, d) => (d === "allow" ? `${toolWords(tool)} 被允许了，可以再调用一次` : `${toolWords(tool)} 被拒绝了`),
     outcome: (label, by) => `${label} · ${by}`,
     closed: "不再等这个回答了",
     waiting: (t) => `在等你回答：${t}`,

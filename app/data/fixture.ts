@@ -123,7 +123,7 @@ export const usual: Snapshot = {
     },
   ],
   projects: [
-    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 2, updatedAt: at(9, 40), findings: 0 }] },
+    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }] },
     home("work", "工作 PA"),
     home("life", "生活 PA"),
     { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 8, updatedAt: at(12, 20), findings: 0 }], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
@@ -774,7 +774,7 @@ const lifeNotes = [
 ];
 
 const ownerNotes = [
-  note("MEMORY.md", "我", 2, ["# 我", ["- 早上九点前别发消息", "owner", at(9, 40)], ["- 说话直接一点，先说结论", "owner", at(9, 38)]], [["owner", at(9, 40)], ["owner", at(9, 38)]]),
+  note("MEMORY.md", "我", 3, ["# 我", ["- 早上九点前别发消息", "owner", at(9, 40)], ["- 说话直接一点，先说结论", "owner", at(9, 38)], ["- 周日不约人", "turn", at(18, 32, 0, 27)]], [["owner", at(9, 40)], ["owner", at(9, 38)], ["turn", at(18, 32, 0, 27)]]),
 ];
 const moveNotes = [
   note(
@@ -810,7 +810,7 @@ const by = (agent: string, n: MemoryNote): MemoryNote => ({
 
 /** By project. */
 export const memory: Record<string, MemoryView> = {
-  owner: { project: "owner", notes: ownerNotes, findings: [] },
+  owner: { project: "owner", notes: ownerNotes.map((n) => by("life", n)), findings: [] },
   "p-move": { project: "p-move", notes: moveNotes.map((n) => by(n.key === "notes/people.md" ? "work" : "life", n)), findings: [] },
   "p-bids": { project: "p-bids", notes: [], findings: [] },
   "p-trip": { project: "p-trip", notes: [note("MEMORY.md", "国庆去云南", 1, [["- 不去人多的地方", "owner", at(9, 0, 0, 1)]], [["owner", at(9, 0, 0, 1)]]), note("notes/status.md", "status", 3, [["回来了，报销也交了", "turn", at(19, 0, 0, 8)]], [["turn", at(19, 0, 0, 8)]])], findings: [] },

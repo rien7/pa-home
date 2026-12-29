@@ -118,6 +118,11 @@ const MIGRATIONS = [
      project text primary key,
      space text not null
    );`,
+  // Notes that are nobody's any more, until they are erased. Those a project had before it was replaced were left.
+  `create table spaces_over (
+     space text primary key
+   );
+   insert into spaces_over (space) select project from project_spaces;`,
 ];
 
 type Raw = {
@@ -192,6 +197,8 @@ export function openStore(path: string): Store {
   const db = new Database(path);
   db.run("pragma journal_mode = wal");
   db.run("pragma busy_timeout = 5000");
+  // What is erased is not left in the file.
+  db.run("pragma secure_delete = on");
   const { user_version: at } = db.query("pragma user_version").get() as { user_version: number };
   if (at > MIGRATIONS.length) throw new Error(`${path} was written by a newer daemon (schema ${at}, this one knows ${MIGRATIONS.length})`);
   for (let v = at; v < MIGRATIONS.length; v++)

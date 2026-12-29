@@ -231,7 +231,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                                 <If when={l().was.length}>
                                   <Tag text={`改过 ${l().was.length} 次`} />
                                 </If>
-                                <If when={props.shared && l().via?.kind === "owner"}>
+                                <If when={l().via?.kind === "owner"}>
                                   <Tag text="固定" />
                                 </If>
                               </ListRow>
@@ -249,7 +249,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                           <TextField grow label="写一条" placeholder="写一条" value={adding()} onChange={(v) => adding.set(v)} onSubmit={add} />
                           <Button label="写下" onPress={add} />
                         </View>
-                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>你写的标着「固定」，agent 不会改</Text>
+                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>你写的标着「固定」，agent 要改会先问你</Text>
                       </View>
                     </If>
                   </Card>
