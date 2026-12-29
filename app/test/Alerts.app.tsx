@@ -50,6 +50,9 @@ mount(() => (
       <Act label="look" act={() => away.set(false)} />
       <Act label="second comes" act={() => come("n2")} />
       <Act label="answered elsewhere" act={() => answered("n1")} />
+      <Act label="quiet begins" act={() => now.set({ ...now(), quietUntil: now().now + 3_600_000 })} />
+      <Act label="quiet ends" act={() => now.set({ ...now(), quietUntil: undefined })} />
+      <Act label="no notices" act={() => now.set({ ...now(), settings: { ...now().settings, notify: false } })} />
       <Act label="limits run short" act={() => now.set({ ...now(), agents: quotaShort.agents, runtimes: quotaShort.runtimes })} />
       <Act label="read again" act={() => now.set({ ...now(), now: now().now + 60_000 })} />
       <Act label="press limit" act={() => press({ id: "limit:codex/x/1" })} />

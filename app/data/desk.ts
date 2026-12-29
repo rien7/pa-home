@@ -27,6 +27,8 @@ export interface Desk {
   starting: () => "now" | NotStarted | null;
   /** Starts the daemon here; absent when it is not the app's to start. */
   start: () => (() => void) | null;
+  /** Puts the app's own daemon in the place of the one that runs; absent as above. */
+  replace: () => (() => void) | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
@@ -48,7 +50,7 @@ const RETRY_MS = 1500;
  * elsewhere, or have made a new token. `launch` starts one on this machine: by
  * itself once, when none was ever reached, and then when the owner asks.
  */
-export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Started>): Desk {
+export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "restart") => Promise<Started>): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
   const url = signal("");
@@ -95,11 +97,11 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     }
   };
 
-  const start = () => {
+  const run = (how: "start" | "restart") => {
     if (!launch || starting() === "now") return;
     tried = true;
     starting.set("now");
-    void launch().then(async (r) => {
+    void launch(how).then(async (r) => {
       if (r.ok && !closed && retry) {
         // It is there now: no need to wait out the pause.
         clearTimeout(retry);
@@ -115,7 +117,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     ws = null;
     if (closed) return;
     link.set(over);
-    if (over === "down" && !snapshot() && !tried && own()) start();
+    if (over === "down" && !snapshot() && !tried && own()) run("start");
     retry = setTimeout(() => void open(), RETRY_MS);
   };
   void open();
@@ -126,7 +128,8 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     url,
     protocol,
     starting,
-    start: () => (launch && own() ? start : null),
+    start: () => (launch && own() ? () => run("start") : null),
+    replace: () => (launch && own() ? () => run("restart") : null),
     async command(c) {
       try {
         const res = await fetch(`${at.url}/command`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(c) });
@@ -182,6 +185,7 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     protocol: () => PROTOCOL,
     starting: () => null,
     start: () => null,
+    replace: () => null,
     sent,
     async command(c) {
       sent.push(c);

@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
+import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -30,22 +30,24 @@ const which = defineParams({
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
       { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "short", label: "Limits running out", labelZh: "额度快用完" },
+      { value: "own", label: "Settings of the owner's own", labelZh: "自己改过的设置" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
     ],
   },
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models);
-  if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, starting: () => (d === "never" ? "now" : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
+  if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, starting: () => (d === "never" ? "now" : d === "old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
+  if (d === "own") return { ...desk, replace: () => () => {} };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319", start: () => () => {} } : desk;
 };
 /** The owner was never asked about notifications. */
 const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -91,6 +93,9 @@ export default definePage({
     { id: "usage-none", title: "Usage · nothing yet", titleZh: "用量 · 还没有", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "fresh") },
     { id: "usage-narrow", title: "Usage · narrow", titleZh: "用量 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "usage", scope: "all" }, "short") },
     { id: "now-short", title: "Now · a limit running out", titleZh: "现在 · 额度快用完", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "short") },
+    { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1500], category: "usage", ...screen({ section: "settings", scope: "all" }) },
+    { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1700], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
     { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },

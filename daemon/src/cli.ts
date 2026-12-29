@@ -12,6 +12,7 @@ export const USAGE = `pa-home daemon
   --demo               run it here on two scripted agents
   start                start it in the background, if it does not run
   stop                 stop it
+  restart              stop it and start this one
   status               say whether it runs, and whether it is a service
   service install      start it at login, now and again after a crash
   service uninstall    stop it and no longer start it at login
@@ -52,6 +53,9 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
       if (!(await byService)) (o.spawn ?? spawnDaemon)(home, command);
       return upOrSay(await up());
     }
+    case "restart":
+      await stopDaemon(home);
+      return cli(["start"], o);
     case "stop":
       say((await stopDaemon(home)) ? "stopped" : "it does not run");
       return 0;

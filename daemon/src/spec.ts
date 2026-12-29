@@ -5,6 +5,7 @@ import { statSync } from "node:fs";
 import type { AgentField, AgentSpec, Tone } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
+import { isMode } from "./settings.ts";
 
 const TONES = new Set<Tone>(["green", "blue", "violet"]);
 const MAX_WORKERS = 8;
@@ -37,7 +38,9 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   }
   const n = given.maxWorkers;
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
-  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}) };
+  const mode = given.approvals;
+  if (mode !== undefined && mode !== null && !isMode(mode)) refuse("approvals", "unknown");
+  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
 }
 
 /** Whether the agent must start again for the change; its face and its host's name are only shown. */

@@ -3,7 +3,8 @@
 // own data (inbox, tasks, notes, journal) is in its directory, not here.
 
 import { Database } from "bun:sqlite";
-import type { AgentSpec, Tone } from "../../protocol/src/index.ts";
+import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
+import { DEFAULTS } from "./settings.ts";
 
 export interface Owner {
   id: string;
@@ -42,6 +43,7 @@ const MIGRATIONS = [
      purge_at integer,
      export text
    );`,
+  "alter table agents add column approvals text;",
 ];
 
 type Raw = {
@@ -53,6 +55,7 @@ type Raw = {
   model: string | null;
   cwd: string | null;
   max_workers: number | null;
+  approvals: AgentSpec["approvals"] | null;
   dir: string;
   paused: number;
   version: number;
@@ -71,6 +74,7 @@ const rowOf = (r: Raw): AgentRow => ({
   ...(r.model ? { model: r.model } : {}),
   ...(r.cwd ? { cwd: r.cwd } : {}),
   ...(r.max_workers ? { maxWorkers: r.max_workers } : {}),
+  ...(r.approvals ? { approvals: r.approvals } : {}),
   dir: r.dir,
   paused: r.paused === 1,
   version: r.version,
@@ -83,6 +87,8 @@ export interface Store {
   set(key: string, value: string): void;
   owner(): Owner;
   setOwner(o: Owner): void;
+  settings(): Settings;
+  setSettings(s: Settings): void;
   /** Every agent, the removed ones too, oldest first. */
   agents(): AgentRow[];
   agent(id: string): AgentRow | null;
@@ -109,7 +115,7 @@ export function openStore(path: string): Store {
       db.run(`pragma user_version = ${v + 1}`);
     })();
 
-  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null];
+  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null];
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
   return {
@@ -117,6 +123,8 @@ export function openStore(path: string): Store {
     set,
     owner: () => JSON.parse(get("owner") ?? '{"id":"owner"}') as Owner,
     setOwner: (o) => set("owner", JSON.stringify(o)),
+    settings: () => ({ ...DEFAULTS, ...(JSON.parse(get("settings") ?? "{}") as Partial<Settings>) }),
+    setSettings: (s) => set("settings", JSON.stringify(s)),
     agents: () => (db.query("select * from agents order by created_at, rowid").all() as Raw[]).map(rowOf),
     agent: (id) => {
       const r = db.query("select * from agents where id = ?").get(id) as Raw | null;
@@ -124,11 +132,11 @@ export function openStore(path: string): Store {
     },
     add: (a) =>
       void db
-        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, approvals, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(a.id, ...spec(a), a.dir, a.paused ? 1 : 0, a.createdAt),
     update: (id, version, a) =>
       db
-        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
+        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
         .run(...spec(a), id, version).changes === 1,
     setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
     setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, id),

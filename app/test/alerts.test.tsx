@@ -56,6 +56,31 @@ test("a limit that will not last is told once, and its notification opens 用量
   expect(app.texts().some((t) => t.startsWith("账号的额度"))).toBe(true);
 });
 
+test("what comes in quiet hours is told after them, if it still waits", async () => {
+  const app = await start();
+  await app.press("quiet begins");
+  await app.press("ask comes");
+  await app.press("second comes");
+  await app.press("limits run short");
+  expect(did(app)).toEqual(["badge 3", "badge 4", "badge 5"]);
+  await app.press("answered elsewhere");
+  await app.press("quiet ends");
+  const told = did(app).filter((d) => d.startsWith("show"));
+  expect(told.map((d) => d.split(" ")[1]!.split("/")[0])).toEqual(["life", "limit:codex", "limit:claude"]);
+  expect(told[0]).toContain("新的问题 n2");
+  // Once.
+  await app.press("read again");
+  expect(did(app).filter((d) => d.startsWith("show")).length).toBe(3);
+});
+
+test("turned off, nothing is told and the number stays", async () => {
+  const app = await start();
+  await app.press("no notices");
+  await app.press("ask comes");
+  await app.press("limits run short");
+  expect(did(app)).toEqual(["badge 3", "badge 4"]);
+});
+
 test("the permission is asked for only when the owner turns it on", async () => {
   const app = await start();
   expect(did(app)).not.toContain("request");

@@ -18,11 +18,12 @@ import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
+import type { ApprovalMode } from "../../protocol/src/index.ts";
 import { approvalText, peersText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { createPlugins, type Plugins } from "./plugins.ts";
 import { countUsage, type Usage } from "./usage.ts";
-import { passOwn, SERVER, serveOwn } from "./own-tools.ts";
+import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
 export const CHAT = "chat";
 
@@ -37,6 +38,10 @@ export interface HostedAgentOptions {
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
   maxWorkers?: number;
+  /** What every session is told of the owner; read again at each turn. */
+  about?: () => string;
+  /** What becomes of the runtime's own requests now. Absent: the owner is asked. */
+  mode?: () => ApprovalMode;
   /** Seals its secrets. Absent: one of this run's own, so nothing secret outlives it. */
   key?: Uint8Array;
   /** Where files that came in are kept, and where it works. */
@@ -124,7 +129,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
 
   const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name) });
   await approvals.ready;
-  const own = passOwn(approvals.approve, prefixKv(store, "desk/"));
+  const own = passOwn(byMode(approvals.approve, o.mode ?? (() => "ask")), prefixKv(store, "desk/"));
 
   const servers = await createPlugins({
     kv: prefixKv(store, "desk/plugins/"),
@@ -149,6 +154,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     store,
     approve: own.approve,
     chat: CHAT,
+    ...(o.about ? { instructions: o.about } : {}),
     runtime: oarAdapter({
       runtime: o.runtime,
       installation: o.installation,
