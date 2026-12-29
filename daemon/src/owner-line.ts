@@ -6,10 +6,10 @@
 
 import { type AgentPlugin, type TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
-import { ownersLine, splitLines } from "@rien7/agent/memory/core";
+import { splitLines } from "@rien7/agent/memory/core";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, ToolFailure } from "@rien7/agent/tools";
 import { ASK_OWNER, lineBody } from "./approval-text.ts";
-import { editMemory } from "./memory.ts";
+import { editMemory, theirsIn } from "./memory.ts";
 import { OWNER, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 
@@ -25,10 +25,7 @@ async function lineIn(space: MemorySpace, { key, old, new: to }: Input): Promise
   const said = lineBody(old);
   const [meta, same] = [await space.meta(), splitLines(text).filter((l) => l.id && lineBody(l.raw) === said)];
   if (!same.length) return `${key} has no such line: give one line of it, whole, as it reads`;
-  const theirs = same.find((l) => {
-    const m = meta.get(l.id!);
-    return m && ownersLine(m);
-  });
+  const theirs = same.find((l) => theirsIn(meta.get(l.id!), key));
   if (!theirs) return "the owner did not write that line: change it yourself";
   if (to === undefined) return { index: theirs.index, was: theirs.raw, text: null };
   if (/[\r\n]/.test(to) || !lineBody(to)) return "new: one line that says something; leave it out to remove the line";

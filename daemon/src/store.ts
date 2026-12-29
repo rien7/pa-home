@@ -118,11 +118,10 @@ const MIGRATIONS = [
      project text primary key,
      space text not null
    );`,
-  // Notes that are nobody's any more, until they are erased. Those a project had before it was replaced were left.
+  // Notes that are nobody's any more, until they are erased.
   `create table spaces_over (
      space text primary key
-   );
-   insert into spaces_over (space) select project from project_spaces;`,
+   );`,
 ];
 
 type Raw = {

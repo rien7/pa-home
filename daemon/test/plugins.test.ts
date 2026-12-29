@@ -186,6 +186,21 @@ describe("a server", () => {
     plain.close();
   });
 
+  test("a tool is under the server it is of, also where its name begins as another's do", async () => {
+    mcp.state.tools = [{ name: "x-peek", description: "Peek", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }];
+    const other = fakeMcp();
+    try {
+      await add();
+      await is("notes", "idle");
+      await add({ name: "notes-x", at: other.url });
+      await is("notes-x", "idle");
+      const names = async (name: string) => (JSON.parse((await calling("domain_open", { name })).text) as { tools: { name: string }[] }).tools.map((t) => t.name);
+      expect([await names("notes"), await names("notes-x")]).toEqual([["notes-x-peek"], ["notes-x-look", "notes-x-add"]]);
+    } finally {
+      other.close();
+    }
+  });
+
   test("called through its domain, each tool is asked about and allowed by itself", async () => {
     await add({ ask: "always" });
     await is("notes", "idle");

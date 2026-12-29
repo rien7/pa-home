@@ -1204,7 +1204,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
  * being done to that runtime; `unsupported`: the daemon cannot do that to it;
  * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
+export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** More of the notes than one write may take out. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
 export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";

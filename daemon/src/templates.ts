@@ -15,11 +15,10 @@ import { Refused } from "./refused.ts";
 /** What one agent hands to another. */
 export interface Start {
   notes: Record<string, string>;
-  /** Of these, what the owner wrote: the same notes with only those lines. Absent in a template from before it was told apart. */
-  owners?: Record<string, string>;
+  /** Of these, what the owner wrote: the same notes with only those lines. */
+  owners: Record<string, string>;
   plugins: PluginShape[];
-  /** Absent in a template from before there were any. */
-  packages?: PackageShape[];
+  packages: PackageShape[];
 }
 export type Template = Start & { name: string; at: number; spec: TemplateView["spec"] };
 
@@ -45,7 +44,7 @@ export function templateStore(db: Database): TemplateStore {
   return {
     list: () =>
       rows().map((r) => {
-        const { name, at, spec, notes, plugins, packages = [] } = open(r);
+        const { name, at, spec, notes, plugins, packages } = open(r);
         return { id: String(r.id), name, at, spec, lines: linesOf(notes), plugins: [...plugins, ...packages].map((p) => p.name) };
       }),
     all: () => rows().map(open),
@@ -73,7 +72,7 @@ export async function startOf(h: HostedAgent): Promise<Start> {
 export async function begin(h: HostedAgent, s: Start, by: Pick<StartFrom, "memory" | "plugins">, now: number): Promise<void> {
   if (by.memory && Object.keys(s.notes).length) await putNotes(h.memory.space(), s, now);
   if (by.plugins && s.plugins.length) await h.servers.begin(s.plugins);
-  if (by.plugins && s.packages?.length) await h.packages.begin(s.packages);
+  if (by.plugins && s.packages.length) await h.packages.begin(s.packages);
 }
 
 export function cleanName(given: unknown): string {

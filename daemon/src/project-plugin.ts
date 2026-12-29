@@ -49,7 +49,7 @@ export interface ProjectPluginOptions {
   /** What the agent's context engine keeps of its session; null: nothing yet, or it cannot be read now. */
   ledger(): Promise<Ledger | null>;
   /** The agent's memory: a note it gives is one whose changes the session is told of. */
-  memory(): Pick<MemoryPlugin, "read"> | null;
+  memory: Pick<MemoryPlugin, "read">;
 }
 
 export function projectPlugin({ projects, agent, ledger, memory }: ProjectPluginOptions): AgentPlugin {
@@ -70,7 +70,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
 
   /** A note of a space it has now, as it is given to the model: every tool here reads it this way, so that the session is told what others change in it from then on. */
   const given = async (name: string, space: MemorySpace, key: string): Promise<{ text: string; version: number; at: number }> => {
-    const n = await memory()?.read(name, key);
+    const n = await memory.read(name, key);
     // One that was emptied has a version to write on, though it is not there.
     const { version, at } = await noteOf(space, key);
     return { text: n?.content.trim() ?? "", version, at };

@@ -38,6 +38,9 @@ const credit = (who: Writer, a: { kind: string; id: string }) => {
   return agent === undefined ? {} : { agent };
 };
 
+/** The kit's id for the source of a line it has none for. */
+const UNATTRIBUTED = "unattributed";
+
 type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
 
 export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody): MemoryLine {
@@ -46,7 +49,8 @@ export function lineView(raw: { index: number; raw: string; kind: MemoryLine["ki
     text: raw.raw,
     kind: raw.kind,
     id: raw.id,
-    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at), ...credit(who, meta.origin) } } : {}),
+    // One nothing is known of has no source: the kit gives it the time it was read at.
+    ...(meta && meta.origin.id !== UNATTRIBUTED ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at), ...credit(who, meta.origin) } } : {}),
     heard: (meta?.anchors ?? []).map((a) => ms(a.at)),
     was: earlier(meta),
     ...(meta?.confirmedAt ? { confirmedAt: ms(meta.confirmedAt) } : {}),
@@ -141,29 +145,31 @@ export interface LineBack {
 async function write(space: MemorySpace, changes: Map<string, string | null>, docs: Map<string, { version: number }>, now: number): Promise<void> {
   const bases = new Map([...changes.keys()].map((key) => [key, docs.get(key)?.version ?? 0]));
   const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
-  if (!r.ok) throw new Error(violation(r as never));
+  if (r.ok) return;
+  if (r.reason === "conflict") throw new Refused("changed", violation(r));
+  throw new Refused(r.reason === "guard" && r.violations.some((v) => v.kind === "mass_delete") ? "too_much" : "invalid", violation(r));
 }
+
+/** Whether a line is the owner's in this note, and the kit keeps it so. The same words in another note, that they did not write there, are not. */
+export const theirsIn = (m: LineMeta | undefined, key: string): boolean => !!m && ownersLine(m) && (!m.notes || m.notes.includes(key));
 
 /** The notes for another agent to start with; `owners`: the same with only what the owner wrote. */
 export async function notesOf(space: MemorySpace): Promise<{ notes: Record<string, string>; owners: Record<string, string> }> {
   const [{ snapshot }, meta] = await Promise.all([space.load(), space.meta()]);
   const owners: Record<string, string> = {};
   for (const [key, text] of snapshot) {
-    const theirs = splitLines(text).filter((l) => {
-      const m = l.id ? meta.get(l.id) : undefined;
-      return m && ownersLine(m);
-    });
+    const theirs = splitLines(text).filter((l) => l.id && theirsIn(meta.get(l.id), key));
     if (theirs.length) owners[key] = `${theirs.map((l) => l.raw).join("\n")}\n`;
   }
   return { notes: Object.fromEntries(snapshot), owners };
 }
 
 /** Notes a new agent starts with. What the owner wrote there is theirs here too; the rest is the agent's to change. */
-export async function putNotes(space: MemorySpace, { notes, owners = {} }: { notes: Readonly<Record<string, string>>; owners?: Readonly<Record<string, string>> }, now: number): Promise<void> {
+export async function putNotes(space: MemorySpace, { notes, owners }: { notes: Readonly<Record<string, string>>; owners: Readonly<Record<string, string>> }, now: number): Promise<void> {
   // Theirs first: the lines around them are then another's.
   if (Object.keys(owners).length) await write(space, new Map(Object.entries(owners)), (await space.load()).docs, now);
   const r = await space.apply(new Map(Object.entries(notes)), { kind: "system", id: `start-${now}`, author: "system", at: new Date(now).toISOString() });
-  if (!r.ok) throw new Error(violation(r as never));
+  if (!r.ok) throw new Error(violation(r));
 }
 
 /** Where a project stands, as it was before the owner wrote it and as they left it. */

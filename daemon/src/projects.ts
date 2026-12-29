@@ -89,12 +89,54 @@ export interface ProjectStore {
   space(id: string): Promise<MemorySpace>;
   /** The same, when it was opened before; undefined: it was not. */
   opening(id: string): MemorySpace | undefined;
-  /** Other notes in place of those it has: `fill` writes them into a new space, and `then` is done together with the change. When either fails it stays as it was. What is not used any more is erased. */
+  /** While `f` runs its notes stay as they are: what is being written is finished before, and what comes meanwhile waits. */
+  still<T>(id: string, f: () => Promise<T>): Promise<T>;
+  /** For one that is here, in `still`. Other notes in place of those it has: `fill` writes them into a new space, and `then` is done together with the change. When either fails it stays as it was. What is not used any more is erased. */
   replace(id: string, fill: (space: MemorySpace) => Promise<void>, then: () => void): Promise<void>;
 }
 
 /** Where a project stands is anyone's to write, as a whole. The other notes, and all about the owner, are kept as the kit keeps an agent's own. */
 const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaultGuardPolicy, massDeleteExempt: [STATUS_NOTE], ownerLinesExempt: [STATUS_NOTE] });
+
+/** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
+interface Handed {
+  space: MemorySpace;
+  /** Nothing is written from here until it is let go, by what this gives. */
+  hold(): Promise<() => void>;
+  /** Others are in their place: nothing is written to these any more. A write that waited, or comes later, is told as one on a note that changed, which it is. */
+  over(): void;
+}
+function handOut(space: MemorySpace): Handed {
+  let held: Promise<void> | null = null;
+  let over = false;
+  const writing = new Set<Promise<unknown>>();
+  // Not put off when nothing holds it: the kit gives a write its place as it is called.
+  const apply: MemorySpace["apply"] = async (changes, attribution, options) => {
+    while (held) await held;
+    if (over) return { ok: false, reason: "conflict", key: [...changes.keys()][0] ?? "", current: null };
+    const r = space.apply(changes, attribution, options);
+    writing.add(r);
+    try {
+      return await r;
+    } finally {
+      writing.delete(r);
+    }
+  };
+  return {
+    space: { ...space, apply, write: (key, content, attribution, options) => apply(new Map([[key, content]]), attribution, options) },
+    async hold() {
+      let free = () => {};
+      const mine = new Promise<void>((r) => (free = r));
+      held = mine;
+      await Promise.allSettled(writing);
+      return () => {
+        held = null;
+        free();
+      };
+    },
+    over: () => void (over = true),
+  };
+}
 
 export function projectStore(db: Database): ProjectStore {
   type Raw = { id: string; name: string; at: number; archived_at: number | null };
@@ -103,11 +145,23 @@ export function projectStore(db: Database): ProjectStore {
     db.query("delete from project_agents where project = ?").run(id);
     for (const a of new Set(agents)) db.query("insert into project_agents (project, agent) values (?, ?)").run(id, a);
   };
-  const spaces = new Map<string, Promise<MemorySpace>>();
+  const spaces = new Map<string, Promise<Handed>>();
   const there = new Map<string, MemorySpace>();
   const spaceOf = (id: string) => (db.query("select space from project_spaces where project = ?").get(id) as { space: string } | null)?.space ?? id;
   // In its turn: a store is not made while another's write is under way on this connection.
   const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id) } }));
+  const handed = (id: string) => {
+    let s = spaces.get(id);
+    if (!s) {
+      s = opening(id, spaceOf(id)).then(handOut);
+      s.then(
+        (x) => there.set(id, x.space),
+        () => spaces.delete(id),
+      );
+      spaces.set(id, s);
+    }
+    return s;
+  };
   /** New ones being filled: nobody's until they are. */
   const filling = new Set<string>();
   /** Erases what is nobody's: by the kit, which knows what it keeps of a space. */
@@ -115,7 +169,7 @@ export function projectStore(db: Database): ProjectStore {
     for (const { space } of db.query("select space from spaces_over").all() as { space: string }[]) {
       if (filling.has(space)) continue;
       const s = await sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }) }));
-      await s.clear?.({ kind: "system", id: "replaced", author: "system", at: new Date().toISOString() });
+      await s.clear!({ kind: "system", id: "replaced", author: "system", at: new Date().toISOString() });
       await sqlQueue(db, () => db.query("delete from spaces_over where space = ?").run(space));
     }
   };
@@ -161,17 +215,14 @@ export function projectStore(db: Database): ProjectStore {
     },
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
-    space(id) {
-      let s = spaces.get(id);
-      if (!s) {
-        s = opening(id, spaceOf(id));
-        s.then(
-          (x) => there.set(id, x),
-          () => spaces.delete(id),
-        );
-        spaces.set(id, s);
+    space: async (id) => (await handed(id)).space,
+    async still(id, f) {
+      const free = await (await handed(id)).hold();
+      try {
+        return await f();
+      } finally {
+        free();
       }
-      return s;
     },
     opening: (id) => there.get(id),
     async replace(id, fill, then) {
@@ -191,8 +242,12 @@ export function projectStore(db: Database): ProjectStore {
             then();
           })(),
         );
-        spaces.set(id, Promise.resolve(s));
-        there.set(id, s);
+        const was = spaces.get(id);
+        const now = handOut(s);
+        spaces.set(id, Promise.resolve(now));
+        there.set(id, now.space);
+        // Before they are erased: nobody writes there again.
+        (await was?.catch(() => undefined))?.over();
       } finally {
         filling.delete(name);
         // What it did is done: what cannot be erased now is the next time.
@@ -224,7 +279,7 @@ export interface KeptNotes {
   revisions: Revision[];
   lines: LineMeta[];
   /** Whose turns wrote to them. */
-  writers?: Record<string, string>;
+  writers: Record<string, string>;
 }
 /** One project, or what is about the owner (`OWNER`, without a name). */
 export type KeptProject = ProjectRow & KeptNotes;
@@ -234,7 +289,7 @@ export interface KeptProjects {
   projects: KeptProject[];
 }
 
-async function keep(space: MemorySpace): Promise<KeptNotes> {
+async function keep(space: MemorySpace): Promise<Omit<KeptNotes, "writers">> {
   const { store } = space;
   const versions = async () => (await store.list()).map((d) => `${d.key}@${d.version}`).join("\n");
   for (;;) {
@@ -357,7 +412,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   const kept = async (p: ProjectRow): Promise<KeptProject> => ({ ...p, ...(await keep(await store.space(p.id))), writers: store.writers(p.id) });
   const fill = (p: KeptProject) => (space: MemorySpace) => bringBack(space, p);
   const credit = (p: KeptProject) => {
-    for (const [turn, agent] of Object.entries(p.writers ?? {})) store.wrote(p.id, turn, agent);
+    for (const [turn, agent] of Object.entries(p.writers)) store.wrote(p.id, turn, agent);
   };
   /** Another one may have its name: it is not left out for that. */
   const named = (name: string, take: (name: string) => boolean): string => {
@@ -470,7 +525,8 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
           done({ id: p.id, name });
           continue;
         }
-        const did = await inTurn(p.id, async (): Promise<Brought | null> => {
+        // Not written to from here on: what is saved is all there was.
+        const did = await inTurn(p.id, () => store.still(p.id, async (): Promise<Brought | null> => {
           const now = await kept(get(p.id) ?? OWNERS);
           if (alike(now, p)) return null;
           // Nothing was written about the owner yet: there is nothing to lose.
@@ -487,7 +543,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
           });
           summaries.delete(p.id);
           return { id: p.id, name, ...(was ? { was } : {}) };
-        });
+        }));
         if (did) done(did);
       }
       o.changed();

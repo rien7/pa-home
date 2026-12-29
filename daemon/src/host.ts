@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import type { Activity } from "@rien7/agent/kit";
+import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import type { ActionLog } from "./actions.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
@@ -51,7 +51,7 @@ export interface DeskAgent {
 export interface RuntimeUse {
   runtime: Runtime | undefined;
   /** More of the agent's options (a scripted runtime's own tools). */
-  extra?: Pick<HostedAgentOptions, "plugins" | "policies">;
+  extra?: Pick<HostedAgentOptions, "policies"> & { plugins?: AgentPlugin[] };
 }
 
 export interface HostOptions {
@@ -237,9 +237,10 @@ export function createHost(o: HostOptions): Host {
       resting: () => ending !== null,
       ...use.extra,
       spaces: () => projects.spaces(row.id),
-      plugins: [
-        projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory: () => e.hosted?.memory ?? null }),
-        ownerLinePlugin({ projects, agent: row.id, home: () => e.hosted!.memory.space(), now }),
+      // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
+      plugins: (memory) => [
+        projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+        ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
         ...(use.extra?.plugins ?? []),
       ],
     });

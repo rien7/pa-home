@@ -114,22 +114,16 @@ export function commandWords(line: string): string[] {
   return words;
 }
 
-/** The kit's plugin with each server's tools under a domain of the server's name, with what it says of itself. A set is told by its tools' names, which begin with the server's. */
+/** The kit's plugin with each server's tools under a domain of the server's name, with what it says of itself. The kit says whose a set is: `<plugin>/<server>`, and nothing where there is one server. */
 function byServer(servers: readonly Pick<Kept, "name" | "about">[], p: AgentPlugin): AgentPlugin {
-  const domainOf = (set: ToolSet) => {
-    const [tool] = typeof set.tools === "function" ? set.tools() : set.tools;
-    const s = servers.filter((s) => tool?.name.startsWith(`${s.name}-`)).sort((a, b) => b.name.length - a.name.length)[0];
-    return s && { name: s.name, ...(s.about ? { about: s.about } : {}) };
-  };
   return {
     ...p,
     async setup(ctx) {
       const parts = await p.setup(ctx);
-      // In place: its exposure is read anew each time, and so is this.
-      for (const set of parts.tools ?? []) {
-        if (!("scope" in set)) continue;
-        const { domain } = set;
-        Object.defineProperty(set, "domain", { enumerable: true, get: () => domainOf(set) ?? domain });
+      for (const set of (parts.tools ?? []) as ToolSet[]) {
+        const s = set.domain ? servers.find((s) => set.domain!.name === `${p.name}/${s.name}`) : servers[0];
+        // In place: its exposure is read anew each time.
+        if (s) set.domain = { name: s.name, ...(s.about ? { about: s.about } : {}) };
       }
       return parts;
     },

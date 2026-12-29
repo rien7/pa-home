@@ -203,6 +203,8 @@ export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
       return "已经在别处答过了";
     case "changed":
       return "这期间又变了，已经换成最新的";
+    case "too_much":
+      return "一次去掉的太多了，超过全部笔记的三成。分几次来";
     case "busy":
       return "它正忙着上一件事";
     case "unreachable":
@@ -446,7 +448,7 @@ export type Author = ReturnType<typeof authorIn>;
 export function lineSource(l: MemoryLine, author: Author, now: number): string {
   if (!l.via) return "记录开始前就有";
   const when = `${dayWord(l.via.at, now)} ${hm(l.via.at)}`;
-  const what = l.via.kind === "turn" ? nameThen(author(l.via), "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "新建时带来的";
+  const what = l.via.kind === "turn" ? nameThen(author(l.via), "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : l.via.id.startsWith("start-") ? "新建时带来的" : "系统写的";
   return `${what} · ${when}`;
 }
 

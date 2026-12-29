@@ -65,8 +65,8 @@ export interface HostedAgentOptions {
   resting?: () => boolean;
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
-  /** More plugins (tools of the host's own), and policies over every kit call. */
-  plugins?: AgentPlugin[];
+  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up; and policies over every kit call. */
+  plugins?: (memory: MemoryPlugin) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
 }
 
@@ -216,7 +216,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins ?? [])],
+    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins?.(notes) ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 

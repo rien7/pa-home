@@ -33,10 +33,7 @@ interface Manifest {
   owner?: string;
   settings: Settings;
   agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
-  /** Absent in one from before there were any. */
-  templates?: Template[];
-  /** There is a `projects.json`: not in one from before there were any. */
-  projects?: true;
+  templates: Template[];
 }
 
 /** What a backup has that is no agent's and no project's. */
@@ -155,7 +152,6 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
             settings: o.host.settings(),
             agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
             templates: o.host.templates.all(),
-            projects: true,
           };
           writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));
           writeFileSync(join(staging, PROJECTS), JSON.stringify(await o.host.projects.keep()));
@@ -247,8 +243,8 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
       const staging = mkdtempSync(join(under, ".restoring-"));
       try {
         // Read before anything is brought back: with projects that are not as they should be, nothing is.
-        let projects: KeptProject[] | null = null;
-        if (all && m.projects) {
+        let projects: KeptProject[] = [];
+        if (all) {
           await tar(["-xf", path, "-C", staging, PROJECTS]);
           projects = projectsIn(readFileSync(join(staging, PROJECTS), "utf8"));
         }
@@ -258,11 +254,9 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
           rmSync(join(staging, `${id}.tar.gz`), { force: true });
         }
         if (!all) return null;
-        if (projects) {
-          await bring(projects);
-          changed();
-        }
-        return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
+        await bring(projects);
+        changed();
+        return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), templates: m.templates };
       } finally {
         rmSync(staging, { recursive: true, force: true });
       }

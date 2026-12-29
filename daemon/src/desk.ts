@@ -469,7 +469,7 @@ export function createDesk(o: DeskOptions): Desk {
         });
         if (!whole) return;
         // One of that name that is here stays as it is.
-        for (const t of whole.templates ?? []) o.host.templates.add(t);
+        for (const t of whole.templates) o.host.templates.add(t);
         const was = o.host.settings();
         const back = Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(whole.settings)])].map((k) => [k, whole.settings[k as keyof typeof was] ?? null]));
         // As the owner would, so each can be undone.

@@ -1,4 +1,5 @@
 import { scriptedRuntime } from "@botiverse/oar/testing";
+import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { createSqliteStore, openMemory } from "@rien7/agent/memory";
 import type { CallOutcome } from "@rien7/agent/tools";
 import { Database } from "bun:sqlite";
@@ -11,7 +12,7 @@ import { tar } from "../src/archive.ts";
 import { type Backups, createBackups } from "../src/backups.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import type { Host } from "../src/host.ts";
-import { firstLine, MOST_OPEN } from "../src/projects.ts";
+import { createProjects, firstLine, MOST_OPEN } from "../src/projects.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { openStore } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
@@ -904,10 +905,12 @@ test("the owner is asked only about a line of theirs, and that is there", async 
   const { did } = await u.turn(async (call) => {
     await memory(call, "edit", { key: "MEMORY.md", old: "- 报价先给我看", new: "- 报价先给我看\n- 我自己记的" });
     const ask = (input: object) => memory(call, "ask_owner", { key: "MEMORY.md", old: "- 报价先给我看", ...input });
-    return [await ask({ old: "- 我自己记的", new: "- 别的" }), await ask({ old: "- 没有这条" }), await ask({ key: "notes/x.md" }), await ask({ new: "两\n行" }), await ask({ new: "* 报价先给我看" }), await ask({ space: "别人的" })];
+    // The same words in a note of its own are its own there.
+    await memory(call, "write", { key: "notes/copy.md", content: "- 报价先给我看\n" });
+    return [await ask({ key: "notes/copy.md" }), await ask({ old: "- 我自己记的", new: "- 别的" }), await ask({ old: "- 没有这条" }), await ask({ key: "notes/x.md" }), await ask({ new: "两\n行" }), await ask({ new: "* 报价先给我看" }), await ask({ space: "别人的" })];
   });
-  expect(did.map((r) => r.code)).toEqual(Array(6).fill("denied"));
-  expect(did[0]!.text).toContain("change it yourself");
+  expect(did.map((r) => r.code)).toEqual(Array(7).fill("denied"));
+  expect(did.slice(0, 2).map((r) => r.text.includes("change it yourself"))).toEqual([true, true]);
   expect((await u.see()).asks).toEqual([]);
 
   // Begun by what someone else wrote, it is still the owner who is asked, in their own chat.
@@ -929,6 +932,79 @@ test("an ask about a line is still good after a restart", async () => {
   const b = await up(place);
   await answer(b, "allow");
   await until(async () => (await lines(b, "home:work"))[0] === "MEMORY.md - 报价先给我看，两万以下不用", "it is changed");
+});
+
+test("what the owner agreed to is done also while the host has the agent not at hand", async () => {
+  const u = await up();
+  await write(u, "home:work", "- 报价先给我看");
+  await u.turn((call) => memory(call, "ask_owner", { key: "MEMORY.md", old: "- 报价先给我看", new: "- 报价不用给我看" }));
+  const ask = await asked(u);
+  const e = u.host.agents().find((a) => a.row.id === "work")!;
+  const h = e.hosted!;
+  // As while it is being set up, or let go.
+  e.hosted = null;
+  try {
+    const state = (await asksIn(h.inbox, ask.stream, 200)).find((s) => s.seq === ask.seq)!;
+    await answerAsk(h.inbox, ask.stream, { ask: state.ask, seq: ask.seq, by: h.owner, choice: "allow" });
+    await until(async () => (await h.memory.space().load()).snapshot.get("MEMORY.md")?.includes("- 报价不用给我看"), "it is changed");
+  } finally {
+    e.hosted = h;
+  }
+});
+
+test("the owner taking out too much at once is refused with the reason, and nothing changes", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  const long = Array.from({ length: 10 }, (_, i) => `- 第 ${i} 条：${"这一条说的是一件具体的事情".repeat(5)} ${i * 7919}`);
+  const edit = (edits: object[]) => u.send({ kind: "memory_edit", project: id, edits: edits as never });
+  expect(await edit(long.map((text) => ({ key: "MEMORY.md", index: 0, was: null, text })))).toEqual({ ok: true });
+  expect(await edit(long.slice(0, 6).map((was, index) => ({ key: "MEMORY.md", index, was, text: null })))).toMatchObject({ ok: false, code: "too_much" });
+  expect(await lines(u, id)).toHaveLength(10);
+});
+
+test("while a project is replaced nothing is written to it; what waited, or comes later from one who still has the old notes, is told so and leaves nothing", async () => {
+  const place = makePlace();
+  const path = join(place.dir, "host.db");
+  const store = openStore(path);
+  const projects = createProjects({ store: store.projects, agents: () => ["work"], now: () => 1, changed: () => {} });
+  const id = projects.save({ name: "报价", agents: ["work"] });
+  const by = { kind: "turn" as const, id: "t1", author: "agent" as const, at: new Date().toISOString() };
+  const old = await projects.space(id);
+  await old.write("MEMORY.md", "- 旧的\n", by);
+  const [kept] = (await projects.keep()).projects;
+  await old.write("MEMORY.md", "- 旧的\n- 后来的\n", by);
+  // Begun before: it is in what is saved.
+  const before = old.write("notes/a.md", "- synthetic-before\n", by);
+  let during: Promise<unknown> | undefined;
+  let saved = "";
+  const bringing = projects.bring([kept!], async (p) => {
+    saved = JSON.stringify(p);
+    during = old.write("MEMORY.md", "- synthetic-during\n", by);
+    await Bun.sleep(20);
+    return "somewhere";
+  }, () => {});
+  expect(await before).toMatchObject({ ok: true });
+  await bringing;
+  expect(saved).toContain("synthetic-before");
+  expect(await during).toMatchObject({ ok: false, reason: "conflict" });
+  expect(await old.write("notes/b.md", "- synthetic-after\n", by)).toMatchObject({ ok: false, reason: "conflict" });
+  const now = await projects.space(id);
+  expect(Object.fromEntries((await now.load()).snapshot)).toEqual({ "MEMORY.md": "- 旧的\n" });
+  expect(await now.write("notes/c.md", "- 又一条\n", by)).toMatchObject({ ok: true });
+  const db = new Database(path, { readonly: true });
+  const texts = ["memory_doc", "memory_revision", "memory_line_meta"].map((t) => JSON.stringify(db.query(`select * from ${t}`).all())).join();
+  expect([texts.includes("synthetic"), texts.includes("又一条")]).toEqual([false, true]);
+  expect(db.query("select * from spaces_over").all()).toEqual([]);
+  db.close();
+  // Not replaced after all (what is here could not be saved): who waited goes on.
+  let late: Promise<unknown> | undefined;
+  await expect(projects.bring([kept!], async () => {
+    late = now.write("notes/d.md", "- 照旧\n", by);
+    throw new Error("full");
+  }, () => {})).rejects.toThrow("full");
+  expect(await late).toMatchObject({ ok: true });
+  store.close();
+  place.gone();
 });
 
 test("nothing of a replaced project's notes stays in host.db", async () => {
