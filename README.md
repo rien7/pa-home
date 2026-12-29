@@ -38,6 +38,10 @@ bun run daemon service install    # at every login, and again when it crashes:
 bun run daemon service uninstall
 ```
 
+When something waits for you and the app is not in front, it sends a system
+notification that opens the ask, and shows how many are open on its icon. That
+needs the app running, not the daemon alone.
+
 One daemon runs per directory; a second one says so and leaves. It logs to
 `daemon.log` there.
 

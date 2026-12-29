@@ -5,6 +5,7 @@ import { Scroll, signal, Text, token, View } from "nsh";
 
 import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, TextLink, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
+import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
@@ -176,7 +177,7 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
+export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: AskRef; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -223,7 +224,12 @@ export function Home(props: { desk: Desk; scope: Scope; onFix?: (runtime: string
       </If>
       <View style={cols()}>
         <View class="gap-4" style={col(1.2)}>
-          <AskList desk={props.desk} items={s().asks.filter((a) => inScope(props.scope, a.agent))} />
+          <AskList
+            desk={props.desk}
+            items={s().asks.filter((a) => inScope(props.scope, a.agent))}
+            first={props.ask}
+            offer={props.alerts?.permission() === "default" ? { text: "没看着这里时，有事等你就通知你", label: "打开通知", onPress: () => props.alerts?.request() } : undefined}
+          />
           <Card gap={0}>
             <CardHead title="刚才" count="3 小时内" more="日志" />
             <Recent s={s()} scope={props.scope} />

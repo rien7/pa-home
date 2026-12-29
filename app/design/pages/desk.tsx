@@ -1,4 +1,5 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
+import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
@@ -37,7 +38,9 @@ const deskOf = (d: string): Desk => {
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, starting: () => (d === "never" ? "now" : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319", start: () => () => {} } : desk;
 };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
+/** The owner was never asked about notifications. */
+const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -47,6 +50,7 @@ export default definePage({
   frames: [
     { id: "now", title: "Now", titleZh: "现在", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "all" }) },
     { id: "agent", title: "One agent", titleZh: "一个 agent", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work" }) },
+    { id: "ask", title: "An ask, from its notification", titleZh: "从通知打开的一件事", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work", ask: { agent: "work", id: "k2" } }) },
     { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
     { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
