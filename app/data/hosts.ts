@@ -6,6 +6,7 @@
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
 import type { ActionView, Command, CommandResult, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
 import { type Away, hostOf, mark } from "./ids";
 
@@ -33,7 +34,7 @@ export function addressOf(said: string): string | null {
 
 const KEPT = "hosts";
 
-export function hostsOf(here: Desk, o: { storage?: StorageModule; open?: (h: Kept) => Desk; device?: string } = {}): Hosts {
+export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key: string) => Promise<string | null>; open?: (h: Kept) => Desk; device?: string } = {}): Hosts {
   const storage = o.storage ?? Storage;
   const open = o.open ?? ((h: Kept) => liveDesk(async () => ({ url: h.url, token: h.token, named: true })));
   const kept = signal<(Kept & { desk: Desk })[]>([]);
@@ -41,13 +42,14 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; open?: (h: Kep
     kept.set(list);
     void storage.setItem(KEPT, JSON.stringify(list.map(({ desk: _, ...h }) => h))).catch(() => {});
   };
-  void storage
-    .getItem(KEPT)
-    .then((text) => {
-      const list = JSON.parse(text ?? "[]") as Kept[];
-      kept.set([...list.map((h) => ({ ...h, desk: open(h) })), ...kept()]);
-    })
-    .catch(() => {});
+  void (async () => {
+    const own = await storage.getItem(KEPT);
+    const list = JSON.parse(own ?? (await (o.before ?? keptBefore)(KEPT)) ?? "[]") as Kept[];
+    const all = [...list.map((h) => ({ ...h, desk: open(h) })), ...kept()];
+    // Taken over from before the app's id: its own from here on.
+    if (own === null && list.length) keep(all);
+    else kept.set(all);
+  })().catch(() => {});
   return {
     all: () => [{ key: "", name: "这台电脑", desk: here }, ...kept()],
     async add({ name, at, code, device }) {

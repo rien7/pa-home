@@ -1,6 +1,6 @@
 {
   "name": "pa-home",
-  "id": "com.example.pahome",
+  "id": "com.rien7.pahome",
   "version": "1.0.0",
   "build": 1,
   "extensions": {
@@ -39,7 +39,9 @@
     },
     "fs": {
       "read": [
-        "${homeDir}/.pa-home"
+        "${homeDir}/.pa-home",
+        "${homeDir}/.local/share/com.example.pahome",
+        "${homeDir}/Library/Application Support/com.example.pahome"
       ]
     },
     "homeDir": true,

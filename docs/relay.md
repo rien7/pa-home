@@ -62,8 +62,7 @@ that the store takes them.
    Running it for others brings cost, abuse and a privacy statement.
 2. Is a relay wanted at all? A private network (Tailscale and the like) needs
    none, but the owner has to set it up, and there is no push.
-3. Which platform first, iOS or Android? Under whose developer account, and
-   with which app id (`com.example.pahome` is a placeholder)?
+3. Which platform first, iOS or Android? Under whose developer account?
 4. In the stores, or TestFlight and an APK for a few people?
 5. May a phone do everything the desktop does, or the shorter list above?
 6. Is a push without content enough, or should it show the question? That needs

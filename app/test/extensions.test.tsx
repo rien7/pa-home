@@ -77,7 +77,7 @@ test("what breaks in an extension stays in its place, and the plugins page says 
   await app.press("再试一次");
   expect(app.texts()).toContain("「坏掉的一页」出错了，这里先空着");
   await app.press("插件");
-  for (const t of ["com.example.pahome.field-notes 1.0.0", "没能启动，它的页面不在", "no server to talk to", "没有用它：它是给 2.0 版的扩展接口做的，这里是 1.0 版"]) expect(app.texts()).toContain(t);
+  for (const t of ["com.rien7.pahome.field-notes 1.0.0", "没能启动，它的页面不在", "no server to talk to", "没有用它：它是给 2.0 版的扩展接口做的，这里是 1.0 版"]) expect(app.texts()).toContain(t);
 });
 
 test("pages of extensions change places, are opened by them, and leave 现在 when they are taken away", async () => {

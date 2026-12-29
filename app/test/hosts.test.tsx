@@ -50,6 +50,33 @@ test("agents of both are in the sidebar under their computer, and what is said g
   expect(sent(app).at(-1)).toBe("here: agent_pause work");
 });
 
+test("what was kept before the app had its id is taken over, once, and kept under the new one", async () => {
+  const old = (dir: Record<string, string>) => ({
+    process: { platform: "macos", dataDir: "/data/com.rien7.pahome" },
+    "fs/promises": {
+      readFile: async (path: string) => {
+        const [, name] = /\/com\.example\.pahome\/([\w.]+)$/.exec(path) ?? [];
+        if (!name || !(name in dir)) throw new Error("ENOENT");
+        return dir[name];
+      },
+    },
+  });
+  const start = async (dir: Record<string, string>, storage: Record<string, string> = {}) => {
+    const app = await open("./Hosts.app.tsx", { clock: {}, width: 1280, height: 2000, platform: "macos", storage, modules: old(dir) });
+    await app.wait(50);
+    return app;
+  };
+  const set = (name: string) => JSON.stringify(["set", "hosts", JSON.stringify([{ ...MINI, name }])]);
+  const app = await start({ "storage.json": JSON.stringify({ hosts: JSON.stringify([{ ...MINI, name: "从前的" }]) }), "storage.log": `${set("后来的")}\n["set","ho` });
+  expect(app.texts()).toContain("后来的");
+  expect(app.texts()).toContain(`kept: ${JSON.stringify([{ ...MINI, name: "后来的" }])}`);
+  // Its own is there, also an empty one: the old directory is not asked again.
+  expect(has(await start({ "storage.log": set("后来的") }, { hosts: "[]" }), "后来的")).toBe(false);
+  // Taken away before the move, or nothing there at all.
+  expect(has(await start({ "storage.log": `${set("后来的")}\n["remove","hosts"]\n` }), "后来的")).toBe(false);
+  expect(has(await start({}), "连着 2 台电脑")).toBe(false);
+});
+
 test("a new agent is made where its runtime is", async () => {
   const app = await page();
   await app.press("新 agent");
