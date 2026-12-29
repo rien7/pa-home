@@ -14,6 +14,7 @@ import { type HostedAgent, hostAgent } from "./agent.ts";
 import { type Config, readConfig } from "./config.ts";
 import { demoRuntime, demoTools } from "./demo.ts";
 import { createDesk, type DeskAgent } from "./desk.ts";
+import { apiToken, homeDir, writeEndpoint } from "./home.ts";
 import { serveDesk } from "./server.ts";
 
 const args = process.argv.slice(2);
@@ -64,10 +65,13 @@ mkdirSync(dataDir, { recursive: true });
 for (const a of config.agents) mkdirSync(join(dataDir, a.id), { recursive: true });
 const agents = await Promise.all(config.agents.map(start));
 const desk = createDesk({ owner: config.owner, agents });
-const served = serveDesk(desk, port);
+const daemonHome = homeDir();
+const served = serveDesk(desk, { port, token: apiToken(daemonHome) });
+const forget = demo ? () => {} : writeEndpoint(daemonHome, served.url);
 console.log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${agents.map((a) => `${a.card.id}${a.hosted ? "" : " (down)"}`).join(", ")}`);
 
 const stop = async () => {
+  forget();
   served.stop();
   await desk.close();
   process.exit(0);

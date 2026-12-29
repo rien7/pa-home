@@ -1,7 +1,27 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
+import { PROTOCOL } from "../../protocol/src/index.ts";
+import type { Link } from "./desk";
 import type { AgentView, AskView, GrantView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+
+/** The link to the daemon: what is so, and what to do about it. */
+export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
+  switch (link) {
+    case "live":
+      return { title: "已连上 daemon", body: "" };
+    case "connecting":
+      return { title: "正在连接 daemon", body: "agent 都跑在它里面，连上就能看到。" };
+    case "down":
+      return { title: "连不上 daemon", body: "它没在运行，或者刚停下。一直在重连，起来了会自己接上。" };
+    case "refused":
+      return { title: "daemon 不认这个应用", body: "口令和它的对不上：它可能用了另一个数据目录，或者这个端口上是别的程序。" };
+    case "daemon_old":
+      return { title: "daemon 该升级了", body: `它说的是协议 ${protocol ?? "?"}，这个应用要 ${PROTOCOL}。升级 daemon 并重启它，这里会自己接上。` };
+    case "app_old":
+      return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，这个应用只懂 ${PROTOCOL}。升级应用再打开。` };
+  }
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

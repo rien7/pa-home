@@ -3,16 +3,25 @@
 // the daemon over a WebSocket and reconnects when it drops, a fixed one
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
+import { connect, type WebSocketConnection } from "websocket";
 
-import type { Command, CommandResult, MemoryView, Message, ServerEvent, Snapshot } from "../../protocol/src/index.ts";
+import { type Command, type CommandResult, type Hello, type MemoryView, type Message, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import type { Where } from "./home";
 
-export type Link = "connecting" | "live" | "down";
+/**
+ * The link to the daemon. Besides reached or not: `refused`, it does not take
+ * our token; `daemon_old` / `app_old`, it speaks another protocol, and that
+ * side is the one to upgrade.
+ */
+export type Link = "connecting" | "live" | "down" | "refused" | "daemon_old" | "app_old";
 
 export interface Desk {
   snapshot: () => Snapshot | null;
   link: () => Link;
   /** Where the daemon is, to say so when it cannot be reached. */
-  url: string;
+  url: () => string;
+  /** The daemon's protocol, once it said it. */
+  protocol: () => number | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
@@ -20,51 +29,82 @@ export interface Desk {
   close(): void;
 }
 
-export function liveDesk(url = "http://127.0.0.1:4319"): Desk {
+/** Which side is behind; null: they speak the same. */
+export const behind = (theirs: number): "daemon_old" | "app_old" | null => (theirs === PROTOCOL ? null : theirs < PROTOCOL ? "daemon_old" : "app_old");
+
+const RETRY_MS = 1500;
+
+/** `where` is asked again before every try: a daemon started later may listen elsewhere, or have made a new token. */
+export function liveDesk(where: () => Promise<Where>): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
-  let ws: WebSocket | null = null;
+  const url = signal("");
+  const protocol = signal<number | null>(null);
+  let at: Where = { url: "", token: null };
+  let ws: WebSocketConnection | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
-  const open = () => {
-    if (closed) return;
-    const socket = new WebSocket(`${url.replace(/^http/, "ws")}/events`);
+  const headers = (): Record<string, string> => (at.token ? { authorization: `Bearer ${at.token}` } : {});
+  const get = (path: string) => fetch(`${at.url}${path}`, { headers: headers() });
+
+  /** One connection, from the first question to its end; what it returns is why it is over. */
+  const follow = async (): Promise<Link> => {
+    at = await where();
+    url.set(at.url);
+    const res = await get("/hello");
+    if (res.status === 401) return "refused";
+    // From before `/hello`: protocol 1.
+    const theirs = res.ok ? ((await res.json()) as Hello).protocol : 1;
+    protocol.set(theirs);
+    const old = behind(theirs);
+    if (old) return old;
+    const socket = await connect(`${at.url.replace(/^http/, "ws")}/events`, { headers: headers() });
+    if (closed) {
+      void socket.close();
+      return "down";
+    }
     ws = socket;
-    socket.onopen = () => link.set("live");
-    socket.onmessage = (e) => {
-      const ev = JSON.parse(String(e.data)) as ServerEvent;
-      if (ev.kind === "snapshot") snapshot.set(ev.snapshot);
-    };
-    socket.onclose = () => {
-      if (ws !== socket) return;
-      link.set("down");
-      if (!closed) retry = setTimeout(open, 1500);
-    };
+    for (;;) {
+      const text = await socket.read();
+      if (typeof text !== "string") return "down";
+      const ev = JSON.parse(text) as ServerEvent;
+      if (ev.kind !== "snapshot") continue;
+      snapshot.set(ev.snapshot);
+      link.set("live");
+    }
   };
-  open();
+
+  const open = async () => {
+    const over = await follow().catch((): Link => "down");
+    ws = null;
+    if (closed) return;
+    link.set(over);
+    retry = setTimeout(() => void open(), RETRY_MS);
+  };
+  void open();
 
   return {
     snapshot,
     link,
     url,
+    protocol,
     async command(c) {
       try {
-        const res = await fetch(`${url}/command`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) });
+        const res = await fetch(`${at.url}/command`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(c) });
         return (await res.json()) as CommandResult;
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
     },
     async history(agent, stream, limit = 50) {
-      const q = `agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&limit=${limit}`;
-      const res = await fetch(`${url}/history?${q}`);
+      const res = await get(`/history?agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&limit=${limit}`);
       if (!res.ok) return [];
       return (await res.json()) as Message[];
     },
     async memory(agent) {
       try {
-        const res = await fetch(`${url}/memory?agent=${encodeURIComponent(agent)}`);
+        const res = await get(`/memory?agent=${encodeURIComponent(agent)}`);
         return res.ok ? ((await res.json()) as MemoryView) : null;
       } catch {
         return null;
@@ -73,7 +113,7 @@ export function liveDesk(url = "http://127.0.0.1:4319"): Desk {
     close() {
       closed = true;
       if (retry) clearTimeout(retry);
-      ws?.close();
+      void ws?.close();
     },
   };
 }
@@ -84,7 +124,8 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
   return {
     snapshot: () => s,
     link: () => "live",
-    url: "fixture",
+    url: () => "fixture",
+    protocol: () => PROTOCOL,
     sent,
     async command(c) {
       sent.push(c);

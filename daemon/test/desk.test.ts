@@ -24,6 +24,13 @@ const owner = { id: "owner", name: "Owner" };
 let desk: Desk | null = null;
 let served: { url: string; stop(): void } | null = null;
 
+const token = "test-token";
+const serve = (d: Desk) => {
+  served = serveDesk(d, { port: 0, token });
+  const headers = { authorization: `Bearer ${token}` };
+  return { url: served.url, headers, get: (path: string, init: RequestInit = {}) => fetch(`${served!.url}${path}`, { ...init, headers }) };
+};
+
 async function demoAgent(db?: Database): Promise<HostedAgent> {
   let hosted: HostedAgent | null = null;
   const runtime = demoRuntime(() => hosted, 30);
@@ -119,20 +126,20 @@ describe("desk over the demo runtime", () => {
 
   test("served: snapshot over HTTP, changes over the socket, commands by POST", async () => {
     const d = await demoDesk();
-    served = serveDesk(d, 0);
-    const first = (await (await fetch(`${served.url}/snapshot`)).json()) as Snapshot;
+    const api = serve(d);
+    const first = (await (await api.get("/snapshot")).json()) as Snapshot;
     expect(first.agents.map((a) => a.id)).toEqual(["work"]);
 
-    const ws = new WebSocket(`${served.url.replace("http", "ws")}/events`);
+    const ws = new WebSocket(`${api.url.replace("http", "ws")}/events`, { headers: api.headers } as never);
     const seen: Snapshot[] = [];
     ws.onmessage = (e) => seen.push(JSON.parse(String(e.data)).snapshot);
     await until(() => seen.length > 0, "the first snapshot on the socket");
 
-    const res = await fetch(`${served.url}/command`, { method: "POST", body: JSON.stringify({ kind: "text", agent: "work", text: "查一下周报" }) });
+    const res = await api.get("/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "work", text: "查一下周报" }) });
     expect(await res.json()).toEqual({ ok: true });
     await until(() => seen.some((s) => s.tasks.length > 0), "a task arrives on the socket");
-    expect(await (await fetch(`${served.url}/command`, { method: "POST", body: JSON.stringify({ kind: "text", agent: "nobody", text: "x" }) })).json()).toEqual({ ok: false, error: "no agent nobody" });
-    const hist = await (await fetch(`${served.url}/history?agent=work&stream=chat`)).json();
+    expect(await (await api.get("/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "nobody", text: "x" }) })).json()).toEqual({ ok: false, error: "no agent nobody" });
+    const hist = await (await api.get("/history?agent=work&stream=chat")).json();
     expect(Array.isArray(hist)).toBe(true);
     ws.close();
   });
@@ -172,10 +179,10 @@ describe("memory", () => {
     expect(after.notes[0]?.revisions[0]?.by).toBe("owner");
     await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "the summary follows");
 
-    served = serveDesk(d, 0);
-    const got = (await (await fetch(`${served.url}/memory?agent=work`)).json()) as { notes: unknown[] };
+    const api = serve(d);
+    const got = (await (await api.get("/memory?agent=work")).json()) as { notes: unknown[] };
     expect(got.notes.length).toBe(1);
-    expect((await fetch(`${served.url}/memory?agent=nobody`)).status).toBe(404);
+    expect((await api.get("/memory?agent=nobody")).status).toBe(404);
   });
 
   test("notes outlive the process when the agent has a database", async () => {

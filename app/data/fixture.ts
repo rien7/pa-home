@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import type { MemoryLine, MemoryNote, MemoryView, MemoryWriter, Message, Snapshot } from "../../protocol/src/index.ts";
+import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, PROTOCOL, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -9,7 +9,7 @@ const later = (days: number, h: number, m: number) => new Date(2026, 11, 29 + da
 const NOW = at(14, 20);
 
 export const usual: Snapshot = {
-  protocol: 1,
+  protocol: PROTOCOL,
   now: NOW,
   owner: { id: "owner", name: "我" },
   agents: [
