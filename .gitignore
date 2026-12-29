@@ -3,6 +3,8 @@ node_modules/
 target/
 # the compiled daemon, made by `bun run package`
 app/bin/
+# what signs extensions
+*.secret
 # local config and data stay on this machine
 pa.config.json
 .pa-home/

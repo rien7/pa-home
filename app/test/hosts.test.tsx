@@ -89,7 +89,7 @@ test("a new agent like another, or from a template, is made on the same computer
 test("the owner's log is one, and an action is undone where it was done", async () => {
   const app = await page();
   await app.press("家务 PA");
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   await app.press("你做的");
   await app.waitFor("text:撤销");
   await app.press("撤销 >> nth=0");

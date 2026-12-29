@@ -69,7 +69,7 @@ test("pausing goes at once and comes back; removing is held, and can be undone",
   expect(last(app)).toBe("agent_resume new");
   await app.press("移除");
   // Held wherever you go meanwhile.
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   await app.wait(1000);
   await app.press("撤回");
   await app.wait(6000);

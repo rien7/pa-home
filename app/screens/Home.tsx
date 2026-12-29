@@ -7,12 +7,14 @@ import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, c
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
+import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
+import { Overviews } from "./Extensions";
 import { QuotaNotice } from "./Usage";
-import { Failed, inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
+import { Failed, inScope, ofExtension, Quiet, type Scope, type Section, Source, TimeLead } from "./parts";
 
 const HELD: Record<string, string> = {
   burst: "消息太密，先攒一攒",
@@ -180,7 +182,7 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: AskRef; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
+export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -236,19 +238,20 @@ export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: A
             offer={props.alerts?.permission() === "default" ? { text: "没看着这里时，有事等你就通知你", label: "打开通知", onPress: () => props.alerts?.request() } : undefined}
           />
           <Card gap={0}>
-            <CardHead title="刚才" count="3 小时内" more="日志" />
+            <CardHead title="刚才" count="3 小时内" more="日志" onMore={() => props.onSection?.("journal")} />
             <Recent s={s()} scope={props.scope} />
           </Card>
         </View>
         <View class="gap-4" style={col(1)}>
           <Card gap={0}>
-            <CardHead title="进行中" more="任务" />
+            <CardHead title="进行中" more="任务" onMore={() => props.onSection?.("tasks")} />
             <UnderWay s={s()} scope={props.scope} onTask={props.onTask} />
           </Card>
           <Card gap={0}>
-            <CardHead title="接下来" more="提醒" />
+            <CardHead title="接下来" more="提醒" onMore={() => props.onSection?.("reminders")} />
             <Next s={s()} scope={props.scope} limit={5} />
           </Card>
+          <Overviews extended={props.extended} scope={props.scope} onOpen={(id) => props.onSection?.(ofExtension(id))} />
         </View>
       </View>
     </Scroll>

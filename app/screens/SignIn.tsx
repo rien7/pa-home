@@ -1,14 +1,14 @@
 // A sign-in to a plugin's server: begun here, done in the browser, and what to
 // do when that does not come back.
-import { openUrl, signal, Text, token, View } from "nsh";
+import { signal, Text, token, View } from "nsh";
 
 import { Button, Field, TextField, TextLink, type } from "../components";
 import type { SignInView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
+import { beginSignIn, opens, type ServerAt } from "../data/signin";
 import { refusalWord, signInWord } from "../data/words";
 
-/** A server: one the owner gave the agent by hand, or one of a plugin. */
-export type ServerAt = { agent: string; name: string; package?: string };
+export type { ServerAt };
 
 export const panel = () => ({ padding: 12, gap: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") });
 
@@ -17,21 +17,18 @@ export function signingIn(desk: Desk, onProblem?: (code: string | undefined) => 
   const busy = signal(false);
   const problem = signal<string | null>(null);
   const unopened = signal<string | null>(null);
-  const show = (url: string) =>
-    openUrl(url)
-      .then((o) => unopened.set(o.opened ? null : url))
-      .catch(() => unopened.set(url));
-  const begin = async ({ agent, name, package: of }: ServerAt) => {
+  const show = async (url: string) => unopened.set((await opens(url)) ? null : url);
+  const begin = async (at: ServerAt) => {
     if (busy()) return;
     busy.set(true);
     problem.set(null);
     unopened.set(null);
-    const r = await desk.command({ kind: "plugin_login", agent, name, ...(of ? { package: of } : {}), say: { done: "登录好了，可以关掉这一页，回到应用里", failed: "没登录成，回到应用里再试一次" } });
+    const r = await beginSignIn(desk, at);
     busy.set(false);
     if (!r.ok) {
       problem.set(signInWord[r.code ?? ""] ?? refusalWord(r));
       onProblem?.(r.code);
-    } else if (r.open) await show(r.open);
+    } else if (r.url && !r.opened) unopened.set(r.url);
   };
   return { busy, problem, unopened, show, begin };
 }

@@ -4,7 +4,7 @@ import { Text, token, View } from "nsh";
 import { num, type } from "../theme";
 import { Icon, type IconName } from "./Icon";
 
-export function CardHead(props: { icon?: IconName; title: string; count?: string | number; more?: string }) {
+export function CardHead(props: { icon?: IconName; title: string; count?: string | number; /** Leads to where all of it is. */ more?: string; onMore?: () => void }) {
   return (
     <View class="flex-row items-center gap-2" style={{ height: 20 }}>
       <If when={props.icon}>
@@ -16,7 +16,7 @@ export function CardHead(props: { icon?: IconName; title: string; count?: string
       </If>
       <View class="flex-1" style={{ minWidth: 8 }} />
       <If when={props.more}>
-        <Text role="button" hitSlop={8} style={{ ...type.caption, color: token("foreground-secondary"), maxWidth: "40%", numberOfLines: 1 }}>
+        <Text role="button" onPress={props.onMore} hitSlop={8} accessibilityLabel={`${props.title}：${props.more}`} hoverStyle={{ color: token("foreground"), textDecorationLine: "underline" }} focusVisibleStyle={{ color: token("foreground"), textDecorationLine: "underline" }} style={{ ...type.caption, color: token("foreground-secondary"), maxWidth: "40%", numberOfLines: 1 }}>
           {props.more}
         </Text>
       </If>

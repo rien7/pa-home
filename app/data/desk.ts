@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
@@ -47,10 +47,17 @@ export interface Desk {
   actions(): Promise<ActionView[] | null>;
   /** What a server of an agent's installed plugin would run; null when it cannot be read. */
   trust(agent: string, plugin: string, name: string): Promise<TrustView | null>;
+  /** What the server of a part answers, asked through the daemon, which adds what lets it in. */
+  fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk): Promise<Fetched | NotFetched>;
   /** With several hosts: the desk of the one an agent or a runtime is on. */
   of?(id: string): Desk;
   close(): void;
 }
+
+/** What a plugin's server answered, whatever its status. */
+export type Fetched = { status: number; headers: Record<string, string>; body: ArrayBuffer };
+/** `no_daemon`: it could not be asked. */
+export type NotFetched = { error: string; reason: FetchRefused["reason"] | "no_daemon" };
 
 /** Which side is behind; null: they speak the same. */
 export const behind = (theirs: number): "daemon_old" | "app_old" | null => (theirs === PROTOCOL ? null : theirs < PROTOCOL ? "daemon_old" : "app_old");
@@ -204,6 +211,18 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
         return null;
       }
     },
+    async fetch({ agent, plugin, part }, ask) {
+      try {
+        const res = await fetch(`${at.url}/plugins/${[agent, plugin, part].map(encodeURIComponent).join("/")}/fetch`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(ask) });
+        if (!res.ok) {
+          const no = (await res.json().catch(() => null)) as FetchRefused | null;
+          return no?.reason ? no : { error: `the daemon said ${res.status}`, reason: "no_daemon" };
+        }
+        return { status: Number(res.headers.get("x-plugin-status")), headers: JSON.parse(decodeURIComponent(res.headers.get("x-plugin-headers") ?? "%7B%7D")) as Record<string, string>, body: await res.arrayBuffer() };
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e), reason: "no_daemon" };
+      }
+    },
     async installPlan(runtime, line) {
       try {
         const res = await get(`/install-plan?runtime=${encodeURIComponent(runtime)}${line ? `&line=${encodeURIComponent(line)}` : ""}`);
@@ -265,6 +284,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     async trust(_, plugin, name) {
       const command = s.packages.find((p) => p.id === plugin)?.servers.find((x) => x.name === name);
       return command ? { hash: "synthetic", command: "/usr/bin/node", args: ["/home/owner/.pa-home/plugins/field-notes/server.js", "--store", "/home/owner/.pa-home/agents/work/packages/field-notes"], cwd: "/home/owner/.pa-home/plugins/field-notes", env: ["LEDGER_KEY"], files: ["server.js"] } : null;
+    },
+    async fetch() {
+      return { error: "nothing answers here", reason: "unreachable" };
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

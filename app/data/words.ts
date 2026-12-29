@@ -4,6 +4,7 @@ import type { AskOption as CardOption, DayMark, Mood, Status } from "../componen
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
+import { API, type ExtensionState } from "./extensions";
 import { hostOf, awayOf } from "./ids";
 import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
@@ -740,6 +741,10 @@ export const packageName = (s: Snapshot, id: string) => s.packages.find((p) => p
 const WAITS: PartState[] = ["needs_login", "needs_setup", "needs_approval", "failed"];
 /** What of an agent's installed plugins waits for the owner, or does not work. */
 export const partsOff = (s: Snapshot, agent: (id: string) => boolean): PartView[] => s.parts.filter((p) => p.plugin !== "mcp" && agent(p.agent) && WAITS.includes(p.state));
+
+/** An extension of the app, in a glyph and a line. */
+export const extensionStatus = (x: ExtensionState): Status => (x.state === "running" ? "done" : x.state === "failed" ? "failed" : "held");
+export const extensionLine = (x: ExtensionState): string => (x.state === "running" ? "用着" : x.state === "failed" ? "没能启动，它的页面不在" : `没有用它：它是给${x.api ? ` ${x.api} 版的` : "另一版"}扩展接口做的，这里是 ${API} 版`);
 
 /** An installed plugin in an agent, in a glyph and a line. */
 export function useStatus(u: PackageUse, parts: PartView[], a: AgentView): Status {

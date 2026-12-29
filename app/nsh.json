@@ -3,6 +3,12 @@
   "id": "com.example.pahome",
   "version": "1.0.0",
   "build": 1,
+  "extensions": {
+    "api": "1.0",
+    "roots": [
+      "lVBuC2FtzLGXOVuh0UaiN6pYssA/NCTIpayRigH9KlI="
+    ]
+  },
   "window": {
     "defaultSize": {
       "width": 1280,

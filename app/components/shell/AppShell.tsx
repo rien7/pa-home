@@ -78,7 +78,7 @@ function Sidebar(props: Props) {
                 focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
               >
                 <Icon name={s().icon} color={props.section === s().id ? token("sidebar-foreground") : token("foreground-secondary")} />
-                <Text class="flex-1" style={{ ...type.body, color: props.section === s().id ? token("sidebar-foreground") : token("foreground-secondary"), fontWeight: props.section === s().id ? "600" : "400" }}>
+                <Text class="flex-1" style={{ ...type.body, color: props.section === s().id ? token("sidebar-foreground") : token("foreground-secondary"), fontWeight: props.section === s().id ? "600" : "400", numberOfLines: 1 }}>
                   {s().label}
                 </Text>
                 <If when={s().count}>
