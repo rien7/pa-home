@@ -246,6 +246,21 @@ export function turnStatus(t: TurnView): Status {
   return "failed";
 }
 
+/** What the agent's own tools did, by name: their results are written for the model, so they are not shown as what a turn came to. */
+const ownDid: Record<string, (n: number) => string> = {
+  ask_person: (n) => (n > 1 ? `问了你 ${n} 件事` : "问了你一件事"),
+  task_start: (n) => (n > 1 ? `开了 ${n} 个任务` : "开了一个任务"),
+  task_stop: () => "停下了任务",
+  task_send: () => "给任务补了话",
+  remind: (n) => (n > 1 ? `约了 ${n} 个提醒` : "约了一个提醒"),
+  reminder_cancel: () => "取消了提醒",
+  memory_write: () => "记了笔记",
+  memory_edit: () => "改了笔记",
+  memory_delete: () => "删了笔记",
+};
+/** The ones that only look something up, or speak: nothing to tell by themselves. */
+const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|task_(list|read|check)|memory_(list|read|search|resolve))$/;
+
 /** What a turn came to, in one line: what it said last, else what it did. */
 export function turnResult(t: TurnView): string {
   if (!t.outcome) return "进行中";
@@ -254,8 +269,9 @@ export function turnResult(t: TurnView): string {
   if (t.steps.some(heldStep)) return "写好了，等你批准";
   if (t.said) return t.said;
   const tools = [...t.steps].reverse().filter((s): s is Extract<TurnView["steps"][number], { kind: "tool" }> => s.kind === "tool");
-  const said = tools.find((s) => s.summary && !s.tool.endsWith("message_post"));
-  if (said?.summary) return said.summary;
+  const name = (s: { tool: string }) => s.tool.replace(/^mcp__agent__/, "");
+  const told = tools.find((s) => s.outcome === "ok" && (ownDid[name(s)] || (s.summary && !ownQuiet.test(name(s)))));
+  if (told) return ownDid[name(told)]?.(tools.filter((s) => s.outcome === "ok" && name(s) === name(told)).length) ?? told.summary!;
   return tools.length ? `做了 ${tools.length} 步` : "看过了，没有要做的";
 }
 
@@ -277,6 +293,9 @@ export const askKindWord: Record<AskView["kind"], string> = {
   agent: "请你选",
   worker: "任务的问题",
 };
+
+/** An ask as a system notification says it. */
+export const askAlert = (a: AskView, s: Snapshot) => ({ title: `${agentOf(s, a.agent)?.name ?? a.agent} · ${askKindWord[a.kind]}`, body: a.title });
 
 const REFUSE = new Set(["deny", "stop"]);
 

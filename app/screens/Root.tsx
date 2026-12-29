@@ -4,6 +4,7 @@ import { Scroll, signal, Text, token, View } from "nsh";
 
 import { AppShell, Button, Glyph, num, padX, type ShellSection, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
+import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
@@ -21,12 +22,13 @@ import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
 export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal" | "runtimes";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; runtime?: string; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
-export function Root(props: { desk: Desk; nav?: Nav }) {
+export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
-  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, runtime: undefined, edit: undefined, back: undefined, ...n });
+  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, edit: undefined, back: undefined, ...n });
+  props.alerts?.onOpen((ask) => go({ section: "now", scope: ask.agent, ask }));
   // What is filled in stays while you go and fix a runtime.
   const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : null);
   const add = () => {
@@ -105,7 +107,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
               </Scroll>
             </If>
             <If when={nav().section === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} scope={nav().scope} onEdit={edit} onRemove={remove} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={nav().section === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>

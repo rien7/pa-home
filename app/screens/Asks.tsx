@@ -5,8 +5,9 @@
 // elsewhere (another device, the chat) leaves the list.
 import { signal, Text, token, View } from "nsh";
 
-import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, TextLink } from "../components";
+import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, TextLink, type } from "../components";
 import type { AskView, Snapshot } from "../../protocol/src/index.ts";
+import type { AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import { agentOf, askKindWord, askWhere, cardOptions, hm, refusalWord, refuses } from "../data/words";
 
@@ -64,9 +65,11 @@ function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact
 }
 
 /** `items`: the asks to show (in scope); open ones and the ones answered here this run. */
+/** `first`: the ask to put on top, answered or not (a notification led to it). `offer`: something to turn on, under the list. */
 /** `aside`: more about one ask, under its card (a running-down clock, say); `empty`: what to say when none is open. */
-export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean; limit?: number; title?: string; empty?: string; aside?: (a: AskView) => any }) {
-  const shown = () => props.items.filter((a) => a.decision.state === "open" || answeredHere()[keyOf(a)]);
+export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean; limit?: number; title?: string; empty?: string; first?: AskRef; offer?: { text: string; label: string; onPress: () => void }; aside?: (a: AskView) => any }) {
+  const isFirst = (a: AskView) => !!props.first && a.agent === props.first.agent && a.id === props.first.id;
+  const shown = () => props.items.filter((a) => a.decision.state === "open" || answeredHere()[keyOf(a)] || isFirst(a)).sort((a, b) => Number(isFirst(b)) - Number(isFirst(a)));
   const open = () => shown().filter((a) => a.decision.state === "open" && !answeredHere()[keyOf(a)]);
   const visible = () => shown().slice(0, props.limit ?? shown().length);
   return (
@@ -87,6 +90,14 @@ export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean
       </Each>
       <If when={props.limit && shown().length > props.limit}>
         <TextLink label={`还有 ${shown().length - props.limit!} 件`} />
+      </If>
+      <If when={props.offer}>
+        {(o) => (
+          <View class="flex-row flex-wrap items-center gap-2" style={{ borderTopWidth: 1, borderColor: token("border"), marginTop: 8, paddingTop: 12 }}>
+            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{o().text}</Text>
+            <TextLink label={o().label} onPress={() => o().onPress()} />
+          </View>
+        )}
       </If>
     </Card>
   );
