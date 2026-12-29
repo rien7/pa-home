@@ -11,8 +11,8 @@ import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { pasted } from "../data/mcp";
 import { askModeWord, pluginLine, pluginStatus, refusalWord, signInWord } from "../data/words";
-import { ExtensionList } from "./Extensions";
 import { PackageRow, Packages } from "./Packages";
+import { Extensions } from "./Shop";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
@@ -67,7 +67,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
             />
           )}
         </Each>
-        <ExtensionList all={props.extended?.all() ?? []} />
+        <If when={props.extended}>{(x) => <Extensions desk={props.desk} s={s()} extended={x()} />}</If>
       </View>
     </Scroll>
   );

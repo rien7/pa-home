@@ -1,13 +1,11 @@
 // What extensions add: a page of their own in the sidebar, a card on 现在. Each
 // is drawn inside a boundary: one that breaks says so in its place, and the
-// rest of the app goes on. Also the components extensions are given, and the
-// list of the extensions there are, on the 插件 page.
+// rest of the app goes on. Also the components extensions are given.
 import { ErrorBoundary, Scroll, Text, token, View } from "nsh";
 
 import type { Overview, Section, Ui } from "../../protocol/src/extension.ts";
 import { Button, Card, CardHead, Choices, Entry, Field, Glyph, Icon, ListRow, Meter, narrow, Notice, PageHead, padX, Row, Tag, TextField, TextLink, Toggles, type } from "../components";
-import type { Added, Extended, ExtensionState } from "../data/extensions";
-import { extensionLine, extensionStatus } from "../data/words";
+import type { Added, Extended } from "../data/extensions";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
@@ -74,35 +72,5 @@ function OverviewCard(props: { o: Added<Overview>; scope: Scope; onOpen: (sectio
         <V scope={props.scope} />
       </ErrorBoundary>
     </Card>
-  );
-}
-
-/** The extensions of this app and how they stand; nothing when there are none. */
-export function ExtensionList(props: { all: ExtensionState[] }) {
-  return (
-    <If when={props.all.length}>
-      <Card gap={0}>
-        <CardHead title="扩展" count={props.all.length} />
-        <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 6 }}>给这个应用加页面的代码，跟着应用一起装的，能做的和应用一样多</Text>
-        <Each of={props.all} key={(x) => x.id}>
-          {(x, i) => (
-            <Row first={i() === 0} top>
-              <View style={{ paddingTop: 4 }}>
-                <Glyph status={extensionStatus(x())} />
-              </View>
-              <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{`${x().id}${x().version ? ` ${x().version}` : ""}`}</Text>
-                <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{extensionLine(x())}</Text>
-                <If when={x().error}>
-                  <View selectable>
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 6 }}>{x().error}</Text>
-                  </View>
-                </If>
-              </View>
-            </Row>
-          )}
-        </Each>
-      </Card>
-    </If>
   );
 }

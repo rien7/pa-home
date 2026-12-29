@@ -1,11 +1,11 @@
-// The API pa-home gives to an extension, version 1.0: a signed nsh package that
-// runs inside the app and adds pages to it (`nsh.json` "extensions"). An
+// The API pa-home gives to an extension, version 1.0: an nsh package that
+// runs inside the app and adds pages to it (`docs/extensions.md`). An
 // extension is a module whose default export takes this object:
 //
 //   import type { PaHome } from "./extension";      // this file, types only
 //   export default function activate(home: PaHome) { … }
 //
-// It may return a function that takes back what it added; it is called before a
+// It returns a function that takes back what it added; it is called before a
 // newer build of it is activated and when it is uninstalled. This file stands on
 // its own, so it can be copied into an extension. Functions marked "follows" read
 // the app's state: called in a view or an effect, they run again when it changes.

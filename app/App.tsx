@@ -8,6 +8,7 @@ import { extensionHost } from "./data/extensions";
 import { whereDaemon } from "./data/home";
 import { hostsOf, mergedDesk } from "./data/hosts";
 import { startDaemon } from "./data/launch";
+import { shopOf } from "./data/shop";
 import { ui } from "./screens/Extensions";
 import { Root } from "./screens/Root";
 
@@ -20,4 +21,7 @@ const extended = extensionHost(desk, ui);
 
 mount(() => <Root desk={desk} hosts={hosts} alerts={alerts} extended={extended} />);
 
-void Extensions.activate(extended.home).then((done) => extended.went(done, Extensions.list()));
+void Extensions.activate(extended.home).then((done) => {
+  extended.went(done, Extensions.list());
+  extended.trade(shopOf(desk, extended, Extensions, { done }));
+});

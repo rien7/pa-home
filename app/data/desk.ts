@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
@@ -53,6 +53,10 @@ export interface Desk {
   piece(path: string, from: number): Promise<{ bytes: ArrayBuffer; size: number } | null>;
   /** Hands the daemon a piece of an archive from another machine; `path` comes with the last. */
   give(piece: { id?: string; from: number; size: number; bytes: ArrayBuffer }): Promise<ArchiveTaken>;
+  /** What the sources of extensions have; null when the daemon cannot be asked. */
+  extensions(): Promise<SourceView[] | null>;
+  /** The package of one of them. */
+  extension(source: string, id: string): Promise<ArrayBuffer | NoPackage>;
   /** With several hosts: the desk of the one an agent or a runtime is on. */
   of?(id: string): Desk;
   close(): void;
@@ -62,6 +66,9 @@ export interface Desk {
 export type Fetched = { status: number; headers: Record<string, string>; body: ArrayBuffer };
 /** `no_daemon`: it could not be asked. */
 export type NotFetched = { error: string; reason: FetchRefused["reason"] | "no_daemon" };
+
+/** `no_daemon`: as above. */
+export type NoPackage = { error: string; reason: PackageRefused["reason"] | "no_daemon" };
 
 /** Which side is behind; null: they speak the same. */
 export const behind = (theirs: number): "daemon_old" | "app_old" | null => (theirs === PROTOCOL ? null : theirs < PROTOCOL ? "daemon_old" : "app_old");
@@ -235,6 +242,24 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
         return null;
       }
     },
+    async extensions() {
+      try {
+        const res = await get("/extensions");
+        return res.ok ? ((await res.json()) as SourceView[]) : null;
+      } catch {
+        return null;
+      }
+    },
+    async extension(source, id) {
+      try {
+        const res = await get(`/extension?source=${encodeURIComponent(source)}&id=${encodeURIComponent(id)}`);
+        if (res.ok) return await res.arrayBuffer();
+        const no = (await res.json().catch(() => null)) as PackageRefused | null;
+        return no?.reason ? no : { error: `the daemon said ${res.status}`, reason: "no_daemon" };
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e), reason: "no_daemon" };
+      }
+    },
     async give({ id, from, size, bytes }) {
       try {
         const res = await fetch(`${at.url}/archive?size=${size}&from=${from}${id ? `&id=${id}` : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers() }, body: bytes });
@@ -313,6 +338,12 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async give() {
       return { ok: false, error: "nothing is kept here" };
+    },
+    async extensions() {
+      return (s.settings.sources ?? []).map((source) => ({ source, offers: [] }));
+    },
+    async extension() {
+      return { error: "nothing is kept here", reason: "not_found" };
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

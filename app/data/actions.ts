@@ -18,7 +18,7 @@ function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string 
   return of[f] === undefined ? "默认" : String(of[f]);
 }
 
-const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时", backup: "自动备份", keepMessages: "对话留多久", keepRemoved: "移除的 agent 留多久", keepExports: "单个 agent 的存档留多久" };
+const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时", backup: "自动备份", keepMessages: "对话留多久", keepRemoved: "移除的 agent 留多久", keepExports: "单个 agent 的存档留多久", sources: "扩展的来源" };
 
 /** How long something is kept, by days; absent: always. */
 export const keepWord = (days?: number) => (days === undefined ? "一直留着" : days % 365 === 0 ? `${days / 365} 年` : days === 180 ? "半年" : `${days} 天`);
@@ -39,6 +39,8 @@ function settingValue(k: keyof Settings, of: Partial<Settings>): string {
       return modeWord[of.approvals ?? "ask"].label;
     case "backup":
       return of.backup ? `${of.backup.every === "day" ? "每天" : "每周"}，留 ${of.backup.keep} 份` : "不备份";
+    case "sources":
+      return of.sources?.join("、") ?? "没有";
     default:
       return keepWord(of[k]);
   }

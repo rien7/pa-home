@@ -8,6 +8,7 @@ import type { Agent, FetchError, Overview, PaHome, Scope, Section, Server, Serve
 import type { PartView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk, NotFetched } from "./desk";
 import { hostOf } from "./ids";
+import type { Shop } from "./shop";
 import { beginSignIn } from "./signin";
 
 /** The same as `extensions.api` of nsh.json. */
@@ -24,9 +25,13 @@ export interface Extended {
   all: () => ExtensionState[];
   /** An extension wants one of its pages open. */
   onOpen(f: (section: string, scope?: Scope) => void): void;
+  /** Where to get others, once those that are in were started. */
+  shop?: () => Shop | undefined;
 }
 
 export interface ExtensionHost extends Extended {
+  /** Opens the shop. */
+  trade(shop: Shop): void;
   home: PaHome;
   /** How activating them went. */
   went(done: ExtensionActivation[], installed: ExtensionInfo[]): void;
@@ -81,6 +86,7 @@ export function extensionHost(desk: Desk, ui: Ui): ExtensionHost {
   const sections = signal<Added<Section>[]>([]);
   const overviews = signal<Added<Overview>[]>([]);
   const all = signal<ExtensionState[]>([]);
+  const shop = signal<Shop | undefined>(undefined);
   let n = 0;
   let open: ((section: string, scope?: Scope) => void) | undefined;
   const adder = <T extends { id: string }>(list: { (): Added<T>[]; set(v: Added<T>[]): void }, what: string) => (one: T) =>
@@ -121,6 +127,8 @@ export function extensionHost(desk: Desk, ui: Ui): ExtensionHost {
     overviews: () => overviews(),
     all: () => all(),
     onOpen: (f) => void (open = f),
+    shop: () => shop(),
+    trade: (s) => shop.set(s),
     went(done, installed) {
       const ids = [...new Set([...installed.map((i) => i.id), ...done.map((d) => d.id)])].sort();
       all.set(

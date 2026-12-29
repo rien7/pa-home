@@ -118,7 +118,7 @@ sign-in and never shows them, and reaches that server's origin only.
 ### Extensions
 
 A service that has a plugin can also have pages in the app, with no line of its
-code in here: an extension, a signed
+code in here: an extension, an
 [nsh extension package](https://nsh.dev/docs/extensions). It is a module whose
 default export takes the app's API, `PaHome` in `protocol/src/extension.ts`,
 which stands on its own so that it can be copied or published:
@@ -131,24 +131,21 @@ which stands on its own so that it can be copied or published:
 - writing to an agent, as you: only what you wrote or pressed for should go
   this way, never text that came from a server.
 
-`examples/field-notes` has both halves, for a service that does not exist. While
-writing one, run the app with it; to ship it, sign it with a key the app's root
-certified and put the package into `app/extensions` before `bun run package`:
+`examples/field-notes` has both halves, for a service that does not exist.
 
-```sh
-cd app && nsh run App.tsx --extension ../examples/field-notes/extension
-
-nsh publish --extension --app ../../../app --key … --cert …   # in its directory
-```
+Extensions are installed in the app, on the 插件 page, from sources you give it:
+an address with an `index.json` that lists what there is. The daemon reads it
+and downloads a package when you install it; updating and uninstalling need no
+restart either. [docs/extensions.md](docs/extensions.md) has the format and how
+to make and publish one.
 
 An extension runs inside the app and can do whatever the app can, the daemon's
-token included; the signature is what keeps others out. The root in
-`app/nsh.json` is a placeholder whose secret half was thrown away: nothing can be
-signed for the app until you put your own there (`nsh keygen`, `nsh certify`).
-What breaks in an extension's page stays in that page, and 插件 lists the
-extensions and those that did not start. The API's version is
-`extensions.api` in `nsh.json`: a new minor when something is added, a new major
-when something goes or changes.
+token included, and nobody checks who wrote it: the page says where one comes
+from, and the rest is yours to judge. nsh insists on a signature, so the key it
+is signed with is a public one, in [signing](signing/README.md). What breaks in an
+extension's page stays in that page, and 插件 lists the extensions and those that
+did not start. The API's version is `extensions.api` in `nsh.json`: a new minor
+when something is added, a new major when something goes or changes.
 
 The runtimes (Claude Code, Codex, …) are the ones on the daemon's machine. The
 运行时 page installs, signs in and upgrades them by running their own
