@@ -8,6 +8,7 @@ import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
+import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
 import { ContactsPage } from "./Contacts";
 import { DiagnosticsPage, WhyNot } from "./Diagnostics";
@@ -26,8 +27,8 @@ import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
-/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics` is a page of 设置. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics";
+/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics` and `backups` are pages of 设置. */
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
@@ -57,7 +58,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       const r = await props.desk.command({ kind: "agent_remove", agent: id });
       if (!r.ok) return `没移除「${name}」：${refusalWord(r)}`;
       if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: nav().section === "agent" ? "now" : nav().section, task: undefined });
-      return `移除了「${name}」。7 天内能在「新 agent」那里拿回来`;
+      return `移除了「${name}」。${s()!.settings.keepRemoved} 天内能在「新 agent」那里拿回来`;
     });
   const sections = (snap: Snapshot): ShellSection[] => {
     const scope = nav().scope;
@@ -85,7 +86,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
             sections={sections(snap())}
             scope={nav().scope}
-            section={nav().section === "diagnostics" ? "settings" : nav().section}
+            section={nav().section === "diagnostics" || nav().section === "backups" ? "settings" : nav().section}
             footer={linkWord(props.desk.link(), props.desk.protocol()).title}
             onAdd={add}
             adding={nav().section === "agent" && !draft()?.agent}
@@ -149,7 +150,10 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "settings"}>
-              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} onDiagnostics={() => go({ section: "diagnostics" })} />
+              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} />
+            </If>
+            <If when={nav().section === "backups"}>
+              <BackupsPage desk={props.desk} onBack={() => go({ section: "settings" })} />
             </If>
             <If when={nav().section === "diagnostics"}>
               <DiagnosticsPage desk={props.desk} scope={nav().scope} onBack={() => go({ section: "settings" })} />

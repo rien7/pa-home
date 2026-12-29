@@ -63,6 +63,8 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
       if (url.pathname === "/events") return srv.upgrade(req) ? undefined : json({ error: "websocket expected" }, 400);
       if (url.pathname === "/snapshot" && req.method === "GET") return json(await desk.snapshot());
       if (url.pathname === "/command" && req.method === "POST") {
+        // An archive of much takes longer than a connection may be idle.
+        srv.timeout(req, 0);
         const body = (await req.json().catch(() => null)) as Command | null;
         if (!body || typeof body !== "object" || !("kind" in body)) return json({ ok: false, error: "bad command" }, 400);
         return json(await desk.command(body));
@@ -75,6 +77,10 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
             case "/memory":
               return json(await desk.memory(q("agent")));
+            case "/backups":
+              return json(await desk.backups());
+            case "/backup":
+              return json(await desk.backup(q("path")));
             case "/actions":
               return json(await desk.actions());
             case "/diagnostics":

@@ -1,0 +1,223 @@
+// Backups of everything the daemon hosts, and what becomes of old data.
+//
+// `backups/pa-home-<time>.tar` holds `backup.json` (who the owner is, the
+// settings, which agents) and each agent's archive as `export.ts` makes it.
+// The key that seals the messengers' and servers' secrets is not in there: on
+// another machine they are connected again, unless the owner brings the key.
+// Once an hour what is due is made, and what is past its time goes.
+
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import type { BackupView, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
+import pkg from "../package.json";
+import { firstFile, stamp, tar, whole } from "./archive.ts";
+import { exported } from "./export.ts";
+import { expand } from "./home.ts";
+import type { Host } from "./host.ts";
+import { forgetMessages } from "./forget.ts";
+import { Refused } from "./refused.ts";
+
+const FORMAT = 1;
+const DAY = 24 * 3_600_000;
+
+/** `backup.json`. */
+interface Manifest {
+  format: number;
+  madeAt: number;
+  daemon: string;
+  owner?: string;
+  settings: Settings;
+  agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
+}
+
+export interface Backups {
+  view(): Snapshot["backup"];
+  /** Hears that `view` or the list changed. */
+  on(listener: () => void): () => void;
+  /** Newest first. */
+  list(): Promise<BackupView[]>;
+  /** Any archive on this machine. */
+  look(path: string): Promise<BackupView>;
+  make(auto?: boolean): Promise<string>;
+  /** Brings agents back, one after another; stops at the first that does not come. */
+  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void): Promise<Pick<Manifest, "owner" | "settings"> | null>;
+  remove(path: string): Promise<void>;
+  /** What is due: a backup, old archives, old messages. */
+  tick(): Promise<void>;
+}
+
+/** The time in a file's name, as `stamp` wrote it. */
+const timeOf = (name: string): number | null => {
+  const m = /-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(?:-auto)?(?:-\d+)?\.tar(?:\.gz)?$/.exec(name);
+  return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!) : null;
+};
+const AUTO = /-auto(-\d+)?\.tar$/;
+
+export function createBackups(o: { host: Host; now?: () => number; log?: (line: string) => void }): Backups {
+  const now = o.now ?? Date.now;
+  const log = o.log ?? (() => {});
+  const { home } = o.host;
+  const dirs = { all: join(home, "backups"), agent: join(home, "exports") };
+  const filesIn = (dir: string): string[] => {
+    try {
+      return readdirSync(dir).filter((f) => !f.startsWith(".") && timeOf(f) !== null).sort((a, b) => timeOf(b)! - timeOf(a)!);
+    } catch {
+      // None was made yet.
+      return [];
+    }
+  };
+  let making: Promise<string> | null = null;
+  let problem: Snapshot["backup"]["problem"];
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const l of listeners) l();
+  };
+
+  const manifest = async (path: string): Promise<Manifest | null> => {
+    try {
+      const m = JSON.parse((await firstFile(path, "backup.json")) ?? "null") as Manifest | null;
+      return m?.format === FORMAT && Array.isArray(m.agents) ? m : null;
+    } catch {
+      return null;
+    }
+  };
+
+  type Known = Omit<BackupView, "agents"> & { agents: Omit<BackupView["agents"][number], "here">[] };
+  const seen = new Map<string, Known | null>();
+  const known = async (path: string): Promise<Known | null> => {
+    const { size, mtimeMs } = statSync(path);
+    const key = `${path}|${size}|${mtimeMs}`;
+    if (!seen.has(key)) {
+      const m = await manifest(path);
+      const x = m ? null : await exported(path);
+      const agent = x?.agent;
+      seen.set(
+        key,
+        m
+          ? { path, of: "all", at: m.madeAt, bytes: size, ...(AUTO.test(path) ? { auto: true } : {}), agents: m.agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime })) }
+          : agent
+            ? { path, of: "agent", at: x.exportedAt, bytes: size, agents: [{ id: agent.id, name: agent.name, tone: agent.tone, runtime: agent.runtime }] }
+            : null,
+      );
+    }
+    return seen.get(key)!;
+  };
+  const viewOf = (k: Known): BackupView => {
+    const here = new Set([...o.host.agents().map((a) => a.row.id), ...o.host.removed().map((r) => r.id)]);
+    return { ...k, agents: k.agents.map((a) => ({ ...a, ...(here.has(a.id) ? { here: true as const } : {}) })) };
+  };
+
+  const make = (auto = false): Promise<string> => {
+    making ??= (async () => {
+      changed();
+      try {
+        const at = now();
+        const path = await whole(dirs.all, `pa-home-${stamp(at)}${auto ? "-auto" : ""}`, ".tar", async (staging) => {
+          const agents = o.host.agents().map((a) => a.row);
+          const about: Manifest = {
+            format: FORMAT,
+            madeAt: at,
+            daemon: pkg.version,
+            ...(o.host.owner().name ? { owner: o.host.owner().name } : {}),
+            settings: o.host.settings(),
+            agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
+          };
+          writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));
+          for (const a of agents) await o.host.export(a.id, staging, a.id);
+          const made = join(staging, "out.tar");
+          await tar(["-cf", made, "-C", staging, "backup.json", ...agents.map((a) => `${a.id}.tar.gz`)]);
+          return made;
+        });
+        problem = undefined;
+        log(`backed up to ${path}`);
+        return path;
+      } catch (e) {
+        problem = { at: now(), detail: e instanceof Error ? e.message : String(e) };
+        log(`not backed up: ${problem.detail}`);
+        throw e;
+      } finally {
+        making = null;
+        changed();
+      }
+    })();
+    return making;
+  };
+
+  const look = async (given: string): Promise<BackupView> => {
+    const path = expand(given.trim());
+    if (!given.trim() || !existsSync(path) || !statSync(path).isFile()) throw new Refused("not_found", `no file ${path}`, "backup");
+    const k = await known(path);
+    if (!k) throw new Refused("invalid", "not a backup", "backup");
+    return viewOf(k);
+  };
+
+  const forgetOld = async () => {
+    const { backup, keepExports, keepMessages } = o.host.settings();
+    if (backup) for (const f of filesIn(dirs.all).filter((f) => AUTO.test(f)).slice(backup.keep)) rmSync(join(dirs.all, f), { force: true });
+    if (keepExports) {
+      // Of an agent that can still be taken back, it stays.
+      const needed = new Set(o.host.removed().map((r) => basename(r.export)));
+      for (const f of filesIn(dirs.agent)) if (!needed.has(f) && timeOf(f)! < now() - keepExports * DAY) rmSync(join(dirs.agent, f), { force: true });
+    }
+    if (keepMessages)
+      for (const a of o.host.agents()) {
+        const n = await o.host.use(a.row.id, async (h) => forgetMessages({ inbox: h.inbox, agent: h.id, tasks: new Set((await h.crew.crew().list({ all: true })).map((t) => t.id)), before: now() - keepMessages * DAY, now: now(), files: join(a.row.dir, "files") }))?.catch((e) => (log(`[${a.row.id}] old messages were not forgotten: ${e instanceof Error ? e.message : String(e)}`), 0));
+        if (n) log(`[${a.row.id}] forgot ${n} messages older than ${keepMessages} days`);
+      }
+  };
+
+  return {
+    view() {
+      const [last] = filesIn(dirs.all);
+      return { making: making !== null, ...(last ? { last: { at: timeOf(last)!, path: join(dirs.all, last) } } : {}), ...(problem ? { problem } : {}) };
+    },
+    on(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    async list() {
+      const paths = Object.values(dirs).flatMap((d) => filesIn(d).map((f) => join(d, f)));
+      const all = await Promise.all(paths.map((p) => known(p).catch(() => null)));
+      return all.filter((k) => k !== null).map(viewOf).sort((a, b) => b.at - a.at);
+    },
+    look,
+    make,
+    async restore(given, agents, each) {
+      const { path, of, agents: inside } = await look(given);
+      const wanted = agents ?? inside.map((a) => a.id);
+      const lost = wanted.find((id) => !inside.some((a) => a.id === id));
+      if (lost !== undefined) throw new Refused("not_found", `${lost} is not in it`, "backup");
+      if (of === "agent") {
+        for (const _ of wanted) each(await o.host.load(path));
+        return null;
+      }
+      const m = (await manifest(path))!;
+      const under = join(home, "agents");
+      mkdirSync(under, { recursive: true, mode: 0o700 });
+      const staging = mkdtempSync(join(under, ".restoring-"));
+      try {
+        for (const id of wanted) {
+          await tar(["-xf", path, "-C", staging, `${id}.tar.gz`]);
+          each(await o.host.load(join(staging, `${id}.tar.gz`), m.agents.find((a) => a.id === id)?.paused));
+          rmSync(join(staging, `${id}.tar.gz`), { force: true });
+        }
+      } finally {
+        rmSync(staging, { recursive: true, force: true });
+      }
+      return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}) };
+    },
+    async remove(path) {
+      if (!Object.values(dirs).includes(dirname(path)) || timeOf(basename(path)) === null || !existsSync(path)) throw new Refused("not_found", `no archive ${path}`, "backup");
+      if (o.host.removed().some((r) => r.export === path)) throw new Refused("busy", "its agent can still be taken back", "backup");
+      rmSync(path);
+      changed();
+    },
+    async tick() {
+      const every = o.host.settings().backup?.every;
+      const [last] = filesIn(dirs.all);
+      // A little early rather than an hour late.
+      if (every && (!last || now() - timeOf(last)! >= (every === "day" ? DAY : 7 * DAY) - 30 * 60_000)) await make(true).catch(() => undefined);
+      await forgetOld();
+    },
+  };
+}

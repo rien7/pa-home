@@ -14,7 +14,7 @@ import { Failed } from "./parts";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
-export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void }) {
+export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const wrong = signal<keyof Settings | "name" | null>(null);
   const failed = signal<string | null>(null);
@@ -33,6 +33,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; onEdit: (agen
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <PageHead title="设置" sub="对所有 agent 都管用，选了就生效">
+        <Button label="备份" onPress={props.onBackups} />
         <Button label="诊断" onPress={props.onDiagnostics} />
       </PageHead>
       <Failed text={failed()} />
@@ -209,7 +210,7 @@ function Data(props: { s: Snapshot }) {
   const facts = () => [
     { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台和插件的密钥封好了才存" },
     { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件` },
-    { title: "移除一个 agent", body: "先导出一份再停，数据 7 天后删掉；导出的那份一直在 exports 里，要你自己删" },
+    { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (
     <Card pad={20} gap={12}>

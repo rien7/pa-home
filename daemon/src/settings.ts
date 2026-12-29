@@ -1,11 +1,12 @@
 // What the owner sets for all agents: how they are written to, when the app
-// keeps quiet, and what a runtime may do without asking. Kept in the store;
+// keeps quiet, what a runtime may do without asking, and how long things are
+// kept. Kept in the store;
 // everything here takes effect at once, with no agent started again.
 
 import type { ApprovalMode, Settings } from "../../protocol/src/index.ts";
 import { Refused } from "./refused.ts";
 
-export const DEFAULTS: Settings = { notify: true, approvals: "ask" };
+export const DEFAULTS: Settings = { notify: true, approvals: "ask", keepRemoved: 7 };
 
 const MODES = new Set<ApprovalMode>(["ask", "allow", "deny"]);
 export const isMode = (v: unknown): v is ApprovalMode => MODES.has(v as ApprovalMode);
@@ -34,7 +35,7 @@ function languageOf(given: string): string | null {
   }
 }
 
-const refuse = (field: "timeZone" | "language" | "quiet" | "approvals", why: string): never => {
+const refuse = (field: keyof Settings, why: string): never => {
   throw new Refused("invalid", `${field}: ${why}`, field);
 };
 
@@ -58,6 +59,21 @@ export function changed(was: Settings, by: { [K in keyof Settings]?: Settings[K]
       if (![from, to].every((m) => Number.isInteger(m) && m >= 0 && m < DAY) || from === to) refuse("quiet", "two times of day");
       next.quiet = { from, to };
     }
+  }
+  if (by.backup !== undefined) {
+    delete next.backup;
+    if (by.backup) {
+      const { every, keep } = by.backup;
+      if ((every !== "day" && every !== "week") || !Number.isInteger(keep) || keep < 1 || keep > 100) refuse("backup", "every day or week, 1 to 100 kept");
+      next.backup = { every, keep };
+    }
+  }
+  const days = (k: "keepMessages" | "keepRemoved" | "keepExports", v: unknown) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 3650 ? (v as number) : refuse(k, "1 to 3650 days"));
+  if (by.keepRemoved !== undefined) next.keepRemoved = by.keepRemoved === null ? DEFAULTS.keepRemoved : days("keepRemoved", by.keepRemoved);
+  for (const k of ["keepMessages", "keepExports"] as const) {
+    if (by[k] === undefined) continue;
+    delete next[k];
+    if (by[k] !== null) next[k] = days(k, by[k]);
   }
   return next;
 }
