@@ -9,11 +9,12 @@ import { moodOf, openAsks, underWay } from "../data/words";
 import { ChatPage } from "./Chat";
 import { Home } from "./Home";
 import { JournalPage } from "./Journal";
+import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
 import { TaskPage, TasksPage } from "./Tasks";
 
-export type Section = "now" | "tasks" | "reminders" | "streams" | "journal";
+export type Section = "now" | "tasks" | "reminders" | "streams" | "memory" | "journal";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string } };
 
 export function Root(props: { desk: Desk; nav?: Nav }) {
@@ -27,6 +28,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
       { id: "tasks", label: "任务", icon: "tasks", count: snap.tasks.filter((t) => inScope(scope, t.agent) && underWay(t)).length },
       { id: "reminders", label: "提醒", icon: "reminders", count: snap.reminders.filter((r) => inScope(scope, r.agent) && r.at > snap.now).length },
       { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
+      { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "journal", label: "日志", icon: "journal" },
     ];
   };
@@ -57,6 +59,9 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
             </If>
             <If when={nav().section === "streams"}>
               <ChatPage desk={props.desk} scope={nav().scope} />
+            </If>
+            <If when={nav().section === "memory"}>
+              <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />
             </If>
             <If when={nav().section === "journal"}>
               <JournalPage desk={props.desk} scope={nav().scope} />

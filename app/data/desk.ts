@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import type { Command, CommandResult, Message, ServerEvent, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, MemoryView, Message, ServerEvent, Snapshot } from "../../protocol/src/index.ts";
 
 export type Link = "connecting" | "live" | "down";
 
@@ -15,6 +15,8 @@ export interface Desk {
   url: string;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
+  /** One agent's notes in full; null when they cannot be read. */
+  memory(agent: string): Promise<MemoryView | null>;
   close(): void;
 }
 
@@ -60,6 +62,14 @@ export function liveDesk(url = "http://127.0.0.1:4319"): Desk {
       if (!res.ok) return [];
       return (await res.json()) as Message[];
     },
+    async memory(agent) {
+      try {
+        const res = await fetch(`${url}/memory?agent=${encodeURIComponent(agent)}`);
+        return res.ok ? ((await res.json()) as MemoryView) : null;
+      } catch {
+        return null;
+      }
+    },
     close() {
       closed = true;
       if (retry) clearTimeout(retry);
@@ -69,7 +79,7 @@ export function liveDesk(url = "http://127.0.0.1:4319"): Desk {
 }
 
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
-export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}): Desk & { sent: Command[] } {
+export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}): Desk & { sent: Command[] } {
   const sent: Command[] = [];
   return {
     snapshot: () => s,
@@ -82,6 +92,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {})
     },
     async history(agent, stream) {
       return messages[`${agent}/${stream}`] ?? [];
+    },
+    async memory(agent) {
+      return memory[agent] ?? null;
     },
     close() {},
   };

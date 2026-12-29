@@ -3,9 +3,10 @@
 // snapshot soon after; what has no events (the journal, reminders) is read
 // again on a slow tick. Listeners hear only snapshots that differ.
 
-import type { Command, CommandResult, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import type { HostedAgent } from "./agent.ts";
+import { editMemory, memorySummary, memoryView } from "./memory.ts";
 import { type AgentCard, agentView, collectAgent, history, merge } from "./snapshot.ts";
 
 export interface DeskAgent {
@@ -31,6 +32,8 @@ export interface Desk {
   on(listener: (s: Snapshot) => void): () => void;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
+  /** One agent's notes in full. */
+  memory(agent: string): Promise<MemoryView>;
   close(): Promise<void>;
 }
 
@@ -43,12 +46,14 @@ export function createDesk(o: DeskOptions): Desk {
   let taking: Promise<Snapshot> | null = null;
   let closed = false;
 
+  const summaries = new Map(o.agents.flatMap((a) => (a.hosted ? [[a.card.id, memorySummary(a.card.id, (a.hosted as HostedAgent).memory.space, now)] as const] : [])));
+
   const take = async (): Promise<Snapshot> => {
     const parts = await Promise.all(
       o.agents.map((a) =>
         a.hosted
-          ? collectAgent(a.hosted, a.card)
-          : Promise.resolve({ agents: [agentView(a.card, null, a.error)], asks: [], tasks: [], turns: [], reminders: [], streams: [] }),
+          ? collectAgent(a.hosted, a.card, summaries.get(a.card.id))
+          : Promise.resolve({ agents: [agentView(a.card, null, a.error)], asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [] }),
       ),
     );
     return merge(o.owner, now(), parts);
@@ -111,6 +116,9 @@ export function createDesk(o: DeskOptions): Desk {
         if (!c.text.trim()) throw new Error("empty");
         await h.crew.crew().send(c.task, c.text, { by: o.owner.id });
         return;
+      case "memory_edit":
+        await editMemory(h.memory.space(), c.edits, now());
+        return;
     }
   };
 
@@ -133,6 +141,7 @@ export function createDesk(o: DeskOptions): Desk {
       }
     },
     history: (agent, stream, limit) => history(hostedOf(agent), stream, limit),
+    memory: (agent) => memoryView(agent, hostedOf(agent).memory.space()),
     async close() {
       closed = true;
       clearInterval(tick);

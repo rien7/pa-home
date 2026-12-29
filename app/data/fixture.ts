@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import type { Message, Snapshot } from "../../protocol/src/index.ts";
+import type { MemoryLine, MemoryNote, MemoryView, MemoryWriter, Message, Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -308,6 +308,10 @@ export const usual: Snapshot = {
     { agent: "life", id: "landlord", kind: "dm", title: "Telegram · 房东的助手", unread: 0, waiting: false, latest: { text: "热水器周四上午可以", at: at(12, 4), author: "landlord-bot" } },
     { agent: "life", id: "chat", kind: "chat", unread: 0, waiting: false, latest: { text: "周六晚饭订哪家？", at: at(12, 40, 10), author: "life" } },
   ],
+  memory: [
+    { agent: "work", notes: 3, lines: 11, updatedAt: at(14, 7), findings: 3 },
+    { agent: "life", notes: 1, lines: 5, updatedAt: at(11, 30), findings: 1 },
+  ],
 };
 
 export const messages: Record<string, Message[]> = {
@@ -328,10 +332,114 @@ export const fresh: Snapshot = {
   turns: [],
   reminders: [],
   streams: usual.streams.filter((s) => s.id === "chat").map((s) => ({ ...s, latest: undefined })),
+  memory: usual.memory.map((m) => ({ ...m, notes: 0, lines: 0, updatedAt: null, findings: 0 })),
 };
 
 /** The home host could not start its agent. */
 export const lifeDown: Snapshot = {
   ...usual,
   agents: usual.agents.map((a) => (a.id === "life" ? { ...a, online: false, error: "claude: not installed", turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
+};
+
+// Memory: notes line by line, each with the write that brought it in.
+
+type Row = string | [text: string, by: MemoryWriter, when: number, extra?: Partial<MemoryLine>];
+let lineNo = 0;
+function note(key: string, title: string, version: number, rows: Row[], revisions: [MemoryWriter, number][]): MemoryNote {
+  const lines: MemoryLine[] = rows.map((r, index) => {
+    const [text, by, when, extra] = typeof r === "string" ? [r] : r;
+    const kind = text === "" ? "blank" : text.startsWith("#") ? "heading" : "text";
+    const id = kind === "blank" ? null : `${key}#${++lineNo}`;
+    return { index, text, kind, id, ...(by && when ? { via: { kind: by, id: by === "turn" ? `t${lineNo}` : `${by}${lineNo}`, at: when } } : {}), heard: [], was: [], ...extra };
+  });
+  return {
+    key,
+    entry: key === "MEMORY.md",
+    title,
+    version,
+    updatedAt: revisions[0]?.[1] ?? NOW,
+    lines,
+    revisions: revisions.map(([by, when], i) => ({ version: version - i, at: when, by, deleted: false })),
+  };
+}
+
+const workNotes = [
+  note(
+    "MEMORY.md",
+    "工作",
+    6,
+    [
+      "# 工作",
+      ["- 周会每周二 10:00，周报周一发", "turn", at(9, 10, 0, 21), { heard: [at(9, 8, 0, 21)], confirmedAt: at(3, 0, 0, 28), verdict: "verified" }],
+      ["- 报价对比用公司模板，放在共享盘「采购」", "owner", at(17, 40, 0, 26), { was: [{ text: "- 报价对比用公司模板", by: "turn", at: at(11, 2, 0, 22) }] }],
+      ["- Ann 喜欢先看结论，再看表", "turn", at(10, 5, 0, 29), { heard: [at(10, 4, 0, 29)] }],
+      ["- 供应商 C 的联系人是王经理，只回邮件", "turn", at(14, 7)],
+    ],
+    [
+      ["turn", at(14, 7)],
+      ["turn", at(10, 5, 0, 29)],
+      ["owner", at(17, 40, 0, 26)],
+    ],
+  ),
+  note(
+    "notes/suppliers.md",
+    "供应商",
+    4,
+    [
+      "# 供应商",
+      ["- A：报价最低，交期三周", "turn", at(16, 20, 0, 24), { heard: [at(16, 18, 0, 24)] }],
+      ["- B：上次交货延期了两次", "turn", at(15, 2, 0, 18), { heard: [at(15, 0, 0, 18)] }],
+      ["- C：资质还在核查", "turn", at(14, 8)],
+      ["- B 的交期经常拖", "turn", at(11, 40, 0, 27)],
+    ],
+    [
+      ["turn", at(14, 8)],
+      ["turn", at(11, 40, 0, 27)],
+    ],
+  ),
+  note(
+    "notes/billing-2025.md",
+    "账单归档规则",
+    1,
+    ["# 账单归档规则", ["- 按月份放进 2025/MM", "turn", at(9, 0, 0, 1)], ["- 水电单单独一个文件夹", "turn", at(9, 0, 0, 1)]],
+    [["turn", at(9, 0, 0, 1)]],
+  ),
+];
+const workLine = (n: number, i: number) => workNotes[n]!.lines[i]!.id!;
+
+const lifeNotes = [
+  note(
+    "MEMORY.md",
+    "生活",
+    5,
+    [
+      "# 生活",
+      ["- 对花生过敏", "turn", at(11, 30), { heard: [at(11, 29)] }],
+      ["- 妈妈生日 3 月 12 日", "owner", at(21, 4, 0, 28), { was: [{ text: "- 妈妈生日 3 月 21 日", by: "turn", at: at(19, 0, 0, 20) }] }],
+      ["- 常去的干洗店：楼下「洁家」，周日不营业", "turn", at(18, 30, 0, 27)],
+      ["- 喜欢靠窗的座位", "turn", at(20, 10, 0, 3)],
+      ["- 订座时优先选靠窗", "turn", at(12, 0, 0, 1)],
+    ],
+    [
+      ["turn", at(11, 30)],
+      ["owner", at(21, 4, 0, 28)],
+    ],
+  ),
+];
+
+export const memory: Record<string, MemoryView> = {
+  work: {
+    agent: "work",
+    notes: workNotes,
+    findings: [
+      { kind: "duplicate", key: "dup-b", lines: [{ id: workLine(1, 2), path: "notes/suppliers.md" }, { id: workLine(1, 4), path: "notes/suppliers.md" }], exact: false },
+      { kind: "unsourced", key: "src-c", path: "MEMORY.md", lines: [{ id: workLine(0, 4), path: "MEMORY.md" }] },
+      { kind: "stale", key: "old-billing", path: "notes/billing-2025.md", days: 118 },
+    ],
+  },
+  life: {
+    agent: "life",
+    notes: lifeNotes,
+    findings: [{ kind: "duplicate", key: "dup-window", lines: [{ id: lifeNotes[0]!.lines[4]!.id!, path: "MEMORY.md" }, { id: lifeNotes[0]!.lines[5]!.id!, path: "MEMORY.md" }], exact: false }],
+  },
 };

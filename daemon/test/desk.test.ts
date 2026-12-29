@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import { type HostedAgent, hostAgent } from "../src/agent.ts";
@@ -21,7 +22,7 @@ const owner = { id: "owner", name: "Owner" };
 let desk: Desk | null = null;
 let served: { url: string; stop(): void } | null = null;
 
-async function demoDesk(): Promise<Desk> {
+async function demoAgent(db?: Database): Promise<HostedAgent> {
   let hosted: HostedAgent | null = null;
   const runtime = demoRuntime(() => hosted, 30);
   hosted = await hostAgent({
@@ -31,7 +32,13 @@ async function demoDesk(): Promise<Desk> {
     runtime,
     installation: (await runtime.installation?.()) as never,
     sessionOptions: (conversation) => ({ cwd: process.cwd(), env: { CONVERSATION: conversation } }),
+    ...(db ? { db } : {}),
   });
+  return hosted;
+}
+
+async function demoDesk(db?: Database): Promise<Desk> {
+  const hosted = await demoAgent(db);
   await hosted.start();
   desk = createDesk({ owner, agents: [{ card: { id: "work", name: "Work", host: "here", tone: "blue" }, hosted }], settleMs: 10, tickMs: 200 });
   return desk;
@@ -125,6 +132,57 @@ describe("desk over the demo runtime", () => {
     const hist = await (await fetch(`${served.url}/history?agent=work&stream=chat`)).json();
     expect(Array.isArray(hist)).toBe(true);
     ws.close();
+  });
+});
+
+describe("memory", () => {
+  test("a note the agent wrote shows with its turn; the owner edits and removes lines, never over a change", async () => {
+    const d = await demoDesk();
+    expect((await d.snapshot()).memory).toEqual([{ agent: "work", notes: 0, lines: 0, updatedAt: null, findings: 0 }]);
+    await d.command({ kind: "text", agent: "work", text: "记住：周会改到周三" });
+    await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "one line noted");
+    await d.command({ kind: "text", agent: "work", text: "记住：报价单放在共享盘" });
+    await until(async () => (await d.snapshot()).memory[0]?.lines === 2, "two lines noted");
+
+    const view = await d.memory("work");
+    const note = view.notes[0];
+    expect(note).toMatchObject({ key: "MEMORY.md", entry: true, title: "记住的事" });
+    const line = note?.lines.find((l) => l.text === "- 周会改到周三");
+    expect(line?.via?.kind).toBe("turn");
+    expect(note?.revisions.map((r) => r.by)).toEqual(["turn", "turn"]);
+    const turnIds = new Set((await d.snapshot()).turns.map((t) => t.id));
+    expect(turnIds.has(line?.via?.id ?? "")).toBe(true);
+
+    const edit = { key: "MEMORY.md", index: line?.index ?? -1, was: "- 周会改到周三", text: "- 周会改到周四" };
+    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toEqual({ ok: true });
+    // The same edit again: the line no longer reads as it says.
+    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toEqual({ ok: false, error: "changed meanwhile: MEMORY.md" });
+    const edited = (await d.memory("work")).notes[0]?.lines.find((l) => l.text === "- 周会改到周四");
+    expect(edited?.via?.kind).toBe("owner");
+    // An edit keeps what the line said before, and who wrote that.
+    expect(edited?.was.map((w) => [w.text, w.by])).toEqual([["- 周会改到周三", "turn"]]);
+
+    const other = (await d.memory("work")).notes[0]?.lines.find((l) => l.text === "- 报价单放在共享盘");
+    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [{ key: "MEMORY.md", index: other?.index ?? -1, was: other?.text ?? "", text: null }] })).toEqual({ ok: true });
+    const after = await d.memory("work");
+    expect(after.notes[0]?.lines.filter((l) => l.kind === "text").map((l) => l.text)).toEqual(["- 周会改到周四"]);
+    expect(after.notes[0]?.revisions[0]?.by).toBe("owner");
+    await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "the summary follows");
+
+    served = serveDesk(d, 0);
+    const got = (await (await fetch(`${served.url}/memory?agent=work`)).json()) as { notes: unknown[] };
+    expect(got.notes.length).toBe(1);
+    expect((await fetch(`${served.url}/memory?agent=nobody`)).status).toBe(404);
+  });
+
+  test("notes outlive the process when the agent has a database", async () => {
+    const db = new Database(":memory:");
+    const first = await demoAgent(db);
+    await first.memory.space().write("MEMORY.md", "# 记住的事\n- 用公司邮箱\n", { kind: "owner", id: "o1", author: "owner", at: new Date().toISOString() });
+    await first.close();
+    const again = await demoAgent(db);
+    expect((await again.memory.space().load()).snapshot.get("MEMORY.md")).toContain("用公司邮箱");
+    await again.close();
   });
 });
 

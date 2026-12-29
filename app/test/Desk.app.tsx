@@ -4,11 +4,11 @@ import { mount, signal, Text, View } from "nsh";
 
 import type { Command } from "../../protocol/src/index.ts";
 import { fixedDesk } from "../data/desk";
-import { messages, usual } from "../data/fixture";
+import { memory, messages, usual } from "../data/fixture";
 import { Root } from "../screens/Root";
 
 const sent = signal<Command[]>([]);
-const base = fixedDesk(usual, messages);
+const base = fixedDesk(usual, messages, memory);
 const desk = {
   ...base,
   async command(c: Command) {
@@ -17,7 +17,8 @@ const desk = {
   },
 };
 
-const line = (c: Command) => Object.values(c).join(" ");
+const line = (c: Command) =>
+  c.kind === "memory_edit" ? `memory_edit ${c.agent} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
 mount(() => (
   <View class="flex-1">

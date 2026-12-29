@@ -1,0 +1,142 @@
+// An agent's notes for the desk: a summary for every snapshot (read again only
+// when a note changed or the day turned, since findings age), the notes in full
+// on request, and the owner's edits, which go through the memory's own guard
+// and are attributed to the owner.
+
+import type { MemorySpace, Revision } from "@rien7/agent/memory";
+import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
+import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemorySummary, MemoryView } from "../../protocol/src/index.ts";
+
+const ms = (iso: string) => Date.parse(iso);
+
+export function findingView(f: Finding): MemoryFinding {
+  const base = { kind: f.kind, key: f.key };
+  switch (f.kind) {
+    case "entry_over_budget":
+      return { ...base, tokens: f.tokens, budget: f.budget };
+    case "note_too_large":
+      return { ...base, path: f.path, tokens: f.tokens, budget: f.budget };
+    case "stray_file":
+      return { ...base, path: f.path };
+    case "duplicate":
+      return { ...base, lines: f.lines.map((l) => ({ id: l.lineId, path: l.path })), exact: f.exact };
+    case "duplicate_shared":
+    case "unsourced":
+      return { ...base, path: f.path, lines: [{ id: f.lineId, path: f.path }] };
+    case "stale":
+      return { ...base, path: f.path, days: f.days };
+  }
+}
+
+type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
+
+export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => []): MemoryLine {
+  return {
+    index: raw.index,
+    text: raw.raw,
+    kind: raw.kind,
+    id: raw.id,
+    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at) } } : {}),
+    heard: (meta?.anchors ?? []).map((a) => ms(a.at)),
+    was: earlier(meta),
+    ...(meta?.confirmedAt ? { confirmedAt: ms(meta.confirmedAt) } : {}),
+    ...(meta?.verdict ? { verdict: meta.verdict } : {}),
+  };
+}
+
+export async function memoryView(agent: string, space: MemorySpace): Promise<MemoryView> {
+  const entry = space.policy.layout.entry;
+  const [{ snapshot, docs }, meta, findings, all] = await Promise.all([space.load(), space.meta(), space.findings(), space.store.meta?.load() ?? Promise.resolve([])]);
+  const history = new Map<string, Revision[]>();
+  for (const key of snapshot.keys()) history.set(key, (await space.store.history?.(key, { limit: 12 })) ?? []);
+  // A retired line's text, from any kept revision that still had it.
+  const textOf = new Map<string, string>();
+  for (const revs of history.values())
+    for (const r of revs) for (const l of splitLines(r.content ?? "")) if (l.id && !textOf.has(l.id)) textOf.set(l.id, l.raw);
+  const metaOf = new Map(all.map((m) => [m.lineId, m]));
+  const earlier: Earlier = (m) => {
+    const out: MemoryLine["was"] = [];
+    const seen = new Set<string>();
+    let from = m?.derivedFrom ?? [];
+    while (from.length && out.length < 8) {
+      const next: string[] = [];
+      for (const id of from) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const old = metaOf.get(id);
+        const text = textOf.get(id);
+        if (old && text !== undefined) out.push({ text, by: old.origin.kind, at: ms(old.origin.at) });
+        next.push(...(old?.derivedFrom ?? []));
+      }
+      from = next;
+    }
+    return out.sort((a, b) => b.at - a.at);
+  };
+  const notes: MemoryNote[] = [];
+  for (const [key, text] of snapshot) {
+    const info = docs.get(key);
+    if (!info) continue;
+    const revisions = history.get(key) ?? [];
+    notes.push({
+      key,
+      entry: key === entry,
+      title: noteTitle(key, text),
+      version: info.version,
+      updatedAt: ms(info.updatedAt),
+      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier)),
+      revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, deleted: r.content === null })),
+    });
+  }
+  notes.sort((a, b) => Number(b.entry) - Number(a.entry) || b.updatedAt - a.updatedAt);
+  return { agent, notes, findings: findings.map(findingView) };
+}
+
+/** A summary that is read again only when a note changed or the day turned. */
+export function memorySummary(agent: string, space: () => MemorySpace, now: () => number) {
+  let key = "";
+  let last: MemorySummary = { agent, notes: 0, lines: 0, updatedAt: null, findings: 0 };
+  return async (): Promise<MemorySummary> => {
+    const s = space();
+    const docs = (await s.store.list()).filter((d) => !d.deleted);
+    const k = `${new Date(now()).toDateString()}|${docs.map((d) => `${d.key}@${d.version}`).join(",")}`;
+    if (k === key) return last;
+    const [{ snapshot }, findings] = await Promise.all([s.load(), s.findings()]);
+    let lines = 0;
+    for (const text of snapshot.values()) lines += splitLines(text).filter((l) => l.id !== null && l.kind === "text").length;
+    const updated = docs.map((d) => ms(d.updatedAt));
+    last = { agent, notes: docs.length, lines, updatedAt: updated.length ? Math.max(...updated) : null, findings: findings.length };
+    key = k;
+    return last;
+  };
+}
+
+const violation = (r: { reason: string; violations?: { kind: string }[]; detail?: string; key?: string }) =>
+  r.reason === "guard" ? `refused: ${(r.violations ?? []).map((v) => v.kind).join(", ")}` : r.reason === "conflict" ? `changed meanwhile: ${r.key}` : `refused: ${r.detail ?? r.reason}`;
+
+/** The owner changes lines; every line must still read as the edit says it did, or nothing changes. */
+export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[], now: number): Promise<void> {
+  if (!edits.length) throw new Error("nothing to change");
+  const { snapshot, docs } = await space.load();
+  const byKey = new Map<string, MemoryEdit[]>();
+  for (const e of edits) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
+  const changes = new Map<string, string | null>();
+  const bases = new Map<string, number>();
+  for (const [key, es] of byKey) {
+    const text = snapshot.get(key);
+    if (text === undefined) throw new Error(`no note ${key}`);
+    const lines = text.split(/\r?\n/);
+    for (const e of es) {
+      if (lines[e.index] !== e.was) throw new Error(`changed meanwhile: ${key}`);
+      if (e.text !== null && /[\r\n]/.test(e.text)) throw new Error("one line only");
+    }
+    // Remove from the bottom up so the indexes hold.
+    for (const e of [...es].sort((a, b) => b.index - a.index)) {
+      if (e.text === null) lines.splice(e.index, 1);
+      else lines[e.index] = e.text;
+    }
+    changes.set(key, lines.join("\n"));
+    bases.set(key, docs.get(key)?.version ?? 0);
+  }
+  const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
+  if (!r.ok) throw new Error(violation(r as never));
+}

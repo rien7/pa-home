@@ -5,6 +5,7 @@
 // The lead, on what the owner says:
 //   有「?」或「？」  → asks the owner to choose (`ask_person`)
 //   有「提醒」        → sets a reminder a minute out
+//   以「记住」开头    → adds a line to its notes (MEMORY.md)
 //   otherwise          → hands it to a worker as a task, and says so
 // A worker writes a plan, does its steps (a few seconds each, one tool call
 // per step), and reports done; the lead then tells the owner.
@@ -55,7 +56,14 @@ export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): 
         handled = Math.max(handled, m.seq);
         const said = m.text.trim();
         if (/[?？]/.test(said)) await a.kit.call("ask_person", { question: said, options: ["好", "再等等"], recommended: "好", text: true });
-        else if (said.includes("提醒")) {
+        else if (said.startsWith("记住")) {
+          const key = a.memory.space().policy.layout.entry;
+          const { snapshot, docs } = await a.memory.space().load();
+          const was = snapshot.get(key) ?? "# 记住的事\n";
+          const line = `- ${said.replace(/^记住[：:，,\s]*/, "")}`;
+          await a.kit.call("memory_write", { key, content: `${was.replace(/\n*$/, "\n")}${line}\n`, version: docs.get(key)?.version ?? 0 });
+          await a.kit.call("message_post", { text: "记下了" });
+        } else if (said.includes("提醒")) {
           await a.kit.call("remind", { at: new Date(Date.now() + 60_000).toISOString(), text: said.replace(/提醒我?/, "").trim() || "该看看了" });
           await a.kit.call("message_post", { text: "好，一分钟后提醒你" });
         } else if (said) {

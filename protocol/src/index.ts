@@ -173,6 +173,91 @@ export interface Message {
   text: string;
 }
 
+/** What wrote to the notes: an agent's turn, an upkeep job, the owner, or the system. */
+export type MemoryWriter = "turn" | "job" | "owner" | "system";
+
+/** One agent's notes in brief, for counts and the overview. */
+export interface MemorySummary {
+  agent: string;
+  /** Notes, the entry note included. */
+  notes: number;
+  /** Lines that say something. */
+  lines: number;
+  /** Last change to any note; null: never written. */
+  updatedAt: number | null;
+  /** Health findings now. */
+  findings: number;
+}
+
+/** A line of a note and where it came from. */
+export interface MemoryLine {
+  /** 0-based line number in the note. */
+  index: number;
+  text: string;
+  kind: "blank" | "heading" | "text";
+  /** Identity of its content; null for a line that says nothing. */
+  id: string | null;
+  /** The write that brought it in. Absent: written before lines were tracked. */
+  via?: { kind: MemoryWriter; id: string; at: number };
+  /** When the messages behind it were sent. */
+  heard: number[];
+  /** What it said before, newest first: the lines it replaced, as far back as the kept revisions reach. */
+  was: { text: string; by: MemoryWriter; at: number }[];
+  /** Last time an upkeep job confirmed it. */
+  confirmedAt?: number;
+  verdict?: "verified" | "unsourced";
+}
+
+export interface MemoryRevision {
+  version: number;
+  at: number;
+  by: MemoryWriter;
+  deleted: boolean;
+}
+
+export interface MemoryNote {
+  key: string;
+  /** The note every session reads first. */
+  entry: boolean;
+  title: string;
+  version: number;
+  updatedAt: number;
+  lines: MemoryLine[];
+  /** Newest first, as many as the store keeps (at most 12). */
+  revisions: MemoryRevision[];
+}
+
+/** A health finding, as the memory gives it. */
+export interface MemoryFinding {
+  kind: "entry_over_budget" | "note_too_large" | "stray_file" | "duplicate" | "duplicate_shared" | "unsourced" | "stale";
+  key: string;
+  /** The note it is about. */
+  path?: string;
+  /** The lines it is about (duplicates: every copy). */
+  lines?: { id: string; path: string }[];
+  exact?: boolean;
+  days?: number;
+  tokens?: number;
+  budget?: number;
+}
+
+/** One agent's notes in full (GET /memory). */
+export interface MemoryView {
+  agent: string;
+  /** The entry note first, then newest change first. */
+  notes: MemoryNote[];
+  findings: MemoryFinding[];
+}
+
+/** One line changed: new text, or null to remove it. */
+export interface MemoryEdit {
+  key: string;
+  index: number;
+  /** What the line read when the edit was made; the edit fails if it reads otherwise now. */
+  was: string;
+  text: string | null;
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
@@ -184,13 +269,16 @@ export interface Snapshot {
   turns: TurnView[];
   reminders: ReminderView[];
   streams: StreamView[];
+  memory: MemorySummary[];
 }
 
 export type Command =
   | { kind: "answer"; agent: string; stream: string; seq: number; choice: string }
   | { kind: "text"; agent: string; text: string; stream?: string }
   | { kind: "stop_task"; agent: string; task: string }
-  | { kind: "note_task"; agent: string; task: string; text: string };
+  | { kind: "note_task"; agent: string; task: string; text: string }
+  /** The owner changes lines of the notes, all or none. */
+  | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] };
 
 export type CommandResult = { ok: true } | { ok: false; error: string };
 

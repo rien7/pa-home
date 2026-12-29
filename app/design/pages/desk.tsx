@@ -1,6 +1,6 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import { type Desk, fixedDesk } from "../../data/desk";
-import { fresh, lifeDown, messages, usual } from "../../data/fixture";
+import { fresh, lifeDown, memory, messages, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -21,7 +21,8 @@ const which = defineParams({
 
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual };
 const deskOf = (d: string): Desk => {
-  const desk = fixedDesk(data[d] ?? usual, messages);
+  const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
+  const desk = fixedDesk(data[d] ?? usual, messages, notes);
   return d === "link" ? { ...desk, link: () => "down" } : desk;
 };
 const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
@@ -38,6 +39,8 @@ export default definePage({
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
     { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
     { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
+    { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
+    { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },
     { id: "reminders", title: "Reminders", titleZh: "提醒", size: [1280, 900], category: "usage", ...screen({ section: "reminders", scope: "all" }) },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },

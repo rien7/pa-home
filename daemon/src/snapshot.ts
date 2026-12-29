@@ -11,6 +11,7 @@ import type {
   AgentView,
   AskView,
   HeldBy,
+  MemorySummary,
   Message,
   ReminderView,
   Snapshot,
@@ -127,7 +128,7 @@ export function turnView(agent: string, j: Journaled, said?: string): TurnView {
 }
 
 /** Everything one agent shows, read now. A failing part leaves itself empty, not the whole. */
-export async function collectAgent(h: HostedAgent, card: AgentCard): Promise<Omit<Snapshot, "protocol" | "now" | "owner">> {
+export async function collectAgent(h: HostedAgent, card: AgentCard, notes?: () => Promise<MemorySummary>): Promise<Omit<Snapshot, "protocol" | "now" | "owner">> {
   const id = h.id;
   const crew = h.crew.crew();
   const streams = await h.inbox.streams(id).catch(() => []);
@@ -184,7 +185,8 @@ export async function collectAgent(h: HostedAgent, card: AgentCard): Promise<Omi
         ...(i?.latest ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
       };
     });
-  return { agents: [agentView(card, h.kit.activity())], asks, tasks, turns, reminders, streams: streamViews };
+  const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
+  return { agents: [agentView(card, h.kit.activity())], asks, tasks, turns, reminders, streams: streamViews, memory };
 }
 
 export function merge(owner: Snapshot["owner"], now: number, parts: Omit<Snapshot, "protocol" | "now" | "owner">[]): Snapshot {
@@ -198,6 +200,7 @@ export function merge(owner: Snapshot["owner"], now: number, parts: Omit<Snapsho
     turns: parts.flatMap((p) => p.turns).sort((a, b) => b.startedAt - a.startedAt),
     reminders: parts.flatMap((p) => p.reminders).sort((a, b) => a.at - b.at),
     streams: parts.flatMap((p) => p.streams),
+    memory: parts.flatMap((p) => p.memory),
   };
 }
 

@@ -58,3 +58,57 @@ test("narrow: the sections are tabs under the top bar", async () => {
   await app.press("任务");
   expect(app.texts()).toContain("最近 3 小时");
 });
+
+test("memory: a line shows what it said before; an edit is held, then sent with what the line read", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA >> nth=0");
+  await app.press("记忆");
+  expect(app.texts()).toContain("要你看一眼");
+  await app.press("报价对比用公司模板，放在共享盘「采购」");
+  // The line before the owner's edit, struck through on the rail.
+  expect(app.texts()).toContain("报价对比用公司模板");
+  await app.press("改");
+  // The field starts with the line as it reads.
+  await app.type("改这一条", "（2026）");
+  await app.press("保存");
+  expect(app.texts()).toContain("撤回");
+  await app.wait(2000);
+  expect(sent(app)).toBe("sent: none");
+  await app.wait(3200);
+  expect(sent(app)).toBe("sent: memory_edit work MEMORY.md:2=- 报价对比用公司模板，放在共享盘「采购」（2026）");
+});
+
+test("memory: keeping one of two duplicates removes the other; undo sends nothing", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA >> nth=0");
+  await app.press("记忆");
+  await app.press("只留这条 >> nth=0");
+  await app.press("撤回");
+  await app.wait(5500);
+  expect(sent(app)).toBe("sent: none");
+  expect(app.texts().some((t) => t.startsWith("撤回了"))).toBe(true);
+  await app.press("只留这条 >> nth=0");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: memory_edit work notes/suppliers.md:4=-");
+});
+
+test("memory across agents is a list to pick one", async () => {
+  const app = await open(entry, desktop);
+  await app.press("记忆");
+  expect(app.texts()).toContain("3 处要看一眼");
+  await app.press("生活 PA >> nth=1");
+  expect(app.texts()).toContain("可能重复");
+  expect(app.texts()).toContain("对花生过敏");
+});
+
+test("memory, narrow: a line opens as its own screen, and back returns to the list", async () => {
+  const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
+  await app.press("工作 PA");
+  await app.press("记忆 >> nth=0");
+  expect(app.texts()).not.toContain("‹ 记忆");
+  await app.press("Ann 喜欢先看结论，再看表");
+  expect(app.texts()).toContain("‹ 记忆");
+  expect(app.texts()).not.toContain("要你看一眼");
+  await app.press("‹ 记忆");
+  expect(app.texts()).toContain("要你看一眼");
+});

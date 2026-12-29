@@ -1,7 +1,7 @@
 // One personal agent, built on the kit as examples/personal-agent is, but
 // keeping hold of what a desktop needs to show: the kit agent (activity,
 // events), the crew plugin (a worker's plan and calls), the journal, the
-// reminder store and the approvals.
+// reminder store, the notes and the approvals.
 
 import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
@@ -11,7 +11,8 @@ import { type Agent, askActions, createAgent, inboxApprove, memoryKv, prefixKv, 
 import { asks } from "@rien7/agent/kit/asks";
 import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
-import { memory } from "@rien7/agent/kit/memory";
+import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
+import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 
@@ -39,6 +40,7 @@ export interface HostedAgent {
   crew: CrewPlugin;
   journal: JournalPlugin;
   reminders: ReminderStore;
+  memory: MemoryPlugin;
   start(): Promise<void>;
   /** The owner says something in the chat. */
   text(text: string, stream?: string): Promise<void>;
@@ -67,6 +69,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
 
   const team = crew(o.maxWorkers ? { max: o.maxWorkers } : {});
   const turns = journal();
+  const notes = memory(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {});
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
   const kit = await createAgent({
     id: o.id,
@@ -82,7 +85,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       sessionOptions: o.sessionOptions,
       ...(o.serve ? { serve: o.serve } : {}),
     }),
-    plugins: [memory(), reminders({ store: due }), team, asks(), turns],
+    plugins: [notes, reminders({ store: due }), team, asks(), turns],
   });
 
   return {
@@ -94,6 +97,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     crew: team,
     journal: turns,
     reminders: due,
+    memory: notes,
     start: () => kit.start(),
     async text(text, stream = CHAT) {
       await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });

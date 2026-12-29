@@ -3,6 +3,7 @@
 //   GET  /events (WebSocket)             → ServerEvent, the current one first
 //   POST /command  (Command)             → CommandResult
 //   GET  /history?agent=&stream=&limit=  → Message[]
+//   GET  /memory?agent=                  → MemoryView
 
 import type { ServerWebSocket } from "bun";
 import type { Command, ServerEvent } from "../../protocol/src/index.ts";
@@ -34,6 +35,13 @@ export function serveDesk(desk: Desk, port: number): { url: string; stop(): void
         const limit = Number(url.searchParams.get("limit") ?? 50);
         try {
           return json(await desk.history(agent, stream, Math.min(200, Math.max(1, limit))));
+        } catch (e) {
+          return json({ error: e instanceof Error ? e.message : String(e) }, 404);
+        }
+      }
+      if (url.pathname === "/memory" && req.method === "GET") {
+        try {
+          return json(await desk.memory(url.searchParams.get("agent") ?? ""));
         } catch (e) {
           return json({ error: e instanceof Error ? e.message : String(e) }, 404);
         }

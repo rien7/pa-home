@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import type { AgentView, AskView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentView, AskView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -60,13 +60,14 @@ export const reasonWord: Record<TurnReason, string> = {
 /** A stream's name for people: the chat with you, a task's title, or what the stream calls itself. */
 export function streamName(s: Snapshot, agent: string, id: string): string {
   if (id === "chat") return "和你的对话";
+  if (id.startsWith("memory:")) return "记忆整理";
   const task = s.tasks.find((t) => t.agent === agent && t.id === id);
   if (task) return `任务 · ${task.title}`;
   const st = s.streams.find((x) => x.agent === agent && x.id === id);
   return st?.title ?? id;
 }
 
-export const streamLabel = (st: StreamView) => (st.id === "chat" ? "和你的对话" : (st.title ?? st.id));
+export const streamLabel = (st: StreamView) => (st.id === "chat" ? "和你的对话" : st.id.startsWith("memory:") ? "记忆整理" : (st.title ?? st.id));
 
 export function openAsks(s: Snapshot, agent?: string): AskView[] {
   return s.asks.filter((a) => a.decision.state === "open" && (!agent || a.agent === agent)).sort((a, b) => a.at - b.at);
@@ -222,3 +223,61 @@ export function brief(detail: string | undefined, max = 80): string {
 export const originOf = (s: Snapshot, agent: string, origin?: string) => (origin ? (origin === "chat" ? "你" : (s.streams.find((x) => x.agent === agent && x.id === origin)?.title ?? origin)) : undefined);
 
 export const agentOf = (s: Snapshot, id: string) => s.agents.find((a) => a.id === id);
+
+// Memory.
+
+/** A name followed by Chinese: a space after a Latin end ("工作 PA 记下的"), none after a Chinese one. */
+export const nameThen = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
+
+/** Who wrote a line or a version, from the agent's side: 它 / 你 / 整理 / 系统. */
+export function writerWord(by: MemoryWriter, agent: string): string {
+  return by === "turn" ? agent : by === "owner" ? "你" : by === "job" ? "每日整理" : "系统";
+}
+
+/** Where a line came from, in one line: "工作 PA 记下的 · 今天 14:07". */
+export function lineSource(l: MemoryLine, agent: string, now: number): string {
+  if (!l.via) return "记录开始前就有";
+  const when = `${dayWord(l.via.at, now)} ${hm(l.via.at)}`;
+  const what = l.via.kind === "turn" ? nameThen(agent, "记下的") : l.via.kind === "owner" ? "你改的" : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
+  return `${what} · ${when}`;
+}
+
+/** The lines that say something. */
+export const textLines = (n: MemoryNote) => n.lines.filter((l) => l.kind === "text" && l.id !== null);
+
+/** A note's name on screen: the entry note is 总览. */
+export const noteName = (n: MemoryNote) => (n.entry ? "总览" : n.title || n.key);
+
+/** What a finding is, in a few words, and the line under it. */
+export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: string; sub: string } {
+  const name = (path?: string) => {
+    const n = notes.find((x) => x.key === path);
+    return n ? noteName(n) : (path ?? "");
+  };
+  switch (f.kind) {
+    case "stale":
+      return { title: "可能过时", sub: `「${name(f.path)}」${f.days ?? 0} 天没变，也没人确认过` };
+    case "duplicate":
+      return { title: "可能重复", sub: f.exact ? "两处写的是同一句话" : "几条说的像是同一件事" };
+    case "duplicate_shared":
+      return { title: "和共享资料重复", sub: `「${name(f.path)}」里有一条别处已经有了` };
+    case "unsourced":
+      return { title: "说不清出处", sub: "整理时没找到这条是从哪来的" };
+    case "entry_over_budget":
+      return { title: "总览太长", sub: `每次开始都要读它，现在约 ${f.tokens ?? 0} token，上限 ${f.budget ?? 0}` };
+    case "note_too_large":
+      return { title: "一份笔记太长", sub: `「${name(f.path)}」约 ${f.tokens ?? 0} token，上限 ${f.budget ?? 0}` };
+    case "stray_file":
+      return { title: "不是笔记的文件", sub: f.path ?? "" };
+  }
+}
+
+/** Find a line by its id across notes. */
+export function lineById(notes: MemoryNote[], id: string, path?: string): { note: MemoryNote; line: MemoryLine } | null {
+  for (const note of notes) {
+    if (path && note.key !== path) continue;
+    const line = note.lines.find((l) => l.id === id);
+    if (line) return { note, line };
+  }
+  return null;
+}

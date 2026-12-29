@@ -1,4 +1,4 @@
-# pa-gui
+# pa-home
 
 ## Product & people
 
