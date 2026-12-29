@@ -1,0 +1,112 @@
+// How a line of the owner's own log reads. Pure, like `words.ts`.
+import type { ActionView, AgentField, AgentSpec, CommandResult, Did, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
+import { askModeWord, bridgeName, clockWord, dayWord, languages, modeWord, refusalWord, runtimeName, zones } from "./words";
+
+/** A note's line without its bullet. */
+const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
+const quoted = (t: string) => `「${t}」`;
+
+export const toneWord: Record<Tone, string> = { blue: "蓝", green: "绿", violet: "紫" };
+const fieldName: Record<AgentField, string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
+
+function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string {
+  if (f === "runtime") return of.runtime ? runtimeName(s, of.runtime) : "";
+  if (f === "tone") return of.tone ? toneWord[of.tone] : "";
+  if (f === "approvals") return of.approvals ? modeWord[of.approvals].label : "跟着设置";
+  if (f === "cwd") return of.cwd ?? "它自己的";
+  if (f === "host") return of.host || "没写";
+  return of[f] === undefined ? "默认" : String(of[f]);
+}
+
+const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时" };
+function settingValue(k: keyof Settings, of: Partial<Settings>): string {
+  switch (k) {
+    case "timeZone":
+      return zones.find((z) => z.id === of.timeZone)?.label ?? of.timeZone ?? "跟着 daemon 那台";
+    case "language":
+      return languages.find((l) => l.id === of.language)?.label ?? of.language ?? "跟着对话";
+    case "notify":
+      return of.notify === false ? "不通知" : "通知你";
+    case "quiet":
+      return of.quiet ? `${clockWord(of.quiet.from)} 到 ${clockWord(of.quiet.to)}` : "不设";
+    case "approvals":
+      return modeWord[of.approvals ?? "ask"].label;
+  }
+}
+
+const jobWord = { install: "让 daemon 装", login: "登录", logout: "退出登录", upgrade: "让 daemon 升级" } as const;
+
+/** What was done, and under it what exactly. */
+export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } {
+  switch (d.kind) {
+    case "answer":
+      return { text: `答了${quoted(d.title)}`, detail: d.choice && d.text ? `${d.choice}，还说：${d.text}` : (d.choice ?? d.text) };
+    case "revoke_grant":
+      return { text: `收回了长期允许的 ${d.what}`, ...(d.worker ? { detail: `给它的 worker（${d.worker}）的` } : {}) };
+    case "stop_task":
+      return { text: `停下了任务${quoted(d.title)}` };
+    case "memory_edit": {
+      const gone = d.lines.every((l) => l.text === null);
+      const n = d.lines.length;
+      return {
+        text: gone ? (n > 1 ? `删了 ${n} 条记忆` : "删了一条记忆") : n > 1 ? `改了 ${n} 条记忆` : "改了一条记忆",
+        detail: d.lines.map((l) => (l.text === null ? bare(l.was) : `${bare(l.was)}\n→ ${bare(l.text)}`)).join("\n"),
+      };
+    }
+    case "owner_update":
+      return { text: "改了 agent 怎么叫你", detail: d.was ? `${d.was} → ${d.name}` : d.name };
+    case "settings_update":
+      return { text: `改了设置：${settingName[d.setting]}`, detail: `${settingValue(d.setting, d.was)} → ${settingValue(d.setting, d.now)}` };
+    case "service_set":
+      return { text: d.on ? "让 daemon 登录时启动" : "不让 daemon 登录时启动" };
+    case "agent_create":
+      return { text: "建了它" };
+    case "agent_update":
+      return { text: `改了它的${d.fields.map((f) => fieldName[f]).join("、")}`, detail: d.fields.map((f) => `${d.fields.length > 1 ? `${fieldName[f]}：` : ""}${fieldValue(f, d.was, s)} → ${fieldValue(f, d.now, s)}`).join("\n") };
+    case "agent_pause":
+      return { text: "暂停了它" };
+    case "agent_resume":
+      return { text: "让它接着运行" };
+    case "agent_remove":
+      return { text: "移除了它" };
+    case "agent_restore":
+      return { text: "把它拿了回来" };
+    case "bridge_connect":
+      return { text: `接上了${bridgeName[d.bridge]}` };
+    case "bridge_disconnect":
+      return { text: `断开了${bridgeName[d.bridge]}` };
+    case "contact_add":
+      return { text: `加了联系人${quoted(d.contact)}` };
+    case "contact_change":
+      return { text: `改了联系人${quoted(d.contact)}` };
+    case "contact_remove":
+      return { text: `删了联系人${quoted(d.contact)}` };
+    case "plugin_add":
+      return { text: `加了插件 ${d.plugin}` };
+    case "plugin_update":
+      return { text: `改了插件 ${d.plugin}` };
+    case "plugin_remove":
+      return { text: `删了插件 ${d.plugin}` };
+    case "plugin_login":
+      return { text: `登录了插件 ${d.plugin}` };
+    case "plugin_logout":
+      return { text: `退出了插件 ${d.plugin} 的登录` };
+    case "plugin_set":
+      return { text: d.on === undefined ? `改了插件 ${d.plugin} 什么时候问你` : d.on ? `打开了插件 ${d.plugin}` : `关掉了插件 ${d.plugin}`, ...(d.ask ? { detail: askModeWord[d.ask] } : {}) };
+    case "runtime":
+      return { text: `${jobWord[d.job]} ${runtimeName(s, d.runtime)}` };
+  }
+}
+
+/** The ones that have every word looked for, in what they read as on screen. */
+export function findActions(all: ActionView[], said: string, s: Snapshot): ActionView[] {
+  const words = said.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return all;
+  return all.filter((a) => {
+    const w = didWord(a.did, s);
+    const text = [a.agent?.name, w.text, w.detail, dayWord(a.at, s.now)].join("\n").toLowerCase();
+    return words.every((x) => text.includes(x));
+  });
+}
+
+export const undoRefused = (r: Extract<CommandResult, { ok: false }>) => (r.code === "changed" ? "没撤销：那之后又变过了，撤不回去" : `没撤销：${refusalWord(r)}`);

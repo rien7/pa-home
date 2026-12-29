@@ -10,6 +10,7 @@ import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import type { AgentProblem, AgentSpec, AgentState, Command, RemovedAgent, Settings } from "../../protocol/src/index.ts";
+import type { ActionLog } from "./actions.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent } from "./export.ts";
@@ -79,6 +80,8 @@ export interface Host {
   on(listener: () => void): () => void;
   setOwnerName(name: string): Promise<void>;
   settings(): Settings;
+  /** What the owner did. */
+  actions: ActionLog;
   setSettings(by: SettingsChange): void;
   create(spec: AgentSpec): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
@@ -289,6 +292,7 @@ export function createHost(o: HostOptions): Host {
       changed();
     },
 
+    actions: o.store.actions,
     settings: () => o.store.settings(),
     setSettings(by) {
       o.store.setSettings(changedSettings(o.store.settings(), by ?? {}));

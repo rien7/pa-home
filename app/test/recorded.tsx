@@ -4,7 +4,7 @@ import { signal, Text, View } from "nsh";
 
 import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
 import { fixedDesk } from "../data/desk";
-import { diagnostics, memory, messages, models } from "../data/fixture";
+import { actions, diagnostics, memory, messages, models } from "../data/fixture";
 import { Root } from "../screens/Root";
 
 const line = (c: Command) =>
@@ -19,7 +19,7 @@ export function Recorded(props: { snapshot: Snapshot; /** What the daemon would 
   const sent = signal<Command[]>([]);
   const now = signal(props.snapshot);
   const desk = {
-    ...fixedDesk(props.snapshot, messages, memory, models, diagnostics),
+    ...fixedDesk(props.snapshot, messages, memory, models, diagnostics, actions),
     snapshot: () => now(),
     async command(c: Command) {
       sent.set([...sent(), c]);

@@ -8,6 +8,7 @@
 //   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
 //   app ──GET /diagnostics───────────▶ daemon   (→ DiagnosticsView)
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
+//   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //
 // Every call carries the daemon's token (`Authorization: Bearer …`); without it
 // the answer is 401. The token is in the daemon's directory, which only the
@@ -17,7 +18,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -644,6 +645,40 @@ export interface DiagnosticsView {
   report: string;
 }
 
+/** Something the owner did, with what one needs to say it. */
+export type Did =
+  /** In the app or a messenger. `choice` is the label they picked. */
+  | { kind: "answer"; title: string; choice?: string; text?: string; lasting?: true }
+  | { kind: "revoke_grant"; what: string; worker?: string }
+  | { kind: "stop_task"; title: string }
+  /** `text` null: the line was removed. */
+  | { kind: "memory_edit"; lines: { was: string; text: string | null }[] }
+  | { kind: "owner_update"; was?: string; name: string }
+  /** One setting, before and after; absent: at its default. */
+  | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
+  | { kind: "service_set"; on: boolean }
+  | { kind: "agent_create" | "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
+  /** Only the fields that changed. */
+  | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
+  | { kind: "bridge_connect" | "bridge_disconnect"; bridge: BridgeKind }
+  | { kind: "contact_add" | "contact_change" | "contact_remove"; contact: string }
+  | { kind: "plugin_add" | "plugin_update" | "plugin_remove" | "plugin_login" | "plugin_logout"; plugin: string }
+  | { kind: "plugin_set"; plugin: string; ask?: AskMode; on?: boolean }
+  /** Begun; the runtime's job says how it went. */
+  | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
+
+/** A line of the owner's own log (GET /actions, newest first). */
+export interface ActionView {
+  id: number;
+  at: number;
+  /** The agent it was about, by the name it had then. */
+  agent?: { id: string; name: string };
+  did: Did;
+  /** `action_undo` takes it back: nothing done since was about the same thing. */
+  undo?: true;
+  undoneAt?: number;
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
@@ -668,6 +703,8 @@ export interface Snapshot {
   strangers: StrangerView[];
   plugins: PluginView[];
   usage: UsageView[];
+  /** Another number with every change of the owner's log: read it again. */
+  actions: number;
 }
 
 export type Command =
@@ -730,6 +767,8 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string }
+  /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
+  | { kind: "action_undo"; id: number }
   /** Write the report of `/diagnostics` to a file; the result says where. */
   | { kind: "diagnostics_save" }
   /** Read the limits of the accounts the agents run on now. */

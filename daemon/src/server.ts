@@ -75,6 +75,8 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
             case "/memory":
               return json(await desk.memory(q("agent")));
+            case "/actions":
+              return json(await desk.actions());
             case "/diagnostics":
               return json(await desk.diagnostics());
             case "/install-plan":
