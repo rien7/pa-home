@@ -37,7 +37,7 @@ import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 export type { Section };
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
@@ -207,7 +207,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
               <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />
             </If>
             <If when={section() === "projects"}>
-              <ProjectsPage desk={props.desk} hosts={several() ? props.hosts : undefined} scope={nav().scope} open={nav().project} form={props.nav?.making} onOpen={(project) => go({ project })} />
+              <ProjectsPage desk={props.desk} hosts={several() ? props.hosts : undefined} scope={nav().scope} open={nav().project} form={props.nav?.making} writing={props.nav?.writing} onOpen={(project) => go({ project })} />
             </If>
             <If when={section() === "grants"}>
               <GrantsPage desk={props.desk} scope={nav().scope} />

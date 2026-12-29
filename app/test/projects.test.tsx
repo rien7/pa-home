@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 import { usual } from "../data/fixture";
-import { inHand, openWord, projectLine, projectName } from "../data/words";
+import { authorIn, inHand, openWord, projectLine, projectName } from "../data/words";
 
 const entry = "./Projects.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
@@ -27,6 +27,11 @@ test("a project is told by where it stands, the one about the owner is 我", () 
   expect(openWord({ ...life!, projects: ["p-move", "p-bids", "p-trip", "p-gone"] }, usual)).toBe("开着「老房翻新」「供应商年审」等 3 个项目");
 });
 
+test("who wrote is told by name, also of an agent that was removed; one that is gone is just an agent", () => {
+  const by = authorIn({ ...usual, removed: [{ id: "study", name: "读书 PA", tone: "violet", removedAt: 0, purgeAt: 0, export: "" }] }, "生活 PA");
+  expect([by({ agent: "work" }), by({ agent: "study" }), by({ agent: "gone" }), by({}), by()]).toEqual(["工作 PA", "读书 PA", "agent", "生活 PA", "生活 PA"]);
+});
+
 test("现在 says what an agent has open", async () => {
   const app = await open(entry, desktop);
   expect(app.texts()).toContain("开着「老房翻新」");
@@ -46,7 +51,9 @@ test("a project's page: where it stands apart, the owner's lines marked, and a l
   const texts = app.texts();
   expect(texts).toContain("现状");
   expect(texts).toContain("- 在等：瓷砖店回复到货时间");
-  expect(texts).toContain("agent 写的 · 今天 12:20");
+  // Of two agents, which one wrote it.
+  expect(texts).toContain("生活 PA 写的 · 今天 12:20");
+  expect(texts.filter((t) => t === "工作 PA 记下的 · 12 月 20 日 11:00")).not.toHaveLength(0);
   // The two lines of the owner's.
   expect(texts.filter((t) => t === "固定")).toHaveLength(2);
   expect(texts).not.toContain("它记下的");
@@ -55,6 +62,43 @@ test("a project's page: where it stands apart, the owner's lines marked, and a l
   expect(sent(app)).toBe("sent: none");
   await app.wait(5200);
   expect(sent(app)).toBe("sent: memory_edit p-move MEMORY.md:0=- 瓷砖要防滑的");
+});
+
+test("where a project stands is written by the owner as a whole, after a hold; taken back, the words are kept", async () => {
+  const app = await start();
+  await app.press("供应商年审");
+  await app.press("现状：写");
+  await app.press("取消");
+  await app.press("现状：写");
+  await app.type("现状", "还差两家的资质");
+  await app.press("保存");
+  expect(app.texts()).toContain("5 秒后改掉现状");
+  await app.press("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("现状：写");
+  await app.type("现状", "，周五前催齐");
+  await app.press("保存");
+  await app.wait(5200);
+  expect(sent(app)).toBe('sent: project_status p-bids v0 "还差两家的资质，周五前催齐"');
+  expect(app.texts()).toContain("现状改好了");
+});
+
+test("it is written on what was read: when somebody wrote it since, that is said and nothing is lost", async () => {
+  const app = await start();
+  await app.press("老房翻新");
+  await app.press("现状：修改");
+  await app.clear("现状");
+  await app.type("现状", "过时的");
+  await app.press("保存");
+  await app.wait(5200);
+  expect(sent(app)).toBe('sent: project_status p-move v7 "过时的"');
+  expect(app.texts()).toContain("现状没改成：刚有人写了新的。你写的还在，看过新的再点「修改」");
+  await app.press("现状：修改");
+  await app.type("现状", "了");
+  await app.press("保存");
+  await app.wait(5200);
+  expect(sent(app)).toContain('"过时的了"');
 });
 
 test("我: lines about the owner, and that agents do not read them yet", async () => {

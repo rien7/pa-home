@@ -1,7 +1,11 @@
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { CallOutcome } from "@rien7/agent/tools";
 import { afterEach, expect, test } from "bun:test";
-import type { Command, CommandResult, ProjectView, Snapshot } from "../../protocol/src/index.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Command, type CommandResult, type ProjectView, type Snapshot, STATUS_MAX } from "../../protocol/src/index.ts";
+import { tar } from "../src/archive.ts";
 import { type Backups, createBackups } from "../src/backups.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import type { Host } from "../src/host.ts";
@@ -29,6 +33,8 @@ interface Up {
   told(text: string, agent?: string): number;
   /** The agent's context starts anew. */
   anew(agent?: string): Promise<void>;
+  /** The runtime made its context shorter; the session is the same. */
+  compacted(agent?: string): Promise<void>;
 }
 const ups: Up[] = [];
 
@@ -94,6 +100,10 @@ async function up(place = makePlace()): Promise<Up> {
     anew: async (agent = "work") => {
       const k = kit(agent);
       expect(await k.engine.recycle(k.conversation, "switch")).toMatchObject({ outcome: "done" });
+    },
+    compacted: async (agent = "work") => {
+      const k = kit(agent);
+      await k.engine.compacted(k.conversation);
     },
   };
   ups.push(u);
@@ -236,6 +246,78 @@ test("the notes of a project are one space for all: what an agent writes goes th
   expect(await u.host.projects.space(id)).toBe(space);
 });
 
+test("in notes that agents share, each line, what it was and each version has the agent whose turn wrote it", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  const status = (agent: string, text: string) =>
+    u.turn(async (call) => {
+      await call("project_open", { project: "报价" });
+      expect(await call("project_status", { project: "报价", text })).toMatchObject({ ok: true });
+    }, agent);
+  await status("work", "- 等第三家的报价单\n- 预算二十万");
+  await status("life", "- 等第三家的报价单，周四到\n- 预算二十万");
+  await write(u, id, "- 用含税价");
+  const [entry, note] = (await u.desk.memory(id)).notes.sort((a, b) => Number(b.entry) - Number(a.entry));
+  expect(note!.lines.filter((l) => l.text).map((l) => [l.text, l.via?.agent, l.was.map((w) => w.agent)])).toEqual([
+    ["- 等第三家的报价单，周四到", "life", ["work"]],
+    ["- 预算二十万", "work", []],
+  ]);
+  expect(note!.revisions.map((r) => r.agent)).toEqual(["life", "work"]);
+  expect(entry!.lines[0]!.via).toMatchObject({ kind: "owner" });
+  expect(entry!.lines[0]!.via).not.toHaveProperty("agent");
+});
+
+test("the owner writes where a project stands, and an agent may write over it as a whole", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  const set = (text: string, version: number) => u.send({ kind: "project_status", project: id, text, version });
+  const note = async () => (await u.desk.memory(id)).notes.find((n) => n.key === "notes/status.md");
+  expect(await set("等第三家\n\n- 周四催一次", 0)).toEqual({ ok: true });
+  await u.shows((s) => s.projects.at(-1)!.status?.text === "等第三家", "the list has it");
+  expect((await note())!.revisions[0]).toMatchObject({ version: 1, by: "owner" });
+
+  await u.turn(async (call) => {
+    expect((await call("project_open", { project: "报价" })).text).toContain("周四催一次");
+    expect(await call("project_status", { project: "报价", text: "三家都到了" })).toMatchObject({ ok: true });
+  });
+  expect(await lines(u, id)).toEqual(["notes/status.md 三家都到了"]);
+
+  // On what they read, not over what came since; and the same the other way round.
+  expect(await set("晚了一步", 1)).toMatchObject({ ok: false, code: "changed" });
+  expect(await set("选了第二家", 2)).toEqual({ ok: true });
+  const { did } = await u.turn((call) => call("project_status", { project: "报价", text: "还在比" }));
+  expect(did).toMatchObject({ ok: false, code: "conflict" });
+  expect(did.text).toContain("选了第二家");
+
+  const [last] = await u.desk.actions();
+  expect(last).toMatchObject({ did: { kind: "project_status", project: "报价", was: "三家都到了", text: "选了第二家" }, undo: true });
+  expect(await u.send({ kind: "action_undo", id: last!.id })).toEqual({ ok: true });
+  expect(await lines(u, id)).toEqual(["notes/status.md 三家都到了"]);
+});
+
+test("where a project stands is emptied, held to its length, and put back only while nobody wrote it since", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  const set = (text: string, version: number, project = id) => u.send({ kind: "project_status", project, text, version });
+  expect(await set("字".repeat(STATUS_MAX + 1), 0)).toMatchObject({ ok: false, code: "invalid" });
+  expect(await set("x", 0, "owner")).toMatchObject({ ok: false, code: "not_found" });
+  expect(await set("x", 0, "home:work")).toMatchObject({ ok: false, code: "not_found" });
+  await set("一", 0);
+  await set("", 1);
+  expect((await u.desk.memory(id)).notes).toEqual([]);
+  const [emptied, first] = await u.desk.actions();
+  expect([emptied!.did, first!.undo]).toEqual([{ kind: "project_status", project: "报价", was: "一", text: "" }, undefined]);
+  // Nothing is there: as if nobody had written it.
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    expect(await call("project_status", { project: "报价", text: "agent 写的" })).toMatchObject({ ok: true });
+  });
+  expect(await u.send({ kind: "action_undo", id: emptied!.id })).toMatchObject({ ok: false, code: "changed" });
+  const n = (await u.desk.actions()).length;
+  await set("agent 写的", 3);
+  expect(await u.desk.actions()).toHaveLength(n);
+});
+
 test("it is not written over what another agent wrote since", async () => {
   const u = await up();
   const id = await u.make("报价", ["work", "life"]);
@@ -273,8 +355,49 @@ test("what is open stays so over a restart of the daemon, and is closed in a new
   await down(a);
   const b = await up(place);
   expect((await b.see()).agents[0]!.projects).toEqual([id]);
+  await b.turn(async (call) => expect(await call("project_status", { project: "报价", text: "还开着" })).toMatchObject({ ok: true }));
   await b.anew();
+  const { did } = await b.turn((call) => call("project_status", { project: "报价", text: "x" }));
+  expect(did).toMatchObject({ ok: false, code: "denied" });
   await b.shows((s) => !s.agents[0]!.projects.length, "nothing is open");
+});
+
+test("a compaction closes what is open, also in the middle of a turn; what is opened after it stays", async () => {
+  const u = await up();
+  await u.make("报价");
+  await u.make("老房翻新");
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    await call("project_open", { project: "老房翻新" });
+  });
+  await u.shows((s) => s.agents[0]!.projects.length === 2, "both are open");
+  const { did } = await u.turn(async (call) => {
+    await u.compacted();
+    const shut = await call("project_status", { project: "报价", text: "x" });
+    await call("project_open", { project: "报价" });
+    return [shut, await call("project_status", { project: "报价", text: "等第三家" })];
+  });
+  expect(did.map((r) => r.code ?? r.ok)).toEqual(["denied", true]);
+  const id = (await u.project("报价")).id;
+  await u.shows((s) => s.agents[0]!.projects.join() === id, "only the one opened since is open");
+  // Between turns: it is closed by the next one.
+  await u.compacted();
+  await u.turn();
+  await u.shows((s) => !s.agents[0]!.projects.length, "nothing is open");
+});
+
+test("a new session that does not come about closes nothing", async () => {
+  const u = await up();
+  await u.make("报价");
+  await u.turn((call) => call("project_open", { project: "报价" }));
+  const { kit } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  const list = u.host.projects.list;
+  // Every source is needed for a new session: without one it is not opened, and the old one goes on.
+  u.host.projects.list = () => Promise.reject(new Error("not now"));
+  expect(await kit.engine.recycle(kit.conversation, "switch")).toMatchObject({ outcome: "failed" });
+  u.host.projects.list = list;
+  const { did } = await u.turn((call) => call("project_status", { project: "报价", text: "还开着" }));
+  expect(did).toMatchObject({ ok: true });
 });
 
 test("a project put away is closed for the agent, which is told once, at its next turn", async () => {
@@ -388,7 +511,7 @@ test("a removed agent takes part again when it is back", async () => {
   expect((await u.project("三家报价")).agents.sort()).toEqual(["life", "work"]);
 });
 
-test("a backup of everything has the projects, with who wrote each line; those that are here stay", async () => {
+test("a backup of everything has the projects, with who wrote each line; one that is not here comes back", async () => {
   const a = await up();
   const id = await a.make("报价", ["work", "life"]);
   await write(a, id, "- 用含税价");
@@ -416,15 +539,97 @@ test("a backup of everything has the projects, with who wrote each line; those t
   ]);
   expect(s.agents.every((x) => !x.projects.length)).toBe(true);
   expect(await lines(b, "owner")).toEqual(["MEMORY.md - 住在杭州"]);
-  const notes = (await b.desk.memory(id)).notes.flatMap((n) => n.lines.filter((l) => l.text.trim()).map((l) => [l.text, l.via?.kind]));
-  expect(notes).toEqual([["- 用含税价", "owner"], ["等第三家", "turn"]]);
+  const notes = (await b.desk.memory(id)).notes.flatMap((n) => n.lines.filter((l) => l.text.trim()).map((l) => [l.text, l.via?.kind, l.via?.agent]));
+  expect(notes).toEqual([["- 用含税价", "owner", undefined], ["等第三家", "turn", "work"]]);
 
-  // Once more: nothing is written over, and nothing comes twice.
-  await write(b, id, "- 新的一行");
-  await write(b, "owner", "- 不吃香菜");
-  expect(await b.send({ kind: "backup_restore", path, settings: true })).toEqual({ ok: true });
-  await b.host.idle();
-  expect((await b.see()).projects.filter((p) => p.kind === "project")).toHaveLength(3);
-  expect(await lines(b, id)).toContain("MEMORY.md - 新的一行");
-  expect(await lines(b, "owner")).toEqual(["MEMORY.md - 住在杭州", "MEMORY.md - 不吃香菜"]);
+  // What was not here is noted, and has nothing to go back to.
+  const noted = (await b.desk.actions()).filter((x) => x.did.kind === "backup_restore" && !x.agent);
+  expect(noted.map((x) => [x.did, x.undo])).toEqual([
+    [{ kind: "backup_restore", madeAt: expect.any(Number), project: "旧的" }, undefined],
+    [{ kind: "backup_restore", madeAt: expect.any(Number), project: "报价 2" }, undefined],
+    [{ kind: "backup_restore", madeAt: expect.any(Number), owner: true }, undefined],
+  ]);
+}, 15_000);
+
+test("a project that is here is replaced by the one in the backup, after an export, and that is undone", async () => {
+  const u = await up();
+  const id = await u.make("报价", ["work", "life"]);
+  const same = await u.make("没动过的");
+  await write(u, id, "- 用含税价");
+  await write(u, "owner", "- 住在杭州");
+  await u.turn(async (call) => {
+    await call("project_open", { project: "报价" });
+    await call("project_status", { project: "报价", text: "等第三家" });
+  });
+  await u.send({ kind: "backup_make" });
+  const { path, at } = (await until(async () => (await u.see()).backup.last, "it is made"))!;
+
+  await write(u, id, "- 新的一行");
+  await write(u, "owner", "- 不吃香菜");
+  await u.send({ kind: "project_save", project: id, name: "三家报价", agents: ["life"] });
+  await u.turn(async (call) => {
+    await call("project_open", { project: "三家报价" });
+    await call("project_status", { project: "三家报价", text: "三家都到了" });
+  }, "life");
+  const now = await lines(u, id);
+  const before = (await u.desk.actions()).length;
+
+  // Only the projects: agents that are replaced start anew, and have nothing open to be told of.
+  expect(await u.send({ kind: "backup_restore", path, agents: [], settings: true })).toEqual({ ok: true });
+  const p = await u.project("报价");
+  expect([p.id, p.agents, p.open]).toEqual([id, ["work", "life"], false]);
+  expect((await lines(u, id)).sort()).toEqual(["MEMORY.md - 用含税价", "notes/status.md 等第三家"]);
+  expect(await lines(u, "owner")).toEqual(["MEMORY.md - 住在杭州"]);
+  const did = (await u.desk.actions()).slice(0, -before);
+  expect(did.map((x) => [x.did, x.undo])).toEqual([
+    [{ kind: "backup_restore", madeAt: expect.any(Number), project: "报价" }, true],
+    [{ kind: "backup_restore", madeAt: expect.any(Number), owner: true }, true],
+  ]);
+  expect(Math.abs((did[0]!.did as { madeAt: number }).madeAt - at)).toBeLessThan(1000);
+  expect((await u.project("没动过的")).id).toBe(same);
+
+  // The agent had it open: it is closed, and told so once. What it knew of it is no base to write on.
+  const next = await u.turn((call) => call("project_status", { project: "报价", text: "x" }), "life");
+  expect(next.did).toMatchObject({ ok: false, code: "denied" });
+  await u.turn(undefined, "life");
+  expect(u.told("The owner put this project back to how it was in a backup", "life")).toBe(1);
+
+  // What was replaced is among the archives, by what it is.
+  const kept = (await u.desk.backups()).filter((x) => x.of === "project");
+  expect(kept.map((x) => x.project).sort((a, b) => a!.kind.localeCompare(b!.kind))).toEqual([{ kind: "owner", name: "" }, { kind: "project", name: "三家报价" }]);
+
+  for (const x of did) expect(await u.send({ kind: "action_undo", id: x.id })).toEqual({ ok: true });
+  expect((await u.project("三家报价")).agents).toEqual(["life"]);
+  expect(await lines(u, id)).toEqual(now);
+  expect(await lines(u, "owner")).toEqual(["MEMORY.md - 住在杭州", "MEMORY.md - 不吃香菜"]);
+  const status = (await u.desk.memory(id)).notes.find((n) => n.key === "notes/status.md");
+  expect(status!.revisions.map((r) => r.agent)).toEqual(["life", "work"]);
+  // Notes are written on as before.
+  expect(await write(u, id, "- 又一行")).toEqual({ ok: true });
+}, 15_000);
+
+test("a replaced project stays so over a restart; a damaged archive replaces nothing", async () => {
+  const place = makePlace();
+  const a = await up(place);
+  const id = await a.make("报价");
+  await write(a, id, "- 旧的");
+  await a.send({ kind: "backup_make" });
+  const { path } = (await until(async () => (await a.see()).backup.last, "it is made"))!;
+  await write(a, id, "- 新的");
+  await a.send({ kind: "backup_restore", path, agents: [], settings: true });
+  await down(a);
+  const b = await up(place);
+  expect(await lines(b, id)).toEqual(["MEMORY.md - 旧的"]);
+  const { path: kept } = (await b.desk.backups()).find((x) => x.of === "project")!;
+  const dir = mkdtempSync(join(tmpdir(), "pa-damaged-"));
+  try {
+    await tar(["-xzf", kept, "-C", dir]);
+    writeFileSync(join(dir, "notes.json"), "{");
+    const bad = join(dir, "p-20261229-000000.tar.gz");
+    await tar(["-czf", bad, "-C", dir, "project.json", "notes.json"]);
+    expect(await b.send({ kind: "backup_restore", path: bad })).toMatchObject({ ok: false, code: "invalid", field: "backup" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(await lines(b, id)).toEqual(["MEMORY.md - 旧的"]);
 }, 15_000);

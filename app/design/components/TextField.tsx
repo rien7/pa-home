@@ -43,6 +43,7 @@ export default definePage({
     { id: "compose", title: "A line to the agent (type and send)", titleZh: "给 agent 补一句（可输入、可发送）", category: "usage", size: [480, 200], render: () => <Compose /> },
     { id: "small", title: "Small, beside small buttons", titleZh: "小号，和小按钮并排", category: "style", size: [480, 90], render: () => <Stage row card gap={8}><Button small label="山茶小馆 19:00" /><TextField small grow placeholder="其他想法…" /></Stage> },
     { id: "filled", title: "With text", titleZh: "有内容", category: "state", size: [360, 90], render: () => <Stage row><TextField grow placeholder="其他想法…" value="改到下周，找个能停车的" /></Stage> },
+    { id: "lines", title: "Several lines, growing with them", titleZh: "多行，跟着内容长高", category: "state", size: [480, 260], render: () => <Stage card gap={12}><TextField grow lines={3} label="空的" placeholder="做到哪了，下一步是什么" /><TextField grow lines={3} max={4000} label="有内容" placeholder="做到哪了" value={"水电改完，等周四验收\n\n- 下一步：周四下午陪监理看一遍\n- 在等：瓷砖店回复到货时间"} /></Stage> },
     { id: "worst-case", title: "Worst case", titleZh: "极端内容", category: "content", size: [360, 90], render: () => <Stage row><TextField width={160} placeholder="按人、按 agent、按时间搜索全部往来" /></Stage> },
   ],
 });

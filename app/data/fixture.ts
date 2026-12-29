@@ -801,10 +801,17 @@ const moveNotes = [
   ),
 ];
 
+/** In notes that agents share: whose turns wrote them. */
+const by = (agent: string, n: MemoryNote): MemoryNote => ({
+  ...n,
+  lines: n.lines.map((l) => (l.via?.kind === "turn" ? { ...l, via: { ...l.via, agent } } : l)),
+  revisions: n.revisions.map((r) => (r.by === "turn" ? { ...r, agent } : r)),
+});
+
 /** By project. */
 export const memory: Record<string, MemoryView> = {
   owner: { project: "owner", notes: ownerNotes, findings: [] },
-  "p-move": { project: "p-move", notes: moveNotes, findings: [] },
+  "p-move": { project: "p-move", notes: moveNotes.map((n) => by(n.key === "notes/people.md" ? "work" : "life", n)), findings: [] },
   "p-bids": { project: "p-bids", notes: [], findings: [] },
   "p-trip": { project: "p-trip", notes: [note("MEMORY.md", "国庆去云南", 1, [["- 不去人多的地方", "owner", at(9, 0, 0, 1)]], [["owner", at(9, 0, 0, 1)]]), note("notes/status.md", "status", 3, [["回来了，报销也交了", "turn", at(19, 0, 0, 8)]], [["turn", at(19, 0, 0, 8)]])], findings: [] },
   "home:work": {
@@ -856,6 +863,7 @@ export const diagnostics: DiagnosticsView = {
 /** What the owner did lately, newest first: one of each kind that reads differently. */
 export const actions: ActionView[] = [
   { id: 22, at: at(14, 5), did: { kind: "memory_edit", project: "老房翻新", lines: [{ was: null, text: "- 总预算二十万，超过要先问我" }] }, undo: true },
+  { id: 23, at: at(14, 4), did: { kind: "project_status", project: "供应商年审", was: "", text: "还差两家的资质\n\n- 周五前催齐" }, undo: true },
   { id: 21, at: at(14, 2), agent: { id: "work", name: "工作 PA" }, did: { kind: "answer", title: "把周会挪到周三上午", choice: "以后都允许", lasting: true } },
   { id: 20, at: at(13, 48), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 常去的干洗店：楼下「洁家」，周日不营业", text: "- 常去的干洗店：楼下「洁家」，周一不营业" }] }, undo: true },
   { id: 19, at: at(13, 47), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 喜欢靠窗的座位", text: null }] }, undoneAt: at(13, 47, 20) },
@@ -877,6 +885,7 @@ export const backups: BackupView[] = [
   { path: "/home/owner/.pa-home/backups/pa-home-20261227-191000-auto.tar", of: "all", at: at(3, 10, 0, 28), bytes: 48_300_000, auto: true, agents: both },
   { path: "/home/owner/.pa-home/backups/pa-home-20261227-011500.tar", of: "all", at: at(9, 15, 0, 27), bytes: 47_900_000, agents: both },
   { path: "/home/owner/.pa-home/exports/life-20261221-120000.tar.gz", of: "agent", at: at(20, 0, 0, 21), bytes: 6_120_000, agents: [both[1]!] },
+  { path: "/home/owner/.pa-home/exports/p-trip-20261220-130000.tar.gz", of: "project", project: { kind: "project", name: "国庆去云南" }, at: at(21, 0, 0, 20), bytes: 9_000, agents: [] },
   { path: "/home/owner/.pa-home/exports/study-20261220-020000.tar.gz", of: "agent", at: at(10, 0, 0, 20), bytes: 410_000, agents: [{ id: "study", name: "读书 PA", tone: "violet", runtime: "claude" }] },
 ];
 

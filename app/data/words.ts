@@ -436,11 +436,15 @@ export function writerWord(by: MemoryWriter, agent: string): string {
   return by === "turn" ? agent : by === "owner" ? "你" : by === "job" ? "每日整理" : "系统";
 }
 
+/** Which agent wrote something, by name: whose turn it was, or else `usual`, the one whose notes they are. One that is gone has no name. */
+export const authorIn = (s: Snapshot, usual: string) => (x?: { agent?: string }): string => (x?.agent === undefined ? usual : (agentOf(s, x.agent)?.name ?? s.removed.find((r) => r.id === x.agent)?.name ?? "agent"));
+export type Author = ReturnType<typeof authorIn>;
+
 /** Where a line came from, in one line: "工作 PA 记下的 · 今天 14:07". */
-export function lineSource(l: MemoryLine, agent: string, now: number): string {
+export function lineSource(l: MemoryLine, author: Author, now: number): string {
   if (!l.via) return "记录开始前就有";
   const when = `${dayWord(l.via.at, now)} ${hm(l.via.at)}`;
-  const what = l.via.kind === "turn" ? nameThen(agent, "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
+  const what = l.via.kind === "turn" ? nameThen(author(l.via), "记下的") : l.via.kind === "owner" ? (l.was.length ? "你改的" : "你写的") : l.via.kind === "job" ? "每日整理时改的" : "系统写的";
   return `${what} · ${when}`;
 }
 

@@ -1,8 +1,8 @@
 // 项目: what agents work on over many sessions, each with notes of its own and
 // where it stands. First what is about the owner (我), then the projects of the
 // owner's making, then those put away. One opens as a page of its own: where
-// it stands, as an agent wrote it last, and its notes, where the owner's own
-// lines are marked. An agent's own notes are under 记忆.
+// it stands, which the owner and the agents write over each other, and its
+// notes, where the owner's own lines are marked. An agent's own notes are under 记忆.
 import { Scroll, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, PageHead, padX, Tag, TextField, TextLink, Toggles, type } from "../components";
@@ -21,7 +21,7 @@ type Form = { project?: string; host: string; name: string; agents: string[] };
 const HERE = "here";
 const membersOf = (s: Snapshot, p: ProjectView) => s.agents.filter((a) => p.agents.includes(a.id));
 
-export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; onOpen: (id?: string) => void }) {
+export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; onOpen: (id?: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const held = heldChange();
   const form = signal<Form | null>(props.form ? { host: "", name: "", agents: [], ...props.form } : null);
@@ -36,7 +36,7 @@ export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /
   };
   return (
     <If when={open()} else={<List desk={props.desk} hosts={props.hosts} scope={props.scope} held={held} form={form()} onForm={(f) => form.set(f)} onNew={create} onSaved={saved} onOpen={props.onOpen} />}>
-      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
+      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
     </If>
   );
 }
@@ -109,12 +109,12 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
   );
 }
 
-function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
+function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
   const sub = () => (owner() ? "关于你的事，写给所有 agent。它们现在还读不到这里，以后的版本才接上" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p())].filter(Boolean).join(" · "));
-  /** Of several agents, which one wrote a line is not kept. */
+  /** Who wrote a line that does not say it. */
   const writer = () => (!owner() && membersOf(s(), p()).length === 1 ? membersOf(s(), p())[0]!.name : "agent");
   const away = () => {
     const { id, name } = p();
@@ -162,6 +162,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
             name={writer()}
             title={projectName(p())}
             shared={owner() ? "owner" : "project"}
+            writing={props.writing}
           />
         )}
       </Each>

@@ -19,6 +19,8 @@ mount(() => (
       }
       if (c.kind === "project_archive") return change(c.project, (p) => ({ ...p, open: false, archivedAt: s.now }));
       if (c.kind === "project_restore") return change(c.project, ({ archivedAt: _, ...p }) => p);
+      // Somebody wrote it a moment ago.
+      if (c.kind === "project_status" && c.text === "过时的") return { result: { ok: false, error: "changed", code: "changed" } };
       return {};
     }}
   />

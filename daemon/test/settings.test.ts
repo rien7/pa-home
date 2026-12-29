@@ -137,6 +137,8 @@ test("a store from before the settings is taken over with its agents", () => {
   db.run("drop table projects");
   db.run("drop table project_agents");
   db.run("drop table project_open");
+  db.run("drop table project_turns");
+  db.run("drop table project_spaces");
   db.run("pragma user_version = 1");
   db.close();
   const store = openStore(path);

@@ -1,6 +1,6 @@
 # 项目（设计）
 
-这份是讨论定下来的设计，还没有实现。kit 指 `@rien7/agent`（仓库 rien7/agent），下面引用的文件都在它 0.9.1 的 `dist/` 里。
+这份是讨论定下来的设计。第一阶段里不依赖 kit 新接口的部分已经实现，其余还没有。kit 指 `@rien7/agent`（仓库 rien7/agent），下面引用的文件都在它 0.9.1 的 `dist/` 里。
 
 ## 原则
 
@@ -17,7 +17,7 @@
 |---|---|
 | Agent | 人格和设置，不是容器 |
 | 地方（stream） | 主对话、Telegram、联系人、群，不变 |
-| 项目 | 名字、种类、参与的 agent、挂载、是否归档；内容全在它的记忆里 |
+| 项目 | 名字（不能重复，归档的也算，因为 agent 按名字打开）、种类、参与的 agent、挂载、是否归档；内容全在它的记忆里 |
 | 挂载 | 某个插件挂在某个项目上，有自己的数据和配置，可以标为私密 |
 | 会话（kit 的 run） | 对主人的一个；每个对外的对话（一个联系人或一个群）各一个 |
 
@@ -35,11 +35,14 @@
 
 ```
 MEMORY.md          入口笔记：事实 + 主人写的要求
-notes/status.md    现状：现在到哪了、下一步、在等谁；agent 整篇覆盖（project_status）
+notes/status.md    现状：现在到哪了、下一步、在等谁；agent（project_status）和主人都是整篇覆盖
 notes/*.md         其他按主题的笔记
 ```
 
-- 主人写的行受保护：按 kit 记下的作者（`MemoryLine.via.kind = "owner"`）判断，不看位置。agent 的写入改了、删了或是从主人的行派生的，guard 拒绝；agent 要改，就问主人（问句在 `daemon/src/approval-text.ts`）。
+- 主人在应用里可以改、删笔记里的行，也可以新写一行。没有这个，新建的项目里什么都写不进去。
+- 入口笔记里主人写的行受保护：按 kit 记下的作者（`MemoryLine.via.kind = "owner"`）判断，不看位置。agent 的写入改了、删了或是从主人的行派生的，guard 拒绝；agent 要改，就问主人（问句在 `daemon/src/approval-text.ts`）。
+- 现状不受保护：主人可以改，改了以后 agent 仍可整篇覆盖。谁写都带着读到的版本，别人在那之后写过就拒绝，先看新的再写。
+- 几个 agent 共用的笔记，每行、每一版都记着是哪个 agent 写的：daemon 从写入的轮次查到 agent，应用里显示名字。
 - 现状放单独的文件：不挤掉入口笔记的 12 个版本；几个 agent 同时写不冲突（`bases` 按笔记）；体检能单独判断它过时。它必须在 `notes/` 下（根目录的文件会是 `stray_file`）。第一次写时才创建。
 - 没有 journal："发生过什么"由带项目标签的任务、提醒、轮次和对对话的 recall 回答；一行以前写过什么，看 kit 的 `was`。
 - 写进哪里：关于主人的进 `owner`，agent 做事的方式进 `home`，关于某件事的进那个项目。临时状态不写成长期决定；worker 不把一次性指示写成项目规则。
@@ -55,8 +58,9 @@ notes/*.md         其他按主题的笔记
 
 - 工具一律走 `tool_call`，运行时的工具列表不变。
 - 普通项目同时最多打开 10 个，只是防 bug 的上限；`owner` 和 `home` 不占。
-- 上下文重置（新会话的 `scope.opening`）时，打开着的项目清空；agent 看到之前的消息，自己决定要不要再打开。
-- 主人在 app 里归档一个打开着的项目：daemon 替 agent 关掉，并在它的下一轮告诉它（只给模型看，不写进记录）。
+- 上下文里没有了就算关了：换了会话，或者上下文被压缩，打开着的项目都清空；agent 看到之前的消息，自己决定要不要再打开。
+- 换没换会话看 `scope.session`（新 kit 提供）：和打开的项目记在一起，某一轮的不一样了就清空。不看 `scope.opening`：重开会话失败、旧会话继续时它也会出现。压缩不改 `scope.session`，看会话账本里的压缩次数（`engine.ledger()` 的 `used.compactions`）。
+- 主人在 app 里归档一个打开着的项目、把 agent 移出项目，或者用备份换掉它：daemon 替 agent 关掉，并在它的下一轮告诉它（只给模型看，不写进记录）。
 - 共享的记忆空间（`owner`、几个 agent 参与的项目）被别人写了，正在跑的会话收到增量。
 
 ## 插件和挂载
@@ -102,7 +106,7 @@ notes/*.md         其他按主题的笔记
 - protocol：`ProjectView`（`id`、`kind`、`name`、参与的 agent、挂载、是否打开、是否归档、`status?: { text, at }`）；`AgentView` 上打开着的项目；`PluginView` 上的挂载和私密；`TaskView`、`ReminderView` 的项目标签；todo 条目的 `by`；命令 `project_save`、`project_archive`、`project_restore`、`plugin_mount`、`mount_set`；`/memory` 按项目查；`PROTOCOL` 加 1。
 - daemon：项目和挂载存 host.db；项目插件（两层索引、`project_open`/`project_close`/`project_status`、`plugin_open`/`plugin_mount`、重置时清空、归档通知）；挂载路由；入口规则（tool policy）；stream 分给会话；联系人记忆；问句在 `approval-text.ts`；测试在 `daemon/test`。
 - app：项目页 = 项目的记忆视图（主人的行标为固定，现状单独显示，相关任务和提醒）；「我」的页和"我的待办"；常态里主人的行在 agent 设置里显示为"指令"；插件页的挂载和私密开关；现在页显示打开着的项目；联系人页的记忆。文字在 `app/data/words.ts`；先读 `app/design/design.md`，用 `seji shot` / `seji check --a11y` 检查。
-- 备份：项目进全部备份；单独导出 agent 只带它的常态和联系人记忆，并记下参与了哪些项目。
+- 备份：项目进全部备份。恢复时和 agent 一样：这里已有的项目（包括「我」）用备份里的替换，替换前先导出一份，在日志里可以撤销；一样的不动。单独导出 agent 只带它的常态和联系人记忆，并记下参与了哪些项目。
 
 ## 阶段
 
@@ -116,7 +120,7 @@ notes/*.md         其他按主题的笔记
 ## 要先在 kit 里核实
 
 1. 几个 run 用同一个读者身份、各管一部分 stream 时，已读位置和唤醒是否正常。
-2. 用 `scope.opening` 判断上下文重置是否可靠。
+2. 用 `scope.opening` 判断上下文重置是否可靠。结论：不可靠，改用 `scope.session` 加压缩次数，见「上下文怎么加载」。
 3. 工具目录按 domain 分组后，审批和授权能否仍按单个工具生效。
 4. 笔记目录现在是否只有标题；加摘要要改多少。
-5. 现状更新使索引变化，是否会频繁触发漂移规则导致 recycle；会的话，索引只放项目名。
+5. 现状更新使索引变化，是否会频繁触发漂移规则导致 recycle；会的话，索引只放项目名。结论：不会，每行约 40 个中文字以内就行。

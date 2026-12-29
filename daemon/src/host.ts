@@ -234,7 +234,7 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      plugins: [projectPlugin(projects, row.id), ...(use.extra?.plugins ?? [])],
+      plugins: [projectPlugin(projects, row.id, async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null)), ...(use.extra?.plugins ?? [])],
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
     return hosted;

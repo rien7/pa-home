@@ -192,6 +192,7 @@ export default definePage({
     { id: "projects-new", title: "Projects · a new one", titleZh: "项目 · 新建", size: [1280, 1000], category: "usage", ...screen({ section: "projects", scope: "all", making: { name: "阳台改造", agents: ["life"] } }) },
     { id: "projects-narrow", title: "Projects · narrow", titleZh: "项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", making: { agents: ["life"] } }) },
     { id: "project", title: "A project", titleZh: "一个项目", size: [1280, 900], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
+    { id: "project-writing", title: "A project · the owner writes where it stands", titleZh: "一个项目 · 你在改现状", size: [1280, 1000], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", writing: true }) },
     { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
     { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
     { id: "project-narrow", title: "A project · narrow", titleZh: "一个项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },

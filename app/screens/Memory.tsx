@@ -7,9 +7,9 @@
 import { effect, Scroll, signal, Text, token, View } from "nsh";
 
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
-import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Snapshot, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, well, writerWord } from "../data/words";
+import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, well, writerWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
@@ -90,13 +90,14 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
 
 /**
  * The notes of one project, to read and change. `name`: who the agent is that
- * writes in them. `shared`: not an agent's own notes, but the owner's or those
+ * writes in them, where a line does not say. `shared`: not an agent's own notes, but the owner's or those
  * of a project of the owner's making: there the owner writes lines too, and
  * where a project stands is apart.
  */
-export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project" }) {
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** Where it stands is being written, at first (a design frame). */ writing?: boolean }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const name = () => props.name;
+  const author = () => authorIn(s(), props.name);
   const view = signal<MemoryView | null | undefined>(undefined);
   const picked = signal<string | null>(null);
   const filter = signal(0);
@@ -122,6 +123,13 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
       return r.ok ? `${what}，已经改好` : `没改成：${refusalWord(r)}`;
     });
   };
+  const setStatus = (text: string, version: number, done: () => void) =>
+    held.start(text ? "改掉现状" : "清空现状", async () => {
+      const r = await props.desk.command({ kind: "project_status", project: props.project, text, version });
+      load();
+      if (r.ok) return done(), "现状改好了";
+      return `现状没改成：${r.code === "changed" ? "刚有人写了新的。你写的还在，看过新的再点「修改」" : refusalWord(r)}`;
+    });
   const add = () => {
     const text = adding().trim().replace(/^[-*]\s+/, "");
     if (!text) return;
@@ -151,7 +159,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
           <LineDetail
             note={x().note}
             line={x().line}
-            agent={name()}
+            author={author()}
             now={s().now}
             editing={editing() === lineKey(x().note.key, x().line)}
             draft={draft()}
@@ -170,7 +178,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
           />
         )}
       </If>
-      <If when={selected()}>{(x) => <NoteCard note={x().note} agent={name()} now={s().now} shared={props.shared} />}</If>
+      <If when={selected()}>{(x) => <NoteCard note={x().note} author={author()} now={s().now} shared={props.shared} />}</If>
     </>
   );
 
@@ -184,13 +192,13 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
-                    <StatusCard note={status()} agent={name()} now={s().now} />
+                    <StatusCard note={status()} author={author()} now={s().now} writing={props.writing} onSave={setStatus} />
                   </If>
                   <If when={findings().length}>
                     <Card gap={0}>
                       <CardHead title="要你看一眼" count={findings().length} />
                       <Each of={findings()} key={(f) => f.key}>
-                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} agent={name()} now={s().now} onPick={(k) => picked.set(k)} onRemove={remove} onKeep={keepOnly} />}
+                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} author={author()} now={s().now} onPick={(k) => picked.set(k)} onRemove={remove} onKeep={keepOnly} />}
                       </Each>
                     </Card>
                   </If>
@@ -215,7 +223,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                               <ListRow inCard selected={selected()?.line === l()} onPress={() => picked.set(lineKey(n().key, l()))}>
                                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                                   <Text style={{ ...type.body, color: token("foreground") }}>{l().text.replace(/^[-*]\s*/, "")}</Text>
-                                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(l(), name(), s().now)}</Text>
+                                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(l(), author(), s().now)}</Text>
                                 </View>
                                 <If when={flagged().has(l().id ?? "")}>
                                   <Glyph status="waiting" size={10} />
@@ -265,19 +273,58 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   );
 }
 
-/** Where a project stands, as it was written last: the agents', whole each time, so not the owner's to change here. */
-function StatusCard(props: { note?: MemoryNote; agent: string; now: number }) {
+/**
+ * Where a project stands, as it was written last. Whoever writes it writes all
+ * of it: the owner here, an agent with a tool of its own.
+ */
+function StatusCard(props: { note?: MemoryNote; author: Author; now: number; writing?: boolean; /** `done`: it is there now. */ onSave: (text: string, version: number, done: () => void) => void }) {
   const lines = () => (props.note?.lines ?? []).filter((l) => l.kind !== "blank");
+  const whole = () => (props.note?.lines ?? []).map((l) => l.text).join("\n").trim();
+  const last = () => props.note?.revisions[0];
+  const writing = signal(props.writing ?? false);
+  const text = signal(props.writing ? whole() : "");
+  /** What was written and taken back, or refused: there again with the next 改. */
+  const kept = signal<string | null>(null);
+  /** The version it is written on: one that comes meanwhile is not written over. */
+  let on = props.note?.version ?? 0;
+  const edit = () => {
+    text.set(kept() ?? whole());
+    on = props.note?.version ?? 0;
+    writing.set(true);
+  };
+  const cancel = () => {
+    kept.set(null);
+    writing.set(false);
+  };
+  const save = () => {
+    const now = text().trim();
+    if (now === whole()) return cancel();
+    kept.set(now);
+    writing.set(false);
+    props.onSave(now, on, () => kept.set(null));
+  };
   return (
     <Card gap={8}>
-      <CardHead title="现状" />
-      <If when={lines().length} else={<Quiet text="还没有人写。agent 打开它、事情有了变化，会把做到哪了写在这里" />}>
-        <View class="gap-1" selectable>
-          <Each of={lines()} key={(l) => l.index}>
-            {(l) => <Text style={{ ...type.body, fontWeight: l().kind === "heading" ? "600" : "400", color: token("foreground") }}>{l().text.replace(/^#+\s*/, "")}</Text>}
-          </Each>
+      <CardHead title="现状" more={writing() ? undefined : lines().length ? "修改" : "写"} onMore={edit} />
+      <If
+        when={writing()}
+        else={
+          <If when={lines().length} else={<Quiet text="还没有人写。agent 打开它、事情有了变化，会把做到哪了写在这里" />}>
+            <View class="gap-1" selectable>
+              <Each of={lines()} key={(l) => l.index}>
+                {(l) => <Text style={{ ...type.body, fontWeight: l().kind === "heading" ? "600" : "400", color: token("foreground") }}>{l().text.replace(/^#+\s*/, "")}</Text>}
+              </Each>
+            </View>
+            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}`}</Text>
+          </If>
+        }
+      >
+        <TextField grow lines={5} max={STATUS_MAX} label="现状" placeholder="做到哪了，下一步是什么，在等谁" value={text()} onChange={(v) => text.set(v)} />
+        <Text style={{ ...type.caption, color: token("muted-foreground") }}>第一行会出现在项目列表里，agent 每次开始也看得到。它们以后会接着改，整篇换掉</Text>
+        <View class="flex-row items-center gap-2">
+          <Button small label="保存" kind="primary" onPress={save} />
+          <Button small label="取消" kind="quiet" onPress={cancel} />
         </View>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(props.agent, "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}`}</Text>
       </If>
     </Card>
   );
@@ -287,7 +334,7 @@ function FindingBlock(props: {
   f: MemoryFinding;
   first: boolean;
   notes: MemoryNote[];
-  agent: string;
+  author: Author;
   now: number;
   onPick: (key: string) => void;
   onRemove: (n: MemoryNote, l: MemoryLine) => void;
@@ -312,7 +359,7 @@ function FindingBlock(props: {
               <View class="flex-row items-center gap-3">
                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${noteName(x().note)} · ${lineSource(x().line, props.agent, props.now)}`}</Text>
+                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${noteName(x().note)} · ${lineSource(x().line, props.author, props.now)}`}</Text>
                 </View>
                 <TextLink
                   label="只留这条"
@@ -334,7 +381,7 @@ function FindingBlock(props: {
             <Row first={i() === 0} onPress={() => props.onPick(`${x().note.key}#${x().line.index}`)}>
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(x().line, props.agent, props.now)}</Text>
+                <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(x().line, props.author, props.now)}</Text>
               </View>
               <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(x().note, x().line)} />
             </Row>
@@ -367,7 +414,7 @@ function FindingBlock(props: {
 function LineDetail(props: {
   note: MemoryNote;
   line: MemoryLine;
-  agent: string;
+  author: Author;
   now: number;
   editing: boolean;
   draft: string;
@@ -384,8 +431,8 @@ function LineDetail(props: {
       props.line.verdict === "unsourced" ? "整理时没找到出处" : null,
     ].filter((x): x is string => !!x);
   const versions = () => [
-    { text: props.line.text.replace(/^[-*]\s*/, ""), by: props.line.via ? writerWord(props.line.via.kind, props.agent) : "早于记录", at: props.line.via ? when(props.line.via.at, props.now) : "—" },
-    ...props.line.was.map((w) => ({ text: w.text.replace(/^[-*]\s*/, ""), by: writerWord(w.by, props.agent), at: when(w.at, props.now) })),
+    { text: props.line.text.replace(/^[-*]\s*/, ""), by: props.line.via ? writerWord(props.line.via.kind, props.author(props.line.via)) : "早于记录", at: props.line.via ? when(props.line.via.at, props.now) : "—" },
+    ...props.line.was.map((w) => ({ text: w.text.replace(/^[-*]\s*/, ""), by: writerWord(w.by, props.author(w)), at: when(w.at, props.now) })),
   ];
   return (
     <Card gap={12}>
@@ -395,7 +442,7 @@ function LineDetail(props: {
       >
         <TextField grow label="改这一条" placeholder="这一条应该是…" value={props.draft} onChange={props.onDraft} onSubmit={props.onSave} />
       </If>
-      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[`${noteName(props.note)} · ${lineSource(props.line, props.agent, props.now)}`, ...facts()].join(" · ")}</Text>
+      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[`${noteName(props.note)} · ${lineSource(props.line, props.author, props.now)}`, ...facts()].join(" · ")}</Text>
       <If when={props.line.was.length}>
         <View style={{ paddingTop: 4 }}>
           <Versions items={versions()} />
@@ -422,7 +469,7 @@ function LineDetail(props: {
 /** What the entry note is to those who read it. */
 const ENTRY_WORD = { home: "每次开始干活前它都会先读这一份", owner: "以后每个 agent 开始干活前都会先读这一份", project: "agent 打开这个项目时先读这一份" };
 
-function NoteCard(props: { note: MemoryNote; agent: string; now: number; shared?: "owner" | "project" }) {
+function NoteCard(props: { note: MemoryNote; author: Author; now: number; shared?: "owner" | "project" }) {
   return (
     <Card gap={0}>
       <CardHead title={noteName(props.note)} count={`第 ${props.note.version} 版`} />
@@ -434,7 +481,7 @@ function NoteCard(props: { note: MemoryNote; agent: string; now: number; shared?
           <Row first={i() === 0} dense>
             <Glyph status="done" size={10} />
             <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>
-              {`第 ${r().version} 版 · ${r().deleted ? "删掉了" : r().by === "job" ? "每日整理改的" : nameThen(writerWord(r().by, props.agent), "改的")}`}
+              {`第 ${r().version} 版 · ${r().deleted ? "删掉了" : r().by === "job" ? "每日整理改的" : nameThen(writerWord(r().by, props.author(r())), "改的")}`}
             </Text>
             <Text style={{ ...type.caption, color: token("muted-foreground") }}>{when(r().at, props.now)}</Text>
           </Row>

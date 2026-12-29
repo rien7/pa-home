@@ -6,7 +6,7 @@
 import { inLayout, type MemorySpace, type Revision } from "@rien7/agent/memory";
 import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
 import { Refused } from "./refused.ts";
-import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemorySummary, MemoryView } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemorySummary, type MemoryView, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 
 const ms = (iso: string) => Date.parse(iso);
 
@@ -29,15 +29,24 @@ export function findingView(f: Finding): MemoryFinding {
   }
 }
 
+/** The agent whose turn it was, by the turn's id; undefined: not known, or no turn. */
+export type Writer = (turn: string) => string | undefined;
+const nobody: Writer = () => undefined;
+/** For what a write of this kind made. */
+const credit = (who: Writer, a: { kind: string; id: string }) => {
+  const agent = a.kind === "turn" ? who(a.id) : undefined;
+  return agent === undefined ? {} : { agent };
+};
+
 type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
 
-export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => []): MemoryLine {
+export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody): MemoryLine {
   return {
     index: raw.index,
     text: raw.raw,
     kind: raw.kind,
     id: raw.id,
-    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at) } } : {}),
+    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at), ...credit(who, meta.origin) } } : {}),
     heard: (meta?.anchors ?? []).map((a) => ms(a.at)),
     was: earlier(meta),
     ...(meta?.confirmedAt ? { confirmedAt: ms(meta.confirmedAt) } : {}),
@@ -45,7 +54,8 @@ export function lineView(raw: { index: number; raw: string; kind: MemoryLine["ki
   };
 }
 
-export async function memoryView(project: string, space: MemorySpace): Promise<MemoryView> {
+/** `who`: of notes that agents share. */
+export async function memoryView(project: string, space: MemorySpace, who: Writer = nobody): Promise<MemoryView> {
   const entry = space.policy.layout.entry;
   const [{ snapshot, docs }, meta, findings, all] = await Promise.all([space.load(), space.meta(), space.findings(), space.store.meta?.load() ?? Promise.resolve([])]);
   const history = new Map<string, Revision[]>();
@@ -66,7 +76,7 @@ export async function memoryView(project: string, space: MemorySpace): Promise<M
         seen.add(id);
         const old = metaOf.get(id);
         const text = textOf.get(id);
-        if (old && text !== undefined) out.push({ text, by: old.origin.kind, at: ms(old.origin.at) });
+        if (old && text !== undefined) out.push({ text, by: old.origin.kind, at: ms(old.origin.at), ...credit(who, old.origin) });
         next.push(...(old?.derivedFrom ?? []));
       }
       from = next;
@@ -84,8 +94,8 @@ export async function memoryView(project: string, space: MemorySpace): Promise<M
       title: noteTitle(key, text),
       version: info.version,
       updatedAt: ms(info.updatedAt),
-      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier)),
-      revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, deleted: r.content === null })),
+      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier, who)),
+      revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, ...credit(who, r.attribution), deleted: r.content === null })),
     });
   }
   notes.sort((a, b) => Number(b.entry) - Number(a.entry) || b.updatedAt - a.updatedAt);
@@ -137,6 +147,36 @@ async function write(space: MemorySpace, changes: Map<string, string | null>, do
 /** Notes a new agent starts with. */
 export async function putNotes(space: MemorySpace, notes: Readonly<Record<string, string>>, now: number): Promise<void> {
   await write(space, new Map(Object.entries(notes)), (await space.load()).docs, now);
+}
+
+/** Where a project stands, as it was before the owner wrote it and as they left it. */
+export interface StatusBack {
+  was: string;
+  now: string;
+}
+
+/**
+ * The owner writes where a project stands, as a whole like an agent does, on
+ * the version they read. Nothing keeps an agent from writing over it later.
+ * The kit's next version would: it keeps the owner's lines from an agent
+ * wherever they are, so this note has to be let off before it is used.
+ */
+export async function writeStatus(space: MemorySpace, given: string, version: number, now: number): Promise<StatusBack> {
+  const text = given.trim();
+  if ([...text].length > STATUS_MAX) throw new Refused("invalid", `longer than ${STATUS_MAX} characters`);
+  const { snapshot, docs } = await space.load();
+  const was = snapshot.get(STATUS_NOTE) ?? "";
+  if (version !== (snapshot.has(STATUS_NOTE) ? docs.get(STATUS_NOTE)!.version : 0)) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+  const to = text && `${text}\n`;
+  if (to !== was) await write(space, new Map([[STATUS_NOTE, to || null]]), docs, now);
+  return { was, now: to };
+}
+
+/** Puts it back, unless it was written again since. */
+export async function putStatusBack(space: MemorySpace, back: StatusBack, now: number): Promise<void> {
+  const { snapshot, docs } = await space.load();
+  if ((snapshot.get(STATUS_NOTE) ?? "") !== back.now) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+  await write(space, new Map([[STATUS_NOTE, back.was || null]]), docs, now);
 }
 
 const byNote = <T extends { key: string }>(all: readonly T[]) => {

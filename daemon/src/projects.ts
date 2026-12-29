@@ -46,7 +46,7 @@ export interface ProjectRow {
 }
 
 /** Why it was closed for an agent that had it open. */
-export type Shut = "archived" | "left";
+export type Shut = "archived" | "left" | "replaced";
 
 export interface ProjectStore {
   /** By name. */
@@ -57,9 +57,11 @@ export interface ProjectStore {
   archive(id: string, at: number | null): void;
   /** What an agent has open, the one opened first first. `seen`: the version of its status the agent knows. */
   opened(agent: string): { project: string; seen: number }[];
-  open(agent: string, project: string, seen: number, at: number): void;
+  /** `context`: the one it is given in (`project-plugin.ts`). */
+  open(agent: string, project: string, seen: number, at: number, context: string | null): void;
   close(agent: string, project: string): boolean;
-  closeAll(agent: string): boolean;
+  /** All it opened in another context than this one; null: all. */
+  closeAll(agent: string, context: string | null): boolean;
   /** Closes it by the owner's doing, for these agents that have it open or for all; they are to be told. */
   shut(project: string, why: Shut, at: number, agents?: string[]): void;
   /** What was closed so and the agent was not told of. */
@@ -69,11 +71,17 @@ export interface ProjectStore {
   /** Nothing is left to tell of it: it is back. */
   back(project: string): void;
   forget(agent: string): void;
+  /** Whose turn wrote to its notes: a turn's id does not say. */
+  wrote(project: string, turn: string, agent: string): void;
+  /** That, by turn. */
+  writers(project: string): Record<string, string>;
   /**
    * Its notes. One object for each, which all agents and the app share: who
    * watches a space hears only what is written through the same one.
    */
   space(id: string): Promise<MemorySpace>;
+  /** Other notes in place of those it has: `fill` writes them into a new space, and `then` is done together with the change. When either fails it stays as it was. */
+  replace(id: string, fill: (space: MemorySpace) => Promise<void>, then: () => void): Promise<void>;
 }
 
 export function projectStore(db: Database): ProjectStore {
@@ -84,6 +92,12 @@ export function projectStore(db: Database): ProjectStore {
     for (const a of new Set(agents)) db.query("insert into project_agents (project, agent) values (?, ?)").run(id, a);
   };
   const spaces = new Map<string, Promise<MemorySpace>>();
+  const spaceOf = (id: string) => (db.query("select space from project_spaces where project = ?").get(id) as { space: string } | null)?.space ?? id;
+  // In its turn: a store is not made while another's write is under way on this connection.
+  // Where a project stands is written as a whole, so how much of the notes one write may
+  // remove is not limited here. Every version is kept. To be limited again, but for that
+  // note, before agents write the others: the limit is the space's, not a write's.
+  const opening = (space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: { ...defaultMemoryPolicy.guard, massDeleteRatio: 1 } } }));
   return {
     all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}) })),
     add: (p) =>
@@ -100,12 +114,12 @@ export function projectStore(db: Database): ProjectStore {
       })(),
     archive: (id, at) => void db.query("update projects set archived_at = ? where id = ?").run(at, id),
     opened: (agent) => db.query("select project, seen from project_open where agent = ? and shut is null order by at, rowid").all(agent) as { project: string; seen: number }[],
-    open: (agent, project, seen, at) =>
+    open: (agent, project, seen, at, context) =>
       void db
-        .query("insert into project_open (agent, project, at, seen) values (?, ?, ?, ?) on conflict (agent, project) do update set seen = excluded.seen, at = case when shut is null then at else excluded.at end, shut = null")
-        .run(agent, project, at, seen),
+        .query("insert into project_open (agent, project, at, seen, context) values (?, ?, ?, ?, ?) on conflict (agent, project) do update set seen = excluded.seen, context = excluded.context, at = case when shut is null then at else excluded.at end, shut = null")
+        .run(agent, project, at, seen, context),
     close: (agent, project) => db.query("delete from project_open where agent = ? and project = ? and shut is null").run(agent, project).changes > 0,
-    closeAll: (agent) => db.query("delete from project_open where agent = ? and shut is null").run(agent).changes > 0,
+    closeAll: (agent, context) => db.query("delete from project_open where agent = ? and shut is null and (? is null or context is not ?)").run(agent, context, context).changes > 0,
     shut(project, why, at, agents) {
       const q = db.query("update project_open set shut = ?, at = ? where project = ? and shut is null and (? is null or agent = ?)");
       for (const a of agents ?? [null]) q.run(why, at, project, a, a);
@@ -117,18 +131,29 @@ export function projectStore(db: Database): ProjectStore {
       db.query("delete from project_open where agent = ?").run(agent);
       db.query("delete from project_agents where agent = ?").run(agent);
     },
+    wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
+    writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
     space(id) {
       let s = spaces.get(id);
       if (!s) {
-        // In its turn: a store is not made while another's write is under way on this connection.
-        // Where a project stands is written as a whole, so how much of the notes one write may
-        // remove is not limited here. Every version is kept. To be limited again, but for that
-        // note, before agents write the others: the limit is the space's, not a write's.
-        s = sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space: id }), policy: { guard: { ...defaultMemoryPolicy.guard, massDeleteRatio: 1 } } }));
+        s = opening(spaceOf(id));
         s.catch(() => spaces.delete(id));
         spaces.set(id, s);
       }
       return s;
+    },
+    async replace(id, fill, then) {
+      // A new one each time: the kit's store does not empty one, and the versions of the old one mean nothing in it.
+      const name = `${id}@${crypto.randomUUID()}`;
+      const s = await opening(name);
+      await fill(s);
+      await sqlQueue(db, () =>
+        db.transaction(() => {
+          db.query("insert into project_spaces (project, space) values (?, ?) on conflict (project) do update set space = excluded.space").run(id, name);
+          then();
+        })(),
+      );
+      spaces.set(id, Promise.resolve(s));
     },
   };
 }
@@ -154,11 +179,15 @@ const statusOf = (space: MemorySpace) => noteOf(space, STATUS_NOTE);
 export interface KeptNotes {
   revisions: Revision[];
   lines: LineMeta[];
+  /** Whose turns wrote to them. */
+  writers?: Record<string, string>;
 }
+/** One project, or what is about the owner (`OWNER`, without a name). */
+export type KeptProject = ProjectRow & KeptNotes;
 /** `projects.json` in a backup of everything. */
 export interface KeptProjects {
   owner: KeptNotes;
-  projects: (ProjectRow & KeptNotes)[];
+  projects: KeptProject[];
 }
 
 async function keep(space: MemorySpace): Promise<KeptNotes> {
@@ -185,6 +214,29 @@ async function bringBack(space: MemorySpace, kept: KeptNotes): Promise<void> {
   await space.store.meta?.save(kept.lines);
 }
 
+/** What is about the owner, as one of them. */
+export const OWNERS: ProjectRow = { id: OWNER, name: "", agents: [], at: 0 };
+
+/** Whether two say the same, whatever order they came in. */
+function alike(a: KeptProject, b: KeptProject): boolean {
+  const of = (p: KeptProject) =>
+    JSON.stringify([
+      p.name,
+      [...p.agents].sort(),
+      p.archivedAt ?? null,
+      p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
+      p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
+    ]);
+  return of(a) === of(b);
+}
+
+/** What `bring` did with one: `was`: where what it replaced is. */
+export interface Brought {
+  id: string;
+  name: string;
+  was?: string;
+}
+
 export interface Projects {
   /** All but the agents' own, as the app shows them; `homes`: each agent's notes in brief. */
   views(homes: { id: string; name: string; notes?: MemorySummary }[], owner: string): Promise<ProjectView[]>;
@@ -197,21 +249,30 @@ export interface Projects {
   restore(id: string): void;
   /** The notes of one that is no agent's own. */
   space(id: string): Promise<MemorySpace>;
-  /** Changes them, one after another: the lines' origins are saved as a whole, so two writes at once would lose one's. */
-  write<T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T>;
+  /** Changes them, or reads what is acted on, one after another: the lines' origins are saved as a whole, so two writes at once would lose one's. */
+  inTurn<T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T>;
+  /** An agent's turn wrote to them. */
+  wrote(id: string, turn: string, agent: string): void;
+  /** The agent whose turn it was; undefined: not known. */
+  writer(id: string): (turn: string) => string | undefined;
   /** For an agent: those it takes part in, with the first line of where each stands. */
   list(agent: string): Promise<{ id: string; name: string; line: string }[]>;
-  open(agent: string, id: string, seen: number): void;
+  /** `context`: the one of the agent's it is given in. */
+  open(agent: string, id: string, seen: number, context: string | null): void;
   /** The version of its status the agent knows; null: it has it not open. */
   seen(agent: string, id: string): number | null;
   close(agent: string, id: string): boolean;
-  /** Its context starts anew, or is another one: what it had open is not in there. */
-  reset(agent: string): void;
+  /** Closes what it opened in another context than this one, as that is not in there; without one, all. */
+  reset(agent: string, context?: string): void;
   untold(agent: string): { project: string; name: string; why: Shut; at: number }[];
   told(agent: string, project: string, at: number): void;
   keep(): Promise<KeptProjects>;
-  /** What is not here comes back; a project that is, and notes about the owner, stay as they are. */
-  bring(kept: KeptProjects): Promise<void>;
+  /**
+   * Brings them back as they were kept. One that is here is replaced, after
+   * `save` put it somewhere; those that have it open are told. `done` hears of
+   * each that is not as it was.
+   */
+  bring(kept: KeptProject[], save: (p: KeptProject) => Promise<string>, done: (b: Brought) => void): Promise<void>;
 }
 
 export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => string[]; now: () => number; changed: () => void }): Projects {
@@ -234,15 +295,27 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     return { mounts: [{ plugin: "memory" as const, ...notes }], ...(text ? { status: { text, at: s.at } } : {}) };
   };
   const queues = new Map<string, Promise<unknown>>();
-  const write = async <T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => {
-    const space = await known(id);
-    const mine = (queues.get(id) ?? Promise.resolve()).then(() => f(space));
+  const inTurn = async <T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => {
+    // The space as it is by then: one before may have put another in its place.
+    const mine = (queues.get(id) ?? Promise.resolve()).then(async () => f(await known(id)));
     queues.set(id, mine.catch(() => undefined));
     const r = await mine;
     o.changed();
     return r;
   };
   const opened = (agent: string) => store.opened(agent).map((x) => x.project);
+  const kept = async (p: ProjectRow): Promise<KeptProject> => ({ ...p, ...(await keep(await store.space(p.id))), writers: store.writers(p.id) });
+  const fill = (p: KeptProject) => (space: MemorySpace) => bringBack(space, p);
+  const credit = (p: KeptProject) => {
+    for (const [turn, agent] of Object.entries(p.writers ?? {})) store.wrote(p.id, turn, agent);
+  };
+  /** Another one may have its name: it is not left out for that. */
+  const named = (name: string, take: (name: string) => boolean): string => {
+    for (let n = 1; ; n++) {
+      const x = n === 1 ? name : `${name} ${n}`;
+      if (take(x)) return x;
+    }
+  };
   return {
     async views(homes, owner) {
       const ids = homes.map((h) => h.id);
@@ -291,13 +364,18 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       o.changed();
     },
     space: async (id) => known(id),
-    write,
+    inTurn,
+    wrote: store.wrote,
+    writer(id) {
+      const by = store.writers(id);
+      return (turn) => (Object.hasOwn(by, turn) ? by[turn] : undefined);
+    },
     async list(agent) {
       const mine = store.all().filter((p) => !p.archivedAt && p.agents.includes(agent));
       return Promise.all(mine.map(async ({ id, name }) => ({ id, name, line: firstLine((await statusOf(await store.space(id))).text) })));
     },
-    open(agent, id, seen) {
-      store.open(agent, id, seen, o.now());
+    open(agent, id, seen, context) {
+      store.open(agent, id, seen, o.now(), context);
       o.changed();
     },
     seen: (agent, id) => store.opened(agent).find((x) => x.project === id)?.seen ?? null,
@@ -306,26 +384,50 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       if (had) o.changed();
       return had;
     },
-    reset(agent) {
-      if (store.closeAll(agent)) o.changed();
+    reset(agent, context) {
+      if (store.closeAll(agent, context ?? null)) o.changed();
     },
     untold: (agent) => store.untold(agent).flatMap((x) => (get(x.project) ? [{ ...x, name: get(x.project)!.name }] : [])),
     told: store.told,
     async keep() {
       const projects = [];
-      for (const p of store.all()) projects.push({ ...p, ...(await keep(await store.space(p.id))) });
-      return { owner: await keep(await store.space(OWNER)), projects };
+      for (const p of store.all()) projects.push(await kept(p));
+      return { owner: await kept(OWNERS), projects };
     },
-    async bring(kept) {
-      await write(OWNER, async (space) => {
-        if (!(await space.store.list()).length) await bringBack(space, kept.owner);
-      });
-      for (const { revisions, lines, ...p } of kept.projects) {
-        if (get(p.id)) continue;
-        // Another one has its name: it is not left out for that.
-        for (let n = 2, name = p.name; !store.add({ ...p, name }); n++) name = `${p.name} ${n}`;
-        await write(p.id, (space) => bringBack(space, { revisions, lines }));
+    async bring(all, save, done) {
+      for (const p of all) {
+        const { revisions: _, lines: __, writers: ___, ...row } = p;
+        if (p.id !== OWNER && !get(p.id)) {
+          let name = "";
+          // Its notes first: there is no project that lacks them.
+          await store.replace(p.id, fill(p), () => {
+            name = named(p.name, (name) => store.add({ ...row, name }));
+            credit(p);
+          });
+          done({ id: p.id, name });
+          continue;
+        }
+        const did = await inTurn(p.id, async (): Promise<Brought | null> => {
+          const now = await kept(get(p.id) ?? OWNERS);
+          if (alike(now, p)) return null;
+          // Nothing was written about the owner yet: there is nothing to lose.
+          const was = p.id === OWNER && !now.revisions.length ? undefined : await save(now);
+          let name = p.name;
+          await store.replace(p.id, fill(p), () => {
+            credit(p);
+            if (p.id === OWNER) return;
+            name = named(p.name, (name) => store.set(p.id, name, p.agents));
+            store.archive(p.id, p.archivedAt ?? null);
+            if (!p.archivedAt) store.back(p.id);
+            store.shut(p.id, "left", o.now(), now.agents.filter((a) => !p.agents.includes(a)));
+            store.shut(p.id, p.archivedAt ? "archived" : "replaced", o.now());
+          });
+          summaries.delete(p.id);
+          return { id: p.id, name, ...(was ? { was } : {}) };
+        });
+        if (did) done(did);
       }
+      o.changed();
     },
   };
 }

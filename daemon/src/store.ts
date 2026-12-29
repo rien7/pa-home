@@ -106,6 +106,18 @@ const MIGRATIONS = [
      shut text,
      primary key (agent, project)
    );`,
+  // Which context it was opened in; whose turn wrote to a project's notes; the notes' space, once it is not the first.
+  `alter table project_open add column context text;
+   create table project_turns (
+     project text not null,
+     turn text not null,
+     agent text not null,
+     primary key (project, turn)
+   );
+   create table project_spaces (
+     project text primary key,
+     space text not null
+   );`,
 ];
 
 type Raw = {

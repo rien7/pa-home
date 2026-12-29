@@ -63,10 +63,12 @@ The 项目 page has what agents work on over many sessions, each with notes of i
 own and the agents that take part. An agent starts every session from the list
 of its projects, each with a line on where it stands; it opens the one a
 message is about, which gives it the project's first note and all of where it
-stands, and writes the latter anew when that changed. What you write in a
+stands, and writes the latter anew when that changed. You may write where it
+stands too, and an agent may write over it later. What else you write in a
 project is marked 固定. 我, on the same page, is for what is about you; agents do
 not read it yet. A project put away is closed for the agents and keeps its
-notes. Projects are in `host.db`, and so are their notes; the notes an agent
+notes. One that is here is replaced when a backup is restored, and that can be
+undone. Projects are in `host.db`, and so are their notes; the notes an agent
 keeps for itself stay in its own data, under 记忆. The design, with what is
 still to come: [docs/projects.md](docs/projects.md).
 

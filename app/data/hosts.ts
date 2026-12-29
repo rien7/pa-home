@@ -5,7 +5,7 @@
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
-import type { ActionView, Command, CommandResult, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, MemoryNote, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
@@ -126,6 +126,12 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key:
     },
   };
 }
+
+/** A note of another host's, with the agents who wrote in it by the ids they have here. */
+const noteOf = (n: MemoryNote, key: string): MemoryNote => {
+  const own = <T extends { agent?: string }>(x: T): T => (x.agent === undefined ? x : { ...x, agent: mark(key, x.agent) });
+  return { ...n, revisions: n.revisions.map(own), lines: n.lines.map((l) => ({ ...l, ...(l.via ? { via: own(l.via) } : {}), was: l.was.map(own) })) };
+};
 
 /** What the daemon calls the servers the owner gave an agent by hand, as one plugin. */
 const BY_HAND = "mcp";
@@ -281,7 +287,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     memory: async (project) => {
       const [desk, there] = at(project);
       const got = (await desk?.memory(there)) ?? null;
-      return got && { ...got, project };
+      return got && { ...got, project, notes: got.notes.map((n) => noteOf(n, hostOf(project)[0])) };
     },
     installPlan: async (runtime, line) => {
       const [desk, there] = at(runtime);
