@@ -1,0 +1,2 @@
+# seji 批注 (notes): one record per line, so concurrent notes merge as a union.
+/notes.jsonl merge=union

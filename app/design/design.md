@@ -1,0 +1,50 @@
+# pa-gui
+
+## Product & people
+
+- One person runs several personal agents and opens this many times a day, on desktop and phone, in Chinese first; they come to see what each agent is doing, what it needs from them and what it did (user, 2026-12-28).
+- The lasting impression is a calm, precise instrument with its own character, in the family of mole.fit, laper.ai and cromma.ai, never a chat client with extra panels (user, 2026-12-28).
+- Every plugin's state must be readable, not only the agent's messages (user, 2026-12-28).
+
+## Order
+
+- Legibility and plugin state win over density; a quiet plugin earns space on an overview only when something in it is off (user, 2026-12-28).
+- One visual vocabulary across plugins wins over the locally best picture for one plugin (user, 2026-12-28).
+
+## Scales
+
+- The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center).
+- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center).
+- Shadows come only from `cardShadow` (in-flow cards) and `floatShadow` (things floating over content); there is no third (round center).
+- Dark mode keeps every hue and lifts the lightness, so each `*-face` still reads at 3:1 or better on its `agent-*` fill (round center).
+
+## Never
+
+- No serif type anywhere (user, 2026-12-28).
+- No ornament without meaning: every mark is one of the shared glyphs, faces or a plugin's one micro-visualization, drawn on 1.5pt strokes (user, 2026-12-28).
+- Colour is never the only identity: an agent is its face plus its name, a status is its glyph shape (round center).
+- No KPI tiles, dropdown selects or charts with axes on an overview (round center).
+
+## Composition
+
+- Overviews sort by tense, in this order: 进行中, 等你, 接下来, 刚才, 有空看看 (round center).
+- Every overview entry has the same shape, `<Entry>`: a lead (time, glyph or face), the text, then the source plugin's `<Icon>`, plus the agent's `<Face>` when the scope is all agents (round center).
+- One `primary` `<Button>` per block, and it only appears on the first open `<AskCard>`, moving down as asks are answered; quieter actions are `<TextLink>` (round center).
+- An answer is held 5 seconds before it is sent (`heldAnswer`), with 撤回; after that it is final, and only a lasting grant can be taken back, with 收回 (round center).
+- An answered `<AskCard>` collapses in place and stays until the page is next opened, so the list never jumps; the 等你 counts drop at once; next time it reads in 刚才 as an `<Entry>` with 你答：and what came of it (round center).
+- An answer in the person's own words is held and undone like any other, and an undo keeps the words in the field (round center).
+- Undo, never a confirm dialog: no answer asks "are you sure" (round center).
+- An ask that stops a task also shows on that task's page, above its plan; an answer given there is the same answer (round center).
+- Every screen reads one moment of the whole state (a `Scene`: clock, live state, journal, asks, answers, tasks and their books), so counts, the day rail, lanes and a task's log never disagree across screens; frames switch moments with the `moment` param (round center).
+- Workers are numbered per agent among the tasks still under way, in task order; a task that ended frees its number (round center).
+- Contacts, grants, memory and streams stay off the overview unless something is off (user, 2026-12-28).
+- The overview shows agents as one `<AgentCard>` each when there are one or two, an `<AgentRoster>` on one shared day axis past two, and `<AgentBrief>`s on a phone (round center).
+- An offline agent keeps its last known state with every live tone turned plain, so nothing reads as running (round center).
+- Each plugin has one micro-visualization, a `status/` component reused in the same form wherever that plugin appears: tasks `<Lanes>` and `<Steps>`, contacts `<Budget>` (in a list row, `<Meter>`), grants `<Expiry>`, memory `<Versions>`, the journal `<DayStrip>` with `<Meter>` lengths, an agent's day `<Rail>` (round center).
+- A new measure is a `<Meter>` in a status tone before it is a new drawing; a bar with a track is a share, without one a length to compare rows (round center).
+- Lists inside a card are `<Row>`s split by hairlines; lists that open something are `<ListRow>`s (round center).
+- Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).
+
+## Words
+
+- Say 等你, not 待处理; 授权, not 权限; a duration says 已经 N 秒, never a raw timestamp diff (round center).

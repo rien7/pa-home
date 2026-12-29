@@ -1,0 +1,15 @@
+{
+  "name": "pa-desktop",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "daemon",
+    "protocol"
+  ],
+  "scripts": {
+    "daemon": "bun daemon/src/main.ts",
+    "demo": "bun daemon/src/main.ts --demo",
+    "check": "bun run --cwd daemon typecheck && bun test daemon && cd app && nsh check && nsh test",
+    "test": "bun test daemon"
+  }
+}

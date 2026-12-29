@@ -1,0 +1,8 @@
+node_modules/
+.nsh/
+target/
+# local config and data stay on this machine
+pa.config.json
+.pa-desktop/
+*.db
+*.db-*

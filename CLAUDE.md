@@ -1,0 +1,9 @@
+# Rules for agents working in this repository
+
+- `protocol/` is types only: no IO, no runtime imports. Change it in one step with the daemon mappers (`daemon/src/snapshot.ts`) and the app.
+- The daemon sends facts (ids, times, kinds, raw text). Every word a person reads is chosen in the app (`app/data/words.ts`, the screens).
+- The app holds no agent state: what it shows comes from the snapshot, what it does goes out as a `Command`.
+- Fixtures and test data are synthetic. Never commit real config (`pa.config.json`), agent data, transcripts or screenshots of real use.
+- Read `app/design/design.md` before changing the UI; check rendered frames with `seji shot desk/<frame>` and `seji check --a11y`.
+- Every daemon behaviour has a test in `daemon/test`, every app flow in `app/test`. Run `bun run check` before committing.
+- Commit only the files you changed.

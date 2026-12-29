@@ -1,0 +1,151 @@
+{
+  "framework": "auto",
+  "scanDirs": [
+    "."
+  ],
+  "components": {
+    "dirs": [
+      "components"
+    ],
+    "include": [],
+    "exclude": [
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/*.stories.*",
+      "**/*.d.ts",
+      "**/__tests__/**"
+    ],
+    "pagesDir": "design/components"
+  },
+  "tokens": {
+    "emitters": [],
+    "modes": {},
+    "contrastPairs": [
+      {
+        "fg": "foreground",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground",
+        "bg": "sidebar",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground",
+        "bg": "muted",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground-secondary",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground-secondary",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground-secondary",
+        "bg": "sidebar",
+        "min": 4.5
+      },
+      {
+        "fg": "foreground-secondary",
+        "bg": "muted",
+        "min": 4.5
+      },
+      {
+        "fg": "muted-foreground",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "muted-foreground",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "muted-foreground",
+        "bg": "sidebar",
+        "min": 4.5
+      },
+      {
+        "fg": "muted-foreground",
+        "bg": "muted",
+        "min": 4.5
+      },
+      {
+        "fg": "live",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "live",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "wait",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "wait",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "destructive",
+        "bg": "background",
+        "min": 4.5
+      },
+      {
+        "fg": "destructive",
+        "bg": "card",
+        "min": 4.5
+      },
+      {
+        "fg": "primary-foreground",
+        "bg": "primary",
+        "min": 4.5
+      },
+      {
+        "fg": "agent-green-face",
+        "bg": "agent-green",
+        "min": 3
+      },
+      {
+        "fg": "agent-blue-face",
+        "bg": "agent-blue",
+        "min": 3
+      },
+      {
+        "fg": "agent-violet-face",
+        "bg": "agent-violet",
+        "min": 3
+      },
+      {
+        "fg": "wait-mark",
+        "bg": "card",
+        "min": 0
+      },
+      {
+        "fg": "agent-off-face",
+        "bg": "agent-off",
+        "min": 0
+      }
+    ],
+    "externalVars": []
+  },
+  "ignore": {
+    "literals": [],
+    "contrast": []
+  }
+}

@@ -1,0 +1,221 @@
+// 现在: every agent's live state, then the day by tense — what waits on you,
+// what is under way, what comes next, what just happened. Scoped to one agent
+// it is that agent's page: its card on top, the same blocks below.
+import { Scroll, Text, token, View } from "nsh";
+
+import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, type } from "../components";
+import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
+import type { Desk } from "../data/desk";
+import { brief, day, dayMarks, dayShort, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay } from "../data/words";
+import { AskList } from "./Asks";
+import { inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
+
+const HELD: Record<string, string> = {
+  burst: "消息太密，先攒一攒",
+  quiet_hours: "免打扰时段",
+  agent_rate: "它回得太频繁，歇一下",
+  auto_rate: "例行的太频繁",
+  screen_window: "等着一起筛",
+  screen_later: "筛过，晚点再看",
+  screening: "在筛",
+  parked: "停在这里",
+  loop_guard: "像在兜圈子，先停下",
+};
+
+function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
+  return [
+    ...(a.workers ? [{ text: `${a.workers} 个 worker`, tone: "live" as const }] : []),
+    ...(a.background ? [{ text: `后台：${a.background.name}`, tone: "live" as const }] : []),
+    ...(a.next ? [{ text: `${hm(a.next.at)} ${reasonWord[a.next.reason]}` }] : []),
+    ...a.held.slice(0, 2).map((h) => ({ text: `${h.stream === "chat" ? "你的消息" : h.stream}：${HELD[h.by] ?? h.by}` })),
+  ].map((t) => (a.online ? t : { text: t.text }));
+}
+
+function callOf(a: AgentView, s: Snapshot) {
+  const c = a.calls.at(-1);
+  return a.online && c ? { tool: c.tool, title: c.title ?? c.tool, since: since(c.startedAt, s.now) } : undefined;
+}
+
+export function Presence(props: { s: Snapshot; agent: AgentView }) {
+  return (
+    <AgentCard
+      name={props.agent.name}
+      tone={props.agent.tone}
+      mood={moodOf(props.agent, props.s)}
+      status={statusOf(props.agent, props.s)}
+      waiting={openAsks(props.s, props.agent.id).length}
+      call={callOf(props.agent, props.s)}
+      tags={tagsOf(props.agent, props.s)}
+      marks={dayMarks(props.s, props.agent.id)}
+      now={hm(props.s.now)}
+    />
+  );
+}
+
+/** 进行中: tasks under way with their steps and the call their worker is in, and idle work. */
+export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: string, id: string) => void }) {
+  const tasks = () => props.s.tasks.filter((t) => inScope(props.scope, t.agent) && underWay(t));
+  const bg = () => props.s.agents.filter((a) => inScope(props.scope, a.id) && a.background);
+  const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
+  return (
+    <View>
+      <If when={!tasks().length && !bg().length}>
+        <Quiet text="没有在做的事" />
+      </If>
+      <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
+        {(t, i) => (
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={`${taskLine(t())} · ${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
+            <If when={stepsOf(t())}>
+              {(st) => (
+                <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
+                  <Steps n={st().n} done={st().done} status={taskStatus(t().status)} width={72} />
+                  <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{`${st().done}/${st().n}`}</Text>
+                </View>
+              )}
+            </If>
+            <If when={t().actions[0]?.running}>
+              <CallLine tool={t().actions[0]!.tool} title={brief(t().actions[0]!.detail) || t().actions[0]!.tool} since={since(t().actions[0]!.at, props.s.now)} live />
+            </If>
+          </Entry>
+        )}
+      </Each>
+      <Each of={bg()}>
+        {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} scope={props.scope} />} />}
+      </Each>
+    </View>
+  );
+}
+
+/** 接下来: reminders and the turns agents booked themselves, by time. */
+export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
+  const rows = () =>
+    [
+      ...props.s.agents.filter((a) => inScope(props.scope, a.id) && a.next).map((a) => ({ agent: a, at: a.next!.at, title: reasonWord[a.next!.reason], sub: `${a.name}自己约的下一轮`, icon: "now" as IconName })),
+      ...props.s.reminders
+        .filter((r) => inScope(props.scope, r.agent) && r.at >= props.s.now)
+        .map((r) => ({ agent: props.s.agents.find((a) => a.id === r.agent)!, at: r.at, title: r.text, sub: "提醒", icon: "reminders" as IconName })),
+    ]
+      .filter((r) => r.agent)
+      .sort((a, b) => a.at - b.at)
+      .slice(0, props.limit ?? 9);
+  return (
+    <View>
+      <If when={!rows().length}>
+        <Quiet text="没有约好的事" />
+      </If>
+      <Each of={rows()}>
+        {(r, i) => (
+          <Entry
+            first={i() === 0}
+            lead={
+              <View style={{ width: 44 }}>
+                <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{hm(r().at)}</Text>
+                <If when={dayShort(r().at, props.s.now) !== "今天"}>
+                  <Text style={{ ...type.micro, color: token("muted-foreground") }}>{dayShort(r().at, props.s.now)}</Text>
+                </If>
+              </View>
+            }
+            title={r().title}
+            sub={r().sub}
+            tail={<Source icon={r().icon} tone={r().agent.tone} scope={props.scope} />}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** 刚才: the last hours, newest first — answers you gave and turns that ended. */
+export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit?: number }) {
+  const from = () => props.s.now - (props.hours ?? 3) * 3600_000;
+  const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
+  type Line = { key: string; at: number; status: Status; title: string; sub: string; icon: IconName; agent: string };
+  const lines = (): Line[] =>
+    [
+      ...props.s.asks
+        .filter((a) => inScope(props.scope, a.agent) && a.decision.state === "answered" && a.decision.at >= from())
+        .map((a): Line => {
+          const d = a.decision as { at: number; choice?: string; text?: string };
+          const label = d.text ?? a.options.find((o) => o.id === d.choice)?.label ?? d.choice ?? "";
+          return { key: `a/${a.agent}/${a.id}`, at: d.at, status: "done", title: a.title, sub: `你答：${label}`, icon: "now", agent: a.agent };
+        }),
+      ...props.s.turns
+        .filter((t) => inScope(props.scope, t.agent) && t.outcome && !routine(t) && t.startedAt >= from())
+        .map((t): Line => ({
+          key: `t/${t.agent}/${t.id}`,
+          at: t.startedAt,
+          status: turnStatus(t),
+          title: turnResult(t),
+          sub: `${reasonWord[t.reason]} · ${t.steps.length} 步${t.ms !== undefined ? ` · ${seconds(t.ms)}` : ""}`,
+          icon: "journal",
+          agent: t.agent,
+        })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, props.limit ?? 6);
+  const quiet = () => props.s.turns.filter((t) => inScope(props.scope, t.agent) && routine(t) && t.startedAt >= from());
+  return (
+    <View>
+      <If when={!lines().length && !quiet().length}>
+        <Quiet text="这几个小时没什么事" />
+      </If>
+      <Each of={lines()} key={(l) => l.key}>
+        {(l, i) => <Entry first={i() === 0} lead={<TimeLead status={l().status} at={hm(l().at)} />} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} />} />}
+      </Each>
+      <If when={quiet().length}>
+        <Entry first={!lines().length} lead={<TimeLead status="done" at={`${quiet().length} 轮`} />} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} />} />
+      </If>
+    </View>
+  );
+}
+
+export function Home(props: { desk: Desk; scope: Scope; onSection?: (id: string) => void; onTask?: (agent: string, id: string) => void }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <View class="flex-row items-baseline gap-3">
+        <Text style={{ ...type.title, color: token("foreground") }}>{day(s().now)}</Text>
+        <Text style={{ ...type.body, ...num, color: token("muted-foreground") }}>{hm(s().now)}</Text>
+      </View>
+      <If
+        when={agents().length > 2}
+        else={
+          <View style={cols()}>
+            <Each of={agents()} key={(a) => a.id}>
+              {(a) => (
+                <View style={col(1)}>
+                  <Presence s={s()} agent={a()} />
+                </View>
+              )}
+            </Each>
+          </View>
+        }
+      >
+        <AgentRoster
+          now={hm(s().now)}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: statusOf(a, s()), waiting: openAsks(s(), a.id).length, marks: dayMarks(s(), a.id) }))}
+        />
+      </If>
+      <View style={cols()}>
+        <View class="gap-4" style={col(1.2)}>
+          <AskList desk={props.desk} items={s().asks.filter((a) => inScope(props.scope, a.agent))} />
+          <Card gap={0}>
+            <CardHead title="刚才" count="3 小时内" more="日志" />
+            <Recent s={s()} scope={props.scope} />
+          </Card>
+        </View>
+        <View class="gap-4" style={col(1)}>
+          <Card gap={0}>
+            <CardHead title="进行中" more="任务" />
+            <UnderWay s={s()} scope={props.scope} onTask={props.onTask} />
+          </Card>
+          <Card gap={0}>
+            <CardHead title="接下来" more="提醒" />
+            <Next s={s()} scope={props.scope} limit={5} />
+          </Card>
+        </View>
+      </View>
+    </Scroll>
+  );
+}

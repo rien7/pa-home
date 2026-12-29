@@ -1,0 +1,106 @@
+// One personal agent, built on the kit as examples/personal-agent is, but
+// keeping hold of what a desktop needs to show: the kit agent (activity,
+// events), the crew plugin (a worker's plan and calls), the journal, the
+// reminder store and the approvals.
+
+import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/oar";
+import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
+import { createInbox, createMemoryStore, createSqliteStore, type Inbox } from "@rien7/agent/inbox";
+import type { SqlDatabase } from "@rien7/agent/index";
+import { type Agent, askActions, createAgent, inboxApprove, memoryKv, prefixKv, sqliteKv } from "@rien7/agent/kit";
+import { asks } from "@rien7/agent/kit/asks";
+import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
+import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
+import { memory } from "@rien7/agent/kit/memory";
+import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
+import { oarAdapter } from "@rien7/agent/oar";
+
+export const CHAT = "chat";
+
+export interface HostedAgentOptions {
+  id: string;
+  name: string;
+  owner: { id: string; name?: string };
+  runtime: Runtime;
+  installation: AvailableInstallation;
+  sessionOptions(conversation: string): SessionOptions;
+  /** One database for what outlives the process; absent: memory. */
+  db?: SqlDatabase;
+  serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
+  maxWorkers?: number;
+}
+
+export interface HostedAgent {
+  id: string;
+  name: string;
+  owner: string;
+  inbox: Inbox;
+  kit: Agent;
+  crew: CrewPlugin;
+  journal: JournalPlugin;
+  reminders: ReminderStore;
+  start(): Promise<void>;
+  /** The owner says something in the chat. */
+  text(text: string, stream?: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
+  const store = o.db ? sqliteKv({ db: o.db }) : memoryKv();
+  const inbox = createInbox({
+    store: o.db ? createSqliteStore({ db: o.db }) : createMemoryStore(),
+    actions: askActions,
+  });
+  if (!(await inbox.stream(CHAT)))
+    await inbox.saveStream({
+      id: CHAT,
+      kind: "chat",
+      members: [
+        { id: o.owner.id, kind: "person", ...(o.owner.name ? { name: o.owner.name } : {}) },
+        { id: o.id, kind: "agent", name: o.name },
+      ],
+      bindings: [],
+    });
+
+  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/") });
+  await approvals.ready;
+
+  const team = crew(o.maxWorkers ? { max: o.maxWorkers } : {});
+  const turns = journal();
+  const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
+  const kit = await createAgent({
+    id: o.id,
+    conversation: "lead",
+    inbox,
+    store,
+    approve: approvals.approve,
+    chat: CHAT,
+    runtime: oarAdapter({
+      runtime: o.runtime,
+      installation: o.installation,
+      declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
+      sessionOptions: o.sessionOptions,
+      ...(o.serve ? { serve: o.serve } : {}),
+    }),
+    plugins: [memory(), reminders({ store: due }), team, asks(), turns],
+  });
+
+  return {
+    id: o.id,
+    name: o.name,
+    owner: o.owner.id,
+    inbox,
+    kit,
+    crew: team,
+    journal: turns,
+    reminders: due,
+    start: () => kit.start(),
+    async text(text, stream = CHAT) {
+      await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });
+    },
+    async close() {
+      await kit.close();
+      approvals.close();
+    },
+  };
+}

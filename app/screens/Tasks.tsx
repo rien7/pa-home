@@ -1,0 +1,266 @@
+// 任务: the last hours as lanes (one per task: green while it runs, amber once
+// it waits on you, grey when done, a cross where it failed, dashed queued),
+// then every task grouped by what it needs. A task opens its page: its plan,
+// what its worker does right now, the exchange with the agent, an ask that
+// stopped it, a note, stop.
+import { Scroll, signal, Text, token, View } from "nsh";
+
+import { Button, Card, CardHead, col, cols, Face, Glyph, Lanes, narrow, num, PageHead, padX, Row, Steps, Tag, TextField, TextLink, type } from "../components";
+import type { Snapshot, TaskView } from "../../protocol/src/index.ts";
+import type { Desk } from "../data/desk";
+import { agentOf, brief, hm, originOf, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
+import { AskList } from "./Asks";
+import { inScope, Quiet, type Scope } from "./parts";
+
+const hours = (ms: number) => {
+  const d = new Date(ms);
+  return d.getHours() + d.getMinutes() / 60;
+};
+
+/** Lanes read well up to six; past that only what is under way gets one. */
+const MAX_LANES = 6;
+
+function TaskLanes(props: { s: Snapshot; tasks: TaskView[] }) {
+  const to = () => Math.min(24, Math.ceil(hours(props.s.now) + 0.5));
+  const from = () => Math.max(0, to() - 3);
+  const rows = () => {
+    const start = props.s.now - (hours(props.s.now) - from()) * 3600_000;
+    const all = props.tasks.filter((t) => underWay(t) || t.lastAt >= start);
+    const shown = all.length > MAX_LANES ? all.filter(underWay) : all;
+    return [...shown].sort((a, b) => a.startedAt - b.startedAt);
+  };
+  return (
+    <If when={rows().length} else={<Quiet text="这三个小时没有任务" />}>
+      <Lanes
+        now={hm(props.s.now)}
+        from={from()}
+        to={to()}
+        rows={rows().map((t) => ({
+          id: t.id,
+          title: t.title,
+          start: hm(Math.max(t.startedAt, props.s.now - 3 * 3600_000)),
+          ...(underWay(t) ? {} : { end: hm(t.lastAt) }),
+          ...(t.status === "waiting" || t.status === "question" ? { waitFrom: hm(t.lastAt) } : {}),
+          status: taskStatus(t.status),
+          lead: <Face tone={agentOf(props.s, t.agent)?.tone ?? "blue"} mood="idle" size={16} />,
+        }))}
+      />
+    </If>
+  );
+}
+
+const groups: { title: string; pick: (t: TaskView) => boolean }[] = [
+  { title: "等你", pick: (t) => t.status === "waiting" || t.status === "question" },
+  { title: "进行中", pick: (t) => t.status === "running" },
+  { title: "排队", pick: (t) => t.status === "queued" },
+  { title: "没做成", pick: (t) => t.status === "failed" || t.status === "cancelled" },
+  { title: "做完的", pick: (t) => t.status === "done" },
+];
+
+function StepsOf(props: { t: TaskView; width?: number }) {
+  return (
+    <If when={stepsOf(props.t)} else={<Text style={{ ...type.micro, color: token("muted-foreground") }}>没写计划</Text>}>
+      {(st) => (
+        <View class="flex-row items-center gap-2">
+          <Steps n={st().n} done={st().done} status={taskStatus(props.t.status)} width={props.width ?? 64} />
+          <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{`${st().done}/${st().n}`}</Text>
+        </View>
+      )}
+    </If>
+  );
+}
+
+function TaskRow(props: { s: Snapshot; t: TaskView; first: boolean; onOpen: () => void; onStop: () => void }) {
+  const t = () => props.t;
+  return (
+    <Row pressable first={props.first} onPress={props.onOpen}>
+      <Glyph status={taskStatus(t().status)} />
+      <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+        <Text style={{ ...type.body, color: token("foreground") }}>{t().title}</Text>
+        <Text style={{ ...type.caption, color: t().status === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 2 }}>{taskLine(t())}</Text>
+      </View>
+      <If when={!narrow(900)}>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), width: 140, numberOfLines: 1 }}>{[t().profile, originOf(props.s, t().agent, t().origin)].filter(Boolean).join(" · ") || "—"}</Text>
+      </If>
+      <View style={{ width: 96 }}>
+        <StepsOf t={t()} />
+      </View>
+      <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 88, textAlign: "right" }}>{underWay(t()) ? `${hm(t().startedAt)} 起` : `${hm(t().startedAt)}–${hm(t().lastAt)}`}</Text>
+      <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={16} />
+      <View style={{ width: 40, alignItems: "flex-end" }}>
+        <If when={t().status === "running" || t().status === "waiting" || t().status === "question"}>
+          <TextLink tone="danger" label="停止" onPress={props.onStop} />
+        </If>
+      </View>
+    </Row>
+  );
+}
+
+export function TasksPage(props: { desk: Desk; scope: Scope; onOpen: (agent: string, id: string) => void }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const tasks = () => s().tasks.filter((t) => inScope(props.scope, t.agent));
+  const open = () => tasks().filter(underWay).length;
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <PageHead title="任务" sub={tasks().length ? `${tasks().length} 个 · ${open()} 个没完成 · agent 交给 worker 去做的事都在这里` : "agent 交给 worker 去做的事会出现在这里"} />
+      <Card gap={8}>
+        <CardHead title="最近 3 小时" />
+        <TaskLanes s={s()} tasks={tasks()} />
+      </Card>
+      <If when={tasks().length}>
+        <Card gap={0}>
+          <Each of={groups.filter((g) => tasks().some(g.pick))}>
+            {(g, gi) => (
+              <View style={{ paddingTop: gi() ? 16 : 0 }}>
+                <View class="flex-row items-center gap-2" style={{ paddingBottom: 4 }}>
+                  <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{g().title}</Text>
+                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{tasks().filter(g().pick).length}</Text>
+                </View>
+                <Each of={tasks().filter(g().pick)} key={(t) => `${t.agent}/${t.id}`}>
+                  {(t, i) => <TaskRow s={s()} t={t()} first={i() === 0} onOpen={() => props.onOpen(t().agent, t().id)} onStop={() => void props.desk.command({ kind: "stop_task", agent: t().agent, task: t().id })} />}
+                </Each>
+              </View>
+            )}
+          </Each>
+        </Card>
+      </If>
+    </Scroll>
+  );
+}
+
+const lineWord: Record<string, string> = {
+  brief: "交代",
+  instruction: "补充",
+  answer: "回答",
+  progress: "进展",
+  question: "提问",
+  done: "完成",
+  failed: "失败",
+  waiting: "等待",
+  resumed: "继续",
+  stopped: "停下",
+  restarted: "重来",
+  reopened: "重开",
+};
+
+export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack: () => void }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const t = () => s().tasks.find((x) => x.agent === props.agent && x.id === props.id);
+  const agent = () => agentOf(s(), props.agent);
+  const note = signal("");
+  const send = () => {
+    const text = note().trim();
+    if (!text) return;
+    note.set("");
+    void props.desk.command({ kind: "note_task", agent: props.agent, task: props.id, text });
+  };
+  const who = (by: string) => (by === props.agent ? (agent()?.name ?? by) : by === t()?.worker ? `worker ${workerNo(s(), t()!)}` : by === s().owner.id ? "你" : by);
+  return (
+    <If when={t()} else={<Quiet text="这个任务不在了" />}>
+      {(task) => (
+        <Scroll class="flex-1" contentClass="gap-4 pt-6 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+          <View class="gap-2">
+            <TextLink label="‹ 任务" onPress={props.onBack} />
+            <View class="flex-row items-center gap-3">
+              <Text class="flex-1" style={{ ...type.title, color: token("foreground") }}>{task().title}</Text>
+              <If when={task().status === "running" || task().status === "waiting" || task().status === "question"}>
+                <Button label="停止任务" kind="danger" onPress={() => void props.desk.command({ kind: "stop_task", agent: props.agent, task: props.id })} />
+              </If>
+            </View>
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Tag text={taskWord[task().status]} tone={task().status === "running" ? "live" : task().status === "waiting" || task().status === "question" ? "wait" : "plain"} />
+              <If when={task().profile}>
+                <Tag text={`档案：${task().profile}`} />
+              </If>
+              <Text style={{ ...type.caption, color: token("muted-foreground") }}>
+                {[task().origin && `来自 ${originOf(s(), props.agent, task().origin)}`, `${agent()?.name ?? props.agent} 交给 worker ${workerNo(s(), task())}`, underWay(task()) ? `${hm(task().startedAt)} 起` : `${hm(task().startedAt)}–${hm(task().lastAt)}`].filter(Boolean).join(" · ")}
+              </Text>
+            </View>
+          </View>
+          <View style={cols()}>
+            <View class="gap-4" style={col(1.25)}>
+              <If when={s().asks.some((a) => a.agent === props.agent && a.task?.ref === task().ref && a.decision.state === "open")}>
+                <AskList desk={props.desk} items={s().asks.filter((a) => a.agent === props.agent && a.task?.ref === task().ref)} compact />
+              </If>
+              <Card gap={0}>
+                <CardHead title="计划" count={stepsOf(task()) ? `${stepsOf(task())!.done}/${stepsOf(task())!.n} 完成` : undefined} />
+                <If when={task().plan?.length} else={<Quiet text="worker 没写计划" />}>
+                  <View style={{ paddingTop: 8 }}>
+                    <Each of={task().plan ?? []}>
+                      {(p, i) => (
+                        <View class="flex-row gap-3">
+                          <View class="items-center" style={{ width: 12 }}>
+                            <View style={{ height: 12, justifyContent: "center", marginTop: 3 }}>
+                              <Glyph status={p().state === "done" ? "done" : p().state === "active" ? taskStatus(task().status) : "planned"} />
+                            </View>
+                            <If when={i() < (task().plan?.length ?? 0) - 1}>
+                              <View class="flex-1" style={{ width: 1, backgroundColor: token("border"), marginTop: 4, minHeight: 12 }} />
+                            </If>
+                          </View>
+                          <Text class="flex-1" style={{ ...type.body, color: p().state === "pending" ? token("muted-foreground") : token("foreground"), fontWeight: p().state === "active" ? "600" : "400", paddingBottom: 14 }}>
+                            {p().text}
+                          </Text>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </If>
+              </Card>
+              <Card gap={0}>
+                <CardHead title="worker 在做" />
+                <If when={task().actions.length} else={<Quiet text="还没开始" />}>
+                  <View style={{ paddingTop: 4 }}>
+                    <Each of={task().actions.slice(0, 8)}>
+                      {(x, i) => (
+                        <Row dense top first={!i()}>
+                          <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 56, paddingTop: 1 }}>{hm(x().at)}</Text>
+                          <View style={{ paddingTop: 4 }}>
+                            <Glyph status={x().running ? "live" : x().failed ? "failed" : "done"} size={10} />
+                          </View>
+                          <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), width: 96, paddingTop: 1, numberOfLines: 1 }}>{x().tool}</Text>
+                          <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{x().running ? `${brief(x().detail) || "进行中"} · ${since(x().at, s().now)}` : brief(x().detail)}</Text>
+                        </Row>
+                      )}
+                    </Each>
+                    <If when={task().actions.length > 8}>
+                      <View style={{ paddingTop: 8 }}>
+                        <TextLink label={`更早的 ${task().actions.length - 8} 步`} />
+                      </View>
+                    </If>
+                  </View>
+                </If>
+              </Card>
+            </View>
+            <View style={col(1)}>
+              <Card gap={16}>
+                <CardHead title="来往" count={task().lines.length || undefined} />
+                <Each of={task().lines}>
+                  {(e) => (
+                    <View class="flex-row gap-3">
+                      <Face tone={agent()?.tone ?? "blue"} mood={e().by === task().worker ? "working" : "idle"} size={24} worker={e().by === task().worker ? workerNo(s(), task()) : undefined} />
+                      <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+                        <View class="flex-row items-center gap-2">
+                          <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{who(e().by)}</Text>
+                          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{lineWord[e().kind] ?? e().kind}</Text>
+                          <View class="flex-1" />
+                          <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{hm(e().at)}</Text>
+                        </View>
+                        <Text style={{ ...type.body, color: token("foreground") }}>{e().text}</Text>
+                      </View>
+                    </View>
+                  )}
+                </Each>
+                <If when={underWay(task())}>
+                  <View class="flex-row items-center gap-2" style={{ borderTopWidth: 1, borderColor: token("border"), paddingTop: 12 }}>
+                    <TextField grow placeholder="给这个任务补充说明…" label="补充说明" value={note()} onChange={(v) => note.set(v)} onSubmit={send} />
+                    <Button label="发送" kind="primary" onPress={send} />
+                  </View>
+                </If>
+              </Card>
+            </View>
+          </View>
+        </Scroll>
+      )}
+    </If>
+  );
+}

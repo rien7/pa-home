@@ -1,0 +1,47 @@
+import type { Snapshot } from "../../../protocol/src/index.ts";
+import { type Desk, fixedDesk } from "../../data/desk";
+import { fresh, lifeDown, messages, usual } from "../../data/fixture";
+import { type Nav, Root } from "../../screens/Root";
+import { definePage, defineParams } from "../seji";
+
+const which = defineParams({
+  data: {
+    type: "select",
+    label: "Data",
+    labelZh: "数据",
+    default: "usual",
+    options: [
+      { value: "usual", label: "A working day", labelZh: "平常的一天" },
+      { value: "fresh", label: "Just started", labelZh: "刚启动" },
+      { value: "down", label: "One agent down", labelZh: "一个 agent 没起来" },
+      { value: "link", label: "Daemon unreachable", labelZh: "daemon 断了" },
+    ],
+  },
+});
+
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual };
+const deskOf = (d: string): Desk => {
+  const desk = fixedDesk(data[d] ?? usual, messages);
+  return d === "link" ? { ...desk, link: () => "down" } : desk;
+};
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link") => which.frame((p) => <Root desk={deskOf(p.data)} nav={nav} />, d ? { data: d } : undefined);
+
+export default definePage({
+  title: "App",
+  titleZh: "应用",
+  description: "The real screens (app/screens) on synthetic snapshots of the protocol. What the daemon sends is what these render; the center page is the exploration they came from.",
+  descriptionZh: "真实的页面（app/screens），喂的是按协议形状写的合成快照。daemon 发来什么，这里就怎么显示；center 页是它们的来历。",
+  frames: [
+    { id: "now", title: "Now", titleZh: "现在", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "all" }) },
+    { id: "agent", title: "One agent", titleZh: "一个 agent", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work" }) },
+    { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
+    { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
+    { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
+    { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
+    { id: "reminders", title: "Reminders", titleZh: "提醒", size: [1280, 900], category: "usage", ...screen({ section: "reminders", scope: "all" }) },
+    { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
+    { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
+    { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },
+    { id: "narrow", title: "Narrow window", titleZh: "窄窗口", size: [390, 844], category: "usage", ...screen({ section: "now", scope: "all" }) },
+  ],
+});
