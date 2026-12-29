@@ -617,6 +617,7 @@ export const pluginsWrong: Snapshot = {
     plugin({ agent: "life", name: "music", state: "off", on: false, at: "npx -y @example/music-server" }),
     plugin({ agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", state: "disconnected", tools: 4, ask: "never", unusable: ["save_place", "list_places"] }),
     plugin({ agent: "life", name: "recipes", state: "idle", tools: 6, at: "npx -y @example/recipes-server", mounts: ["p-trip"] }),
+    plugin({ agent: "work", name: "ledger-old", state: "idle", tools: 3, at: "uvx old-ledger-server", mounts: ["p-bids"] }),
   ],
   packages: [
     { ...fieldNotes(), problems: [{ id: "hooks", kind: "hooks", state: "unsupported", reason: "unsupported" }, { id: "server:old", kind: "mcp", name: "old", state: "failed", reason: "transport_unsupported", detail: "mcp.json: old: transport sse is not supported" }] },

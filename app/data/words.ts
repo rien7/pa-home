@@ -542,12 +542,12 @@ export function hangable(s: Snapshot, p: ProjectView): Hangable[] {
 
 /** Of the projects something hangs on, those where it is of use: not the ones put away. */
 export const hangsOn = (s: Snapshot, mounts: string[]) => s.projects.filter((p) => mounts.includes(p.id) && !p.archivedAt);
-/** Where it hangs, unless it is where everything new does: with the agent itself, and nowhere else. */
-export function hangsLine(s: Snapshot, mounts: string[]): string | undefined {
+/** Where it hangs, unless it is where everything new does: with the agent itself, and nowhere else. On projects the agent has not open it is there, and waits. */
+export function hangsLine(s: Snapshot, a: AgentView, mounts: string[]): string | undefined {
   const on = hangsOn(s, mounts);
   if (!on.length) return "没挂在任何项目上，它的工具现在用不了。在项目页里挂上";
   if (on.every((p) => p.kind === "home")) return undefined;
-  return `挂在${on.map((p) => (p.kind === "home" ? "它自己" : `「${p.kind === "owner" ? "我" : p.name}」`)).join("、")}`;
+  return `挂在${on.map((p) => (p.kind === "home" ? "它自己" : `「${p.kind === "owner" ? "我" : p.name}」`)).join("、")}${on.some((p) => p.kind !== "project" || a.projects.includes(p.id)) ? "" : "，agent 打开项目后才能用"}`;
 }
 
 /** Which project something is for; nothing for what is the agent's own. */

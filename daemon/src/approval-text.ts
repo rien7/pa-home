@@ -38,8 +38,9 @@ export function callWords(tool: Tool<unknown>, input: unknown): string {
   return `${what}：${fields.map(([k, x]) => `${k} ${plain(x, 30)}`).join("，")}`;
 }
 
-/** An input but for one field. */
+/** An input but for one field. One that has no fields (none was given, say) is as it is. */
 function without(input: unknown, field: string): unknown {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
   const { [field]: _, ...rest } = input as Record<string, unknown>;
   return rest;
 }

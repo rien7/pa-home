@@ -124,7 +124,7 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
               {useLine(u(), parts(), props.agent, hung())}
             </Text>
             <If when={p()?.servers.length}>
-              <Notes lines={[hangsLine(props.s, u().mounts)]} />
+              <Notes lines={[hangsLine(props.s, props.agent, u().mounts)]} />
             </If>
           </View>
           <If when={!u().on && !u().problem}>

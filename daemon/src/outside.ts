@@ -87,6 +87,8 @@ const ABOUT_OWNER = `memory:${OWNER}/`;
 
 const BACKGROUND: From = { kind: "background", name: "" };
 const UNKNOWN: From = { kind: "unknown", name: "" };
+/** A tool, and not known which. */
+const NOT_KNOWN: From = { kind: "tool", name: "" };
 
 interface Seen {
   /** Its beginning was heard, so all it had is here. Not of one from before a restart, or that was dropped and came up again. */
@@ -95,7 +97,9 @@ interface Seen {
   /** The agent's own tools that were called, by the names the kit has for them. */
   own: Set<string>;
   focus: readonly string[];
-  /** What the runtime did in it, once it is over. */
+  /** What the runtime did in it, as it was when it began to end: whether that is all. */
+  ending?: Promise<boolean>;
+  /** The same, once it is over. */
   over?: Promise<unknown>;
   parent?: string;
 }
@@ -178,22 +182,24 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
     if (space) await readNotes(t, name, (await noteOf(space, key)).text);
   };
 
-  /** What the runtime called by itself in a turn. `over`: it ended, and so must its record have: what it did last comes in just before that. */
-  const ran = async (ctx: PluginContext, id: string, t: Seen, over = false) => {
+  /** What the runtime called by itself in a turn, as far as its record has it. `none`: the record is of another turn, or there is none; `ended`: it has the turn's end, and so all it did. */
+  const ran = async (ctx: PluginContext, id: string, t: Seen): Promise<"none" | "some" | "ended"> => {
     const { turn } = (await ctx.trace(ctx.conversation)) ?? {};
-    // Not known is not nothing.
-    if (turn?.id !== id || (over && !turn.ended)) return add(t, { kind: "tool", name: "" });
+    if (turn?.id !== id) return "none";
     // A runtime names the agent's own tools as the kit does, or with the server's name before it.
     for (const { tool } of turn.calls) if (!ownTool(tool) && !t.own.has(tool) && !isLocal(tool)) add(t, { kind: "tool", name: tool });
     // Some are not listed: any of them may have been one.
-    if (turn.more || turn.partial) add(t, { kind: "tool", name: "" });
+    if (turn.more || turn.partial) add(t, NOT_KNOWN);
+    return turn.ended ? "ended" : "some";
   };
+  const whole = (ctx: PluginContext, id: string, t: Seen) => ran(ctx, id, t).then((r) => r === "ended", () => false);
 
   const judge = async (ctx: PluginContext, scope: TurnScope): Promise<From[]> => {
     const all = new Map<string, From>();
     const t = turnOf(scope.turn);
     for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
-    await ran(ctx, scope.turn, t);
+    // Not known is not nothing.
+    if ((await ran(ctx, scope.turn, t)) === "none") add(t, NOT_KNOWN);
     for (const i of await ctx.inbox.list(agent)) if (i.unread > 0) await readStream(ctx, t, i.stream);
     for (const id of chain(scope.turn)) {
       const x = turns.get(id);
@@ -324,10 +330,14 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
               if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
             } else if (e.kind === "turn_ending") {
               running = false;
+              // There is a record of one turn only, and the next may begin before a later look has it.
+              const t = turnOf(e.turn.id);
+              t.ending = whole(ctx, e.turn.id, t);
             } else if (e.kind === "turn_ended") {
+              // What it did last may not have been in it yet. One of the two has to have its end, else it is not known.
               const { id } = e.end.turn;
               const t = turnOf(id);
-              t.over = ran(ctx, id, t, true).catch(() => add(t, { kind: "tool", name: "" }));
+              t.over = Promise.all([t.ending, whole(ctx, id, t)]).then((all) => void (all.includes(true) || add(t, NOT_KNOWN)));
             }
           },
         },

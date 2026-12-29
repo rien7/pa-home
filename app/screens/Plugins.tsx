@@ -100,7 +100,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
       </Each>
       <Each of={mine()} key={(p) => p.name}>
         {(p, i) => (
-          <If when={props.form?.was === p().name} else={<ServerRow p={p()} s={props.s} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
+          <If when={props.form?.was === p().name} else={<ServerRow p={p()} s={props.s} agent={props.agent} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
             <View style={{ paddingVertical: 10 }}>
               <ServerForm desk={props.desk} form={props.form!} onForm={props.onForm} />
             </View>
@@ -111,7 +111,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
   );
 }
 
-function ServerRow(props: { p: PluginView; s: Snapshot; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
+function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
   const p = () => props.p;
   const hung = () => hangsOn(props.s, p().mounts).length > 0;
   const at = () => ({ agent: p().agent, name: p().name });
@@ -146,7 +146,7 @@ function ServerRow(props: { p: PluginView; s: Snapshot; first: boolean; desk: De
               {pluginLine(p(), hung())}
             </Text>
             <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
-            <Notes lines={[hangsLine(props.s, p().mounts), unusableLine(p())]} />
+            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), unusableLine(p())]} />
           </View>
           <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         </View>

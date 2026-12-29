@@ -445,9 +445,9 @@ const rule = async (u: Up) => {
   const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
   let now = "";
   /** Whether the turn's record has its end. */
-  const told = { ended: true };
+  const told = { ended: true, /** Its record takes a while to read, and is told as it is then. */ slow: false };
   const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [] });
-  const trace = async () => ({ turn: { id: now, calls: [], ...(told.ended ? { ended: true } : {}) } }) as unknown as Trace;
+  const trace = async () => (told.slow && (await Bun.sleep(5)), { turn: { id: now, calls: [], ...(told.ended ? { ended: true } : {}) } }) as unknown as Trace;
   const { observe, toolPolicies } = (await plugin.setup({ inbox, conversation: "lead", trace } as unknown as PluginContext))!;
   const [guard] = toolPolicies!;
   const scope = (turn: string) => ({ turn }) as TurnScope;
@@ -461,10 +461,11 @@ const rule = async (u: Up) => {
     /** It is on its way, and has not begun. */
     sending: (id: string) => run({ kind: "turn_starting", turn: { id, focus: [], reason: "person" } }),
     end(id: string) {
-      const turn = { id, focus: [], reason: "person" };
-      run({ kind: "turn_ending", turn });
-      run({ kind: "turn_ended", end: { turn }, next: null });
+      this.ending(id);
+      this.over(id);
     },
+    ending: (id: string) => run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } }),
+    over: (id: string) => run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null }),
     read: (id: string, target: string) => guard!.after!({ id: "c", tool: "inbox_read", input: { target } } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
     recalled: (id: string, ref: string) => guard!.after!({ id: "c", tool: "context_resolve", input: { ref } } as never, { effect: "read" } as never, scope(id), { ok: true, value: { ref } } as never),
     /** Calls of other turns: of workers, of other agents. */
@@ -499,6 +500,19 @@ test("a turn's calls that its record may lack are not taken for none", async () 
   r.end("t1");
   r.begin("t2", { parent: "t1" });
   expect(await r.add("t2")).toEqual([UNKNOWN]);
+});
+
+test("a turn that goes on before the record of the one before was read is not held for it", async () => {
+  const u = await up();
+  const r = await rule(u);
+  r.slow = true;
+  r.begin("t1");
+  r.ending("t1");
+  // What comes next is settled meanwhile.
+  await Bun.sleep(20);
+  r.over("t1");
+  r.begin("t2", { parent: "t1" });
+  expect(await r.add("t2")).toEqual([]);
 });
 
 test("what a turn read is still known to it after calls of many other turns", async () => {

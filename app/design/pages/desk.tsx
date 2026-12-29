@@ -223,7 +223,7 @@ export default definePage({
     { id: "contacts-edit", title: "Contacts · adding one", titleZh: "联系人 · 加一个人", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { form: { agent: "work", from: "telegram:100200302", name: "周予", description: "", kind: "person", telegram: "100200302", rest: [] } } }) },
     { id: "contacts-narrow", title: "Contacts · narrow", titleZh: "联系人 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
-    { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 2400], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
+    { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 2550], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
     { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1000], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", wantsClient: true } }, "fresh") },
     { id: "plugins-none", title: "Plugins · none yet", titleZh: "插件 · 还没有", size: [1280, 800], category: "state", ...screen({ section: "plugins", scope: "all" }, "fresh") },
     { id: "plugins-approve", title: "Plugins · what one runs", titleZh: "插件 · 它要运行什么", size: [760, 420], category: "state", ...which.frame((p) => <Look desk={deskOf(p.data)} />) },

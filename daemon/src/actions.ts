@@ -106,12 +106,12 @@ const inProject = (id: string, projects: ProjectRow[]): { agent?: string; where:
   return { ...(agent === null ? {} : { agent }), where: id === OWNER ? { owner: true } : name === undefined ? {} : { project: name } };
 };
 
-/** A plugin was put on a project, or taken off. `self`: the agent that did it by itself. Of what an agent was given it says whose it is. */
+/** A plugin was put on a project, or taken off. `self`: the agent that did it by itself. Of what an agent was given it says whose it is. Whoever does it, it is about the same thing: what was done to it before is not undone any more. */
 export function mountAct(project: string, plugin: Mountable, on: boolean, projects: ProjectRow[], self?: string): Act {
   const { agent, where } = inProject(project, projects);
   const of = self ?? (isGiven(plugin) ? plugin.agent : agent);
   const what = isGiven(plugin) ? { plugin: plugin.plugin, name: plugin.name } : plugin;
-  return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${of ?? ""}:${nameOfPlugin(plugin)}`, did: { kind: "plugin_mount", ...what, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, ...plugin, on: !on } };
+  return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${isGiven(plugin) ? plugin.agent : ""}:${nameOfPlugin(plugin)}`, did: { kind: "plugin_mount", ...what, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, ...plugin, on: !on } };
 }
 
 /**

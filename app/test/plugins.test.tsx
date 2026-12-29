@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
+import { usual } from "../data/fixture";
 import { pasted, toolName } from "../data/mcp";
-import { unusableLine } from "../data/words";
+import { hangsLine, unusableLine } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 2400, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -26,6 +27,10 @@ test("where a server hangs is told unless it is with its agent alone; hung nowhe
   const wrong = await page();
   // The one project it hangs on is put away.
   expect(wrong.texts()).toContain("接好了，6 个工具");
+  // The agent has not opened the one project this one hangs on.
+  expect(wrong.texts()).toContain("挂在「供应商年审」，agent 打开项目后才能用");
+  const [work, life] = usual.agents;
+  expect([hangsLine(usual, life!, ["p-move"]), hangsLine(usual, work!, ["p-move"]), hangsLine(usual, work!, ["owner", "p-move"])]).toEqual(["挂在「老房翻新」", "挂在「老房翻新」，agent 打开项目后才能用", "挂在「我」、「老房翻新」"]);
   expect(wrong.texts()).toContain("没挂在任何项目上，它的工具现在用不了。在项目页里挂上");
   expect(wrong.texts()).toContain("2 个工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名（save_place、list_places）");
   expect([unusableLine({}), unusableLine({ unusable: [] })]).toEqual([undefined, "有的工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名"]);

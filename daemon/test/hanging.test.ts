@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { s } from "@rien7/agent/tools";
 import type { Command, GivenPlugin, Snapshot } from "../../protocol/src/index.ts";
+import { approvalText } from "../src/approval-text.ts";
 import { calledBy } from "../src/project-ids.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
@@ -99,6 +101,12 @@ test("one that hangs nowhere is not connected to, says so, and is used again onc
   expect([at(u), mcp.state.starts]).toEqual([undefined, starts]);
   // Trying again changes nothing: it is not that it failed.
   expect(await u.send({ kind: "plugin_retry", agent: "work", name: "notes" })).toMatchObject({ ok: true });
+  // On a project that is not open it is had all the same, and is not left as one that is still starting.
+  await hang(u, id);
+  await u.send({ kind: "agent_pause", agent: "work" });
+  await u.send({ kind: "agent_resume", agent: "work" });
+  await u.host.idle();
+  await u.shows((s) => s.agents.every((a) => a.state === "running") && Bun.deepEquals(one(s).mounts, [id]) && one(s).state === "idle" && one(s).tools === 2, "it hangs on what is not open");
   // On one that is put away it is of no use either.
   await hang(u, id);
   await u.send({ kind: "project_archive", project: id });
@@ -141,6 +149,26 @@ test("an agent hangs its own server on a project and takes it off; the owner see
   ]);
   for (const x of [b, a]) expect(await u.send({ kind: "action_undo", id: x!.id })).toEqual({ ok: true });
   expect(at(u)).toEqual(["home"]);
+});
+
+test("the same thing done by the owner and by an agent is one: only what was done last is undone", async () => {
+  const { u, id } = await withServer();
+  const TODOS = { plugin: "todo" } as const;
+  for (const [name, m] of [["notes", NOTES], ["todo", TODOS]] as const) {
+    const undoable = async () => (await u.desk.actions()).filter((a) => a.did.kind === "plugin_mount" && ("name" in a.did ? a.did.name : a.did.plugin) === name).map((a) => [a.did.kind === "plugin_mount" && !!a.did.self, a.undo === true]);
+    await u.send({ kind: "plugin_mount", project: id, on: true, ...m });
+    expect((await u.turn((call) => call("plugin_unmount", { project: "老房翻新", plugin: name }))).did).toMatchObject({ ok: true });
+    expect(await undoable()).toEqual([[true, true], [false, false]]);
+    // The other way round.
+    await u.send({ kind: "plugin_mount", project: id, on: true, ...m });
+    expect(await undoable()).toEqual([[false, true], [true, false], [false, false]]);
+  }
+});
+
+test("a call that was given nothing is asked about too", () => {
+  const tool = (input: unknown) => approvalText("Work", () => "老房翻新").tool!({ turn: { mount: "p-1" }, mountParam: "project", tool: { name: "notes-sync", input: s.object({}) }, call: { input } } as never, "");
+  for (const input of [null, undefined, {}, { project: "老房翻新" }]) expect(tool(input)).toBe("Work 想在「老房翻新」里用 notes-sync");
+  expect(tool({ project: "老房翻新", day: "周四" })).toBe("Work 想在「老房翻新」里用 notes-sync「周四」");
 });
 
 test("the owner is asked before an agent hangs anything on what is about them, whatever the turn had in it", async () => {
@@ -232,6 +260,12 @@ test("an installed plugin hangs on projects as a server does; what it has beside
     return [closed, await call(tool, { q: "a" })];
   });
   expect(codes(did)).toEqual(["denied", true]);
+  // Begun with nothing open to use it for, it is connected to too.
+  await u.turn((call) => call("project_close", { project: "老房翻新" }));
+  await u.send({ kind: "agent_pause", agent: "work" });
+  await u.send({ kind: "agent_resume", agent: "work" });
+  await u.host.idle();
+  await u.shows((s) => s.agents.every((a) => a.state === "running" && !a.projects.length) && s.parts.some((p) => p.id === "server:web" && (p.state === "ready" || p.state === "idle") && p.tools === 2), "its server is there");
   await hang(u, id, false, PACK);
   await u.shows((s) => Bun.deepEquals(s.parts.filter((p) => p.plugin === "field-notes" && p.state !== "failed").map((p) => p.id), ["skill:tidy"]), "its server is let go of, its skill is there");
   await hang(u, id, true, PACK);
