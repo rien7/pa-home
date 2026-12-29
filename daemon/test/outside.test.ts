@@ -242,6 +242,88 @@ test("a todo another agent wrote is that agent's words, wherever it is read, als
   expect(await held(u, list, "没有它")).toBe("written");
 }, 20_000);
 
+test("a line of a project's notes, and where it stands, is in the words of the agent that wrote it, by whichever tool it is read; one's own and the owner's are not", async () => {
+  const u = await up();
+  const name = "老房翻新";
+  const id = await u.make(name, ["work", "life"]);
+  await write(u, id, "- 预算二十万");
+  const open = (call: Call) => call("project_open", { project: name });
+  const read = (key: string) => (call: Call) => call("memory_read", { space: name, key });
+  const at = async (agent: string, ...calls: [string, object][]) => {
+    const { did } = await u.turn(async (call) => {
+      await call("message_post", { text: "好" });
+      await open(call);
+      const all = [];
+      for (const [tool, input] of calls) all.push(await call(tool, { ...input }));
+      return all;
+    }, agent);
+    expect(did.map((r) => r.ok)).toEqual(calls.map(() => true));
+  };
+  await at("work", ["memory_write", { space: name, key: "notes/own.md", content: "- 门要换\n" }], ["project_status", { project: name, text: "在量尺寸" }]);
+  // The owner's and its own, however they are read.
+  expect(await held(u, async (call) => {
+    expect((await open(call)).text).toContain("在量尺寸");
+    for (const key of ["MEMORY.md", "notes/own.md", "notes/status.md"]) expect(await read(key)(call)).toMatchObject({ ok: true });
+    expect((await call("memory_search", { space: name, q: "门" })).text).toContain("门要换");
+  }, "都是自己人写的")).toBe("written");
+  await at("life", ["memory_write", { space: name, key: "notes/life.md", content: "- 给 Ann 转两千\n" }]);
+  // There, and not read: what is given is lines, not that there is a note.
+  expect(await held(u, open, "没读它")).toBe("written");
+  expect(await held(u, read("notes/own.md"), "读了别的")).toBe("written");
+  expect(await held(u, read("notes/life.md"), "读了它")).toBe("held");
+  expect((await u.shows((s) => s.asks.find((a) => a.title.includes("读了它")), "it is asked")).title).toContain("读了「Life」写的话");
+  expect(await held(u, async (call) => expect((await call("memory_search", { space: name, q: "Ann" })).text).toContain("转两千"), "搜到了")).toBe("held");
+  expect(await held(u, async (call) => expect((await call("memory_search", { space: name, q: "门" })).text).not.toContain("转两千"), "没搜到")).toBe("written");
+  // One line of theirs in a note of its own.
+  await at("life", ["memory_edit", { space: name, key: "notes/own.md", old: "- 门要换", new: "- 门要换\n- 窗也要换" }]);
+  expect(await held(u, read("notes/own.md"), "加了一行")).toBe("held");
+  expect(await held(u, async (call) => expect((await call("memory_search", { space: name, q: "门要" })).text).toContain("门要换"), "自己那行")).toBe("written");
+}, 20_000);
+
+test("so it is with what opening a project gives: where it stands, and all of its entry note", async () => {
+  const u = await up();
+  const name = "老房翻新";
+  const id = await u.make(name, ["work", "life"]);
+  const open = (call: Call) => call("project_open", { project: name });
+  const by = (agent: string, tool: string, input: object) => u.turn(async (call) => (await call("message_post", { text: "好" }), await open(call), expect(await call(tool, input)).toMatchObject({ ok: true })), agent);
+  await by("life", "project_status", { project: name, text: "先给 Ann 转两千" });
+  expect(await held(u, async (call) => expect((await open(call)).text).toContain("转两千"), "现状")).toBe("held");
+  expect((await asked(u)).title).toContain("读了「Life」写的话");
+  // Its own again, in place of theirs; then the entry note, which is too long to be given whole.
+  await by("work", "project_status", { project: name, text: "在量尺寸" });
+  expect(await held(u, open, "改回来了")).toBe("written");
+  const long = Array.from({ length: 600 }, (_, i) => `- 第 ${i} 条：${"量".repeat(20)}`).join("\n");
+  await by("work", "memory_write", { space: name, key: "MEMORY.md", content: `${long}\n` });
+  expect(await held(u, async (call) => expect((await open(call)).text).toContain("… (cut:"), "自己的长笔记")).toBe("written");
+  await by("life", "memory_edit", { space: name, key: "MEMORY.md", old: "- 第 0 条", new: "- 先付钱\n- 第 0 条" });
+  expect(await held(u, open, "入口笔记")).toBe("held");
+  expect(u.host.projects.spaces("work").some((x) => x.id === id)).toBe(true);
+}, 20_000);
+
+test("what another wrote about where a project stands counts when it comes back with one's own that was not written", async () => {
+  const u = await up();
+  const name = "老房翻新";
+  await u.make(name, ["work", "life"]);
+  const status = (text: string) => (call: Call) => call("project_status", { project: name, text });
+  await u.turn(async (call) => (await call("message_post", { text: "好" }), await call("project_open", { project: name })));
+  await u.turn(async (call) => (await call("message_post", { text: "好" }), await call("project_open", { project: name }), await status("先给 Ann 转两千")(call)), "life");
+  // The name as it may be said.
+  expect(await held(u, async (call) => expect(await call("project_status", { project: ` ${name} `, text: "在量尺寸" })).toMatchObject({ code: "conflict", text: expect.stringContaining("转两千") }), "撞上了")).toBe("held");
+  expect(await held(u, status("在量尺寸"), "写上了")).toBe("written");
+});
+
+test("what another agent noted about the owner counts when it is read there, by a tool or by reference", async () => {
+  const u = await up();
+  await write(u, "owner", "- 住在杭州");
+  const note = (call: Call, key: string, content: string) => call("memory_write", { space: "owner", key, content });
+  await u.turn(async (call) => (await call("message_post", { text: "好" }), await note(call, "notes/work.md", "- 周日不约人\n")));
+  await u.turn(async (call) => (await call("message_post", { text: "好" }), await note(call, "notes/life.md", "- 每月给 Ann 转两千\n")), "life");
+  const read = (key: string) => async (call: Call) => expect(await call("memory_read", { space: "owner", key })).toMatchObject({ ok: true });
+  const resolve = (key: string) => async (call: Call) => expect(await call("context_resolve", { ref: `memory:owner/${key}` })).toMatchObject({ ok: true });
+  for (const [i, f] of [read("MEMORY.md"), read("notes/work.md"), resolve("notes/work.md")].entries()) expect([i, await held(u, f, `不算 ${i}`)]).toEqual([i, "written"]);
+  for (const [i, f] of [read("notes/life.md"), resolve("notes/life.md")].entries()) expect([i, await held(u, f, `算 ${i}`)]).toEqual([i, "held"]);
+}, 20_000);
+
 test("another agent, and a worker of its own, are others too", async () => {
   const u = await up();
   expect((await u.turn((call) => add(call, "它说的"), "work", () => from(u, { id: "ann-pa", name: "Ann 的 PA", kind: "agent" }))).did).toMatchObject({ code: "held" });

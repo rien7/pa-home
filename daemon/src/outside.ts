@@ -15,6 +15,8 @@
 //   and what is unread, as the turn's opening shows its first words.
 // - Todos: an item is in the words of the agent that wrote it, and another
 //   agent's count like a message of its, once they are read.
+// - Notes: so is a line of those that agents share, where a project stands
+//   too. An agent's own notes are its own.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
 //   kit gives them and none of its own have. What the server says of itself
 //   (that it does not reach outside) is not gone by.
@@ -29,11 +31,11 @@ import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
-import type { OwnPlugin, TodoBy, TodoState } from "../../protocol/src/index.ts";
-import { theirsIn } from "./memory.ts";
+import { type OwnPlugin, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
+import { theirsIn, UNATTRIBUTED } from "./memory.ts";
 import { ownTool } from "./own-tools.ts";
 import { OWNER } from "./project-ids.ts";
-import type { Projects } from "./projects.ts";
+import { noteOf, type Projects } from "./projects.ts";
 import { stateOf, type Todo } from "./todos.ts";
 import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
 
@@ -68,10 +70,14 @@ const READS = new Set(["inbox_read", "attachment_open"]);
 const CHECK = "inbox_check";
 /** Those that give items of the todos. */
 const WITH_TODOS = new Set<string>([...Object.values(TODO_TOOLS), "project_open"]);
+/** Those that give lines of notes; so do `project_open`, and `project_status` when another wrote there meanwhile. */
+const WITH_NOTES = new Set(["memory_read", "memory_search"]);
 /** Those of recall, which name entries. */
 const RECALLS = new Set(["context_search", "context_read", "context_resolve"]);
 const STREAM = "inbox:stream/";
 const ENTRY = "inbox:entry/";
+/** A note about the owner, as a reference. */
+const ABOUT_OWNER = `memory:${OWNER}/`;
 
 const BACKGROUND: From = { kind: "background", name: "" };
 
@@ -143,6 +149,26 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
     if (!ref.startsWith(ENTRY)) return;
     const e = await ctx.inbox.get(ref.slice(ENTRY.length));
     if (e && isOther(e.author)) add(t, fromOf(await ctx.inbox.stream(e.stream), e.author));
+  };
+
+  /** Lines of the notes a tool takes by this name: whose they are is known of each. */
+  const readNotes = async (t: Seen, name: string, text: string) => {
+    const at = projects.spaces(agent).find((x) => x.name === name);
+    const [meta, writer] = [await at?.space.meta(), at && projects.writer(at.id)];
+    for (const { id } of splitLines(text)) {
+      if (!id) continue;
+      const by = meta?.get(id)?.origin;
+      // The owner's, or pa-home's.
+      if (by && by.kind !== "turn" && by.id !== UNATTRIBUTED) continue;
+      const who = by?.kind === "turn" ? writer?.(by.id) : undefined;
+      // Not known, or changed since it was read: not known to be its own.
+      if (who !== agent) add(t, { kind: "agent", name: (who !== undefined && projects.nameOf(who)) || "" });
+    }
+  };
+  /** One of them as it is now. */
+  const readNote = async (t: Seen, name: string, key: string) => {
+    const space = projects.spaces(agent).find((x) => x.name === name)?.space;
+    if (space) await readNotes(t, name, (await noteOf(space, key)).text);
   };
 
   /** What the runtime called by itself in a turn. */
@@ -233,7 +259,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             if (r.ok || (r.error.code !== "denied" && r.error.code !== "held")) add(t, { kind: "tool", name: call.tool });
             return;
           }
-          const { target, contact } = (call.input ?? {}) as { target?: string; contact?: string };
+          const { target, contact, space, project } = (call.input ?? {}) as { target?: string; contact?: string; space?: string; project?: string };
           const at = target?.trim();
           const stream = at ? (at.startsWith(STREAM) ? at.slice(STREAM.length) : at) : scope.stream;
           // What someone else wrote meanwhile comes back with a message that is not sent.
@@ -247,13 +273,22 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
           }
           if (WITH_TODOS.has(call.tool)) {
             for (const x of todosOf(r)) if (x.from !== undefined && x.from !== agent) add(t, { kind: "agent", name: projects.nameOf(x.from) ?? "" });
+            if (call.tool === "project_open" && r.ok) {
+              const { project, entry, status } = r.value as { project: string; entry: string; status: string };
+              await readNotes(t, project, `${entry}\n${status}`);
+            }
             return;
           }
+          // Without a space it is of its own.
+          if (WITH_NOTES.has(call.tool) && r.ok && space !== undefined) return readNotes(t, space, linesOf(r));
+          // It comes with what the other wrote.
+          if (call.tool === "project_status" && !r.ok && r.error.code === "conflict") return readNote(t, projects.named(agent, String(project))?.name ?? "", STATUS_NOTE);
           if (call.tool === "task_list" && r.ok && (r.value as unknown[]).length) return add(t, { kind: "worker", name: "" });
           if (RECALLS.has(call.tool)) {
             for (const x of refsOf(r)) {
               // What a server has to read is named so, and is the server's.
               if (x.startsWith("mcp:")) add(t, { kind: "tool", name: x.split("/").slice(0, 2).join("/") });
+              else if (x.startsWith(ABOUT_OWNER)) await readNote(t, OWNER, x.slice(ABOUT_OWNER.length));
               else await readEntry(ctx, t, x);
             }
           }
@@ -294,6 +329,12 @@ function todosOf(r: ToolResult): Todo[] {
   if (!r.ok) return [];
   const v = r.value as { todos: Todo[] }[] | { todo?: Todo | Todo[] };
   return Array.isArray(v) ? v.flatMap((x) => x.todos) : [v.todo ?? []].flat();
+}
+
+/** The lines of notes a result has in it: one note, or those that were found. */
+function linesOf(r: ToolResult & { ok: true }): string {
+  const v = r.value as { content: string } | { text: string }[];
+  return Array.isArray(v) ? v.map((x) => x.text).join("\n") : v.content;
 }
 
 /** What a result of recall is of, in full: messages that were found or read, or one record. */

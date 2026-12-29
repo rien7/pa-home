@@ -28,6 +28,13 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** Th
   const adding = signal("");
   const who = signal<Doer>({ by: "owner" });
   const usual = () => (props.p.agents.includes(props.at ?? "") ? props.at : props.p.agents[0]);
+  /** As it was picked, while that one takes part: one that left is given nothing new. */
+  const doer = (): Doer => {
+    const { by, agent } = who();
+    if (by === "owner" || (agent !== undefined && props.p.agents.includes(agent))) return who();
+    const other = usual();
+    return other === undefined ? { by: "owner" } : { by, agent: other };
+  };
   const editing = signal<string | null>(props.editing ? `${props.p.id}/${props.editing}` : null);
   const failed = signal<string | null>(null);
   const send = async (c: Command, what: string) => {
@@ -38,7 +45,7 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** Th
   };
   const add = async () => {
     const text = adding().trim();
-    if (text && (await send({ kind: "todo_add", project: props.p.id, text, ...who() }, "没加上"))) adding.set("");
+    if (text && (await send({ kind: "todo_add", project: props.p.id, text, ...doer() }, "没加上"))) adding.set("");
   };
   const remove = ({ p, t }: TodoItem) => {
     editing.set(null);
@@ -91,7 +98,7 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** Th
             <Button label="加上" onPress={() => void add()} />
           </View>
           <If when={adding().trim()}>
-            <WhoDoes s={s()} agents={props.p.agents} usual={usual()} value={who()} onChange={(x) => who.set(x)} />
+            <WhoDoes s={s()} agents={props.p.agents} usual={usual()} value={doer()} onChange={(x) => who.set(x)} />
           </If>
         </View>
       </If>
@@ -106,7 +113,7 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** Th
 
 /** 你做, or an agent; which one, where several take part. */
 function WhoDoes(props: { s: Snapshot; agents: string[]; /** The one meant at first. */ usual?: string; value: Doer; onChange: (d: Doer) => void }) {
-  // One that left still has what it was given.
+  // One that left still has what it was given; the form for a new item never has it as its value.
   const all = () => [...props.agents, ...(props.value.agent !== undefined && !props.agents.includes(props.value.agent) ? [props.value.agent] : [])];
   const name = (agent?: string) => authorIn(props.s, "agent")({ agent });
   const by = () => [{ id: "owner", label: doesWord("owner") }, ...(all().length ? [{ id: "agent", label: doesWord("agent", all().length === 1 ? name(all()[0]) : undefined) }] : [])];

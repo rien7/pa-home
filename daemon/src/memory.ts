@@ -39,7 +39,7 @@ const credit = (who: Writer, a: { kind: string; id: string }) => {
 };
 
 /** The kit's id for the source of a line it has none for. */
-const UNATTRIBUTED = "unattributed";
+export const UNATTRIBUTED = "unattributed";
 
 /** Whether the owner wrote a line in this note. What is known of a line is kept by its words: the same ones in another note may be somebody else's there. */
 const ownerWrote = (key: string, m: LineMeta) => ownersLine(m) && (!m.notes || m.notes.includes(key));

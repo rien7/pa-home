@@ -2,6 +2,7 @@
 
 import { afterEach, expect, test } from "bun:test";
 import type { TodoView } from "../../protocol/src/index.ts";
+import { newest } from "../src/snapshot.ts";
 import { until } from "./place.ts";
 import { allDown, type Up, up } from "./up.ts";
 
@@ -16,7 +17,7 @@ const change = (u: Up, project: string, text: string, to: { text?: string; by?: 
   return u.send({ kind: "todo_change", project, todo: t.id, version: t.version, ...to });
 };
 /** What is written into an agent's chat, whether or not it was given it yet. */
-const told = async (u: Up, agent = "work") => (await u.host.use(agent, (h) => h.inbox.history("chat", { limit: 100 })))!.filter((e) => e.kind === "event" && e.author.id === "app").map((e) => e.text);
+const told = async (u: Up, agent = "work") => (await u.host.use(agent, (h) => newest(h.inbox, "chat", 100)))!.filter((e) => e.kind === "event" && e.author.id === "app").map((e) => e.text);
 const withTodos = async (u: Up, name: string, agents = ["work"]) => {
   const id = await u.make(name, agents);
   await u.send({ kind: "plugin_mount", project: id, plugin: "todo", on: true });
@@ -57,6 +58,29 @@ test("it is for the agent alone: neither the chat nor its line in the list of ch
   await add(u, "owner", "订蛋糕", "life");
   await until(async () => (await told(u, "life")).length === 1, "it is told");
   expect(await chat("life")).not.toHaveProperty("latest");
+});
+
+test("in a long chat its line is still the last that was said to the agent, and the chat shows the newest", async () => {
+  const u = await up();
+  await u.turn((call) => call("message_post", { text: "在" }));
+  await u.send({ kind: "agent_pause", agent: "work" });
+  await u.host.idle();
+  const owner = u.host.owner().id;
+  const says = (author: string, n: number, text: string) => u.host.use("work", async (h) => {
+    for (let i = 1; i <= n; i++) await h.inbox.append("chat", { author, body: { text: `${text} ${i}` } }, { basis: null });
+  });
+  await says(owner, 60, "第");
+  const line = async () => (await u.see()).streams.find((x) => x.agent === "work" && x.id === "chat")?.latest;
+  await add(u, "owner", "交物业费");
+  await until(async () => (await told(u)).length === 1, "it is told");
+  expect(await line()).toMatchObject({ text: "第 60", author: owner });
+  const shown = (await u.desk.history("work", "chat")).map((m) => m.text);
+  expect([shown.length, shown.at(-1)]).toEqual([49, "第 60"]);
+  // Further back than is looked at at once.
+  await says("work", 120, "我");
+  await add(u, "owner", "订蛋糕");
+  await until(async () => (await told(u, "work")).length === 1 && (await u.desk.history("work", "chat")).at(-1)?.text === "我 120", "it is told");
+  expect(await line()).toMatchObject({ text: "第 60", author: owner });
 });
 
 test("only the agent it is for is woken, whichever others take part", async () => {

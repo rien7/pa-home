@@ -280,6 +280,31 @@ test("what an agent is to do is for one of those that take part: the one whose p
   expect(sent(app)).not.toContain("t-4 v2");
 });
 
+test("one that no longer takes part is given nothing new, and keeps what it has", async () => {
+  const app = await start();
+  await app.press("老房翻新");
+  await app.type("加一件待办", "选门把手");
+  await app.press("agent 做");
+  await app.press("生活 PA");
+  await app.press("改名字和 agent");
+  await app.press("谁参与：生活 PA");
+  await app.press("存下");
+  expect(sent(app)).toContain("project_save");
+  // What is written stays; it is now for the one that is left, and says so.
+  expect(app.texts()).toContain("工作 PA 做");
+  expect(app.texts()).not.toContain("agent 做");
+  await app.press("加上");
+  expect(sent(app)).toContain("todo_add p-move work 选门把手");
+  // Its own item still names it, and can be given to the other.
+  const named = () => app.texts().filter((t) => t === "生活 PA").length;
+  const before = named();
+  await app.press("修改：约监理周四上午来验收");
+  expect(named()).toBe(before + 1);
+  await app.press("工作 PA");
+  await app.press("保存");
+  expect(sent(app)).toContain('"by":"agent","agent":"work"}');
+});
+
 test("where one agent takes part, it is that one's", async () => {
   const app = await start();
   await app.press("供应商年审");

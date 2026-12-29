@@ -121,7 +121,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
             const toDo = todo.length ? [`To do:\n${todo.map((t) => todoLine(t, agent, projects.nameOf)).join("\n")}`] : [];
             const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.`;
             return ok(
-              { project: p.name, plugins: mounted, todo, entry: shown, status: now.text, notes: others },
+              { project: p.name, plugins: mounted, todo, entry: text, status: now.text, notes: others },
               [`${p.name} is open. Its notes: the memory tools with space "${p.name}". ${hangs}`, ...toDo, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),
             );
           } catch (e) {

@@ -19,6 +19,7 @@ import type { InboxTool } from "@rien7/agent/inbox";
 import type { AgentPlugin, TurnScope } from "@rien7/agent/kit";
 import { defineTool, holdWhen, invoke, ok, s, type ToolPolicy } from "@rien7/agent/tools";
 import type { HostedAgent } from "./agent.ts";
+import { newest } from "./snapshot.ts";
 import type { Store } from "./store.ts";
 
 const STEP_MS = 2500;
@@ -74,7 +75,7 @@ export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): 
         reported.add(done.id);
         await a.kit.call("message_post", { text: `「${done.title}」做完了：${done.last ?? ""}` });
       }
-      const fresh = (await a.inbox.history("chat", { limit: 30 })).filter((e) => e.kind === "message" && e.author.id === a.owner && e.seq > handled);
+      const fresh = (await newest(a.inbox, "chat", 30)).filter((e) => e.kind === "message" && e.author.id === a.owner && e.seq > handled);
       // An answer to an ask is the ask's business, not a new request.
       for (const m of fresh.filter((e) => e.replyTo !== undefined)) handled = Math.max(handled, m.seq);
       for (const m of fresh.filter((e) => e.replyTo === undefined)) {
