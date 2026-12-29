@@ -1,13 +1,16 @@
-import { signal, token, View } from "nsh";
+import { Scroll, signal, token, View } from "nsh";
 import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
-import { notesDesk, notesExtended, troubled } from "../../data/field-notes";
+import { extensionHost } from "../../data/extensions";
+import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
+import { ui } from "../../screens/Extensions";
 import { Approve } from "../../screens/Packages";
 import { Moving, type Nav, Root } from "../../screens/Root";
+import { Extensions } from "../../screens/Shop";
 import { definePage, defineParams } from "../seji";
 
 const which = defineParams({
@@ -71,6 +74,21 @@ const extended = (nav: Nav, d = "usual", more: Parameters<typeof notesExtended>[
   which.frame(() => {
     const desk = notesDesk(deskOf(d));
     return <Root desk={desk} extended={notesExtended(desk, more)} nav={nav} />;
+  });
+/** The app's extensions and where to get others, by themselves. */
+const shopped = (o: { given?: string[]; none?: boolean; more?: typeof troubled; open?: string; typed?: string; shop?: Parameters<typeof playedShop>[2] } = {}) =>
+  which.frame(() => {
+    const s: Snapshot = { ...usual, settings: { ...usual.settings, sources: o.given ?? sourced.map((x) => x.source) } };
+    const desk = fixedDesk(s);
+    const extended = o.none ? extensionHost(desk, ui) : notesExtended(desk, o.more ?? []);
+    extended.trade(playedShop(desk, extended, o.shop));
+    return (
+      <Scroll class="flex-1" contentClass="gap-6" contentStyle={{ padding: 24 }} style={{ backgroundColor: token("background") }}>
+        <View class="gap-6" style={{ width: "100%", maxWidth: 760 }}>
+          <Extensions desk={desk} s={s} extended={extended} open={o.open} typed={o.typed} />
+        </View>
+      </Scroll>
+    );
   });
 /** One that works in a directory of the owner's, on a runtime the other computer lacks. */
 const withDirectory: Snapshot = { ...usual, agents: usual.agents.map((a) => (a.id === "life" ? { ...a, cwd: "~/life", runtime: "codex" } : a)) };
@@ -145,6 +163,10 @@ export default definePage({
     { id: "extension-narrow", title: "An extension's page · narrow", titleZh: "扩展加的一页 · 窄窗口", size: [390, 844], category: "usage", ...extended({ section: "x:field-notes.list", scope: "work" }) },
     { id: "now-extended", title: "Now · with cards of extensions", titleZh: "现在 · 有扩展加的卡片", size: [1280, 1500], category: "usage", ...extended({ section: "now", scope: "all" }, "usual", troubled) },
     { id: "plugins-extensions", title: "Plugins · the app's extensions", titleZh: "插件 · 应用的扩展", size: [1280, 1500], category: "state", ...extended({ section: "plugins", scope: "all" }, "usual", troubled) },
+    { id: "extensions", title: "Extensions · from sources", titleZh: "扩展 · 从来源装", size: [820, 1150], category: "usage", ...shopped({ more: troubled }) },
+    { id: "extensions-ask", title: "Extensions · before one goes in", titleZh: "扩展 · 装之前", size: [820, 760], category: "usage", ...shopped({ given: [sourced[0]!.source], open: `${sourced[0]!.source} org.example.tides` }) },
+    { id: "extensions-none", title: "Extensions · nothing yet", titleZh: "扩展 · 什么都没有", size: [820, 420], category: "state", ...shopped({ given: [], none: true }) },
+    { id: "extensions-narrow", title: "Extensions · narrow", titleZh: "扩展 · 窄窗口", size: [390, 1350], category: "usage", ...shopped({ open: `${sourced[0]!.source} org.example.tides` }) },
     { id: "usage", title: "Usage", titleZh: "用量", size: [1280, 900], category: "usage", ...screen({ section: "usage", scope: "all" }) },
     { id: "usage-short", title: "Usage · running out", titleZh: "用量 · 快用完了", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "short") },
     { id: "usage-none", title: "Usage · nothing yet", titleZh: "用量 · 还没有", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "fresh") },

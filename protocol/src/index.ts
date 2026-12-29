@@ -27,7 +27,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 16;
+export const PROTOCOL = 17;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -816,6 +816,35 @@ export interface Settings {
   keepRemoved: number;
   /** Days the archives of single agents are kept; absent: always. */
   keepExports?: number;
+  /** Where extensions of the app are looked for: the addresses of their `index.json`; absent: nowhere. */
+  sources?: string[];
+}
+
+/** An extension a source has. `api`: the version of the app's extension API it is for, when it is said. */
+export interface OfferView {
+  id: string;
+  name: string;
+  description?: string;
+  version: string;
+  api?: string;
+  url: string;
+}
+/** What a source has now (`GET /extensions`), read when it is asked for. `skipped`: entries nobody can make sense of. */
+export interface SourceView {
+  source: string;
+  name?: string;
+  offers: OfferView[];
+  skipped?: number;
+  problem?: { reason: PackageRefused["reason"]; detail: string };
+}
+/**
+ * Why a package did not come (`GET /extension?source=&id=`; else its bytes).
+ * `not_found`: no such source, or nothing there. `invalid`: that is no index.
+ * `damaged`: another hash than the index has. `other`: another extension than it says.
+ */
+export interface PackageRefused {
+  error: string;
+  reason: "unreachable" | "not_found" | "too_large" | "invalid" | "damaged" | "other";
 }
 
 /** An archive on the daemon's machine: of everything, or of one agent (one that was removed, or replaced, or exported by the owner). */

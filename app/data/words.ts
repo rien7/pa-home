@@ -5,9 +5,10 @@ import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
+import type { NotIn } from "./shop";
 import { hostOf, awayOf } from "./ids";
 import type { Moved } from "./move";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -746,6 +747,39 @@ export const partsOff = (s: Snapshot, agent: (id: string) => boolean): PartView[
 /** An extension of the app, in a glyph and a line. */
 export const extensionStatus = (x: ExtensionState): Status => (x.state === "running" ? "done" : x.state === "failed" ? "failed" : "held");
 export const extensionLine = (x: ExtensionState): string => (x.state === "running" ? "用着" : x.state === "failed" ? "没能启动，它的页面不在" : `没有用它：它是给${x.api ? ` ${x.api} 版的` : "另一版"}扩展接口做的，这里是 ${API} 版`);
+
+/** Why a source could not be read. */
+export function sourceWord({ reason, detail }: NonNullable<SourceView["problem"]>): string {
+  if (reason === "not_found") return "那里没有 index.json，看看网址对不对";
+  if (reason === "invalid") return "那里的 index.json 读不懂";
+  if (reason === "too_large") return "那里的 index.json 太大了";
+  return `连不上：${detail}`;
+}
+/** Why an extension did not go in; for `failed`, what it said comes under it. */
+export function notInWord(why: NotIn["why"]): string {
+  switch (why) {
+    case "not_found":
+      return "来源里已经没有它了";
+    case "invalid":
+      return "来源的 index.json 读不懂了";
+    case "too_large":
+      return "它太大了";
+    case "damaged":
+      return "下载到的跟来源里写的对不上，可能传坏了或者被换过";
+    case "other":
+      return "下载到的是另一个扩展";
+    case "unreachable":
+      return "没下载下来，过一会再试";
+    case "no_daemon":
+      return "daemon 没回话";
+    case "older":
+      return "装过一样新或更新的，发布它的人要把 build 加大";
+    case "unsigned":
+      return "它没用 pa-home 公开的钥匙签过，应用不收";
+    default:
+      return "它没启动起来";
+  }
+}
 
 /** An installed plugin in an agent, in a glyph and a line. */
 export function useStatus(u: PackageUse, parts: PartView[], a: AgentView): Status {

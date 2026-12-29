@@ -4,7 +4,7 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, Paired, Snapshot, TrustView } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
@@ -16,6 +16,7 @@ import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
+import { catalog, packageFrom, Unread } from "./sources.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
@@ -69,6 +70,10 @@ export interface Desk {
   trust(agent: string, plugin: string, name: string): Promise<TrustView>;
   /** Sends a request to the server of a part of an agent's plugin. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk, signal: AbortSignal): Promise<Fetched | FetchRefused>;
+  /** What the sources of extensions have. */
+  extensions(signal: AbortSignal): Promise<SourceView[]>;
+  /** The package of one of them. */
+  extension(source: string, id: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | PackageRefused>;
   close(): Promise<void>;
 }
 
@@ -479,6 +484,15 @@ export function createDesk(o: DeskOptions): Desk {
       }
     },
     who: (token) => devices?.who(token) ?? null,
+    extensions: (signal) => catalog(o.host.settings().sources ?? [], signal),
+    async extension(source, id, signal) {
+      try {
+        if (!o.host.settings().sources?.includes(source)) throw new Unread("not_found", "no such source");
+        return await packageFrom(source, id, signal);
+      } catch (e) {
+        return { reason: e instanceof Unread ? e.reason : "unreachable", error: scrubText(e) };
+      }
+    },
     backups: () => backups.list(),
     backup: (path) => backups.look(path),
     piece: (path, from) => backups.piece(path, from),

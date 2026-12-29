@@ -12,6 +12,8 @@
 //   GET  /models?runtime=&cwd=           → ModelsView
 //   GET  /archive?path=&from=            → a piece of it, `x-size` all of it
 //   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
+//   GET  /extensions                     → SourceView[]
+//   GET  /extension?source=&id=          → the package's bytes
 //   GET  /trust?agent=&package=&name=    → TrustView
 //   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
 // One path takes no token: a browser is sent back to it from a sign-in the owner
@@ -20,7 +22,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { ARCHIVE_PIECE, type ArchiveTaken, type Command, type FetchAsk, type FetchRefused, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { ARCHIVE_PIECE, type ArchiveTaken, type Command, type FetchAsk, type FetchRefused, type Hello, type PackageRefused, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -41,6 +43,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const MAX_ASKED = 8 * 1024 * 1024;
 const REFUSED: Record<FetchRefused["reason"], number> = { invalid: 400, elsewhere: 403, not_found: 404, not_running: 409, needs_login: 409, unsettled: 503, too_large: 413, unreachable: 502 };
 const refused = (r: FetchRefused) => json(r, REFUSED[r.reason]);
+const NO_PACKAGE: Record<PackageRefused["reason"], number> = { not_found: 404, invalid: 502, too_large: 413, unreachable: 502, damaged: 502, other: 502 };
 const named = (t: string) => {
   try {
     return decodeURIComponent(t);
@@ -139,6 +142,14 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
             case "/archive": {
               const { bytes, size } = await desk.piece(q("path"), Math.max(0, Number(q("from") || 0)));
               return new Response(bytes, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "x-size": String(size) } });
+            }
+            case "/extensions":
+              srv.timeout(req, 0);
+              return json(await desk.extensions(req.signal));
+            case "/extension": {
+              srv.timeout(req, 0);
+              const r = await desk.extension(q("source"), q("id"), req.signal);
+              return "reason" in r ? json(r, NO_PACKAGE[r.reason]) : new Response(r, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff" } });
             }
             case "/actions":
               return json(await desk.actions());

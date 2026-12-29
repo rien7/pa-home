@@ -5,6 +5,7 @@
 
 import type { ApprovalMode, Settings } from "../../protocol/src/index.ts";
 import { Refused } from "./refused.ts";
+import { sourceAddress } from "./sources.ts";
 
 export const DEFAULTS: Settings = { notify: true, approvals: "ask", keepRemoved: 7 };
 
@@ -67,6 +68,12 @@ export function changed(was: Settings, by: { [K in keyof Settings]?: Settings[K]
       if ((every !== "day" && every !== "week") || !Number.isInteger(keep) || keep < 1 || keep > 100) refuse("backup", "every day or week, 1 to 100 kept");
       next.backup = { every, keep };
     }
+  }
+  if (by.sources !== undefined) {
+    delete next.sources;
+    const all = [...new Set((Array.isArray(by.sources) ? by.sources : []).map((x) => sourceAddress(String(x)) ?? refuse("sources", "https only, or this machine")))];
+    if (all.length > 20) refuse("sources", "20 at most");
+    if (all.length) next.sources = all;
   }
   const days = (k: "keepMessages" | "keepRemoved" | "keepExports", v: unknown) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 3650 ? (v as number) : refuse(k, "1 to 3650 days"));
   if (by.keepRemoved !== undefined) next.keepRemoved = by.keepRemoved === null ? DEFAULTS.keepRemoved : days("keepRemoved", by.keepRemoved);

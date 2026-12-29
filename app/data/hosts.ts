@@ -251,6 +251,8 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     // Between two of them, each is asked by itself (`move.ts`).
     piece: (path, from) => base().piece(path, from),
     give: (piece) => base().give(piece),
+    extensions: () => base().extensions(),
+    extension: (source, id) => base().extension(source, id),
     diagnostics: () => base().diagnostics(),
     backups: () => base().backups(),
     backup: (path) => base().backup(path),
