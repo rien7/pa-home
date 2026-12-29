@@ -63,12 +63,18 @@ The 项目 page has what agents work on over many sessions, each with notes of i
 own and the agents that take part. An agent starts every session from the list
 of its projects, each with a line on where it stands; it opens the one a
 message is about, which gives it the project's first note and all of where it
-stands, and writes the latter anew when that changed. You may write where it
-stands too, and an agent may write over it later. What else you write in a
-project is marked 固定. 我, on the same page, is for what is about you; agents do
-not read it yet. A project put away is closed for the agents and keeps its
-notes. One that is here is replaced when a backup is restored, and that can be
-undone. Projects are in `host.db`, and so are their notes; the notes an agent
+stands. While a project is open the agent reads and writes its notes, and is
+told what others change in what it read. Where it stands is one note, written
+anew when that changed, by you or by an agent, each over the other. 我, on the
+same page, is for what is about you: every agent has it from the start of a
+session, and adds to it.
+
+A line you write in any notes is marked 固定, and stays as you wrote it. An
+agent that wants one changed or gone asks you, with the line as it is and as it
+would be, and it is done only if you agree. In a project and in 我, each line
+says which agent wrote it. A project put away is closed for the agents and keeps
+its notes. One that is here is replaced when a backup is restored, and that can
+be undone. Projects are in `host.db`, and so are their notes; the notes an agent
 keeps for itself stay in its own data, under 记忆. The design, with what is
 still to come: [docs/projects.md](docs/projects.md).
 
@@ -124,7 +130,9 @@ in a backup: an agent brought back elsewhere says which it misses.
 An agent can also have an MCP server by itself: a command, or a URL, with a
 sign-in when the server wants one. The daemon talks to all of them itself, so its
 approvals, grants and journal hold for their tools too, and the agent's workers
-have them as well. The values they are given and the sign-ins are sealed with
+have them as well. A session carries one line for each server or plugin, not its
+tools: the agent opens the one it needs, and each tool in it is still asked
+about and allowed by itself. The values they are given and the sign-ins are sealed with
 the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
 path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon

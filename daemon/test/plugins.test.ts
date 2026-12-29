@@ -21,6 +21,10 @@ let served: ReturnType<typeof serveDesk>;
 
 /** The tools each session was given. */
 let given: string[][] = [];
+/** What its turns were given: the session's context, and what came in. */
+let told: string[] = [];
+/** What a call gave back, as the model reads it. */
+const texts = new Map<number, string>();
 /** What the agent's calls came to, by the message that asked for each. */
 const results = new Map<number, boolean | "none">();
 /** Calls the tool a message of the owner's names. */
@@ -29,11 +33,15 @@ const caller = (agent: () => HostedAgent | null) =>
     id: "demo",
     model: "caller",
     turn: async (t) => {
+      told.push(JSON.stringify([t.options, t.input]));
       const a = agent();
       for (const m of a ? await a.inbox.history("chat", { limit: 20 }) : []) {
         if (m.author.id !== a!.owner || m.kind !== "message" || m.replyTo !== undefined || results.has(m.seq)) continue;
         const [, tool = "", input = "{}"] = m.text.match(/^(\S+) (.*)$/) ?? [];
-        results.set(m.seq, await a!.kit.call(tool, JSON.parse(input)).then((r) => r.result.ok, () => "none" as const));
+        results.set(m.seq, await a!.kit.call(tool, JSON.parse(input)).then(({ result: r }) => {
+          texts.set(m.seq, r.ok ? (r.text ?? JSON.stringify(r.value)) : r.error.message);
+          return r.ok;
+        }, () => "none" as const));
       }
       t.say("ok");
     },
@@ -61,15 +69,24 @@ const is = (name: string, state: PluginState) => see((s) => s.agents[0]?.state !
 const spec = (over: Partial<PluginSpec> = {}): PluginSpec => ({ name: "notes", at: mcp.url, values: [], ask: "writes", ...over });
 const add = (over: Partial<PluginSpec> = {}) => send({ kind: "plugin_add", agent: "work", plugin: spec(over) });
 /** Whether a call in a turn of the agent's went through; "none": it has no such tool. */
-const call = async (tool: string, input: unknown = {}) => {
-  await until(async () => (await send({ kind: "text", agent: "work", text: `${tool} ${JSON.stringify(input)}` })).ok, "it takes a message");
-  const seq = Math.max(...(await desk.history("work", "chat")).map((m) => m.seq));
-  return until(() => results.has(seq) && { was: results.get(seq)! }, `${tool} was called`).then((r) => r.was);
+const call = async (tool: string, input: unknown = {}) => (await calling(tool, input)).was;
+const calling = async (tool: string, input: unknown = {}) => {
+  const text = `${tool} ${JSON.stringify(input)}`;
+  await until(async () => (await send({ kind: "text", agent: "work", text })).ok, "it takes a message");
+  const seq = Math.max(...(await desk.history("work", "chat")).filter((m) => m.text === text).map((m) => m.seq));
+  return until(() => results.has(seq) && { was: results.get(seq)!, text: texts.get(seq) ?? "" }, `${tool} was called`);
 };
+/** What the latest turn that called it did, once it is over. */
+const steps = (tool: string) => see((s) => {
+  const t = s.turns.find((t) => t.endedAt && t.steps.some((x) => x.kind === "tool" && x.tool === tool));
+  return t?.steps.flatMap((x) => (x.kind === "tool" ? [[x.tool, x.outcome]] : []));
+}, `${tool} is in the record`);
 
 beforeEach(async () => {
   results.clear();
+  texts.clear();
   given = [];
+  told = [];
   place = makePlace();
   mcp = fakeMcp();
   place.add({ id: "work", name: "Work" });
@@ -130,7 +147,78 @@ describe("a server", () => {
     await add();
     await is("notes", "idle");
     expect(await call("task_start", { title: "a", brief: "b" })).toBe(true);
-    await until(() => given.some((t) => t.includes("task_report") && t.includes("notes-look")), "a worker's tools");
+    await until(() => given.some((t) => t.includes("task_report") && t.includes("domain_open")), "a worker's tools");
+    expect(given.flat()).not.toContain("notes-look");
+    expect(told.some((t) => t.includes("task_report") || t.includes("- notes (2 tools)"))).toBe(true);
+  });
+
+  test("is told of by its name and what it says of itself; its tools are read, and called, only through its domain", async () => {
+    mcp.state.about = "Keeps the synthetic notes. Look before you add.";
+    await add();
+    await is("notes", "idle");
+    const plain = fakeMcp();
+    await add({ name: "plain", at: plain.url });
+    await is("plain", "idle");
+    given = [];
+    told = [];
+    await stop();
+    start();
+    await is("plain", "idle");
+    const open = await calling("domain_open", { name: "notes" });
+    expect(told[0]).toContain("- notes (2 tools): Keeps the synthetic notes.");
+    expect(told[0]).toContain("- plain (2 tools)");
+    expect(told[0]).not.toContain("- plain (2 tools):");
+    // How to use one comes with its tools, and is in no opening.
+    expect([told[0]!.includes("Look before you add."), JSON.parse(open.text).instructions]).toEqual([false, "Keeps the synthetic notes. Look before you add."]);
+    // Two servers with two tools each: still none is carried by the session.
+    expect(given.length).toBeGreaterThan(0);
+    for (const t of given) expect([t.includes("domain_open"), t.includes("tool_call"), t.some((n) => /^(notes|plain)-/.test(n))]).toEqual([true, true, false]);
+    expect(JSON.parse(open.text)).toMatchObject({ domain: "notes", tools: [{ name: "notes-look", inputSchema: { properties: { q: {} } } }, { name: "notes-add", inputSchema: { properties: { line: {} } } }] });
+    expect(open.text).not.toContain("plain-");
+    const looked = await calling("tool_call", { name: "notes-look", input: { q: "a" } });
+    expect(looked).toMatchObject({ was: true, text: expect.stringContaining("did look") });
+    expect(mcp.state.calls.map((c) => c.tool)).toEqual(["look"]);
+    // In the turn's record it is one step, by the tool's own name.
+    expect(await steps("notes-look")).toEqual([["notes-look", "ok"]]);
+    expect(await calling("tool_call", { name: "no-such", input: {} })).toMatchObject({ was: false });
+    expect((await steps("tool_call")).length).toBe(1);
+    await send({ kind: "plugin_set", agent: "work", name: "notes", on: false });
+    await is("notes", "off");
+    expect(await calling("domain_open", { name: "notes" })).toMatchObject({ was: false, text: expect.stringContaining("there are: plain") });
+    plain.close();
+  });
+
+  test("a tool is under the server it is of, also where its name begins as another's do", async () => {
+    mcp.state.tools = [{ name: "x-peek", description: "Peek", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }];
+    const other = fakeMcp();
+    try {
+      await add();
+      await is("notes", "idle");
+      await add({ name: "notes-x", at: other.url });
+      await is("notes-x", "idle");
+      const names = async (name: string) => (JSON.parse((await calling("domain_open", { name })).text) as { tools: { name: string }[] }).tools.map((t) => t.name);
+      expect([await names("notes"), await names("notes-x")]).toEqual([["notes-x-peek"], ["notes-x-look", "notes-x-add"]]);
+    } finally {
+      other.close();
+    }
+  });
+
+  test("called through its domain, each tool is asked about and allowed by itself", async () => {
+    await add({ ask: "always" });
+    await is("notes", "idle");
+    const through = (name: string, input: object) => calling("tool_call", { name, input });
+    expect((await through("notes-add", { line: "a" })).was).toBe(false);
+    expect(await steps("notes-add")).toEqual([["notes-add", "held"]]);
+    const ask = await see((s) => s.asks[0], "it is asked");
+    // The ask is about the tool itself, not what it was called through.
+    expect(ask).toMatchObject({ kind: "tool", tool: "notes-add", title: "Work 想用 Add a line「a」" });
+    expect(await send({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: "always" })).toEqual({ ok: true });
+    await see((s) => s.grants[0], "it is allowed");
+    expect((await through("notes-add", { line: "b" })).was).toBe(true);
+    // Its neighbour in the domain is still asked about.
+    expect((await through("notes-look", { q: "b" })).was).toBe(false);
+    await see((s) => s.asks.some((a) => a.tool === "notes-look" && a.decision.state === "open"), "it is asked");
+    expect(mcp.state.calls.map((c) => c.tool)).not.toContain("look");
   });
 
   test("a command gets its values, and only the names of them are shown", async () => {

@@ -8,6 +8,7 @@ import type { Snapshot } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { logPath, openLog } from "../src/log.ts";
 import { scrub } from "../src/scrub.ts";
+import { lineView } from "../src/memory.ts";
 import { turnView } from "../src/snapshot.ts";
 
 /** Shaped like a key, and nobody's. */
@@ -42,6 +43,23 @@ test("a turn carries what it cost, when the first output came, what kind of erro
   expect(v.posted).toEqual([{ stream: "chat", seq: 6, text: "好" }, { stream: "chat", seq: 7, text: "去吗？", ask: true }, { stream: "chat", seq: 8 }]);
   expect(turnView("work", base as never)).toMatchObject({ read: [], posted: [] });
   expect(turnView("work", { ...base, usage: { input: 1, output: 1 } } as never)).not.toHaveProperty("cost");
+});
+
+test("a server's tool called through its domain is one step; a call that failed by itself is told", () => {
+  const step = (tool: string, outcome: string, summary: string) => ({ kind: "tool", tool, outcome, summary, ms: 1 });
+  const seen = (...steps: object[]) => turnView("work", { ...base, steps } as never).steps.map((s) => (s.kind === "tool" ? s.tool : s.kind));
+  expect(seen(step("notes-look", "ok", "did look"), step("tool_call", "ok", "did look"))).toEqual(["notes-look"]);
+  // The same words, of something else: the kit's own tool before it, or a server's that is not the one just before.
+  expect(seen(step("domain_open", "error", "not found"), step("tool_call", "error", "not found"))).toEqual(["domain_open", "tool_call"]);
+  expect(seen(step("notes-look", "error", "not found"), step("tool_call", "error", "not found"), step("domain_open", "ok", "{}"), step("tool_call", "error", "not found"))).toEqual(["notes-look", "domain_open", "tool_call"]);
+  expect(seen(step("notes-look", "ok", "a"), step("tool_call", "error", "a"))).toEqual(["notes-look", "tool_call"]);
+});
+
+test("a line nothing is known of has no source, and no time", () => {
+  const raw = { index: 0, raw: "- a", kind: "text" as const, id: "a" };
+  const meta = (id: string) => ({ lineId: "a", origin: { kind: "system", id, author: "system", at: "2026-12-29T10:00:00.000Z" } }) as never;
+  expect(lineView(raw, meta("unattributed"))).not.toHaveProperty("via");
+  expect(lineView(raw, meta("start-1")).via).toMatchObject({ kind: "system", id: "start-1" });
 });
 
 test("a turn its process left in the middle is abandoned, not running", async () => {

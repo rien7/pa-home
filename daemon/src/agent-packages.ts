@@ -123,7 +123,8 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       pool: o.pool,
       credentials: o.signIns.credentials,
       login: { clientName: "pa-home" },
-      policy: { allServers: { ask: u.ask } },
+      // Found by domain: the plugin's, or each server's where it has several.
+      policy: { allServers: { ask: u.ask, exposure: "discover" } },
       trust: o.installed.trust,
       onStderr: (server, t) => void said.set(`${u.name}/${server}`, ((said.get(`${u.name}/${server}`) ?? "") + t).slice(-SAID * 2)),
     });

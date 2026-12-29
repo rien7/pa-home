@@ -123,10 +123,10 @@ export const usual: Snapshot = {
     },
   ],
   projects: [
-    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 2, updatedAt: at(9, 40), findings: 0 }] },
+    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }] },
     home("work", "工作 PA"),
     home("life", "生活 PA"),
-    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 8, updatedAt: at(12, 20), findings: 0 }], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
+    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
     { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] },
     { id: "p-trip", kind: "project", name: "国庆去云南", agents: ["life"], open: false, archivedAt: at(20, 0, 0, 10), mounts: [{ plugin: "memory", notes: 2, lines: 6, updatedAt: at(19, 0, 0, 8), findings: 0 }], status: { text: "回来了，报销也交了", at: at(19, 0, 0, 8) } },
   ],
@@ -696,7 +696,7 @@ function note(key: string, title: string, version: number, rows: Row[], revision
     const [text, by, when, extra] = typeof r === "string" ? [r] : r;
     const kind = text === "" ? "blank" : text.startsWith("#") ? "heading" : "text";
     const id = kind === "blank" ? null : `${key}#${++lineNo}`;
-    return { index, text, kind, id, ...(by && when ? { via: { kind: by, id: by === "turn" ? `t${lineNo}` : `${by}${lineNo}`, at: when } } : {}), heard: [], was: [], ...extra };
+    return { index, text, kind, id, ...(by && when ? { via: { kind: by, id: by === "turn" ? `t${lineNo}` : `${by}${lineNo}`, at: when } } : {}), ...(by === "owner" && key !== "notes/status.md" ? { protected: true as const } : {}), heard: [], was: [], ...extra };
   });
   return {
     key,
@@ -774,7 +774,7 @@ const lifeNotes = [
 ];
 
 const ownerNotes = [
-  note("MEMORY.md", "我", 2, ["# 我", ["- 早上九点前别发消息", "owner", at(9, 40)], ["- 说话直接一点，先说结论", "owner", at(9, 38)]], [["owner", at(9, 40)], ["owner", at(9, 38)]]),
+  note("MEMORY.md", "我", 3, ["# 我", ["- 早上九点前别发消息", "owner", at(9, 40)], ["- 说话直接一点，先说结论", "owner", at(9, 38)], ["- 周日不约人", "turn", at(18, 32, 0, 27)]], [["owner", at(9, 40)], ["owner", at(9, 38)], ["turn", at(18, 32, 0, 27)]]),
 ];
 const moveNotes = [
   note(
@@ -791,7 +791,7 @@ const moveNotes = [
       ["owner", at(20, 0, 0, 12)],
     ],
   ),
-  note("notes/people.md", "找谁", 1, ["# 找谁", ["- 监理姓陈，只在工作日接电话", "turn", at(11, 0, 0, 20)], ["- 水电是周师傅那队", "turn", at(11, 0, 0, 20)]], [["turn", at(11, 0, 0, 20)]]),
+  note("notes/people.md", "找谁", 1, ["# 找谁", ["- 监理姓陈，只在工作日接电话", "turn", at(11, 0, 0, 20)], ["- 水电是周师傅那队", "turn", at(11, 0, 0, 20)], /* The owner's words, noted here by an agent. */ ["- 春节前要能住进去", "turn", at(11, 0, 0, 20)]], [["turn", at(11, 0, 0, 20)]]),
   note(
     "notes/status.md",
     "status",
@@ -810,7 +810,7 @@ const by = (agent: string, n: MemoryNote): MemoryNote => ({
 
 /** By project. */
 export const memory: Record<string, MemoryView> = {
-  owner: { project: "owner", notes: ownerNotes, findings: [] },
+  owner: { project: "owner", notes: ownerNotes.map((n) => by("life", n)), findings: [] },
   "p-move": { project: "p-move", notes: moveNotes.map((n) => by(n.key === "notes/people.md" ? "work" : "life", n)), findings: [] },
   "p-bids": { project: "p-bids", notes: [], findings: [] },
   "p-trip": { project: "p-trip", notes: [note("MEMORY.md", "国庆去云南", 1, [["- 不去人多的地方", "owner", at(9, 0, 0, 1)]], [["owner", at(9, 0, 0, 1)]]), note("notes/status.md", "status", 3, [["回来了，报销也交了", "turn", at(19, 0, 0, 8)]], [["turn", at(19, 0, 0, 8)]])], findings: [] },

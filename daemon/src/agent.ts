@@ -16,7 +16,7 @@ import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
 import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { mcpPool } from "@rien7/agent/kit/external";
-import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
+import { createSqliteStore as sqliteNotes, type NamedSpace } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import type { ApprovalMode } from "../../protocol/src/index.ts";
@@ -63,8 +63,10 @@ export interface HostedAgentOptions {
   kept?: string;
   /** Nothing new is begun now, by it or its workers: what comes in is kept for later. */
   resting?: () => boolean;
-  /** More plugins (tools of the host's own), and policies over every kit call. */
-  plugins?: AgentPlugin[];
+  /** The notes it has beside its own, as they are now. */
+  spaces?: () => readonly NamedSpace[];
+  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up; and policies over every kit call. */
+  plugins?: (memory: MemoryPlugin) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
 }
 
@@ -189,7 +191,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
 
   const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });
   const turns = journal();
-  const notes = memory(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {});
+  // The host tells of the spaces itself, with what they are (`project-plugin.ts`).
+  const notes = memory({ ...(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {}), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}) });
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
   const kit = await createAgent({
     id: o.id,
@@ -213,7 +216,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins ?? [])],
+    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins?.(notes) ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 

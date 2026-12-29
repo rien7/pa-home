@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import type { Activity } from "@rien7/agent/kit";
+import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import type { ActionLog } from "./actions.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
@@ -18,6 +18,7 @@ import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
 import { projectPlugin } from "./project-plugin.ts";
+import { ownerLinePlugin } from "./owner-line.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
@@ -50,7 +51,7 @@ export interface DeskAgent {
 export interface RuntimeUse {
   runtime: Runtime | undefined;
   /** More of the agent's options (a scripted runtime's own tools). */
-  extra?: Pick<HostedAgentOptions, "plugins" | "policies">;
+  extra?: Pick<HostedAgentOptions, "policies"> & { plugins?: AgentPlugin[] };
 }
 
 export interface HostOptions {
@@ -210,6 +211,7 @@ export function createHost(o: HostOptions): Host {
     const cwd = workDir(row);
     if (!row.cwd) mkdirSync(cwd, { recursive: true });
     const db = connect(e);
+    await projects.ready(row.id);
     const hosted = await hostAgent({
       id: row.id,
       name: row.name,
@@ -234,7 +236,13 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      plugins: [projectPlugin(projects, row.id, async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null)), ...(use.extra?.plugins ?? [])],
+      spaces: () => projects.spaces(row.id),
+      // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
+      plugins: (memory) => [
+        projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+        ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
+        ...(use.extra?.plugins ?? []),
+      ],
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
     return hosted;

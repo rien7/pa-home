@@ -55,8 +55,10 @@ afterEach(async () => {
 });
 
 test("a new agent has another's notes and servers, and nothing of who it talks to or was trusted with", async () => {
+  const entry = (await desk.memory("home:work")).notes[0]!;
+  await ok({ kind: "memory_edit", project: "home:work", edits: [{ key: entry.key, index: 0, was: null, text: "- 报价先给我看" }] });
   const id = await make("Study", { agent: "work", memory: true, plugins: true });
-  expect(await texts(id)).toEqual(await texts("work"));
+  expect((await texts(id)).sort()).toEqual((await texts("work")).sort());
   const s = await see((s) => s.plugins.some((p) => p.agent === id && p.name === "notes" && p.state === "idle") && s, "its server is there");
   expect(s.plugins.filter((p) => p.agent === id)).toMatchObject([{ name: "notes", ask: "always" }, { name: "tracker", state: "needs_setup", missing: ["X-Key"], ask: "writes" }]);
   expect(s.contacts.filter((c) => c.agent === id)).toEqual([]);
@@ -65,9 +67,21 @@ test("a new agent has another's notes and servers, and nothing of who it talks t
   // Each its own from here on.
   const note = (await desk.memory(`home:${id}`)).notes.find((n) => n.lines.some((l) => l.text.includes("公司邮箱")))!;
   const line = note.lines.find((l) => l.text.includes("公司邮箱"))!;
-  expect(line.via?.kind).toBe("owner");
+  // What the owner wrote is theirs there too; what the agent noted, this one may change.
+  expect(note.lines.flatMap((l) => (l.kind === "text" && l.via ? [[l.text, l.via.kind]] : [])).sort()).toEqual([["- 报价先给我看", "owner"], [line.text, "system"]]);
   await ok({ kind: "memory_edit", project: `home:${id}`, edits: [{ key: note.key, index: line.index, was: line.text, text: null }] });
   expect((await texts("work")).join()).toContain("公司邮箱");
+});
+
+test("the owner's words that an agent has in another note too are the owner's only where they wrote them", async () => {
+  const notesOf = (id: string) => host.agents().find((a) => a.row.id === id)!.hosted!.memory.space();
+  const turn = { kind: "turn" as const, id: "t1", author: "agent" as const, at: new Date().toISOString() };
+  await ok({ kind: "memory_edit", project: "home:work", edits: [{ key: "MEMORY.md", index: 0, was: null, text: "- 报价先给我看" }] });
+  expect(await notesOf("work").write("notes/copy.md", "- 报价先给我看\n", turn)).toMatchObject({ ok: true });
+  const id = await make("Study", { agent: "work", memory: true });
+  // It may change the copy, as the one it is from may; the line itself stays.
+  expect(await notesOf(id).write("notes/copy.md", "- 报价给谁看\n", turn)).toMatchObject({ ok: true });
+  expect(await notesOf(id).write("MEMORY.md", "- x\n", turn)).toMatchObject({ ok: false, reason: "guard" });
 });
 
 test("only what is asked for comes along", async () => {
@@ -100,7 +114,7 @@ test("one that cannot get what it starts with is not made", async () => {
   expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { template: "9" } })).toMatchObject({ ok: false, code: "not_found" });
   expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { agent: "gone", memory: true } })).toMatchObject({ ok: false, code: "not_found" });
   // A note its memory does not take.
-  place.store.templates.add({ name: "broken", at: 1, spec: { tone: "blue", host: "", runtime: "demo" }, notes: { "../out.md": "- x" }, plugins: [] });
+  place.store.templates.add({ name: "broken", at: 1, spec: { tone: "blue", host: "", runtime: "demo" }, notes: { "../out.md": "- x" }, owners: {}, plugins: [], packages: [] });
   const broken = place.store.templates.list().find((t) => t.name === "broken")!;
   expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { template: broken.id, memory: true } })).toMatchObject({ ok: false });
   expect((await desk.snapshot()).agents.map((a) => a.id)).toEqual(["work"]);

@@ -10,7 +10,7 @@
 // are then known, and the agent is not held up by one that is slow to start.
 // One that never answered is left out until it is tried again and does.
 
-import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore, type ToolSet } from "@rien7/agent/kit";
 import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
 import type { AskMode, PartView, PluginSpec, PluginState, PluginView } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
@@ -34,6 +34,8 @@ interface Kept {
   client?: string;
   /** It was tried as it is now, and may start with the agent. */
   known?: true;
+  /** What it said of itself then (its instructions). */
+  about?: string;
   /** It did not start when it was tried (`why`; absent: it did not answer in time): the agent goes without it. */
   out?: { at: number; why?: string };
 }
@@ -112,6 +114,22 @@ export function commandWords(line: string): string[] {
   return words;
 }
 
+/** The kit's plugin with each server's tools under a domain of the server's name, with what it says of itself. The kit says whose a set is: `<plugin>/<server>`, and nothing where there is one server. */
+function byServer(servers: readonly Pick<Kept, "name" | "about">[], p: AgentPlugin): AgentPlugin {
+  return {
+    ...p,
+    async setup(ctx) {
+      const parts = await p.setup(ctx);
+      for (const set of (parts.tools ?? []) as ToolSet[]) {
+        const s = set.domain ? servers.find((s) => set.domain!.name === `${p.name}/${s.name}`) : servers[0];
+        // In place: its exposure is read anew each time.
+        if (s) set.domain = { name: s.name, ...(s.about ? { about: s.about } : {}) };
+      }
+      return parts;
+    },
+  };
+}
+
 export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
   const now = o.now ?? Date.now;
   const { pool, signIns } = o;
@@ -185,6 +203,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     });
     const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.tryMs ?? TRY_MS)));
     let out: Kept["out"];
+    let about: string | undefined;
     try {
       const got = await Promise.race([connecting, late]);
       if (got === "late") {
@@ -194,12 +213,15 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
           async (c) => {
             await c.close().catch(() => undefined);
             if (!current() || !servers.find((s) => s.name === name)?.out) return;
-            await patch(name, { out: undefined, known: true });
+            await patch(name, { out: undefined, known: true, about: c.instructions });
             o.reload();
           },
           () => undefined,
         );
-      } else await got.close().catch(() => undefined);
+      } else {
+        about = got.instructions;
+        await got.close().catch(() => undefined);
+      }
     } catch (e) {
       if (!login) out = { at: now(), why: text(e) };
     } finally {
@@ -208,7 +230,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     if (!current()) return;
     if (out) o.log(`mcp ${name}: ${out.why === undefined ? "did not answer" : `did not start (${masked(name, out.why)})`}`);
     const had = parts().some((p) => p.name === name);
-    await patch(name, { out, known: out ? undefined : true });
+    await patch(name, { out, known: out ? undefined : true, ...(out ? {} : { about }) });
     if (!out || out.why !== undefined) trying.delete(name);
     // One the agent does not have, and still cannot, changes nothing for it.
     if (!out || had) o.reload();
@@ -301,14 +323,15 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     async plugin() {
       const use = servers.filter((s) => s.on && s.known && !missing(s).length);
       if (!use.length) return null;
-      return mcpPlugin(PLUGIN, use.map(kitSpec), {
+      return byServer(use, mcpPlugin(PLUGIN, use.map(kitSpec), {
         cache,
         pool,
         credentials,
         login: { clientName: "pa-home" },
         onStderr: heard,
-        policy: { servers: Object.fromEntries(use.map((s) => [s.name, { ask: s.ask }])) },
-      });
+        // Found by domain, however few there are: no session carries them.
+        policy: { servers: Object.fromEntries(use.map((s) => [s.name, { ask: s.ask, exposure: "discover" as const }])) },
+      }));
     },
     attach(k) {
       kit = k;

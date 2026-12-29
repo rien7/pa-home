@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 19;
+export const PROTOCOL = 20;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -656,6 +656,8 @@ export interface MemoryLine {
   id: string | null;
   /** The write that brought it in. Absent: written before lines were tracked. `agent`: whose turn it was, in notes that agents share, where that is known. */
   via?: { kind: MemoryWriter; id: string; at: number; agent?: string };
+  /** The owner wrote it in this note, and nobody else may change it there without asking them. The same words in another note may be somebody else's. */
+  protected?: true;
   /** When the messages behind it were sent. */
   heard: number[];
   /** What it said before, newest first: the lines it replaced, as far back as the kept revisions reach. */
@@ -1204,7 +1206,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
  * being done to that runtime; `unsupported`: the daemon cannot do that to it;
  * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
+export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
 export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";

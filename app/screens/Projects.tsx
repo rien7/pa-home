@@ -113,7 +113,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
-  const sub = () => (owner() ? "关于你的事，写给所有 agent。它们现在还读不到这里，以后的版本才接上" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p())].filter(Boolean).join(" · "));
+  const sub = () => (owner() ? "关于你的事。每个 agent 开始时都会读，也会把听到的记在这里" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p())].filter(Boolean).join(" · "));
   /** Who wrote a line that does not say it. */
   const writer = () => (!owner() && membersOf(s(), p()).length === 1 ? membersOf(s(), p())[0]!.name : "agent");
   const away = () => {

@@ -64,6 +64,8 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
   await app.press("工作 PA >> nth=0");
   await app.press("记忆");
   expect(app.texts()).toContain("要你看一眼");
+  // The one line of the owner's: the agent asks before it changes it.
+  expect(app.texts().filter((t) => t === "固定")).toHaveLength(1);
   await app.press("报价对比用公司模板，放在共享盘「采购」");
   // The line before the owner's edit, struck through on the rail.
   expect(app.texts()).toContain("报价对比用公司模板");
