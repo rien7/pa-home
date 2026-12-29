@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
+import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -86,6 +86,10 @@ export const usual: Snapshot = {
     { agent: "work", name: "设计组助理", description: "设计组的 agent，约评审时间", kind: "agent", identities: [{ bridge: "telegram", id: "telegram:100200301" }], budget: { turns: 6, notice: 20, limit: 40, parked: false } },
   ],
   strangers: [{ agent: "work", bridge: "telegram", id: "telegram:100200302", name: "周予", text: "你好，我是供应商 B 的周予，报价单改了一版，发给你可以吗？", at: at(13, 41), times: 2 }],
+  plugins: [
+    { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12 },
+    { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
+  ],
   runtimes: [claude, codex, pi, opencode, none("kimi", "Kimi Code"), none("qwen", "Qwen Code")],
   asks: [
     {
@@ -419,6 +423,7 @@ export const fresh: Snapshot = {
   bridges: usual.bridges.map((b) => off(b.agent, b.bridge)),
   contacts: [],
   strangers: [],
+  plugins: [],
   asks: [],
   tasks: [],
   turns: [],
@@ -459,6 +464,23 @@ export const contactsWrong: Snapshot = {
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
+};
+
+const plugin = (over: Partial<PluginView>): PluginView => ({ agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: [], ask: "writes", on: true, state: "ready", since: at(14, 2), ...over });
+
+/** Every way a server can stand that asks something of the owner, or will not work. */
+export const pluginsWrong: Snapshot = {
+  ...usual,
+  plugins: [
+    plugin({ state: "failed", detail: "MCP error -32000: Connection closed\nError: cannot open ~/Notes: no such directory", since: at(14, 5) }),
+    plugin({ name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", state: "needs_login", login: "none", signIn: { url: "https://example.com/authorize?state=synthetic-1", expiresAt: at(14, 29) } }),
+    plugin({ name: "calendar", kind: "url", at: "https://mcp.example.com/calendar", state: "needs_login", login: "none" }),
+    plugin({ name: "ledger", state: "failed", late: true, at: "uvx ledger-server" }),
+    plugin({ agent: "life", name: "home", state: "needs_setup", values: ["HOME_TOKEN"], missing: ["HOME_TOKEN"], at: "npx -y @example/home-server" }),
+    plugin({ agent: "life", name: "photos", state: "starting", at: "npx -y @example/photos-server" }),
+    plugin({ agent: "life", name: "music", state: "off", on: false, at: "npx -y @example/music-server" }),
+    plugin({ agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", state: "disconnected", tools: 4, ask: "never" }),
+  ],
 };
 
 export const runtimesBusy: Snapshot = {

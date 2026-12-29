@@ -3,7 +3,7 @@
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Desk, Link } from "./desk";
-import type { AgentField, AgentState, AgentView, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -595,3 +595,60 @@ export function loginWord(l: NonNullable<BridgeView["login"]>): string {
 
 /** The turns two agents spent on each other since the owner last looked. */
 export const budgetWord = (b: NonNullable<ContactView["budget"]>) => (b.parked ? `它们自己聊了 ${b.turns} 轮，先停下了` : `你上次看过之后聊了 ${b.turns} 轮，到 ${b.limit} 轮会停下等你`);
+
+export const askModeWord: Record<AskMode, string> = { never: "不用问你", writes: "会改东西的先问你", always: "每次都先问你" };
+
+export function pluginStatus(p: PluginView): Status {
+  switch (p.state) {
+    case "ready":
+    case "idle":
+      return "done";
+    case "starting":
+      return "live";
+    case "needs_login":
+    case "needs_setup":
+      return "waiting";
+    case "failed":
+      return "failed";
+    case "disconnected":
+    case "stopped":
+      return "held";
+    case "off":
+      return "planned";
+  }
+}
+
+/** How a server stands, in a line. */
+export function pluginLine(p: PluginView): string {
+  const tools = p.tools === undefined ? "" : `，${p.tools} 个工具`;
+  switch (p.state) {
+    case "ready":
+      return `接着${tools}`;
+    case "idle":
+      return `接好了${tools}，用到时会启动`;
+    case "starting":
+      return "正在接，第一次可能要下载，慢一点";
+    case "disconnected":
+      return `断开了${tools}，下次用到会重连`;
+    case "failed":
+      return p.late ? "启动了，但一直没有回应。它要是后来答了，会自己接上" : `没接上${p.retryAt ? `，${hm(p.retryAt)} 之后用到会再试` : ""}`;
+    case "needs_login":
+      return p.login === "done" ? "登录不够用了，要重新登录" : "要登录才能用";
+    case "needs_setup":
+      return `读不出存着的 ${(p.missing ?? []).join("、")}，要重新填一下`;
+    case "stopped":
+      return "agent 停着，没在用";
+    case "off":
+      return "停用了，agent 看不到它的工具";
+  }
+}
+
+/** Why a sign-in to a server did not come about, by its code. */
+export const signInWord: Partial<Record<string, string>> = {
+  not_offered: "这个服务器没有可用的登录方式，看看它的说明是不是要填密钥",
+  no_client: "这个服务器要先登记一个客户端，填在下面",
+  expired: "登录超时了",
+  mismatch: "这个地址不是这次登录的，再看一眼",
+  refused: "登录被拒绝了",
+  failed: "登录没走通，过一会再试",
+};

@@ -7,7 +7,7 @@
 // only the model reads, as a call's result, keeps the kit's words.
 
 import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenger";
-import type { ApprovalText } from "@rien7/agent/kit";
+import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
 
@@ -23,7 +23,8 @@ const plain = (x: unknown, max: number) => clip(typeof x === "string" ? x.replac
  * 「」; several as `name：value`.
  */
 export function callWords(tool: Tool<unknown>, input: unknown): string {
-  const what = tool.title ?? `用 ${tool.name}`;
+  // A tool of an MCP server says what it does in its own words, often English.
+  const what = tool.title && !/^[\x20-\x7e]/.test(tool.title) ? tool.title : `用 ${tool.title ?? tool.name}`;
   const v = redact(tool.input, input);
   if (v === undefined || v === null || v === "") return what;
   if (typeof v !== "object") return `${what}「${plain(v, 60)}」`;
@@ -37,7 +38,7 @@ export function approvalText(agentName: string): Partial<ApprovalText> {
   const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
   return {
     // The kit's `input` is the call as JSON; the call itself reads better.
-    tool: (r) => then(who(r.context), `想${callWords(r.tool, r.call.input)}${r.reason ? `。${r.reason}` : ""}`),
+    tool: (r) => then(who(r.context), `想${callWords(r.tool, r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
     applied: (tool, outcome) => `你允许的 ${tool} 已经执行了，结果：${outcome}`,

@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
+import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -28,13 +28,14 @@ const which = defineParams({
       { value: "linking", label: "Messengers being connected", labelZh: "正在接消息平台" },
       { value: "unlinked", label: "No messenger", labelZh: "没接消息平台" },
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
+      { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
     ],
   },
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models);
@@ -43,7 +44,7 @@ const deskOf = (d: string): Desk => {
 };
 /** The owner was never asked about notifications. */
 const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -80,6 +81,10 @@ export default definePage({
     { id: "contacts-wrong", title: "Contacts · problems", titleZh: "联系人 · 出了问题", size: [1280, 1100], category: "state", ...screen({ section: "contacts", scope: "all" }, "broken") },
     { id: "contacts-edit", title: "Contacts · adding one", titleZh: "联系人 · 加一个人", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { form: { agent: "work", from: "telegram:100200302", name: "周予", description: "", kind: "person", telegram: "100200302", rest: [] } } }) },
     { id: "contacts-narrow", title: "Contacts · narrow", titleZh: "联系人 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
+    { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
+    { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 1500], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
+    { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1000], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", wantsClient: true } }, "fresh") },
+    { id: "plugins-narrow", title: "Plugins · narrow", titleZh: "插件 · 窄窗口", size: [390, 1500], category: "usage", ...screen({ section: "plugins", scope: "work" }, "servers") },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
     { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },

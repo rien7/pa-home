@@ -1,0 +1,302 @@
+// 插件: the MCP servers each agent was given, how each one stands, and what it
+// waits for from you. A change starts the agent again with it; what is kept
+// secret is never shown again, only its name.
+import { openUrl, Scroll, signal, Text, token, View } from "nsh";
+
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, PageHead, padX, Row, TextField, TextLink, type } from "../components";
+import type { AgentView, AskMode, Command, PluginSpec, PluginView, Snapshot } from "../../protocol/src/index.ts";
+import type { Desk } from "../data/desk";
+import { pasted } from "../data/mcp";
+import { askModeWord, pluginLine, pluginStatus, refusalWord, signInWord } from "../data/words";
+import { HeldBar, heldChange } from "./hold";
+import { Failed, inScope, Quiet, type Scope } from "./parts";
+
+type Send = (c: Command, not: string) => Promise<boolean>;
+/** `kept`: a value is there and is not shown; typing gives another. */
+type Value = { name: string; value: string; kept?: boolean };
+export type PluginForm = { agent: string; /** Changing one: its name stays. */ was?: string; name: string; at: string; values: Value[]; ask: AskMode; client: string; clientSecret: string; /** The server wants a client registered beforehand. */ wantsClient?: boolean };
+
+const panel = () => ({ padding: 12, gap: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") });
+const blank = (agent: string): PluginForm => ({ agent, name: "", at: "", values: [], ask: "writes", client: "", clientSecret: "" });
+const formOf = (p: PluginView, wantsClient = false): PluginForm => ({ agent: p.agent, was: p.name, name: p.name, at: p.at, values: p.values.map((name) => ({ name, value: "", kept: true })), ask: p.ask, client: p.client ?? "", clientSecret: "", wantsClient });
+
+export function PluginsPage(props: { desk: Desk; scope: Scope; /** What is open at first (a design frame). */ form?: PluginForm }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
+  const failed = signal<string | null>(null);
+  const form = signal<PluginForm | null>(props.form ?? null);
+  const held = heldChange();
+  const send: Send = async (c, not) => {
+    failed.set(null);
+    const r = await props.desk.command(c);
+    if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
+    return r.ok;
+  };
+  const remove = (p: PluginView) =>
+    held.start(`移除「${p.name}」`, async () => {
+      const r = await props.desk.command({ kind: "plugin_remove", agent: p.agent, name: p.name });
+      return r.ok ? `移除了「${p.name}」，它的密钥和登录也删了` : `没移除「${p.name}」：${refusalWord(r)}`;
+    });
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+      <PageHead title="插件" sub="给 agent 接上别的工具（MCP 服务器）。每个 agent 各接各的，它派出去的 worker 也能用" />
+      <HeldBar held={held} />
+      <Failed text={failed()} />
+      <View class="gap-6" style={{ width: "100%", maxWidth: 760 }}>
+        <Each of={agents()} key={(a) => a.id}>
+          {(a) => (
+            <Servers
+              agent={a()}
+              s={s()}
+              desk={props.desk}
+              form={form()?.agent === a().id ? form() : null}
+              onForm={(f) => form.set(f)}
+              onRemove={remove}
+              send={send}
+            />
+          )}
+        </Each>
+      </View>
+    </Scroll>
+  );
+}
+
+function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: PluginForm | null; onForm: (f: PluginForm | null) => void; onRemove: (p: PluginView) => void; send: Send }) {
+  const mine = () => props.s.plugins.filter((p) => p.agent === props.agent.id);
+  return (
+    <Card gap={0}>
+      <View class="flex-row items-center gap-3">
+        <Face tone={props.agent.tone} mood={props.agent.up ? "idle" : "offline"} size={20} />
+        <View class="flex-1">
+          <CardHead title={props.agent.name} count={mine().length || ""} />
+        </View>
+        <If when={!props.form}>
+          <TextLink label="添加" onPress={() => props.onForm(blank(props.agent.id))} />
+        </If>
+      </View>
+      <If when={props.form && !props.form.was}>
+        <View style={{ paddingTop: 12 }}>
+          <ServerForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+        </View>
+      </If>
+      <If when={!mine().length && !props.form}>
+        <Quiet text="还没接别的工具。它自己会记事、派任务、设提醒，也能用运行时自带的" />
+      </If>
+      <Each of={mine()} key={(p) => p.name}>
+        {(p, i) => (
+          <If when={props.form?.was === p().name} else={<ServerRow p={p()} first={i() === 0} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
+            <View style={{ paddingVertical: 10 }}>
+              <ServerForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+            </View>
+          </If>
+        )}
+      </Each>
+    </Card>
+  );
+}
+
+function ServerRow(props: { p: PluginView; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
+  const p = () => props.p;
+  const busy = signal(false);
+  const problem = signal<string | null>(null);
+  const unopened = signal<string | null>(null);
+  const login = async () => {
+    if (busy()) return;
+    busy.set(true);
+    problem.set(null);
+    unopened.set(null);
+    const r = await props.desk.command({ kind: "plugin_login", agent: p().agent, name: p().name, say: { done: "登录好了，可以关掉这一页，回到应用里", failed: "没登录成，回到应用里再试一次" } });
+    busy.set(false);
+    if (!r.ok) {
+      problem.set(signInWord[r.code ?? ""] ?? refusalWord(r));
+      if (r.code === "no_client") props.onEdit(true);
+      return;
+    }
+    if (r.open) await show(r.open);
+  };
+  const show = (url: string) =>
+    openUrl(url)
+      .then((o) => unopened.set(o.opened ? null : url))
+      .catch(() => unopened.set(url));
+  const act = (): { label: string; press: () => void } | null => {
+    switch (p().state) {
+      case "needs_login":
+        return p().signIn && !p().signIn!.problem ? null : { label: busy() ? "正在打开" : p().signIn?.problem ? "再登录一次" : "登录", press: () => void login() };
+      case "needs_setup":
+        return { label: "重新填", press: () => props.onEdit() };
+      case "off":
+        return { label: "启用", press: () => void props.send({ kind: "plugin_set", agent: p().agent, name: p().name, on: true }, "没启用") };
+      case "failed":
+      case "disconnected":
+        return { label: "再试一次", press: () => void props.send({ kind: "plugin_retry", agent: p().agent, name: p().name }, "没试") };
+      default:
+        return null;
+    }
+  };
+  return (
+    <Row first={props.first} top>
+      <View style={{ paddingTop: 4 }}>
+        <Glyph status={pluginStatus(p())} />
+      </View>
+      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+        <View class="flex-row flex-wrap items-center gap-3">
+          <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{p().name}</Text>
+            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: p().state === "failed" ? token("destructive") : token("foreground-secondary") }}>
+              {pluginLine(p())}
+            </Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
+          </View>
+          <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
+        </View>
+        <If when={p().state === "failed" && p().detail ? p().detail : undefined}>
+          {(d) => (
+            <View selectable style={{ ...panel(), paddingVertical: 8 }}>
+              <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 8 }}>{d()}</Text>
+            </View>
+          )}
+        </If>
+        <If when={problem() ?? (p().signIn?.problem ? signInWord[p().signIn!.problem!] : undefined)}>
+          {(t) => (
+            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: token("destructive") }}>
+              {t()}
+            </Text>
+          )}
+        </If>
+        <If when={p().state === "needs_login" && p().signIn && !p().signIn!.problem}>
+          <SignIn p={p()} unopened={unopened()} onOpen={() => void show(p().signIn!.url)} desk={props.desk} />
+        </If>
+        <View class="flex-row flex-wrap items-center gap-4">
+          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{askModeWord[p().ask]}</Text>
+          <TextLink label="修改" onPress={() => props.onEdit()} />
+          <If when={p().on}>
+            <TextLink label="停用" onPress={() => void props.send({ kind: "plugin_set", agent: p().agent, name: p().name, on: false }, "没停用")} />
+          </If>
+          <If when={p().login === "done"}>
+            <TextLink label="退出登录" onPress={() => void props.send({ kind: "plugin_logout", agent: p().agent, name: p().name }, "没退出")} />
+          </If>
+          <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+        </View>
+      </View>
+    </Row>
+  );
+}
+
+/** A sign-in that is open in the browser, and what to do when it does not come back. */
+function SignIn(props: { p: PluginView; unopened: string | null; onOpen: () => void; desk: Desk }) {
+  const draft = signal("");
+  const error = signal<string | null>(null);
+  const finish = async () => {
+    const given = draft().trim();
+    if (!given) return;
+    const r = await props.desk.command({ kind: "plugin_login_finish", agent: props.p.agent, name: props.p.name, given });
+    if (r.ok) draft.set("");
+    else error.set(signInWord[r.code ?? ""] ?? refusalWord(r));
+  };
+  return (
+    <View style={panel()}>
+      <Text style={{ ...type.body, color: token("foreground") }}>在浏览器里登录，登好了这里会自己接上</Text>
+      <If when={props.unopened}>
+        <View selectable>
+          <Text style={{ ...type.caption, color: token("destructive") }}>{`打不开浏览器，把这个地址复制过去：${props.unopened}`}</Text>
+        </View>
+      </If>
+      <Field label="浏览器停在打不开的页面？" error={error()} hint="把地址栏里的整个地址贴到这里">
+        <View class="flex-row items-center gap-2">
+          <TextField small grow placeholder="http://127.0.0.1…" label="登录完的地址" value={draft()} onChange={(v) => (draft.set(v), error.set(null))} onSubmit={() => void finish()} />
+          <Button small label="接上" onPress={() => void finish()} />
+        </View>
+      </Field>
+      <TextLink label="再打开一次登录页" onPress={props.onOpen} />
+    </View>
+  );
+}
+
+const ASKS: AskMode[] = ["writes", "always", "never"];
+
+function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginForm | null) => void }) {
+  const f = () => props.form;
+  const error = signal<{ at: "name" | "at" | "values" | "all"; text: string } | null>(null);
+  const busy = signal(false);
+  const wrong = (x: string) => (error()?.at === x ? error()!.text : null);
+  const url = () => /^https?:\/\//i.test(f().at.trim());
+  const set = (more: Partial<PluginForm>) => {
+    error.set(null);
+    props.onForm({ ...f(), ...more });
+  };
+  const at = (v: string) => {
+    const p = pasted(v);
+    if (!p) return set({ at: v });
+    set({ at: p.at, values: p.values, ...(p.name && !f().was && !f().name ? { name: p.name } : {}) });
+  };
+  const value = (i: number, more: Partial<Value>) => set({ values: f().values.map((v, x) => (x === i ? { ...v, ...more } : v)) });
+  const save = async () => {
+    if (busy()) return;
+    const name = f().name.trim();
+    if (!/^[a-z][a-z0-9-]{0,23}$/.test(name)) return error.set({ at: "name", text: "用小写字母、数字和 -，以字母开头，最多 24 个" });
+    if (!f().at.trim()) return error.set({ at: "at", text: "要一条命令，或者一个网址" });
+    const values = f().values.filter((v) => v.name.trim() || v.value);
+    if (values.some((v) => !v.value && !v.kept)) return error.set({ at: "values", text: "有一项还没填值" });
+    const plugin: PluginSpec = {
+      name,
+      at: f().at.trim(),
+      values: values.map((v) => ({ name: v.name.trim(), ...(v.value ? { value: v.value } : {}) })),
+      ask: f().ask,
+      ...(url() && f().client.trim() ? { client: { id: f().client.trim(), ...(f().clientSecret ? { secret: f().clientSecret } : {}) } } : {}),
+    };
+    busy.set(true);
+    const r = await props.desk.command({ kind: f().was ? "plugin_update" : "plugin_add", agent: f().agent, plugin });
+    busy.set(false);
+    if (r.ok) return props.onForm(null);
+    const said = { name: r.code === "taken" ? "已经有一个叫这个名字了" : "这个名字不能用", at: "这条命令或网址读不懂，看看引号是不是成对", values: "名字只能是字母、数字、_ 和 -，不能重复；换了网址要把值重新填一遍" } as Record<string, string>;
+    error.set(r.field && said[r.field] ? { at: r.field as "name", text: said[r.field]! } : { at: "all", text: `没存上：${refusalWord(r)}` });
+  };
+  return (
+    <View style={{ ...panel(), gap: 16 }}>
+      <Field label="命令或网址" error={wrong("at")} hint="它的说明里给的那条，比如 npx -y … 或 https://…；给的是一段 JSON 也可以直接贴进来">
+        <TextField grow placeholder="npx -y @example/mcp-server" label="命令或网址" value={f().at} onChange={at} />
+      </Field>
+      <Field label="名字" error={wrong("name")} hint={f().was ? undefined : "工具名前面会带上它，比如 notes"}>
+        <If when={!f().was} else={<Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{f().name}</Text>}>
+          <TextField width={240} placeholder="notes" label="名字" value={f().name} onChange={(name) => set({ name })} />
+        </If>
+      </Field>
+      <Field label={url() ? "请求头" : "环境变量"} error={wrong("values")} hint={url() ? "它要密钥的话填在这里；要登录的，接上以后再登录。值加密存在这台电脑上" : "它要的密钥填在这里，加密存在这台电脑上"}>
+        <View class="gap-2">
+          <Each of={f().values} key={(_, i) => i}>
+            {(v, i) => (
+              <View class="flex-row items-center gap-2">
+                <TextField small width={160} placeholder={url() ? "Authorization" : "API_KEY"} label={`第 ${i() + 1} 项的名字`} value={v().name} onChange={(name) => value(i(), { name, kept: false })} />
+                <TextField small grow secret placeholder={v().kept ? "存着，不改就留空" : "值"} label={`第 ${i() + 1} 项的值`} value={v().value} onChange={(x) => value(i(), { value: x })} />
+                <TextLink label="去掉" onPress={() => set({ values: f().values.filter((_, x) => x !== i()) })} />
+              </View>
+            )}
+          </Each>
+          <View class="flex-row">
+            <TextLink label="加一项" onPress={() => set({ values: [...f().values, { name: "", value: "" }] })} />
+          </View>
+        </View>
+      </Field>
+      <Field label="用它之前">
+        <Choices label="用它之前" items={ASKS.map((id) => ({ id, label: askModeWord[id] }))} value={f().ask} onChange={(id) => set({ ask: id as AskMode })} />
+      </Field>
+      <If when={url() && (f().wantsClient || f().client)}>
+        <Field label="登录用的客户端" hint={`这个服务器不自动登记。在它的网站上建一个应用，回调地址填 ${props.desk.url()}/signed-in，把 ID 和密钥贴过来（没给密钥就空着）`}>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <TextField width={240} placeholder="客户端 ID" label="客户端 ID" value={f().client} onChange={(client) => set({ client })} />
+            <TextField width={240} secret placeholder="客户端密钥" label="客户端密钥" value={f().clientSecret} onChange={(clientSecret) => set({ clientSecret })} />
+          </View>
+        </Field>
+      </If>
+      <If when={wrong("all")}>
+        <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">
+          {wrong("all")}
+        </Text>
+      </If>
+      <View class="flex-row items-center gap-4">
+        <Button kind="primary" label={busy() ? "正在存" : f().was ? "存下" : "接上"} onPress={() => void save()} />
+        <TextLink label="算了" onPress={() => props.onForm(null)} />
+      </View>
+    </View>
+  );
+}

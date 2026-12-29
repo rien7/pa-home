@@ -17,6 +17,8 @@ export interface DeskOptions {
   host: Host;
   runtimes: Runtimes;
   now?: () => number;
+  /** Where a sign-in to an MCP server sends the browser back to. */
+  callback?: () => string;
   /** How soon after a change a snapshot is taken. Default 120 ms. */
   settleMs?: number;
   /** How often everything is read again. Default 2 s. */
@@ -28,6 +30,8 @@ export interface Desk {
   /** Hears every new snapshot that differs from the last. */
   on(listener: (s: Snapshot) => void): () => void;
   command(c: Command): Promise<CommandResult>;
+  /** The browser came back from a sign-in; what to show there. Null: from none begun here. */
+  signedIn(url: string): Promise<{ ok: boolean; say: string } | null>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full. */
   memory(agent: string): Promise<MemoryView>;
@@ -130,9 +134,12 @@ export function createDesk(o: DeskOptions): Desk {
       return f(h);
     });
 
+  /** Sign-ins under way, by what names them in the address the browser comes back to. */
+  const signIns = new Map<string, { agent: string; name: string; say: { done: string; failed: string } }>();
+
   const owner = () => o.host.owner().id;
 
-  const run = async (c: Command): Promise<{ agent?: string } | void> => {
+  const run = async (c: Command): Promise<{ agent?: string; open?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -183,6 +190,27 @@ export function createDesk(o: DeskOptions): Desk {
         return data(c.agent, (h) => h.channels.forgetStranger(c.bridge, c.id));
       case "peer_continue":
         return live(c.agent, (h) => h.channels.letGoOn(c.name));
+      case "plugin_add":
+        return data(c.agent, (h) => h.servers.add(c.plugin));
+      case "plugin_update":
+        return data(c.agent, (h) => h.servers.update(c.plugin));
+      case "plugin_set":
+        return data(c.agent, (h) => h.servers.set(c.name, c));
+      case "plugin_remove":
+        return data(c.agent, (h) => h.servers.remove(c.name));
+      case "plugin_retry":
+        return live(c.agent, (h) => h.servers.retry(c.name));
+      case "plugin_login":
+        return live(c.agent, async (h) => {
+          const begun = await h.servers.login(c.name, o.callback?.() ?? "http://127.0.0.1/callback");
+          for (const [state, s] of signIns) if (s.agent === c.agent && s.name === c.name) signIns.delete(state);
+          signIns.set(begun.state, { agent: c.agent, name: c.name, say: { done: String(c.say?.done ?? ""), failed: String(c.say?.failed ?? "") } });
+          return { open: begun.url };
+        });
+      case "plugin_login_finish":
+        return live(c.agent, (h) => h.servers.finish(c.name, String(c.given ?? "").trim()));
+      case "plugin_logout":
+        return data(c.agent, (h) => h.servers.logout(c.name));
       case "owner_update":
         return o.host.setOwnerName(String(c.name ?? ""));
       case "agent_create":
@@ -235,6 +263,18 @@ export function createDesk(o: DeskOptions): Desk {
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
       }
+    },
+    async signedIn(url) {
+      const state = new URL(url).searchParams.get("state") ?? "";
+      const of = signIns.get(state);
+      if (!of) return null;
+      signIns.delete(state);
+      const ok = await live(of.agent, (h) => h.servers.finish(of.name, url)).then(
+        () => true,
+        () => false,
+      );
+      soon();
+      return { ok, say: ok ? of.say.done : of.say.failed };
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),

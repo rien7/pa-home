@@ -58,6 +58,13 @@ stays readable, and the others go on. Removing one exports it to
 `~/.pa-home/exports` first and deletes its data seven days later; until then it
 can be taken back. A work directory you chose is never copied or deleted.
 
+The 插件 page gives an agent the tools of MCP servers: a command, or a URL, with
+a sign-in when the server wants one. The daemon talks to them itself, so its
+approvals, grants and journal hold for their tools too, and the agent's workers
+have them as well. The values they are given and the sign-ins are sealed with
+the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
+path that takes no token: it does something only for a sign-in begun in the app.
+
 The runtimes (Claude Code, Codex, …) are the ones on the daemon's machine. The
 运行时 page installs, signs in and upgrades them by running their own
 installers and sign-ins through `@botiverse/oar`; it shows what an install runs

@@ -20,6 +20,7 @@ import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit
 import { oarAdapter } from "@rien7/agent/oar";
 import { approvalText, peersText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
+import { createPlugins, type Plugins } from "./plugins.ts";
 import { passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
 export const CHAT = "chat";
@@ -42,6 +43,10 @@ export interface HostedAgentOptions {
   cwd?: string;
   servers?: MessengerServers;
   log?: (line: string) => void;
+  /** Start it again, for its MCP servers as they are now. Absent: it is only opened, and connects to none. */
+  reload?: () => void;
+  /** How long a new MCP server is waited for. */
+  tryMs?: number;
   /** More plugins (tools of the host's own), and policies over every kit call. */
   plugins?: AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -60,7 +65,9 @@ export interface HostedAgent {
   approvals: InboxApprover;
   /** The messengers and people it can be reached by. */
   channels: Channels;
-  /** Hears what the messengers have to tell: an account, someone new, a message not sent. */
+  /** Its MCP servers. */
+  servers: Plugins;
+  /** Hears what the messengers and the servers have to tell: an account, someone new, a message not sent, one that failed. */
   onChannels(listener: () => void): () => void;
   /** The runtime's requests nobody was asked about: they were for the agent's own tools. */
   passed(): Promise<ReadonlySet<string>>;
@@ -117,7 +124,19 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   await approvals.ready;
   const own = passOwn(approvals.approve, prefixKv(store, "desk/"));
 
-  const team = crew(o.maxWorkers ? { max: o.maxWorkers } : {});
+  const servers = await createPlugins({
+    kv: prefixKv(store, "desk/plugins/"),
+    secrets,
+    onChange: () => {
+      for (const l of heard) l();
+    },
+    reload: o.reload ?? (() => {}),
+    log: (line) => o.log?.(`[${o.id}] ${line}`),
+    ...(o.tryMs ? { tryMs: o.tryMs } : {}),
+  });
+  const mcp = o.reload ? await servers.plugin() : null;
+
+  const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), ...(mcp ? { worker: { plugins: [mcp] } } : {}) });
   const turns = journal();
   const notes = memory(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {});
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
@@ -142,11 +161,12 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(o.plugins ?? [])],
+    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...(o.plugins ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
   await channels.attach({ inbox, kit });
+  servers.attach(kit);
 
   return {
     id: o.id,
@@ -161,6 +181,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     approvals,
     passed: own.passed,
     channels,
+    servers,
     onChannels(l) {
       heard.add(l);
       return () => heard.delete(l);
@@ -175,6 +196,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     },
     async close() {
       channels.close();
+      servers.close();
       await kit.close();
       approvals.close();
     },
