@@ -4,6 +4,7 @@
 
 import { appendFileSync, chmodSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { scrubText } from "./scrub.ts";
 
 const MAX = 1_000_000;
 
@@ -13,7 +14,8 @@ export function openLog(home: string, o: { max?: number; now?: () => Date; echo?
   const path = logPath(home);
   const max = o.max ?? MAX;
   const now = o.now ?? (() => new Date());
-  return (line) => {
+  return (raw) => {
+    const line = scrubText(raw);
     (o.echo ?? console.log)(line);
     try {
       let size = -1;

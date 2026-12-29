@@ -24,7 +24,7 @@ import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/b
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
-import type { BridgeKind, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
+import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { Refused } from "./refused.ts";
 
@@ -133,16 +133,8 @@ export function createChannels(o: ChannelsOptions): Channels {
   /** What the link to the bot carries, until the owner pressed Start. */
   let code: string | null = null;
   let login: WechatLogin | null = null;
-  const unreachable = new Map<BridgeKind, number>();
   const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode }>();
   let closed = false;
-
-  // Something answered: whatever it was, the platform can be reached again.
-  const heard = (bridge: BridgeKind, f: Fetch = (r) => fetch(r)): Fetch => async (request) => {
-    const res = await f(request);
-    if (res.status < 500 && unreachable.delete(bridge)) o.onChange();
-    return res;
-  };
 
   const known = (bridge: string, id: string) => (isKind(bridge) && owners[bridge]?.id === id) || book.list().some((c) => c.identities.some((i) => i.bridge === bridge && i.id === id));
 
@@ -201,13 +193,12 @@ export function createChannels(o: ChannelsOptions): Channels {
     // Who may write is decided by `identify` and `route`.
     from: "anyone",
     ...servers.telegram,
-    fetch: heard("telegram", servers.telegram?.fetch),
   });
   const wx: WechatBridge = wechatBridge({
     ...shared("wechat"),
     account: null,
     ...(servers.wechat?.cdnUrl ? { cdnUrl: servers.wechat.cdnUrl } : {}),
-    fetch: heard("wechat", servers.wechat?.fetch),
+    ...(servers.wechat?.fetch ? { fetch: servers.wechat.fetch } : {}),
   });
 
   const keepStrangers = () => o.kv.put("strangers", strangers);
@@ -254,7 +245,6 @@ export function createChannels(o: ChannelsOptions): Channels {
     await o.secrets.set("wechat", account);
     wechat = account;
     unsent.delete("wechat");
-    unreachable.delete("wechat");
     wx.use(account);
     await bind("wechat", { id: `wechat:${account.ownerUserId}`, chat: account.ownerUserId });
   };
@@ -340,21 +330,23 @@ export function createChannels(o: ChannelsOptions): Channels {
       login?.cancel();
     },
     failed(bridge, error) {
-      if (!isKind(bridge) || closed) return;
-      // An account that was refused says so by its session.
-      if ((error as MessengerError)?.code === "disconnected") return;
-      if (!unreachable.has(bridge)) {
-        unreachable.set(bridge, now());
-        o.log(`${bridge}: cannot be reached (${text(error)}); trying again`);
-        o.onChange();
-      }
+      // Said once: until it is reached again, each try fails the same. An account that was refused says so by its session.
+      if (closed || (error as MessengerError)?.code === "disconnected") return;
+      const l = kit?.links().find((x) => x.bridge === bridge);
+      if (!l?.failures) o.log(`${bridge}: cannot be reached (${text(error)}); trying again`);
     },
 
     view(live) {
+      const connectionOf = (bridge: BridgeKind): { connection?: BridgeConnection } => {
+        const l = kit?.links().find((x) => x.bridge === bridge);
+        if (!l || l.state === "idle") return {};
+        const { bridge: _, state, ...rest } = l;
+        return { connection: { state, ...rest } };
+      };
       const state = (account: unknown, session: SessionState): BridgeView["state"] => (!account ? "none" : !live ? "stopped" : session === "none" ? "trying" : session);
       const more = (bridge: BridgeKind) => ({
         linked: !!owners[bridge],
-        ...(live && unreachable.has(bridge) ? { unreachableSince: unreachable.get(bridge)! } : {}),
+        ...(live ? connectionOf(bridge) : {}),
         ...(unsent.has(bridge) ? { unsent: unsent.get(bridge)! } : {}),
       });
       const status = login?.status;
@@ -409,7 +401,6 @@ export function createChannels(o: ChannelsOptions): Channels {
       await o.secrets.set("telegram", account);
       telegram = account;
       unsent.delete("telegram");
-      unreachable.delete("telegram");
       if (!owners.telegram) await newCode();
       tg.use(account.token);
       o.onChange();
@@ -446,9 +437,9 @@ export function createChannels(o: ChannelsOptions): Channels {
       o.onChange();
     },
     retry(bridge) {
-      unreachable.delete(bridge);
       if (bridge === "telegram") tg.use(telegram?.token ?? null);
       else wx.use(wechat);
+      kit?.retryBridge(bridge);
       soon();
     },
     async disconnect(bridge) {
@@ -463,7 +454,6 @@ export function createChannels(o: ChannelsOptions): Channels {
         wx.use(null);
       }
       unsent.delete(bridge);
-      unreachable.delete(bridge);
       await unbind(bridge);
       o.onChange();
     },

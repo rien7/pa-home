@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
+import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -30,13 +30,14 @@ const which = defineParams({
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
       { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "short", label: "Limits running out", labelZh: "额度快用完" },
+      { value: "journal", label: "Turns that went wrong", labelZh: "有些轮没做成" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
     ],
   },
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, journal: journalWrong };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models);
@@ -45,7 +46,7 @@ const deskOf = (d: string): Desk => {
 };
 /** The owner was never asked about notifications. */
 const unasked: Alerts = { permission: () => "default", request: () => {}, onOpen: () => {} };
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "journal") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -59,6 +60,11 @@ export default definePage({
     { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
     { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
+    { id: "journal-wrong", title: "Journal · failures that came back", titleZh: "日志 · 反复没做成", size: [1280, 1100], category: "state", ...screen({ section: "journal", scope: "all" }, "journal") },
+    { id: "journal-abandoned", title: "Journal · a turn left in the middle", titleZh: "日志 · 停在半路的一轮", size: [1280, 900], category: "state", ...screen({ section: "journal", scope: "work", turn: { agent: "work", id: "u8b" } }, "journal") },
+    { id: "journal-narrow", title: "Journal · a turn, narrow", titleZh: "日志 · 一轮，窄窗口", size: [390, 844], category: "usage", ...screen({ section: "journal", scope: "all", turn: { agent: "work", id: "u8" } }) },
+    { id: "streams-at", title: "Conversations · led to a message", titleZh: "对话 · 从日志过来", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work", stream: { agent: "work", id: "chat", seq: 36 } }) },
+    { id: "streams-narrow", title: "Conversations · narrow", titleZh: "对话 · 窄窗口", size: [390, 844], category: "usage", ...screen({ section: "streams", scope: "work" }) },
     { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
     { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
     { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },
@@ -90,6 +96,8 @@ export default definePage({
     { id: "usage-short", title: "Usage · running out", titleZh: "用量 · 快用完了", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "short") },
     { id: "usage-none", title: "Usage · nothing yet", titleZh: "用量 · 还没有", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "fresh") },
     { id: "usage-narrow", title: "Usage · narrow", titleZh: "用量 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "usage", scope: "all" }, "short") },
+    { id: "usage-cost", title: "Usage · a runtime that says its price", titleZh: "用量 · 报价钱的运行时", size: [1280, 1000], category: "state", ...screen({ section: "usage", scope: "all" }, "journal") },
+    { id: "now-deaf", title: "Now · messengers nothing comes through", titleZh: "现在 · 消息平台收不到", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "broken") },
     { id: "now-short", title: "Now · a limit running out", titleZh: "现在 · 额度快用完", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "short") },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },

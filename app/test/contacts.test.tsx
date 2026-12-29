@@ -12,7 +12,7 @@ const page = async (entry = "./Contacts.app.tsx") => {
 
 test("a messenger says whose it is, whether it works and what did not go out", async () => {
   const app = await page("./Desk.app.tsx");
-  expect(app.texts()).toContain("@work_pa_example_bot · 和这里是同一段对话");
+  expect(app.texts()).toContain("@work_pa_example_bot · 连着，和这里是同一段对话");
   expect(app.texts()).toContain("没接上。用微信扫个码就行");
   expect(app.texts()).toContain("13:05 有一条没发出去：要你先在微信里写一句，它才能回");
   await app.press("接上 >> nth=0");
@@ -57,7 +57,8 @@ test("WeChat's number goes to the daemon, and the sign-in can be stopped", async
 
 test("unreachable is tried again; disconnecting is held and can be taken back", async () => {
   const app = await page();
-  expect(app.texts()).toContain("@life_pa_example_bot · 从 14:02 起连不上，一直在重试");
+  expect(app.texts()).toContain("@life_pa_example_bot · 从 14:02 起连不上，试了 19 次，一直在重试");
+  expect(app.texts()).toContain("Telegram answered getUpdates with HTTP 502 and no JSON");
   await app.press("马上重试");
   await app.press("断开 >> nth=1");
   await app.wait(2000);

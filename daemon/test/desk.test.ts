@@ -63,8 +63,13 @@ describe("desk over the demo runtime", () => {
       return x.turns.filter((t) => t.outcome).length >= 2 && x;
     }, "two turns journaled");
     expect(s.turns.every((t) => t.agent === "work")).toBe(true);
-    // A turn carries what the agent said in it, not the tool's receipt.
-    expect(s.turns.map((t) => t.said)).toEqual(expect.arrayContaining(["好，交给一个 worker 去做，做完告诉你", "「整理三家报价」做完了：整理好了「整理三家报价」，要点三条"]));
+    // From a message to the turn that handled it, and what that posted; not what it told its worker.
+    const [asked, , result] = chat;
+    const handled = s.turns.find((t) => t.read.some((r) => r.stream === "chat" && r.from <= asked!.seq && asked!.seq <= r.to));
+    expect(handled?.posted).toEqual([{ stream: "chat", seq: chat[1]!.seq, text: "好，交给一个 worker 去做，做完告诉你" }]);
+    expect(s.turns.find((t) => t.posted.some((p) => p.seq === result!.seq))?.posted[0]?.text).toStartWith("「整理三家报价」做完了");
+    expect(handled?.firstOutputMs).toBeGreaterThanOrEqual(0);
+    expect(handled).not.toHaveProperty("abandoned");
   });
 
   test("a question to the owner is an open ask; answering it settles it", async () => {
@@ -79,9 +84,9 @@ describe("desk over the demo runtime", () => {
     expect(await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: answer })).toEqual({ ok: true });
     const settled = await until(async () => (await d.snapshot()).asks.find((a) => a.id === ask.id && a.decision.state === "answered"), "answered");
     expect(settled.decision).toMatchObject({ state: "answered", by: "owner" });
-    // The ask is not what the agent "said", and the answer starts no task.
+    // The turn that asked says that it was a question, and the answer starts no task.
     const s = await d.snapshot();
-    expect(s.turns.some((t) => t.said?.includes("周六去吗"))).toBe(false);
+    expect(s.turns.flatMap((t) => t.posted).filter((p) => p.seq === ask.seq)).toEqual([{ stream: "chat", seq: ask.seq, text: expect.stringContaining("周六去吗") as never, ask: true }]);
     await new Promise((r) => setTimeout(r, 300));
     expect((await d.snapshot()).tasks).toEqual([]);
     // Twice is refused, not appended again.

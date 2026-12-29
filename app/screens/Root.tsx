@@ -26,12 +26,12 @@ import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
 export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
-  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, edit: undefined, back: undefined, ...n });
+  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
   props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : go({ section: "now", scope: to.agent, ask: to })));
   // What is filled in stays while you go and fix a runtime.
   const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : null);
@@ -64,7 +64,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       { id: "tasks", label: "任务", icon: "tasks", count: snap.tasks.filter((t) => inScope(scope, t.agent) && underWay(t)).length },
       { id: "reminders", label: "提醒", icon: "reminders", count: snap.reminders.filter((r) => inScope(scope, r.agent) && r.at > snap.now).length },
       { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
-      { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length },
+      { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length + snap.bridges.filter((b) => inScope(scope, b.agent) && b.state === "expired").length },
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
@@ -114,7 +114,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               </Scroll>
             </If>
             <If when={nav().section === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={nav().section === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
@@ -125,7 +125,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               <RemindersPage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "streams"}>
-              <ChatPage desk={props.desk} scope={nav().scope} onFix={(runtime) => go({ section: "runtimes", runtime })} />
+              <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onTurn={(agent, id) => go({ section: "journal", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
             </If>
             <If when={nav().section === "contacts"}>
               <ContactsPage desk={props.desk} scope={nav().scope} open={props.nav?.contacts} />
@@ -137,7 +137,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               <GrantsPage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "journal"}>
-              <JournalPage desk={props.desk} scope={nav().scope} />
+              <JournalPage desk={props.desk} scope={nav().scope} open={nav().turn} onStream={(agent, id, seq) => go({ section: "streams", stream: { agent, id, seq } })} />
             </If>
             <If when={nav().section === "plugins"}>
               <PluginsPage desk={props.desk} scope={nav().scope} form={props.nav?.plugin} />

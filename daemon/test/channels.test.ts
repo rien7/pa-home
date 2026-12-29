@@ -152,15 +152,32 @@ describe("Telegram", () => {
 
   test("a refused account and one out of reach say so, and come back", async () => {
     const token = await linked();
+    expect(bridge(await desk.snapshot(), "telegram").connection).toMatchObject({ state: "connected" });
     tg.down(502);
-    await see((s) => bridge(s, "telegram").unreachableSince, "out of reach");
+    const link = await see((s) => (bridge(s, "telegram").connection?.state === "down" ? bridge(s, "telegram").connection : null), "out of reach");
+    expect(link).toMatchObject({ downSince: expect.any(Number), error: expect.stringContaining("502"), retryAt: expect.any(Number) });
+    // The account is still good: only the way to it is not.
+    expect(bridge(await desk.snapshot(), "telegram").state).toBe("open");
     tg.down(null);
-    await see((s) => !bridge(s, "telegram").unreachableSince, "reached again");
+    expect((await see((s) => (bridge(s, "telegram").connection?.state === "connected" ? bridge(s, "telegram").connection : null), "reached again"))).not.toHaveProperty("downSince");
     tg.revoke(token);
     await bridgeIs("telegram", "expired");
     tg.bot(4242, "work_bot");
     expect(await send({ kind: "bridge_retry", agent: "work", bridge: "telegram" })).toEqual({ ok: true });
     await bridgeIs("telegram", "open");
+  });
+
+  test("one that waits to be tried again is tried when the owner says so", async () => {
+    await desk.close();
+    host = place.host({ key: sealingKey(place.dir), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url }, reconnectMs: [60_000], emptyPollGapMs: 20 } });
+    desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
+    await running();
+    await linked();
+    tg.down(502);
+    await see((s) => (bridge(s, "telegram").connection?.retryAt ?? 0) > Date.now() + 30_000, "waits a minute");
+    tg.down(null);
+    expect(await send({ kind: "bridge_retry", agent: "work", bridge: "telegram" })).toEqual({ ok: true });
+    await see((s) => bridge(s, "telegram").connection?.state === "connected", "reached at once");
   });
 
   test("it is all there after a restart; the token is not readable in the agent's data", async () => {
@@ -180,7 +197,7 @@ describe("Telegram", () => {
   test("paused it is stopped; disconnected it is forgotten, the owner's chat too", async () => {
     await linked();
     await send({ kind: "agent_pause", agent: "work" });
-    await bridgeIs("telegram", "stopped");
+    expect(await bridgeIs("telegram", "stopped")).not.toHaveProperty("connection");
     await send({ kind: "agent_resume", agent: "work" });
     await bridgeIs("telegram", "open");
     expect(await send({ kind: "bridge_disconnect", agent: "work", bridge: "telegram" })).toEqual({ ok: true });

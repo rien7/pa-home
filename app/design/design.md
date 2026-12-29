@@ -41,6 +41,10 @@
 - The overview shows agents as one `<AgentCard>` each when there are one or two, an `<AgentRoster>` on one shared day axis past two, and `<AgentBrief>`s on a phone (round center).
 - An offline agent keeps its last known state with every live tone turned plain, so nothing reads as running (round center).
 - Each plugin has one micro-visualization, a `status/` component reused in the same form wherever that plugin appears: tasks `<Lanes>` and `<Steps>`, contacts `<Budget>` (in a list row, `<Meter>`), grants `<Expiry>`, memory `<Versions>`, the journal `<DayStrip>` with `<Meter>` lengths, an agent's day `<Rail>` (round center).
+- A turn's length `<Meter>` has a paler lead: the wait before its first output (agent facts, 2026-12-29).
+- A message shows how the agent's turn over it stands, once per turn at its first message, as a `<Glyph>` with a `<TextLink>` to that turn; a turn's detail leads back to its messages (agent facts, 2026-12-29).
+- What is off above the overview is a `<Notice>` with one way to where it is settled: a limit running out, a messenger nothing comes through (agent facts, 2026-12-29).
+- A failure that came back is one row by its kind in 日志, never one per time (agent facts, 2026-12-29).
 - A new measure is a `<Meter>` in a status tone before it is a new drawing; a bar with a track is a share, without one a length to compare rows (round center).
 - Lists inside a card are `<Row>`s split by hairlines; lists that open something are `<ListRow>`s (round center).
 - Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).

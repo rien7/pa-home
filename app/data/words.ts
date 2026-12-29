@@ -245,6 +245,7 @@ export function workerNo(s: Snapshot, t: TaskView): number {
 const heldStep = (s: TurnView["steps"][number]) => s.kind === "tool" && s.outcome === "held";
 
 export function turnStatus(t: TurnView): Status {
+  if (t.abandoned) return "held";
   if (!t.outcome) return "live";
   if (t.outcome === "completed") return t.steps.some(heldStep) ? "waiting" : "done";
   if (t.outcome === "aborted") return "held";
@@ -266,13 +267,46 @@ const ownDid: Record<string, (n: number) => string> = {
 /** The ones that only look something up, or speak: nothing to tell by themselves. */
 const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|task_(list|read|check)|memory_(list|read|search|resolve))$/;
 
+/** What the agent said in it last. A question is an ask, not what it said. */
+export const saidIn = (t: TurnView) => t.posted.filter((p) => !p.ask && p.text).at(-1)?.text;
+
+/** The turn that was given this message, or that posted it. */
+export const turnOf = (s: Snapshot, agent: string, stream: string, seq: number): TurnView | undefined =>
+  s.turns.find((t) => t.agent === agent && (t.posted.some((p) => p.stream === stream && p.seq === seq) || t.read.some((r) => r.stream === stream && r.from <= seq && seq <= r.to)));
+
+/** How the turn that took a message stands, in a few words beside it. */
+export function handledWord(t: TurnView): string {
+  const st = turnStatus(t);
+  if (t.abandoned) return "停在半路";
+  if (st === "live") return "正在处理";
+  if (st === "failed") return "没做成";
+  if (st === "held") return "停下了";
+  if (st === "waiting") return "等你批准";
+  return t.ms !== undefined ? `做了 ${seconds(t.ms)}` : "做完了";
+}
+
+/** One kind of failure that came more than once. */
+export type Repeated = { shape: string; turns: TurnView[] };
+
+/** The kinds of failure that came back, the latest first; each one's turns newest first. */
+export function repeated(turns: TurnView[]): Repeated[] {
+  const by = new Map<string, TurnView[]>();
+  for (const t of turns) if (t.errorShape && turnStatus(t) === "failed") by.set(t.errorShape, [...(by.get(t.errorShape) ?? []), t]);
+  return [...by].map(([shape, of]) => ({ shape, turns: of.sort((a, b) => b.startedAt - a.startedAt) })).filter((r) => r.turns.length > 1).sort((a, b) => b.turns[0]!.startedAt - a.turns[0]!.startedAt);
+}
+
+/** Dollars, as the runtimes that say a price say it. */
+export const money = (n: number) => (n < 0.01 ? "不到 $0.01" : `$${n.toFixed(2)}`);
+
 /** What a turn came to, in one line: what it said last, else what it did. */
 export function turnResult(t: TurnView): string {
+  if (t.abandoned) return "停在半路，没做完";
   if (!t.outcome) return "进行中";
   if (t.outcome === "failed" || t.outcome === "stalled" || t.outcome === "exited") return t.failure ? `没做成：${t.failure}` : "没做成";
   if (t.outcome === "aborted") return "停下了";
   if (t.steps.some(heldStep)) return "写好了，等你批准";
-  if (t.said) return t.said;
+  const said = saidIn(t);
+  if (said) return said;
   const tools = [...t.steps].reverse().filter((s): s is Extract<TurnView["steps"][number], { kind: "tool" }> => s.kind === "tool");
   const name = (s: { tool: string }) => s.tool.replace(/^mcp__agent__/, "");
   const told = tools.find((s) => s.outcome === "ok" && (ownDid[name(s)] || (s.summary && !ownQuiet.test(name(s)))));
@@ -324,7 +358,7 @@ export function askWhere(a: AskView, s: Snapshot): string {
 }
 
 /** A turn that did nothing to tell: it ended well and called no tool. */
-export const routine = (t: TurnView) => t.outcome === "completed" && !t.said && !t.steps.some((s) => s.kind === "tool" || s.kind === "approval");
+export const routine = (t: TurnView) => t.outcome === "completed" && !saidIn(t) && !t.steps.some((s) => s.kind === "tool" || s.kind === "approval");
 
 /** A tool call's input in words: the string values of its JSON, else the text, cut short. */
 export function brief(detail: string | undefined, max = 80): string {
@@ -534,15 +568,37 @@ export const bridgeName: Record<BridgeKind, string> = { telegram: "Telegram", we
 export function bridgeStatus(b: BridgeView): Status {
   if (b.state === "expired" || b.login) return "waiting";
   if (b.state === "none") return "planned";
-  if (b.state === "stopped" || b.unreachableSince) return "held";
-  if (b.state === "trying") return "live";
+  if (b.state === "stopped" || outOfReach(b)) return "held";
+  if (b.state === "trying" || b.connection?.state === "connecting") return "live";
   return b.linked ? "done" : "waiting";
 }
 
+/** Since when it cannot be reached; null: it can, or nobody tried yet. */
+export const outOfReach = (b: BridgeView): number | null => (b.connection && b.connection.state !== "connected" ? (b.connection.downSince ?? null) : null);
+
+/** How long a messenger is out of reach before 现在 tells of it: most of the time it is back by then. */
+const BLIP_MS = 60_000;
+
+/** The messengers nothing comes through, though one would think so: refused, or out of reach for a while. */
+export const deafBridges = (s: Snapshot, inScope: (agent: string) => boolean = () => true) =>
+  s.bridges.filter((b) => inScope(b.agent) && (b.state === "expired" || s.now - (outOfReach(b) ?? s.now) >= BLIP_MS));
+
+/** Said on 现在 of one of them. */
+export function deafWord(b: BridgeView, s: Snapshot): string {
+  const name = nameThen(agentOf(s, b.agent)?.name ?? b.agent, `的${/^[A-Za-z]/.test(bridgeName[b.bridge]) ? " " : ""}${bridgeName[b.bridge]}`);
+  if (b.state === "expired") return nameThen(name, b.bridge === "telegram" ? "口令失效了，那边的消息收不到" : "登录失效了，那边的消息收不到");
+  return nameThen(name, `从 ${hm(outOfReach(b)!)} 起连不上，那边的消息收不到`);
+}
+
 /** One line for a messenger: whose bot it is, and whether it works. */
-export function bridgeLine(b: BridgeView): string {
+export function bridgeLine(b: BridgeView, now: number): string {
   const who = b.account?.username ? `@${b.account.username}` : (b.account?.name ?? "");
   const with_ = (t: string) => (who ? `${who} · ${t}` : t);
+  const c = b.connection;
+  if (c && outOfReach(b) && b.state !== "expired") {
+    const tried = (c.failures ?? 0) > 1 ? `，试了 ${c.failures} 次` : "";
+    return with_(`从 ${hm(c.downSince!)} 起连不上${tried}，${c.state === "down" && c.retryAt && c.retryAt - now > 90_000 ? `${hm(c.retryAt)} 再试` : "一直在重试"}`);
+  }
   switch (b.state) {
     case "none":
       if (b.login) return "正在接";
@@ -554,8 +610,8 @@ export function bridgeLine(b: BridgeView): string {
     case "trying":
       return with_("正在连");
     case "open":
-      if (b.unreachableSince) return with_(`从 ${hm(b.unreachableSince)} 起连不上，一直在重试`);
-      return with_(b.linked ? "和这里是同一段对话" : "接上了，还不知道哪个是你");
+      if (c?.state === "connecting") return with_("正在连");
+      return with_(b.linked ? "连着，和这里是同一段对话" : "接上了，还不知道哪个是你");
   }
 }
 

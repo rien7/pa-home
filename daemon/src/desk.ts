@@ -11,6 +11,7 @@ import type { Host } from "./host.ts";
 import { editMemory, memorySummary, memoryView } from "./memory.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
+import { scrubText } from "./scrub.ts";
 import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
@@ -263,7 +264,7 @@ export function createDesk(o: DeskOptions): Desk {
         else soon();
         return { ok: true, ...made };
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
+        return { ok: false, error: scrubText(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
       }
     },
     async signedIn(url) {

@@ -1,5 +1,5 @@
 // The tokens an agent used, by day (this machine's days) and by who: itself
-// or its workers. The runtimes say how much, not what it cost. Kept for a
+// or its workers, and what they cost where the runtime says it. Kept for a
 // season; written a moment after it grew, and when the agent is let go.
 
 import type { AgentEvent, KeyValue } from "@rien7/agent/kit";
@@ -10,7 +10,7 @@ const KEEP = 100;
 const SHOW = 14;
 const WRITE_MS = 2000;
 
-type Tokens = { input: number; output: number; cacheRead?: number };
+type Tokens = { input: number; output: number; cacheRead?: number; cost?: number };
 
 const none = (): TokenCount => ({ input: 0, output: 0, cached: 0 });
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -48,7 +48,7 @@ export async function countUsage(o: { kv: KeyValue; onChange(): void; now?: () =
   const hear = (e: AgentEvent, who: "own" | "workers") => {
     if (e.kind === "worker") {
       if (e.event.kind !== "opened" && e.event.kind !== "closed") hear(e.event, "workers");
-    } else if (e.kind === "usage") change((d) => ({ ...d, [who]: plus(d[who], e.tokens) }));
+    } else if (e.kind === "usage") change((d) => ({ ...d, [who]: plus(d[who], e.tokens), ...(e.tokens.cost ? { cost: (d.cost ?? 0) + e.tokens.cost } : {}) }));
     else if (e.kind === "turn_ended" && who === "own") change((d) => ({ ...d, turns: d.turns + 1 }));
   };
   return {
