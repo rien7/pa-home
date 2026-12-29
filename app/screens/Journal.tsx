@@ -93,7 +93,7 @@ function TurnDetail(props: { s: Snapshot; t: TurnView }) {
               <View class="flex-row gap-3">
                 <View class="items-center" style={{ width: 10 }}>
                   <View style={{ height: 4 }} />
-                  <Glyph status={st().kind === "tool" && st().kind === "tool" && (st() as { outcome: string }).outcome !== "ok" ? "failed" : "done"} size={10} />
+                  <Glyph status={stepStatus(st())} size={10} />
                   <If when={i() < t().steps.length - 1}>
                     <View class="flex-1" style={{ width: 1, backgroundColor: token("border"), marginTop: 2 }} />
                   </If>
@@ -122,4 +122,6 @@ function TurnDetail(props: { s: Snapshot; t: TurnView }) {
   );
 }
 
+/** A held call waits for you; it did not go wrong. */
+const stepStatus = (st: TurnView["steps"][number]) => (st.kind !== "tool" || st.outcome === "ok" ? "done" : st.outcome === "held" ? "waiting" : "failed");
 const stepWord: Record<string, string> = { notice: "看到了新消息", approval: "请你批准", stalled: "卡住了一会", task: "任务开始或结束", recovered: "恢复过来" };

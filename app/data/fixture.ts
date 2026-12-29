@@ -332,7 +332,7 @@ export const usual: Snapshot = {
       tokens: 24000,
       steps: [
         { kind: "tool", tool: "write_file", outcome: "ok", summary: "写好第 52 周周报", ms: 9000 },
-        { kind: "approval", text: "publish_post" },
+        { kind: "tool", tool: "publish_post", outcome: "held", summary: "发第 52 周周报", ms: 40 },
       ],
     },
     {

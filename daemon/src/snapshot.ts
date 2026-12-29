@@ -148,7 +148,7 @@ export function taskView(agent: string, t: Task, act: TaskActivity | null, lines
 
 type Journaled = Awaited<ReturnType<HostedAgent["journal"]["list"]>>[number];
 
-export function turnView(agent: string, j: Journaled, said?: string): TurnView {
+export function turnView(agent: string, j: Journaled, said?: string, passed?: ReadonlySet<string>): TurnView {
   const tokens = j.usage ? j.usage.input + j.usage.output : undefined;
   return {
     agent,
@@ -162,7 +162,8 @@ export function turnView(agent: string, j: Journaled, said?: string): TurnView {
     ...(j.ms !== undefined ? { ms: j.ms } : {}),
     ...(tokens !== undefined ? { tokens } : {}),
     ...(said ? { said } : {}),
-    steps: j.steps.map(
+    // What was never asked of anyone is no step to tell.
+    steps: j.steps.filter((s) => s.kind !== "approval" || !passed?.has(s.requestId)).map(
       (s): TurnStep =>
         s.kind === "tool"
           ? { kind: "tool", tool: s.tool, outcome: s.outcome, summary: s.summary, ms: s.ms }
@@ -212,7 +213,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     const own = where(j).flatMap((f) => ownIn.get(f) ?? []).filter((m) => m.at >= from && m.at <= to);
     return own.sort((a, b) => a.at - b.at).at(-1)?.text;
   };
-  const turns = journaled.map((j) => turnView(id, j, saidIn(j)));
+  const passed = await h.passed();
+  const turns = journaled.map((j) => turnView(id, j, saidIn(j), passed));
   const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream }));
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
   const taskStreams = new Set(tasks.map((t) => t.id));

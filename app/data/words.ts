@@ -227,9 +227,12 @@ export function workerNo(s: Snapshot, t: TaskView): number {
   return Math.max(1, on.findIndex((x) => x.id === t.id) + 1);
 }
 
+/** A call that was held for the owner. What the runtime asked is over with its turn. */
+const heldStep = (s: TurnView["steps"][number]) => s.kind === "tool" && s.outcome === "held";
+
 export function turnStatus(t: TurnView): Status {
   if (!t.outcome) return "live";
-  if (t.outcome === "completed") return t.steps.some((s) => s.kind === "approval") ? "waiting" : "done";
+  if (t.outcome === "completed") return t.steps.some(heldStep) ? "waiting" : "done";
   if (t.outcome === "aborted") return "held";
   return "failed";
 }
@@ -239,7 +242,7 @@ export function turnResult(t: TurnView): string {
   if (!t.outcome) return "进行中";
   if (t.outcome === "failed" || t.outcome === "stalled" || t.outcome === "exited") return t.failure ? `没做成：${t.failure}` : "没做成";
   if (t.outcome === "aborted") return "停下了";
-  if (t.steps.some((s) => s.kind === "approval")) return "写好了，等你批准";
+  if (t.steps.some(heldStep)) return "写好了，等你批准";
   if (t.said) return t.said;
   const tools = [...t.steps].reverse().filter((s): s is Extract<TurnView["steps"][number], { kind: "tool" }> => s.kind === "tool");
   const said = tools.find((s) => s.summary && !s.tool.endsWith("message_post"));
