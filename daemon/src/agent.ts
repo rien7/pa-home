@@ -17,6 +17,7 @@ import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import { approvalText } from "./approval-text.ts";
+import { passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
 export const CHAT = "chat";
 
@@ -47,6 +48,8 @@ export interface HostedAgent {
   reminders: ReminderStore;
   memory: MemoryPlugin;
   approvals: InboxApprover;
+  /** The runtime's requests nobody was asked about: they were for the agent's own tools. */
+  passed(): Promise<ReadonlySet<string>>;
   start(): Promise<void>;
   /** The owner goes by another name now. */
   setOwnerName(name: string): Promise<void>;
@@ -78,6 +81,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
 
   const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name) });
   await approvals.ready;
+  const own = passOwn(approvals.approve, prefixKv(store, "desk/"));
 
   const team = crew(o.maxWorkers ? { max: o.maxWorkers } : {});
   const turns = journal();
@@ -88,14 +92,15 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     conversation: "lead",
     inbox,
     store,
-    approve: approvals.approve,
+    approve: own.approve,
     chat: CHAT,
     runtime: oarAdapter({
       runtime: o.runtime,
       installation: o.installation,
       declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
       sessionOptions: o.sessionOptions,
-      ...(o.serve ? { serve: o.serve } : {}),
+      serverName: SERVER,
+      ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
     }),
     plugins: [notes, reminders({ store: due }), team, asks(), turns, ...(o.plugins ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
@@ -112,6 +117,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     reminders: due,
     memory: notes,
     approvals,
+    passed: own.passed,
     start: () => kit.start(),
     setOwnerName: async (name) => void (await nameChat(name)),
     async text(text, stream = CHAT) {
