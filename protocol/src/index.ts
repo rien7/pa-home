@@ -161,11 +161,11 @@ export interface AgentView extends AgentSpec {
  */
 export type ProjectKind = "owner" | "home" | "project";
 
-/** The plugins of pa-home's own that hang on projects. Every agent has them; a project has each or not. */
-export type OwnPlugin = "memory" | "todo";
+/** The plugins of pa-home's own that hang on projects. Every agent has them; a project has each or not. Its notes are none of them: every project has those. */
+export type OwnPlugin = "todo";
 
 /**
- * A plugin on a project. `memory`: its notes. `todo`: what there is to do, what
+ * What a project has. `memory`: its notes, always there. `todo`: what there is to do, what
  * is open first, oldest first, then what was done last; `more`: done before
  * those. `server`, `package`: one of an agent's (`PluginView`, `PackageUse`),
  * by name.
@@ -1129,7 +1129,7 @@ export type Command =
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
   | { kind: "project_archive"; project: string }
   | { kind: "project_restore"; project: string }
-  /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. Refused (`unsupported`) for the notes about the owner and an agent's own, which always are. */
+  /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. Refused (`unsupported`) for any other than these: its notes always are there. */
   | { kind: "plugin_mount"; project: string; plugin: OwnPlugin; on: boolean }
   /** Something to do, where `todo` hangs on the project (else refused, `not_found`). */
   | { kind: "todo_add"; project: string; text: string; by: TodoBy }

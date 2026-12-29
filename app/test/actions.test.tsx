@@ -38,7 +38,7 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   const todo = { text: "交物业费", by: "owner" as const, done: false };
   const word = (did: Did) => { const w = didWord(did, usual); return [w.text, w.detail]; };
   expect(word({ kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" })).toEqual(["它自己动手，给「老房翻新」挂上了待办", undefined]);
-  expect(word({ kind: "plugin_mount", plugin: "memory", on: false, project: "老房翻新" })).toEqual(["从「老房翻新」卸下了笔记", undefined]);
+  expect(word({ kind: "plugin_mount", plugin: "todo", on: false, project: "老房翻新" })).toEqual(["从「老房翻新」卸下了待办", undefined]);
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, owner: true })[0]).toBe("从「我」卸下了待办");
   expect(word({ kind: "todo_add", text: "交物业费", by: "agent" })).toEqual(["在它自己的待办里加了一件", "交物业费（agent 做）"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, done: true } })).toEqual(["把「我」的一件待办标成做完了", "交物业费"]);

@@ -120,7 +120,6 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
             projects.open(agent, p.id, now.version, p.context);
             const toDo = todo.length ? [`To do:\n${todo.map(todoLine).join("\n")}`] : [];
             const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.`;
-            if (!projects.mounted(p.id, "memory")) return ok({ project: p.name, plugins: mounted, todo }, [`${p.name} is open. ${hangs} It has no notes, until memory hangs on it.`, ...toDo].join("\n\n"));
             return ok(
               { project: p.name, plugins: mounted, todo, entry: shown, status: now.text, notes: others },
               [`${p.name} is open. Its notes: the memory tools with space "${p.name}". ${hangs}`, ...toDo, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),
@@ -155,7 +154,6 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
         if ("ok" in p) return p;
         const text = input.text.trim();
         if (!text) return fail("invalid_input", "text: it says nothing");
-        if (!projects.mounted(p.id, "memory")) return fail("denied", NO_NOTES(p.name));
         return projects.inTurn<ToolResult>(p.id, async (space) => {
           // Read in its turn: what another write just before this one left is seen.
           const seen = projects.seen(agent, p.id);
@@ -186,7 +184,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
       if (!at) {
         const { p } = await named(space);
         if (p?.name !== space) return allow;
-        return { deny: projects.mounted(p.id, "memory") ? `${space} is not open: project_open it first` : NO_NOTES(space) };
+        return { deny: `${space} is not open: project_open it first` };
       }
       if (tool.effect === "read") return allow;
       // One way to write it: it goes by the version it was read at, and is short.
@@ -259,8 +257,6 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
     }),
   };
 }
-
-const NO_NOTES = (project: string) => `${project} has no notes: memory does not hang on it. plugin_mount hangs it there`;
 
 /** The tools that take a project it has open. */
 const OF_TODOS = new Set<string>(Object.values(TODO_TOOLS));

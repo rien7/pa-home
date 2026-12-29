@@ -48,7 +48,7 @@ export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions
   const on = async <T>(space: string | undefined, f: (space: MemorySpace) => Promise<T>): Promise<T | undefined> => {
     if (space === undefined) return f(home());
     const id = space === OWNER ? OWNER : (await projects.list(agent)).find((p) => p.name === space)?.id;
-    return id === undefined || !projects.mounted(id, "memory") ? undefined : projects.inTurn(id, f);
+    return id === undefined ? undefined : projects.inTurn(id, f);
   };
   const nowhere = (space: string | undefined) => `no space ${space}`;
 

@@ -12,6 +12,7 @@ import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, mountAct } from "./actions.ts";
+import { handedText } from "./approval-text.ts";
 import { CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
@@ -101,6 +102,8 @@ export interface Host {
   /** The plugins of this machine. An agent that has one starts again when it is replaced, and goes without it when it is removed. */
   packages: Packages;
   projects: Projects;
+  /** The owner gave an agent this to do: every one that takes part in the project is told, and so woken. */
+  handed(project: string, todo: { id: string; text: string }): void;
   /** `first`: gives it what it starts with; when that fails there is no new agent. */
   create(spec: AgentSpec, first?: (h: HostedAgent) => Promise<void>): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
@@ -368,6 +371,18 @@ export function createHost(o: HostOptions): Host {
     actions: o.store.actions,
     templates: o.store.templates,
     projects,
+    handed(project, { id, text }) {
+      const to = [...entries.values()].flatMap((e) => {
+        // One that was put away is nobody's to work in.
+        const p = projects.reach(e.row.id).find((x) => x.id === project);
+        return p ? [{ e, name: p.name }] : [];
+      });
+      for (const { e, name } of to) {
+        const said = handedText({ project, name, agent: e.row.name, todo: { id, text }, others: to.filter((x) => x.e !== e).map((x) => x.e.row.name) });
+        // In its turn: one that is being started has its chat only then. What it is told is in the list all the same.
+        void next(e, async () => e.hosted?.happened(said, { project, todo: id })).catch((x) => log(`[${e.row.id}] was not told of ${id}: ${message(x)}`));
+      }
+    },
     packages: {
       ...packages,
       async install(path) {

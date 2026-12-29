@@ -18,7 +18,7 @@ const soon = async <T>(get: () => Promise<T>, what: T) => {
   await until(async () => Bun.deepEquals(await get(), what), "it is shown", 1500).catch(() => undefined);
   expect<unknown>(await get()).toEqual(what);
 };
-const hang = (u: Up, project: string, on = true, plugin: "memory" | "todo" = "todo") => u.send({ kind: "plugin_mount", project, plugin, on });
+const hang = (u: Up, project: string, on = true) => u.send({ kind: "plugin_mount", project, plugin: "todo", on });
 const add = async (u: Up, project: string, text: string, by: "owner" | "agent" = "owner") => {
   expect(await u.send({ kind: "todo_add", project, text, by })).toEqual({ ok: true });
   return (await todos(u, project)).find((t) => t.text === text)!;
@@ -68,39 +68,20 @@ test("the owner hangs todos on a project and takes them off; what is there stays
   expect(await last(u)).toMatchObject({ agent: { id: "work" }, did: { kind: "plugin_mount" } });
 });
 
-test("notes are taken off a project, not off the owner's or an agent's own; without them it is opened all the same", async () => {
+test("a project always has its notes: neither the owner nor an agent takes them off", async () => {
   const u = await up();
   const id = await u.make("老房翻新");
   await write(u, id, "- 预算二十万");
-  await u.send({ kind: "project_status", project: id, text: "等验收", version: 0 });
-  for (const fixed of ["owner", "home:work"]) expect(await hang(u, fixed, false, "memory")).toMatchObject({ ok: false, code: "unsupported" });
-  await hang(u, id);
-  await add(u, id, "约监理");
-  await u.turn((call) => call("project_open", { project: "老房翻新" }));
-  expect(await hang(u, id, false, "memory")).toEqual({ ok: true });
-  await soon(() => names(u, id), ["todo"]);
-  expect((await u.project("老房翻新")).status).toBeUndefined();
-  // Answered, so that the kit begins no turn by itself after it, still in the old session.
-  const { did } = await u.turn(async (call) => {
-    await call("message_post", { text: "好" });
-    return [
-      await call("project_open", { project: "老房翻新" }),
-      await call("project_status", { project: "老房翻新", text: "x" }),
-      await call("memory_read", { space: "老房翻新", key: "MEMORY.md" }),
-      await call("memory_write", { space: "老房翻新", key: "MEMORY.md", content: "- x\n" }),
-      await call("memory_ask_owner", { space: "老房翻新", key: "MEMORY.md", old: "- 预算二十万" }),
-    ];
-  });
-  expect(codes(did)).toEqual([true, "denied", "denied", "denied", "denied"]);
-  expect(did[0]!.text).toContain("约监理");
-  expect(did[0]!.text).not.toContain("预算二十万");
-  await u.anew();
-  const { system, input } = await u.turn();
-  expect(system + input).toContain("老房翻新");
-  expect(system + input).not.toContain("等验收");
-  expect(await hang(u, id, true, "memory")).toEqual({ ok: true });
-  expect(await lines(u, id)).toContain("MEMORY.md - 预算二十万");
-  expect((await u.project("老房翻新")).status?.text).toBe("等验收");
+  for (const project of [id, "owner", "home:work"]) for (const on of [false, true]) expect(await u.send({ kind: "plugin_mount", project, plugin: "memory" as never, on })).toMatchObject({ ok: false, code: "unsupported" });
+  const { did } = await u.turn(async (call) => [
+    await call("plugin_unmount", { project: "老房翻新", plugin: "memory" }),
+    await call("plugin_unmount", { project: "home", plugin: "memory" }),
+    await call("project_open", { project: "老房翻新" }),
+  ]);
+  expect(codes(did)).toEqual(["invalid_input", "invalid_input", true]);
+  expect(did[2]!.text).toContain("预算二十万");
+  expect(await names(u, id)).toEqual(["memory"]);
+  expect((await u.desk.actions()).some((a) => a.did.kind === "plugin_mount")).toBe(false);
 });
 
 test("an agent hangs a plugin on a project itself: the owner sees it, and undoes it", async () => {
@@ -134,24 +115,17 @@ test("an agent takes a plugin off again, but not what holds something of the own
   const u = await up();
   const id = await u.make("老房翻新");
   await hang(u, id);
-  const off = (plugin: string, project = "老房翻新") => u.turn((call) => call("plugin_unmount", { project, plugin })).then((t) => t.did);
+  const off = () => u.turn((call) => call("plugin_unmount", { project: "老房翻新", plugin: "todo" })).then((t) => t.did);
   const mine = await add(u, id, "选瓷砖");
-  expect(await off("todo")).toMatchObject({ ok: false, code: "denied" });
+  expect(await off()).toMatchObject({ ok: false, code: "denied" });
   await u.send({ kind: "todo_change", project: id, todo: mine.id, version: mine.version, done: true });
   // What an agent wrote for the owner to do is theirs as well.
   await u.turn(async (call) => (await call("project_open", { project: "老房翻新" }), await call("todo_add", { project: "老房翻新", text: "你来定颜色", by: "owner" })));
-  expect(await off("todo")).toMatchObject({ code: "denied" });
+  expect(await off()).toMatchObject({ code: "denied" });
   const theirs = await until(async () => (await todos(u, id)).find((t) => t.text === "你来定颜色"), "it is shown");
   await u.send({ kind: "todo_remove", project: id, todo: theirs.id, version: theirs.version });
-  expect(await off("todo")).toMatchObject({ ok: true });
+  expect(await off()).toMatchObject({ ok: true });
   expect(await last(u)).toMatchObject({ did: { kind: "plugin_mount", on: false, self: true } });
-  // The notes likewise, and those that are always there.
-  await write(u, id, "- 预算二十万");
-  expect(await off("memory")).toMatchObject({ code: "denied" });
-  expect(await off("memory", "home")).toMatchObject({ code: "denied" });
-  const other = await u.make("空的");
-  expect(await off("memory", "空的")).toMatchObject({ ok: true });
-  await soon(() => names(u, other), []);
 });
 
 test("the owner adds, changes, finishes and removes what there is to do, and undoes each", async () => {

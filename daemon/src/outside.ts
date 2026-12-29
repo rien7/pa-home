@@ -1,10 +1,11 @@
 // What a turn was given by others than the owner, and what that keeps an agent
 // from doing by itself: with words of someone else's in the turn (a contact, another
 // agent, a worker), or what a tool brought in from outside (the web, a
-// server that is not pa-home's), it writes nothing into what hangs on the
-// project about the owner, which every agent takes for theirs. The call is
-// held and the owner asked, with what would be written and where the turn got
-// its words; once they agree it is run as it was made.
+// server that is not pa-home's), it writes nothing into what is about the
+// owner, which every agent takes for theirs, and hangs no plugin on any
+// project, nor takes one off. The call is held and the owner asked, with what
+// would be done and where the turn got its words; once they agree it is run as
+// it was made.
 //
 // It is judged at the call, of the turn it is in and of the one that turn
 // follows up. What earlier turns left in the context does not count.
@@ -41,21 +42,22 @@ export interface From {
 }
 
 /** What the held call would do, for the words of the ask (`approval-text.ts`). */
-export type OwnersChange =
+export type HeldChange =
   | { kind: "note"; key: string; added: string[]; removed: string[] }
   | { kind: "todo_add" | "todo_remove"; text: string; by: TodoBy }
   | { kind: "todo_change"; was: TodoState; now: TodoState }
-  | { kind: "mount"; plugin: OwnPlugin; on: boolean };
+  /** On any project: `project` by id, `name` as the agent calls it. */
+  | { kind: "mount"; project: string; name: string; plugin: OwnPlugin; on: boolean };
 export interface OutsideHold {
   from: From[];
-  change: OwnersChange;
+  change: HeldChange;
 }
 
 /** Of the runtimes' own tools, those that bring in nothing but what is on this machine, by name without case and marks. */
 const LOCAL = new Set(["read", "readfile", "notebookread", "viewimage", "glob", "grep", "ls", "edit", "multiedit", "write", "writefile", "notebookedit", "applypatch", "filechange", "todowrite", "updateplan", "enterplanmode", "exitplanmode", "toolsearch", "sleep"]);
 const isLocal = (tool: string) => LOCAL.has(tool.toLowerCase().replace(/[^a-z]/g, ""));
 
-/** Turns whose findings are kept: the one that runs, and those it may follow. */
+/** Turns whose findings are kept, besides the last that began and those it follows. */
 const KEEP = 8;
 
 /** The kit's tools that read a conversation, by the stream they name, else the turn's. */
@@ -68,6 +70,8 @@ const ENTRY = "inbox:entry/";
 const BACKGROUND: From = { kind: "background", name: "" };
 
 interface Seen {
+  /** Its beginning was heard, so all it had is here. Not of one from before a restart, or that was dropped and came up again. */
+  begun: boolean;
   from: Map<string, From>;
   /** The agent's own tools that were called, by the names the kit has for them. */
   own: Set<string>;
@@ -89,14 +93,26 @@ export interface OutsideOptions {
 
 export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOptions): AgentPlugin {
   const turns = new Map<string, Seen>();
-  let running: Seen | null = null;
+  /** The last that began; `running`: it is not over. */
+  let last: string | undefined;
+  let running = false;
   /** Something the runtime left running ended, and no turn was told yet. */
   let owed = false;
+  /** The turn and those it goes on from, as far as they are known here: the last one named may not be. */
+  const chain = (id: string | undefined): Set<string> => {
+    const all = new Set<string>();
+    for (; id !== undefined && !all.has(id); id = turns.get(id)?.parent) all.add(id);
+    return all;
+  };
+  /** What there is of a turn, which is then the last to go. */
   const turnOf = (id: string): Seen => {
-    let t = turns.get(id);
-    if (!t) {
-      turns.set(id, (t = { from: new Map(), own: new Set(), focus: [] }));
-      for (const old of [...turns.keys()].slice(0, Math.max(0, turns.size - KEEP))) turns.delete(old);
+    const t = turns.get(id) ?? { begun: false, from: new Map(), own: new Set(), focus: [] };
+    turns.delete(id);
+    turns.set(id, t);
+    if (turns.size > KEEP) {
+      const stay = chain(last).add(id);
+      const free = [...turns.keys()].filter((x) => !stay.has(x));
+      for (const old of free.slice(0, Math.max(0, free.length - KEEP))) turns.delete(old);
     }
     return t;
   };
@@ -133,20 +149,26 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
     for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
     await ran(scope.turn, t);
     for (const i of await ctx.inbox.list(agent)) if (i.unread > 0) await readStream(ctx, t, i.stream);
-    const seen = new Set<string>();
-    for (let id: string | undefined = scope.turn; id !== undefined && !seen.has(id); id = turns.get(id)?.parent) {
-      seen.add(id);
-      // One that is not known, as from before a restart, may have had anything in it.
-      if (!turns.has(id)) all.set("tool/", { kind: "tool", name: "" });
-      await turns.get(id)?.over;
-      for (const [k, from] of turns.get(id)?.from ?? []) all.set(k, from);
+    for (const id of chain(scope.turn)) {
+      const x = turns.get(id);
+      // One that is not known, or not from its beginning, may have had anything in it.
+      if (!x?.begun) all.set("tool/", { kind: "tool", name: "" });
+      await x?.over;
+      for (const [k, from] of x?.from ?? []) all.set(k, from);
     }
     return [...all.values()];
   };
 
-  /** What a call writes there; a string: why it cannot; null: nothing there. */
-  const changeOf = async (tool: string, given: unknown): Promise<OwnersChange | string | null> => {
+  /** What a call does that is asked about; a string: why it cannot; null: nothing of that. */
+  const changeOf = async (tool: string, given: unknown): Promise<HeldChange | string | null> => {
     const input = (given ?? {}) as { space?: string; project?: string; plugin?: OwnPlugin; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; done?: boolean };
+    if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
+      const p = projects.named(agent, String(input.project));
+      if (!p) return null;
+      const on = tool === MOUNT_TOOLS.on;
+      const would = projects.wouldMount(p.id, input.plugin!, on, agent);
+      return would === true ? { kind: "mount", project: p.id, name: p.name, plugin: input.plugin!, on } : would || null;
+    }
     const own = tool.startsWith("memory_") ? input.space === OWNER : typeof input.project === "string" && projects.named(agent, input.project)?.id === OWNER;
     if (!own) return null;
     switch (tool) {
@@ -163,9 +185,6 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
         const was = stateOf(t);
         return tool === TODO_TOOLS.remove ? { kind: "todo_remove", text: was.text, by: was.by } : { kind: "todo_change", was, now: { text: input.text?.trim() ?? was.text, by: input.by ?? was.by, done: input.done ?? was.done } };
       }
-      case MOUNT_TOOLS.on:
-      case MOUNT_TOOLS.off:
-        return { kind: "mount", plugin: input.plugin!, on: tool === MOUNT_TOOLS.on };
       default:
         return null;
     }
@@ -183,7 +202,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
           const from = await judge(ctx, scope);
           if (!from.length) return allow;
           if (typeof change === "string") return { deny: change };
-          return { hold: { reason: "this turn has words of others than the owner in it, so they are asked before something is written about them", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
+          return { hold: { reason: "this turn has words of others than the owner in it, so they are asked before this is done", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
         },
         async after(call, _tool, scope, r) {
           const t = turnOf(scope.turn);
@@ -217,10 +236,12 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             if (e.kind === "task" && e.state === "ended") {
               // What it came to is told to the turn that runs, or to the next.
               owed = true;
-              if (running) add(running, BACKGROUND);
+              if (running && last !== undefined) add(turnOf(last), BACKGROUND);
             } else if (e.kind === "turn_starting" || e.kind === "turn_started") {
               const t = turnOf(e.turn.id);
-              running = t;
+              t.begun = true;
+              last = e.turn.id;
+              running = true;
               if (owed) add(t, BACKGROUND);
               owed = false;
               t.focus = e.turn.focus;
@@ -229,7 +250,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             } else if (e.kind === "turn_ending") {
               const t = turnOf(e.turn.id);
               t.over = ran(e.turn.id, t).catch(() => undefined);
-              running = null;
+              running = false;
             }
           },
         },
@@ -246,7 +267,7 @@ function refsOf(r: ToolResult): string[] {
 }
 
 /** What a call of the notes' tools does to the lines of one. */
-async function noteChange(space: MemorySpace, tool: string, input: { key?: string; content?: string; old?: string; new?: string; all?: boolean }): Promise<OwnersChange | string> {
+async function noteChange(space: MemorySpace, tool: string, input: { key?: string; content?: string; old?: string; new?: string; all?: boolean }): Promise<HeldChange | string> {
   const key = String(input.key);
   const was = (await space.load()).snapshot.get(key);
   let now = "";

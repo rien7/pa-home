@@ -13,7 +13,7 @@ import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
 import { inHand, projectLine, projectName, refusalWord, todoMount, todosFor } from "../data/words";
 import { HeldBar, type Held, heldChange } from "./hold";
-import { NotesView, Without } from "./Memory";
+import { NotesView } from "./Memory";
 import { Quiet, type Scope } from "./parts";
 import { MountsCard, TodoCard } from "./Todos";
 
@@ -125,7 +125,6 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       <TodoCard desk={props.desk} p={p()} held={props.held} editing={props.editing} />
     </If>
   );
-  const hangs = () => <MountsCard desk={props.desk} p={p()} held={props.held} />;
   const away = () => {
     const { id, name } = p();
     props.held.start(`收起「${name}」`, async () => {
@@ -165,11 +164,9 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       </If>
       <Each of={[p().id]} key={(id) => id}>
         {(id) => (
-          <If when={notes()} else={<Without aside={hangs()}>{toDo()}</Without>}>
-            <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} writing={props.writing} aside={hangs()}>
-              {toDo()}
-            </NotesView>
-          </If>
+          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} />}>
+            {toDo()}
+          </NotesView>
         )}
       </Each>
     </Scroll>

@@ -222,32 +222,32 @@ test("what did not go in stays in the field, with why", async () => {
   expect(sent(app)).toContain("todo_add p-move owner 太多了吗");
 });
 
-test("the owner hangs todos and notes on a project, and takes them off, after a hold", async () => {
+test("the owner hangs todos on a project, and takes them off, after a hold; its notes are always there", async () => {
   const app = await start();
   await app.press("供应商年审");
   expect(app.texts()).toContain("没挂。挂上就能在这里记要做的事");
   await app.press("挂上待办");
   await app.wait(5200);
   expect(sent(app)).toBe("sent: plugin_mount p-bids todo on");
-  expect(app.texts()).toContain("没有要做的事。写一条，或者跟 agent 说，它会记在这里");
-  await app.press("卸下笔记");
+  const card = "没有要做的事。写一条，或者跟 agent 说，它会记在这里";
+  expect(app.texts()).toContain(card);
+  await app.press("卸下待办");
   await app.press("撤回");
   await app.wait(5200);
-  expect(app.texts()).toContain("现状");
-  await app.press("卸下笔记");
+  expect(app.texts()).toContain(card);
+  await app.press("卸下待办");
   await app.wait(5200);
-  expect(sent(app)).toContain("plugin_mount p-bids memory off");
-  expect(app.texts()).toContain("卸下了笔记，里面的都留着");
-  expect(app.texts()).not.toContain("现状");
-  // The todos are there without them.
-  expect(app.texts()).toContain("没有要做的事。写一条，或者跟 agent 说，它会记在这里");
-  expect(app.texts()).toContain("没挂。写过的都留着，挂上就回来");
+  expect(sent(app)).toContain("plugin_mount p-bids todo off");
+  expect(app.texts()).toContain("卸下了待办，里面的都留着");
+  expect(app.texts()).not.toContain(card);
+  expect(app.texts()).toContain("现状");
+  expect(app.texts()).not.toContain("卸下笔记");
 });
 
-test("what hangs on an agent's own project is with its notes, which stay; so do those about the owner", async () => {
+test("what hangs on an agent's own project is with its notes, which stay", async () => {
   const app = await open(entry, desktop);
   await app.press("生活 PA >> nth=0");
   await app.press("记忆 >> nth=0");
-  for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "一直都在", "reading-list", "卸下待办"]) expect(app.texts()).toContain(t);
+  for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "reading-list", "卸下待办"]) expect(app.texts()).toContain(t);
   expect(app.texts()).not.toContain("卸下笔记");
 });

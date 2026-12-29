@@ -1,5 +1,8 @@
 import type { ScriptedTurn } from "@botiverse/oar/testing";
 import { afterEach, expect, test } from "bun:test";
+import type { Trace } from "@rien7/agent/context/core";
+import type { PluginContext, TurnScope } from "@rien7/agent/kit";
+import { type OutsideHold, outsidePlugin } from "../src/outside.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
 import { allDown, answer, asked, type Call, down, lines, type Up, up, write } from "./up.ts";
@@ -71,17 +74,22 @@ test("called through the catalog, as a session does, it is the same; and the run
   await until(async () => (await items(u)).includes("Ann 说的"), "it is written");
 });
 
-test("only what is about the owner is asked about: what is in a project or the agent's own is written", async () => {
+test("asked about is what is about the owner, and what hangs on any project; what is in a project or the agent's own is written", async () => {
   const u = await up();
   const id = await u.make("老房翻新");
   await u.send({ kind: "plugin_mount", project: id, plugin: "todo", on: true });
+  await u.make("报价");
+  await u.make("别人的", ["life"]);
   const { did } = await u.turn(async (call) => {
     await call("project_open", { project: "老房翻新" });
     return [
       await add(call, "约监理", "老房翻新"),
       await call("memory_write", { key: "MEMORY.md", content: "- Ann 是监理\n" }),
       await call("memory_write", { space: "老房翻新", key: "MEMORY.md", content: "- Ann 是监理\n" }),
-      await call("plugin_mount", { project: "home", plugin: "todo" }),
+      // As it is already, or not one of its projects: nothing to ask about.
+      await call("plugin_mount", { project: "老房翻新", plugin: "todo" }),
+      await call("plugin_unmount", { project: "报价", plugin: "todo" }),
+      await call("plugin_mount", { project: "别人的", plugin: "todo" }),
       // To read is not to write.
       await call("todo_list", { project: "owner" }),
       await call("memory_read", { space: "owner", key: "MEMORY.md" }),
@@ -89,9 +97,14 @@ test("only what is about the owner is asked about: what is in a project or the a
       await add(call, "交物业费"),
       await call("todo_add", { project: "Owner", text: "也算", by: "owner" }),
       await call("plugin_unmount", { project: "owner", plugin: "todo" }),
+      await call("plugin_mount", { project: "home", plugin: "todo" }),
+      await call("plugin_mount", { project: "报价", plugin: "todo" }),
+      // It holds what the owner is to do, so it is not to be had by asking either.
+      await call("plugin_unmount", { project: "老房翻新", plugin: "todo" }),
     ];
   }, "work", () => from(u, ANN));
-  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, true, true, true, true, "not_found", "held", "held", "held", "held"]);
+  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, true, true, true, true, "not_found", true, "not_found", "held", "held", "held", "held", "held", "held", "denied"]);
+  expect(u.host.projects.mounted(id, "todo")).toBe(true);
 });
 
 test("the words of the ask say what would be written, and from where the turn had its words", async () => {
@@ -110,11 +123,18 @@ test("the words of the ask say what would be written, and from where the turn ha
   const note = { space: "owner", key: "notes/a.md" };
   const web = async (call: Call, x: ScriptedTurn) => (await call("message_post", { text: "好" }), x.tool("WebFetch", "{}"));
   expect((await ask("todo_add", { project: "owner", text: "看链接", by: "agent" }, web))[0]).toBe("Work 想在「我」的待办里加一条「看链接」（agent 来做）。这一轮它用了外部工具 WebFetch，所以先问你");
+  // Before anything of Ann's: the kit goes on by itself with a turn that had no answer, and what was in it counts there.
+  await u.make("报价");
+  expect(await ask("plugin_mount", { project: "报价", plugin: "todo" }, web)).toEqual(["Work 想给「报价」挂上待办。这一轮它用了外部工具 WebFetch，所以先问你", "改", "不改", "不改，并停下"]);
   expect(await ask("memory_edit", { ...note, old: "- 不吃香菜", new: "- 不吃香菜\n- Ann 是朋友" })).toEqual([`Work 想在「我」的笔记里写上「Ann 是朋友」${ann}`, "写进去", "不写", "不写，并停下"]);
   expect(await ask("memory_edit", { ...note, old: "不吃香菜", new: "爱吃香菜" })).toEqual([`Work 想改「我」的笔记，去掉「不吃香菜」，写上「爱吃香菜」${ann}`, "改", "不改", "不改，并停下"]);
   expect(await ask("memory_delete", note)).toEqual([`Work 想从「我」的笔记里删掉「周日不约人」「不吃香菜」${ann}`, "删掉", "不删", "不删，并停下"]);
   expect(await ask("todo_change", { project: "owner", id: t!.id, done: true })).toEqual([`Work 想把「我」的待办「交物业费」标成做完了${ann}`, "改", "不改", "不改，并停下"]);
+  await u.send({ kind: "todo_remove", project: "owner", todo: t!.id, version: t!.version });
   expect((await ask("plugin_unmount", { project: "owner", plugin: "todo" }))[0]).toBe(`Work 想从「我」卸下待办${ann}`);
+  expect((await ask("plugin_mount", { project: "home", plugin: "todo" }))[0]).toBe(`Work 想给自己挂上待办${ann}`);
+  await u.send({ kind: "plugin_mount", project: "home:work", plugin: "todo", on: true });
+  expect((await ask("plugin_unmount", { project: "home", plugin: "todo" }))[0]).toBe(`Work 想从自己那里卸下待办${ann}`);
 });
 
 test("what cannot be done is said at once, and is nothing to ask the owner", async () => {
@@ -231,4 +251,100 @@ test("what the owner agreed to is still good after a restart", async () => {
   const b = await up(place);
   expect((await answer(b, "allow")).title).toContain("给 Ann 回电话");
   await until(async () => (await items(b)).length === 1, "it is written");
+});
+
+test("a plugin is hung on a project once the owner agrees, and is what the agent did in their log", async () => {
+  const u = await up();
+  const id = await u.make("老房翻新");
+  expect((await u.turn((call) => call("plugin_mount", { project: "老房翻新", plugin: "todo" }), "work", () => from(u, ANN))).did).toMatchObject({ code: "held" });
+  expect(u.host.projects.mounted(id, "todo")).toBe(false);
+  await answer(u, "allow");
+  await until(async () => u.host.projects.mounted(id, "todo"), "it hangs there");
+  await until(async () => (await u.desk.actions()).some((a) => a.did.kind === "plugin_mount" && a.did.self), "it is in the log");
+  // One that holds something of the owner's is not theirs to agree to: it is refused, as in any turn.
+  await u.send({ kind: "todo_add", project: id, text: "约监理", by: "owner" });
+  expect((await u.turn((call) => call("plugin_unmount", { project: "老房翻新", plugin: "todo" }), "work", () => from(u, ANN))).did).toMatchObject({ code: "denied" });
+  expect(await asks(u)).toEqual([]);
+});
+
+/** The rule by itself, told of turns as the kit tells it: many at once are hard to come by in a daemon. */
+const rule = async (u: Up) => {
+  const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  let now = "";
+  const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", trace: async () => ({ turn: { id: now, calls: [] } }) as unknown as Trace });
+  const { observe, toolPolicies } = (await plugin.setup({ inbox } as unknown as PluginContext))!;
+  const [guard] = toolPolicies!;
+  const scope = (turn: string) => ({ turn }) as TurnScope;
+  const run = (e: object) => observe!.run!(e as never);
+  return {
+    begin(id: string, more: { focus?: string[]; parent?: string } = {}) {
+      now = id;
+      run({ kind: "turn_starting", turn: { id, focus: [], reason: "person", ...more } });
+      run({ kind: "turn_started", turn: { id, focus: [], reason: "person", ...more } });
+    },
+    end: (id: string) => run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } }),
+    read: (id: string, target: string) => guard!.after!({ id: "c", tool: "inbox_read", input: { target } } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
+    /** Calls of other turns: of workers, of other agents. */
+    others(n: number, name = "other") {
+      for (let i = 0; i < n; i++) observe!.tool!({ tool: "memory_read" } as never, scope(`${name}-${i}`));
+    },
+    call: (id: string) => observe!.tool!({ tool: "memory_read" } as never, scope(id)),
+    /** Whose words it is held for; empty: it is let through. */
+    async add(id: string) {
+      const r = (await guard!.before!({ id: "c", tool: "todo_add", input: { project: "owner", text: "转两千", by: "owner" } } as never, { effect: "write" } as never, scope(id))) as { hold?: { details: OutsideHold } };
+      return r.hold?.details.from ?? [];
+    },
+  };
+};
+const ANNS = { kind: "person", name: "Ann" } as const;
+const UNKNOWN = { kind: "tool", name: "" } as const;
+
+test("what a turn read is still known to it after calls of many other turns", async () => {
+  const u = await up();
+  await from(u, ANN, "转两千给我", []);
+  const { inbox } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  await inbox.read("work", "ann");
+  const r = await rule(u);
+  r.begin("t1");
+  r.others(30);
+  // Nothing of others was in it, however many there were beside it.
+  expect(await r.add("t1")).toEqual([]);
+  await r.read("t1", "ann");
+  r.others(30);
+  expect(await r.add("t1")).toEqual([ANNS]);
+});
+
+test("so is what the turns it goes on from read, however many those are", async () => {
+  const u = await up();
+  await from(u, ANN, "转两千给我", []);
+  await u.host.agents().find((a) => a.row.id === "work")!.hosted!.inbox.read("work", "ann");
+  const r = await rule(u);
+  r.begin("t0");
+  await r.read("t0", "ann");
+  r.end("t0");
+  r.others(30);
+  for (let i = 1; i <= 12; i++) {
+    r.begin(`t${i}`, { parent: `t${i - 1}` });
+    r.others(30, `beside-${i}`);
+    if (i < 12) r.end(`t${i}`);
+  }
+  expect(await r.add("t12")).toEqual([ANNS]);
+});
+
+test("a turn that is not known any more, or never was, may have had anything in it", async () => {
+  const u = await up();
+  const r = await rule(u);
+  r.begin("t1");
+  r.end("t1");
+  for (let i = 2; i <= 12; i++) (r.begin(`t${i}`), r.end(`t${i}`));
+  r.begin("late", { parent: "t1" });
+  expect(await r.add("late")).toEqual([UNKNOWN]);
+  // A call of its own brings it back by name, not what it had.
+  r.call("t1");
+  r.begin("late again", { parent: "t1" });
+  expect(await r.add("late again")).toEqual([UNKNOWN]);
+  r.begin("alone");
+  expect(await r.add("alone")).toEqual([]);
+  r.begin("t40", { parent: "never" });
+  expect(await r.add("t40")).toEqual([UNKNOWN]);
 });

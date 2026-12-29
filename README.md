@@ -80,14 +80,16 @@ keeps for itself stay in its own data, under 记忆.
 待办 is what there is to do, by project, and each item says who does it: you or
 an agent. 我 has 我的待办: what is yours alone, and what you are to do in every
 project. You add, change, finish and remove any of them; an agent only marks one
-you wrote as done. Notes and todos are plugins that hang on a project: a new
-one has its notes, 我 has both, and you or an agent hang one up or take it off,
-which keeps what is in it. What an agent hung up or took off is in 日志, where you can undo it.
+you wrote as done. Giving one to an agent, when you add it or later, wakes every
+agent of that project. Every project has its notes; the todos are a plugin that
+hangs on it. 我 has them from the start, and you or an agent hang them on another
+or take them off, which keeps what is in them. What an agent hung up or took off
+is in 日志, where you can undo it.
 
 When a turn has someone else's words in it, or what a tool brought in from
 outside (a web page, a server's answer, the shell), the agent writes nothing
-about you by itself: it asks you first, with what it would write and where that
-is from. How that is judged, and the design with what is still to come:
+about you by itself, and hangs no plugin on a project or takes one off: it asks
+you first, with what it would do and where that is from. How that is judged, and the design with what is still to come:
 [docs/projects.md](docs/projects.md).
 
 备份, another page of 设置, keeps copies of everything: when you press it, or

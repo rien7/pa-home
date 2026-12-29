@@ -287,6 +287,12 @@ export function createDesk(o: DeskOptions): Desk {
 
   const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
 
+  /** What the owner did to an item: agents are told of one that is now theirs to do, and was not before. */
+  const handed = (project: string, todo: TodoBack) => {
+    if (todo.now?.by === "agent" && !todo.now.doneAt && todo.was?.by !== "agent") o.host.handed(project, todo.now);
+    return { todo };
+  };
+
   /** `undoing`: it is no action of its own. */
   const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
@@ -326,9 +332,9 @@ export function createDesk(o: DeskOptions): Desk {
       case "plugin_mount":
         return { mounted: await o.host.projects.mount(String(c.project), c.plugin, c.on === true) };
       case "todo_add":
-        return { todo: await o.host.projects.todos(String(c.project), (t) => t.add(c)) };
+        return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.add(c)));
       case "todo_change":
-        return { todo: await o.host.projects.todos(String(c.project), (t) => t.change(String(c.todo), { ...c, version: Number(c.version) })) };
+        return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.change(String(c.todo), { ...c, version: Number(c.version) })));
       case "todo_remove":
         return { todo: await o.host.projects.todos(String(c.project), (t) => t.remove(String(c.todo), Number(c.version))) };
       case "telegram_connect":

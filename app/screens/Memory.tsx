@@ -283,8 +283,8 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   );
 }
 
-/** A project whose notes are not on screen: what is said instead, and what else hangs on it. */
-export function Without(props: { text?: string; children?: any; aside?: any }) {
+/** While the notes are not on screen: what is said instead, and what else there is of the project. */
+function Without(props: { text?: string; children?: any; aside?: any }) {
   return (
     <>
       <If when={props.text}>

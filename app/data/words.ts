@@ -517,7 +517,7 @@ export function todosFor(s: Snapshot, p: ProjectView): TodoItem[] {
 /** Who does it, as the owner reads it. */
 export const todoByWord: Record<TodoBy, string> = { owner: "你做", agent: "agent 做" };
 /** pa-home's own plugins, by what is in them. */
-export const mountWord: Record<OwnPlugin, string> = { memory: "笔记", todo: "待办" };
+export const mountWord: Record<OwnPlugin, string> = { todo: "待办" };
 
 /** Under an item: who does it, whose words it is, and since when: "你做 · 生活 PA 记下的 · 今天 12:20". */
 export function todoLine(t: TodoView, author: Author, now: number): string {

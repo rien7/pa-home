@@ -19,7 +19,7 @@ export const TODO = "todo";
 export const TODO_TOOLS = { list: "todo_list", add: "todo_add", change: "todo_change", remove: "todo_remove" } as const;
 export const MOUNT_TOOLS = { on: "plugin_mount", off: "plugin_unmount" } as const;
 
-const ABOUT = `What there is to do is kept as todos, by project (the domain ${TODO}): in \`${OWNER}\` what is the owner's own affair, in \`home\` what is about how you work, else in the project it is about. Each says who does it, the owner or an agent. Put there what is to be done later and asked for or agreed on, not the steps of what you do now.`;
+const ABOUT = `What there is to do is kept as todos, by project (the domain ${TODO}): in \`${OWNER}\` what is the owner's own affair, in \`home\` what is about how you work, else in the project it is about. Each says who does it, the owner or an agent. Put there what is to be done later and asked for or agreed on, not the steps of what you do now. When the owner gives an agent one, your chat says so, as something that happened: you were asked to do it.`;
 const HOW = `\`project\` is \`${OWNER}\`, \`home\`, or a project you have open, where ${TODO} hangs on it; plugin_mount hangs it on one. What the owner wrote stays as they wrote it: you may say that it is done, not change its words or remove it.`;
 
 /** One, as the model reads it. */
@@ -117,7 +117,7 @@ export function todoPlugin({ projects, agent, mounted }: TodoPluginOptions): Age
     defineTool({
       name: to ? MOUNT_TOOLS.on : MOUNT_TOOLS.off,
       description: to
-        ? "Hang a plugin on a project, so that it has data of its own there: `todo` for things to do, `memory` for notes. The owner sees it, and may undo it."
+        ? "Hang a plugin on a project, so that it has data of its own there: `todo` for things to do. The owner sees it, and may undo it."
         : "Take a plugin off a project. What it has there is kept, and is back when it is hung there again. Not while it holds something of the owner's. The owner sees it, and may undo it.",
       input: s.object({ plugin: s.enum(OWN_PLUGINS), project: s.string({ min: 1 }).describe("`owner`, `home`, or the name of a project in your list.") }),
       effect: "write",

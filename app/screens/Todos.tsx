@@ -153,23 +153,18 @@ function Item(props: { x: TodoItem; s: Snapshot; from?: string; first: boolean; 
   );
 }
 
-const OWN: { plugin: OwnPlugin; icon: IconName }[] = [
-  { plugin: "memory", icon: "memory" },
-  { plugin: "todo", icon: "todos" },
-];
+const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "todos" }];
 
-/** What hangs on a project: pa-home's own plugins, on or off, and those an agent brought. */
+/** What hangs on a project: pa-home's own plugins, on or off, and those an agent brought. Its notes are none of them: they are always there. */
 export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
   const s = () => props.desk.snapshot() as Snapshot;
-  const on = (plugin: OwnPlugin) => props.p.mounts.find((m) => m.plugin === plugin);
+  const on = (plugin: OwnPlugin) => props.p.mounts.some((m) => m.plugin === plugin);
   const others = () => props.p.mounts.flatMap((m) => (m.plugin === "server" ? [m.name] : m.plugin === "package" ? [packageName(s(), m.name)] : []));
-  /** The notes about the owner and an agent's own are always there. */
-  const fixed = (plugin: OwnPlugin) => plugin === "memory" && props.p.kind !== "project";
-  const under = (plugin: OwnPlugin) => {
-    const m = on(plugin);
-    if (!m) return plugin === "todo" ? "没挂。挂上就能在这里记要做的事" : "没挂。写过的都留着，挂上就回来";
-    if (m.plugin === "todo") return ((n) => (n ? `${n} 件没做完` : "没有要做的"))(m.items.filter((t) => !t.doneAt).length);
-    return fixed(plugin) ? "一直都在" : m.plugin === "memory" && m.lines ? `${m.notes} 份笔记 · ${m.lines} 条` : "还没写什么";
+  const under = () => {
+    const m = todoMount(props.p);
+    if (!m) return "没挂。挂上就能在这里记要做的事";
+    const n = m.items.filter((t) => !t.doneAt).length;
+    return n ? `${n} 件没做完` : "没有要做的";
   };
   const set = (plugin: OwnPlugin, to: boolean) => {
     const { id } = props.p;
@@ -189,9 +184,9 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
               <Icon name={x().icon} />
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: on(x().plugin) ? token("foreground") : token("muted-foreground") }}>{mountWord[x().plugin]}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{under(x().plugin)}</Text>
+                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{under()}</Text>
               </View>
-              <If when={!fixed(x().plugin) && !props.p.archivedAt}>
+              <If when={!props.p.archivedAt}>
                 <TextLink label={`${on(x().plugin) ? "卸下" : "挂上"}${mountWord[x().plugin]}`} onPress={() => set(x().plugin, !on(x().plugin))} />
               </If>
             </Row>

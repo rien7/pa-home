@@ -10,9 +10,9 @@ import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenge
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
-import type { TodoState } from "../../protocol/src/index.ts";
+import type { OwnPlugin, TodoState } from "../../protocol/src/index.ts";
 import type { From, OutsideHold } from "./outside.ts";
-import { OWNER } from "./project-ids.ts";
+import { agentOfHome, OWNER } from "./project-ids.ts";
 
 /** A name followed by Chinese: a space after a Latin end. */
 const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
@@ -69,7 +69,9 @@ function fromWords(from: readonly From[]): string {
   return `这一轮它${all.join("，")}，所以先问你`;
 }
 
-/** An agent would write into what is about the owner, in a turn that has others' words in it (`outside.ts`): what exactly, and where those are from. */
+const PLUGIN: Record<OwnPlugin, string> = { todo: "待办" };
+
+/** An agent would write into what is about the owner, or change what hangs on a project, in a turn that has others' words in it (`outside.ts`): what exactly, and where those are from. */
 function outsideAsk({ from, change: c }: OutsideHold): { what: string; options: { once: string; deny: string; stop: string } } {
   const write = { once: "写进去", deny: "不写", stop: "不写，并停下" };
   const change = { once: "改", deny: "不改", stop: "不改，并停下" };
@@ -92,8 +94,10 @@ function outsideAsk({ from, change: c }: OutsideHold): { what: string; options: 
       return ask(`想把「我」的待办${quoted(was.text, 300)}${to.join("，") || "原样再存一次"}`, change);
     }
     case "mount": {
-      const what = c.plugin === "todo" ? "待办" : "笔记";
-      return ask(c.on ? `想给「我」挂上${what}` : `想从「我」卸下${what}`, change);
+      const what = PLUGIN[c.plugin];
+      const own = agentOfHome(c.project) !== null;
+      const where = c.project === OWNER ? "「我」" : own ? "自己" : `「${c.name}」`;
+      return ask(c.on ? `想给${where}挂上${what}` : `想从${where}${own ? "那里" : ""}卸下${what}`, change);
     }
   }
 }
@@ -139,6 +143,17 @@ export const peersText: Pick<AgentPeersText, "notice" | "parked"> = {
   notice: (p, u) => `${withPeer(p)}已经自己聊了 ${u.turns} 轮，再聊 ${u.limit - u.turns} 轮就会停下，等你看一眼`,
   parked: (p, u) => `${withPeer(p)}自己聊了 ${u.turns} 轮，先停下了：你看过或者写一句，才会继续`,
 };
+
+/**
+ * What is written into an agent's chat when the owner gives one something to do
+ * (`Host.handed`), which wakes it: the project, the item and what it says.
+ * `name`: the project as the agent's tools take it. `others`: the agents told
+ * the same, by name.
+ */
+export function handedText(o: { project: string; name: string; agent: string; todo: { id: string; text: string }; others: string[] }): string {
+  const where = o.project === OWNER ? `「我」（${o.name}）` : agentOfHome(o.project) !== null ? `${o.agent} 自己（${o.name}）` : `「${o.name}」`;
+  return `${where}的待办里有一件交给 agent 做：${o.todo.id}「${o.todo.text}」${o.others.length ? `。这个项目的其他 agent 也收到了：${o.others.join("、")}` : ""}`;
+}
 
 const FILE: Record<string, string> = { image: "图片", file: "文件", voice: "语音", audio: "音频", video: "视频" };
 

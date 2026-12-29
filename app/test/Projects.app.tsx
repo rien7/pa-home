@@ -19,7 +19,7 @@ mount(() => (
       }
       if (c.kind === "project_archive") return change(c.project, (p) => ({ ...p, open: false, archivedAt: s.now }));
       if (c.kind === "project_restore") return change(c.project, ({ archivedAt: _, ...p }) => p);
-      if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, c.plugin === "todo" ? { plugin: "todo", items: [], more: 0 } : { plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
+      if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
       const items = (project: string, f: (all: TodoView[]) => TodoView[]) => change(project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin === "todo" ? { ...m, items: f(m.items) } : m)) }));
       // There is no room for more.
       if (c.kind === "todo_add") return c.text === "太多了" ? { result: { ok: false, error: "full", code: "too_much" } } : items(c.project, (all) => [...all, { id: `t-${all.length}`, text: c.text, by: c.by, at: s.now, version: 1 }]);

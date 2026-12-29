@@ -3,23 +3,21 @@
 // nothing has to be entered for a new project or agent, and taken off, a
 // plugin keeps what it had there.
 //
-// The plugins here are pa-home's own, notes and todos, which give each project
-// data of its own. An agent's MCP servers and installed plugins hang on its own
+// The plugins here are pa-home's own, now only the todos, which give each
+// project data of its own. Its notes are no plugin: a project is its notes, with
+// what hangs on it. An agent's MCP servers and installed plugins hang on its own
 // project and nowhere else (`homesOf`): a server for each mount is the kit's to
 // give, and once it does, they are written down here like the others.
 
 import type { Database } from "bun:sqlite";
 import type { OwnPlugin } from "../../protocol/src/index.ts";
-import { agentOfHome, homeOf, OWNER } from "./project-ids.ts";
+import { homeOf, OWNER } from "./project-ids.ts";
 
-export const OWN_PLUGINS = ["memory", "todo"] as const satisfies readonly OwnPlugin[];
+export const OWN_PLUGINS = ["todo"] as const satisfies readonly OwnPlugin[];
 export const isOwnPlugin = (x: unknown): x is OwnPlugin => (OWN_PLUGINS as readonly unknown[]).includes(x);
 
-/** A new project has its notes; there are todos about the owner. */
-const byDefault = (project: string, plugin: OwnPlugin): boolean => plugin === "memory" || project === OWNER;
-
-/** The notes about the owner and an agent's own: every session starts from them. */
-export const isFixed = (project: string, plugin: OwnPlugin): boolean => plugin === "memory" && (project === OWNER || agentOfHome(project) !== null);
+/** There are todos about the owner. */
+const byDefault = (project: string, plugin: OwnPlugin): boolean => plugin === "todo" && project === OWNER;
 
 /** Where the plugins the owner gave an agent hang. */
 export const homesOf = (agent: string): string[] => [homeOf(agent)];
@@ -42,7 +40,6 @@ export function mountStore(db: Database): MountStore {
   };
   return {
     has(project, plugin) {
-      if (isFixed(project, plugin)) return true;
       const r = db.query("select mounted from project_mounts where project = ? and plugin = ?").get(project, plugin) as { mounted: number } | null;
       return r ? r.mounted === 1 : byDefault(project, plugin);
     },
