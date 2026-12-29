@@ -1,4 +1,4 @@
-# pa-desktop
+# pa-home
 
 A desktop GUI for personal agents built on [`@rien7/agent`](https://www.npmjs.com/package/@rien7/agent).
 

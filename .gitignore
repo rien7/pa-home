@@ -3,6 +3,6 @@ node_modules/
 target/
 # local config and data stay on this machine
 pa.config.json
-.pa-desktop/
+.pa-home/
 *.db
 *.db-*

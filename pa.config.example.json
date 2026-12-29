@@ -1,7 +1,7 @@
 {
   "owner": { "id": "owner", "name": "Me" },
   "port": 4319,
-  "dataDir": "~/.pa-desktop",
+  "dataDir": "~/.pa-home",
   "agents": [
     { "id": "work", "name": "Work PA", "host": "This laptop", "tone": "blue", "runtime": "claude", "maxWorkers": 2 },
     { "id": "life", "name": "Life PA", "host": "This laptop", "tone": "green", "runtime": "codex" }

@@ -1,4 +1,4 @@
-// pa-desktop daemon: runs the agents a config names and serves the desk.
+// pa-home daemon: runs the agents a config names and serves the desk.
 //
 //   bun daemon/src/main.ts [--config pa.config.json] [--demo] [--port 4319]
 //
@@ -25,7 +25,7 @@ const demo = args.includes("--demo");
 const config: Config = await readConfig(flag("--config"), demo);
 const port = Number(flag("--port") ?? config.port ?? 4319);
 const home = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : resolve(p));
-const dataDir = home(config.dataDir ?? "~/.pa-desktop");
+const dataDir = home(config.dataDir ?? "~/.pa-home");
 
 async function start(spec: Config["agents"][number]): Promise<DeskAgent> {
   const card = { id: spec.id, name: spec.name, host: spec.host ?? "这台电脑", tone: spec.tone ?? "blue" };
@@ -63,7 +63,7 @@ for (const a of config.agents) mkdirSync(join(dataDir, a.id), { recursive: true 
 const agents = await Promise.all(config.agents.map(start));
 const desk = createDesk({ owner: config.owner, agents });
 const served = serveDesk(desk, port);
-console.log(`pa-desktop daemon on ${served.url}${demo ? " (demo)" : ""}: ${agents.map((a) => `${a.card.id}${a.hosted ? "" : " (down)"}`).join(", ")}`);
+console.log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${agents.map((a) => `${a.card.id}${a.hosted ? "" : " (down)"}`).join(", ")}`);
 
 const stop = async () => {
   served.stop();

@@ -3,7 +3,7 @@
 // {
 //   "owner": { "id": "owner", "name": "…" },
 //   "port": 4319,
-//   "dataDir": "~/.pa-desktop",
+//   "dataDir": "~/.pa-home",
 //   "agents": [
 //     { "id": "work", "name": "…", "tone": "blue", "runtime": "claude", "model": "…", "cwd": "~/…" }
 //   ]

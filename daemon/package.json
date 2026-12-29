@@ -1,5 +1,5 @@
 {
-  "name": "@pa-desktop/daemon",
+  "name": "@pa-home/daemon",
   "version": "0.0.0",
   "private": true,
   "type": "module",

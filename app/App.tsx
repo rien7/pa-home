@@ -1,4 +1,4 @@
-// pa-desktop: the agents' desk. Follows the daemon on this machine.
+// pa-home: the agents' desk. Follows the daemon on this machine.
 import { mount } from "nsh";
 
 import { liveDesk } from "./data/desk";
