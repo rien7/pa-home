@@ -8,9 +8,9 @@ import { Scroll, signal, Text, token, View } from "nsh";
 import { Button, Card, CardHead, col, cols, Face, Glyph, Lanes, narrow, num, PageHead, padX, Row, Steps, Tag, TextField, TextLink, type } from "../components";
 import type { Snapshot, TaskView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, brief, hm, originOf, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
+import { agentOf, brief, hm, originOf, refusalWord, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
 import { AskList } from "./Asks";
-import { inScope, Quiet, type Scope } from "./parts";
+import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const hours = (ms: number) => {
   const d = new Date(ms);
@@ -148,11 +148,17 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
   const t = () => s().tasks.find((x) => x.agent === props.agent && x.id === props.id);
   const agent = () => agentOf(s(), props.agent);
   const note = signal("");
+  const failed = signal<string | null>(null);
   const send = () => {
     const text = note().trim();
     if (!text) return;
     note.set("");
-    void props.desk.command({ kind: "note_task", agent: props.agent, task: props.id, text });
+    failed.set(null);
+    void props.desk.command({ kind: "note_task", agent: props.agent, task: props.id, text }).then((r) => {
+      if (r.ok) return;
+      note.set(text);
+      failed.set(`没送到：${refusalWord(r)}`);
+    });
   };
   const who = (by: string) => (by === props.agent ? (agent()?.name ?? by) : by === t()?.worker ? `worker ${workerNo(s(), t()!)}` : by === s().owner.id ? "你" : by);
   return (
@@ -256,6 +262,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
                     <Button label="发送" kind="primary" onPress={send} />
                   </View>
                 </If>
+                <Failed text={failed()} />
               </Card>
             </View>
           </View>

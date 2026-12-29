@@ -1,0 +1,139 @@
+// What this daemon hosts, in `<home>/host.db`: who the owner is, the agents
+// and their settings, and what is removed but not deleted yet. Each agent's
+// own data (inbox, tasks, notes, journal) is in its directory, not here.
+
+import { Database } from "bun:sqlite";
+import type { AgentSpec, Tone } from "../../protocol/src/index.ts";
+
+export interface Owner {
+  id: string;
+  name?: string;
+}
+
+/** An agent as the store keeps it. */
+export interface AgentRow extends AgentSpec {
+  id: string;
+  /** Where its data is. */
+  dir: string;
+  paused: boolean;
+  /** Raised with every change of its settings: an edit names the one it was made on. */
+  version: number;
+  createdAt: number;
+  /** Removed: when, when its data goes, and the export made before. */
+  removed?: { at: number; purgeAt: number; export: string };
+}
+
+const MIGRATIONS = [
+  `create table meta (key text primary key, value text not null);
+   create table agents (
+     id text primary key,
+     name text not null,
+     tone text not null,
+     host text not null,
+     runtime text not null,
+     model text,
+     cwd text,
+     max_workers integer,
+     dir text not null,
+     paused integer not null default 0,
+     version integer not null default 1,
+     created_at integer not null,
+     removed_at integer,
+     purge_at integer,
+     export text
+   );`,
+];
+
+type Raw = {
+  id: string;
+  name: string;
+  tone: Tone;
+  host: string;
+  runtime: string;
+  model: string | null;
+  cwd: string | null;
+  max_workers: number | null;
+  dir: string;
+  paused: number;
+  version: number;
+  created_at: number;
+  removed_at: number | null;
+  purge_at: number | null;
+  export: string | null;
+};
+
+const rowOf = (r: Raw): AgentRow => ({
+  id: r.id,
+  name: r.name,
+  tone: r.tone,
+  host: r.host,
+  runtime: r.runtime,
+  ...(r.model ? { model: r.model } : {}),
+  ...(r.cwd ? { cwd: r.cwd } : {}),
+  ...(r.max_workers ? { maxWorkers: r.max_workers } : {}),
+  dir: r.dir,
+  paused: r.paused === 1,
+  version: r.version,
+  createdAt: r.created_at,
+  ...(r.removed_at ? { removed: { at: r.removed_at, purgeAt: r.purge_at ?? 0, export: r.export ?? "" } } : {}),
+});
+
+export interface Store {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  owner(): Owner;
+  setOwner(o: Owner): void;
+  /** Every agent, the removed ones too, oldest first. */
+  agents(): AgentRow[];
+  agent(id: string): AgentRow | null;
+  add(a: Omit<AgentRow, "version" | "removed">): void;
+  /** Writes new settings over `version`; false: the row is at another version. */
+  update(id: string, version: number, spec: AgentSpec): boolean;
+  setPaused(id: string, paused: boolean): void;
+  setRemoved(id: string, removed: NonNullable<AgentRow["removed"]> | null): void;
+  forget(id: string): void;
+  /** All or nothing. */
+  tx(f: () => void): void;
+  close(): void;
+}
+
+export function openStore(path: string): Store {
+  const db = new Database(path);
+  db.run("pragma journal_mode = wal");
+  db.run("pragma busy_timeout = 5000");
+  const { user_version: at } = db.query("pragma user_version").get() as { user_version: number };
+  if (at > MIGRATIONS.length) throw new Error(`${path} was written by a newer daemon (schema ${at}, this one knows ${MIGRATIONS.length})`);
+  for (let v = at; v < MIGRATIONS.length; v++)
+    db.transaction(() => {
+      db.run(MIGRATIONS[v]!);
+      db.run(`pragma user_version = ${v + 1}`);
+    })();
+
+  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null];
+  const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
+  const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
+  return {
+    get,
+    set,
+    owner: () => JSON.parse(get("owner") ?? '{"id":"owner"}') as Owner,
+    setOwner: (o) => set("owner", JSON.stringify(o)),
+    agents: () => (db.query("select * from agents order by created_at, rowid").all() as Raw[]).map(rowOf),
+    agent: (id) => {
+      const r = db.query("select * from agents where id = ?").get(id) as Raw | null;
+      return r ? rowOf(r) : null;
+    },
+    add: (a) =>
+      void db
+        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(a.id, ...spec(a), a.dir, a.paused ? 1 : 0, a.createdAt),
+    update: (id, version, a) =>
+      db
+        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
+        .run(...spec(a), id, version).changes === 1,
+    setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
+    setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, id),
+    forget: (id) => void db.query("delete from agents where id = ?").run(id),
+    tx: (f) => db.transaction(f)(),
+    close: () => db.close(),
+  };
+}

@@ -6,7 +6,7 @@ import { Scroll, Text, token, View } from "nsh";
 import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { brief, day, dayMarks, dayShort, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay } from "../data/words";
+import { brief, day, dayMarks, dayShort, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
 
@@ -28,12 +28,12 @@ function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
     ...(a.background ? [{ text: `后台：${a.background.name}`, tone: "live" as const }] : []),
     ...(a.next ? [{ text: `${hm(a.next.at)} ${reasonWord[a.next.reason]}` }] : []),
     ...a.held.slice(0, 2).map((h) => ({ text: `${h.stream === "chat" ? "你的消息" : h.stream}：${HELD[h.by] ?? h.by}` })),
-  ].map((t) => (a.online ? t : { text: t.text }));
+  ].map((t) => (well(a) ? t : { text: t.text }));
 }
 
 function callOf(a: AgentView, s: Snapshot) {
   const c = a.calls.at(-1);
-  return a.online && c ? { tool: c.tool, title: c.title ?? c.tool, since: since(c.startedAt, s.now) } : undefined;
+  return well(a) && c ? { tool: c.tool, title: c.title ?? c.tool, since: since(c.startedAt, s.now) } : undefined;
 }
 
 export function Presence(props: { s: Snapshot; agent: AgentView }) {

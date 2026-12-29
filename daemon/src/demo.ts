@@ -12,12 +12,14 @@
 // A worker writes a plan, does its steps (a few seconds each, one tool call
 // per step), and reports done; the lead then tells the owner.
 
+import { join } from "node:path";
 import type { Runtime } from "@botiverse/oar";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { InboxTool } from "@rien7/agent/inbox";
 import type { AgentPlugin, TurnScope } from "@rien7/agent/kit";
 import { defineTool, holdWhen, invoke, ok, s, type ToolPolicy } from "@rien7/agent/tools";
 import type { HostedAgent } from "./agent.ts";
+import type { Store } from "./store.ts";
 
 const STEP_MS = 2500;
 
@@ -120,4 +122,12 @@ async function worker(a: HostedAgent, id: string, t: Parameters<Parameters<typeo
   await write(plan.length);
   await report("done", `整理好了「${task.title}」，要点三条`);
   t.say("done");
+}
+
+/** The demo's two agents. */
+export function seedDemo(store: Store, home: string): void {
+  store.setOwner({ id: "owner", name: "我" });
+  const at = Date.now();
+  for (const [i, a] of ([{ id: "work", name: "工作 PA", tone: "blue" }, { id: "life", name: "生活 PA", tone: "green" }] as const).entries())
+    store.add({ ...a, host: "", runtime: "demo", dir: join(home, "agents", a.id), paused: false, createdAt: at + i });
 }

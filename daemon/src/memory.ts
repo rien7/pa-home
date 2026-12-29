@@ -5,6 +5,7 @@
 
 import type { MemorySpace, Revision } from "@rien7/agent/memory";
 import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
+import { Refused } from "./refused.ts";
 import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemorySummary, MemoryView } from "../../protocol/src/index.ts";
 
 const ms = (iso: string) => Date.parse(iso);
@@ -126,7 +127,7 @@ export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[
     if (text === undefined) throw new Error(`no note ${key}`);
     const lines = text.split(/\r?\n/);
     for (const e of es) {
-      if (lines[e.index] !== e.was) throw new Error(`changed meanwhile: ${key}`);
+      if (lines[e.index] !== e.was) throw new Refused("changed", `changed meanwhile: ${key}`);
       if (e.text !== null && /[\r\n]/.test(e.text)) throw new Error("one line only");
     }
     // Remove from the bottom up so the indexes hold.

@@ -9,7 +9,7 @@ import { Scroll, Text, token, View } from "nsh";
 import { Card, CardHead, col, cols, Expiry, Face, Glyph, num, PageHead, padX, Row, TextLink, type } from "../components";
 import type { GrantView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, refusalLine, refusedAsks } from "../data/words";
+import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, refusalLine, refusalWord, refusedAsks } from "../data/words";
 import { AskList } from "./Asks";
 import { HeldBar, heldChange } from "./hold";
 import { inScope, Quiet, type Scope } from "./parts";
@@ -27,7 +27,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
   const revoke = (g: GrantView) =>
     held.start(`收回 ${grantWhat(g)}`, async () => {
       const r = await props.desk.command({ kind: "revoke_grant", agent: g.agent, principal: g.principal, what: g.what });
-      return r.ok ? `收回了 ${grantWhat(g)}：下次要用时会再问你` : r.error === "no such grant" ? `${grantWhat(g)} 已经不在了` : `没收回：${r.error}`;
+      return r.ok ? `收回了 ${grantWhat(g)}：下次要用时会再问你` : r.code === "not_found" ? `${grantWhat(g)} 已经不在了` : `没收回：${refusalWord(r)}`;
     });
   const sub = () => {
     const n = lasting().length;

@@ -1,4 +1,5 @@
-// pa.config.json: who the owner is and which agents run where.
+// pa.config.json: how agents were set up before the daemon kept them itself.
+// One that is there is imported once (`importConfig`), then never read again.
 //
 // {
 //   "owner": { "id": "owner", "name": "…" },
@@ -11,10 +12,13 @@
 //
 // `runtime` is an oar runtime id (claude, codex, …) or `demo`.
 
-import { readFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Tone } from "../../protocol/src/index.ts";
+import { expand } from "./home.ts";
+import type { Store } from "./store.ts";
 
-export interface AgentSpec {
+export interface ConfigAgent {
   id: string;
   name: string;
   host?: string;
@@ -29,17 +33,8 @@ export interface Config {
   owner: { id: string; name?: string };
   port?: number;
   dataDir?: string;
-  agents: AgentSpec[];
+  agents: ConfigAgent[];
 }
-
-/** Two agents on the demo runtime, for `--demo` without a config. */
-export const demoConfig: Config = {
-  owner: { id: "owner", name: "我" },
-  agents: [
-    { id: "work", name: "工作 PA", host: "这台电脑", tone: "blue", runtime: "demo" },
-    { id: "life", name: "生活 PA", host: "这台电脑", tone: "green", runtime: "demo" },
-  ],
-};
 
 const TONES = new Set(["green", "blue", "violet"]);
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -61,8 +56,41 @@ export function parseConfig(raw: unknown): Config {
   return c;
 }
 
-export async function readConfig(path: string | undefined, demo: boolean): Promise<Config> {
-  if (!path && demo) return demoConfig;
-  const text = await readFile(path ?? "pa.config.json", "utf8");
-  return parseConfig(JSON.parse(text));
+/** Where a config may be, the first that is there: named, beside the daemon, or in its directory. */
+export function findConfig(home: string, named?: string): string | null {
+  if (named) return resolve(named);
+  return [resolve("pa.config.json"), join(home, "pa.config.json")].find((p) => existsSync(p)) ?? null;
+}
+
+/**
+ * Takes a config file's owner, port and agents into the store, once: from then
+ * on the store is what counts, and the file is not read again. Agents keep
+ * their data where the config had it. Returns the ids taken, or null when a
+ * config was taken before.
+ */
+export function importConfig(store: Store, path: string, home: string, now = Date.now()): string[] | null {
+  if (store.get("imported")) return null;
+  const config = parseConfig(JSON.parse(readFileSync(path, "utf8")));
+  const data = config.dataDir ? expand(config.dataDir) : home;
+  const fresh = config.agents.filter((a) => !store.agent(a.id));
+  store.tx(() => {
+    if (!store.agents().length) store.setOwner(config.owner);
+    if (config.port) store.set("port", String(config.port));
+    for (const [i, a] of fresh.entries())
+      store.add({
+        id: a.id,
+        name: a.name,
+        tone: a.tone ?? "blue",
+        host: a.host ?? "",
+        runtime: a.runtime,
+        ...(a.model ? { model: a.model } : {}),
+        ...(a.cwd ? { cwd: a.cwd } : {}),
+        ...(a.maxWorkers ? { maxWorkers: a.maxWorkers } : {}),
+        dir: join(data, a.id),
+        paused: false,
+        createdAt: now + i,
+      });
+    store.set("imported", JSON.stringify({ path, at: now }));
+  });
+  return fresh.map((a) => a.id);
 }

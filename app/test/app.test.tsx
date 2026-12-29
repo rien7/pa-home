@@ -131,3 +131,24 @@ test("grants: each lasting grant says how it came; 收回 is held, then sent", a
   expect(sent(app)).toBe("sent: revoke_grant work work tool:calendar_write");
   expect(app.texts().some((t) => t.startsWith("收回了 calendar_write"))).toBe(true);
 });
+
+test("an agent that cannot run says why, and takes no message", async () => {
+  const app = await open("./Refused.app.tsx", desktop);
+  expect(app.texts()).toContain("Claude Code 没装");
+  await app.press("生活 PA >> nth=0");
+  await app.press("对话");
+  expect(app.texts()).toContain("Claude Code 没装，现在收不到消息");
+  expect(app.texts()).not.toContain("发送");
+});
+
+test("a message that does not arrive says so and stays in the field", async () => {
+  const app = await open("./Refused.app.tsx", desktop);
+  await app.press("工作 PA >> nth=0");
+  await app.press("对话");
+  await app.type("消息", "周报先别发");
+  await app.press("发送");
+  expect(app.texts()).toContain("没送到：它现在没在运行");
+  // Still there to send again.
+  await app.press("发送");
+  expect(app.texts()).toContain("没送到：它现在没在运行");
+});

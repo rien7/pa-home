@@ -35,6 +35,17 @@ export function Quiet(props: { text: string }) {
   return <Text style={{ ...type.body, color: token("muted-foreground"), paddingTop: 8 }}>{props.text}</Text>;
 }
 
+/** What did not go out, and why; read out when it appears. */
+export function Failed(props: { text: string | null }) {
+  return (
+    <If when={props.text}>
+      <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">
+        {props.text}
+      </Text>
+    </If>
+  );
+}
+
 /** Shown over every screen while the daemon is not followed; what is on screen is its last word. */
 export function LinkBar(props: { desk: Desk }) {
   return (

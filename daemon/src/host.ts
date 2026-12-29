@@ -1,0 +1,354 @@
+// The agents this daemon hosts: each brought up from its row in the store,
+// started, paused, changed and removed while the others go on. An agent that
+// does not run (paused, or its runtime cannot) is still opened, unstarted, on
+// its own data, so what it has stays readable.
+
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { scriptedRuntime } from "@botiverse/oar/testing";
+import type { AvailableInstallation, Runtime } from "@botiverse/oar";
+import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
+import type { AgentProblem, AgentSpec, AgentState, RemovedAgent } from "../../protocol/src/index.ts";
+import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
+import { exportAgent } from "./export.ts";
+import { expand } from "./home.ts";
+import { Refused } from "./refused.ts";
+import { checkRuntime } from "./runtimes.ts";
+import { cleanSpec, needsRestart } from "./spec.ts";
+import type { AgentRow, Owner, Store } from "./store.ts";
+
+/** How long a removed agent's data is kept. */
+export const GRACE_MS = 7 * 24 * 3_600_000;
+
+/** How long an agent that is let go waits for what still reads its data. */
+const DRAIN_MS = 5000;
+
+/** An agent as the desk reads it. */
+export interface DeskAgent {
+  row: AgentRow;
+  state: AgentState;
+  problem?: AgentProblem;
+  /** Its data, open; null while it is brought up or down, or when it cannot be opened. Read it through `use`. */
+  hosted: HostedAgent | null;
+  /** It runs: it takes what the owner says. */
+  live: boolean;
+  /** When it last started, to tell this run's failures from older ones. */
+  startedAt: number;
+}
+
+/** What a runtime needs besides its id. */
+export interface RuntimeUse {
+  runtime: Runtime | undefined;
+  /** More of the agent's options (a scripted runtime's own tools). */
+  extra?: Pick<HostedAgentOptions, "plugins" | "policies">;
+}
+
+export interface HostOptions {
+  store: Store;
+  /** The daemon's directory: new agents' data and exports go under it. */
+  home: string;
+  /** The runtime of an agent; `agent` gives the agent once it is up. */
+  runtime(id: string, agent: () => HostedAgent | null): RuntimeUse;
+  serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+export interface Host {
+  owner(): Owner;
+  agents(): DeskAgent[];
+  removed(): RemovedAgent[];
+  /**
+   * Does something with an agent's data. An agent is not reopened while this
+   * runs: two connections on one database, one of them in a transaction, would
+   * wait for each other. Null: it is not open now.
+   */
+  use<T>(id: string, f: (h: HostedAgent, a: DeskAgent) => Promise<T>): Promise<T> | null;
+  /** Hears that something may have changed: an agent's state, or anything in it. */
+  on(listener: () => void): () => void;
+  setOwnerName(name: string): Promise<void>;
+  create(spec: AgentSpec): Promise<string>;
+  update(id: string, version: number, spec: AgentSpec): Promise<void>;
+  pause(id: string): Promise<void>;
+  resume(id: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  restore(id: string): Promise<void>;
+  /** Deletes the data of removed agents whose time is up. */
+  purge(): void;
+  /** Settles when no agent is being brought up or down. */
+  idle(): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface Entry extends DeskAgent {
+  db: Database | null;
+  /** What `use` has going. */
+  using: Set<Promise<unknown>>;
+  /** What is done to it, one after another. */
+  queue: Promise<void>;
+  offs: (() => void)[];
+}
+
+/** Stands in for the runtime of an agent that is only opened: it never gets a turn. */
+const idleRuntime = () => scriptedRuntime({ id: "idle", model: "none", turn: (t) => t.say("") });
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** An id from the name's Latin letters, else `agent`; numbered when it is taken. */
+export function newId(name: string, taken: (id: string) => boolean): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^[^a-z]+|-+$/g, "")
+      .slice(0, 24)
+      .replace(/-+$/, "") || "agent";
+  for (let n = 1; ; n++) {
+    const id = n === 1 && base !== "agent" ? base : `${base}-${n}`;
+    if (!taken(id)) return id;
+  }
+}
+
+export function createHost(o: HostOptions): Host {
+  const now = o.now ?? Date.now;
+  const log = o.log ?? (() => {});
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const l of listeners) l();
+  };
+  const entries = new Map<string, Entry>();
+  let closed = false;
+
+  const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
+
+  /** Stops it and lets go of its data, once nothing reads it any more. */
+  const letGo = async (e: Entry) => {
+    const was = e.hosted;
+    e.live = false;
+    e.hosted = null;
+    for (const off of e.offs.splice(0)) off();
+    await was?.close().catch((x) => log(`[${e.row.id}] did not close cleanly: ${message(x)}`));
+    // Bounded: what was asked of a run that is over may never answer.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all(e.using), new Promise((r) => (timer = setTimeout(r, DRAIN_MS)))]);
+    clearTimeout(timer);
+    e.db?.close();
+    e.db = null;
+  };
+
+  const connect = (e: Entry): Database => {
+    e.db?.close();
+    e.db = new Database(join(e.row.dir, "agent.db"));
+    return e.db;
+  };
+
+  const open = async (e: Entry, use: RuntimeUse & { runtime: Runtime }, installation: AvailableInstallation, serve: boolean): Promise<HostedAgent> => {
+    const { row } = e;
+    const cwd = workDir(row);
+    if (!row.cwd) mkdirSync(cwd, { recursive: true });
+    const db = connect(e);
+    const hosted = await hostAgent({
+      id: row.id,
+      name: row.name,
+      owner: o.store.owner(),
+      runtime: use.runtime,
+      installation,
+      sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), env: { CONVERSATION: conversation } }),
+      db,
+      ...(serve && o.serve ? { serve: o.serve } : {}),
+      ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
+      ...use.extra,
+    });
+    e.offs.push(hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
+    return hosted;
+  };
+
+  const settle = (e: Entry, state: AgentState, problem?: AgentProblem) => {
+    e.state = state;
+    if (problem) e.problem = problem;
+    else delete e.problem;
+    changed();
+  };
+
+  /** Brings an agent to what its row says: down first, then running, or open and not running. */
+  const bring = async (e: Entry) => {
+    await letGo(e);
+    if (closed) return;
+    mkdirSync(e.row.dir, { recursive: true, mode: 0o700 });
+    let problem: AgentProblem | undefined;
+    if (!e.row.paused) {
+      settle(e, "starting");
+      try {
+        const use = o.runtime(e.row.runtime, () => e.hosted);
+        const check = await checkRuntime(e.row.runtime, use.runtime);
+        if (check.ok && use.runtime) {
+          e.hosted = await open(e, { ...use, runtime: use.runtime }, check.installation, true);
+          e.startedAt = now();
+          await e.hosted.start();
+          e.live = true;
+          return settle(e, "running");
+        }
+        if (!check.ok) problem = check.problem;
+      } catch (x) {
+        problem = { kind: "failed", detail: message(x) };
+        await letGo(e);
+      }
+      log(`[${e.row.id}] does not run: ${problem?.kind}${problem?.detail ? ` (${problem.detail})` : ""}`);
+    }
+    try {
+      e.hosted = await open(e, { runtime: idleRuntime() }, { kind: "available", via: "bundled" }, false);
+    } catch (x) {
+      e.hosted = null;
+      problem ??= { kind: "failed", detail: message(x) };
+    }
+    settle(e, problem ? "error" : "paused", problem);
+  };
+
+  /** One thing at a time per agent; what fails is the caller's to hear, and does not stop what waits behind it. */
+  const next = <T>(e: Entry, f: () => Promise<T>): Promise<T> => {
+    const r = e.queue.then(f);
+    e.queue = r.then(
+      () => undefined,
+      () => undefined,
+    );
+    return r;
+  };
+
+  const add = (row: AgentRow): Entry => {
+    const e: Entry = { row, state: row.paused ? "paused" : "starting", hosted: null, live: false, startedAt: 0, db: null, using: new Set(), queue: Promise.resolve(), offs: [] };
+    entries.set(row.id, e);
+    return e;
+  };
+
+  const entry = (id: string): Entry => {
+    const e = entries.get(id);
+    if (!e) throw new Refused("not_found", `no agent ${id}`);
+    return e;
+  };
+  const reread = (e: Entry) => {
+    e.row = o.store.agent(e.row.id) ?? e.row;
+  };
+
+  for (const row of o.store.agents()) if (!row.removed) void next(add(row), () => bring(entries.get(row.id)!));
+
+  return {
+    owner: () => o.store.owner(),
+    agents: () => [...entries.values()],
+    removed: () =>
+      o.store
+        .agents()
+        .filter((r) => r.removed)
+        .map((r) => ({ id: r.id, name: r.name, tone: r.tone, removedAt: r.removed!.at, purgeAt: r.removed!.purgeAt, export: r.removed!.export })),
+    use(id, f) {
+      const e = entry(id);
+      if (!e.hosted) return null;
+      const doing = f(e.hosted, e);
+      const over = doing.catch(() => undefined).finally(() => e.using.delete(over));
+      e.using.add(over);
+      return doing;
+    },
+    on(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+
+    async setOwnerName(given) {
+      const name = given.trim();
+      if (!name || name.length > 40) throw new Refused("invalid", "name: empty or too long", "name");
+      o.store.setOwner({ ...o.store.owner(), name });
+      await Promise.all([...entries.values()].map((e) => next(e, async () => e.hosted?.setOwnerName(name))));
+      changed();
+    },
+
+    async create(given) {
+      const spec = cleanSpec(given);
+      const known = new Set(o.store.agents().map((r) => r.id));
+      const id = newId(spec.name, (x) => known.has(x) || existsSync(join(o.home, "agents", x)));
+      o.store.add({ ...spec, id, dir: join(o.home, "agents", id), paused: false, createdAt: now() });
+      const e = add(o.store.agent(id)!);
+      void next(e, () => bring(e));
+      changed();
+      return id;
+    },
+
+    async update(id, version, given) {
+      const e = entry(id);
+      const spec = cleanSpec(given);
+      const before = e.row;
+      if (!o.store.update(id, version, spec)) throw new Refused("changed", `agent ${id} is at version ${before.version}, not ${version}`);
+      reread(e);
+      if (needsRestart(before, e.row)) void next(e, () => bring(e));
+      changed();
+    },
+
+    async pause(id) {
+      const e = entry(id);
+      o.store.setPaused(id, true);
+      reread(e);
+      await next(e, () => bring(e));
+    },
+
+    async resume(id) {
+      const e = entry(id);
+      o.store.setPaused(id, false);
+      reread(e);
+      settle(e, "starting");
+      void next(e, () => bring(e));
+    },
+
+    async remove(id) {
+      const e = entry(id);
+      await next(e, async () => {
+        await letGo(e);
+        try {
+          mkdirSync(e.row.dir, { recursive: true, mode: 0o700 });
+          const path = await exportAgent(e.row, connect(e), join(o.home, "exports"), now());
+          o.store.setRemoved(id, { at: now(), purgeAt: now() + GRACE_MS, export: path });
+        } catch (x) {
+          // Nothing is removed without its export: it goes on as it was.
+          await bring(e);
+          throw x;
+        }
+        e.db?.close();
+        e.db = null;
+        entries.delete(id);
+      });
+      changed();
+    },
+
+    async restore(id) {
+      const row = o.store.agent(id);
+      if (!row?.removed) throw new Refused("not_found", `no removed agent ${id}`);
+      o.store.setRemoved(id, null);
+      const e = add(o.store.agent(id)!);
+      void next(e, () => bring(e));
+      changed();
+    },
+
+    purge() {
+      for (const row of o.store.agents()) {
+        if (!row.removed || row.removed.purgeAt > now()) continue;
+        // What the daemon made, by name: the directory may hold more, and a chosen work directory is the owner's.
+        for (const f of ["agent.db", "agent.db-wal", "agent.db-shm"]) rmSync(join(row.dir, f), { force: true });
+        if (!row.cwd) rmSync(join(row.dir, "work"), { recursive: true, force: true });
+        if (existsSync(row.dir) && !readdirSync(row.dir).length) rmdirSync(row.dir);
+        o.store.forget(row.id);
+        log(`[${row.id}] removed ${new Date(row.removed.at).toISOString()}, deleted now; its export stays at ${row.removed.export}`);
+        changed();
+      }
+    },
+
+    async idle() {
+      await Promise.all([...entries.values()].map((e) => e.queue));
+    },
+
+    async close() {
+      closed = true;
+      await Promise.all(
+        [...entries.values()].map((e) => next(e, () => letGo(e))),
+      );
+      entries.clear();
+    },
+  };
+}

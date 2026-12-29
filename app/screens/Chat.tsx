@@ -6,8 +6,8 @@ import { effect, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 import { Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, type } from "../components";
 import type { Message, Snapshot, StreamView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, hm, streamLabel } from "../data/words";
-import { inScope, Quiet, type Scope } from "./parts";
+import { agentOf, dayWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
+import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
 
@@ -60,6 +60,7 @@ function Thread(props: { desk: Desk; stream: StreamView }) {
   const agent = () => agentOf(s(), props.stream.agent);
   const messages = signal<Message[]>([]);
   const draft = signal("");
+  const failed = signal<string | null>(null);
   let log: ScrollRef | undefined;
   // Fetch again when the stream or its latest entry changes.
   effect(() => {
@@ -75,7 +76,16 @@ function Thread(props: { desk: Desk; stream: StreamView }) {
     const text = draft().trim();
     if (!text) return;
     draft.set("");
-    void props.desk.command({ kind: "text", agent: props.stream.agent, text }).then(() => props.desk.history(props.stream.agent, props.stream.id, 80).then((m) => messages.set(m)));
+    failed.set(null);
+    void props.desk.command({ kind: "text", agent: props.stream.agent, text }).then((r) => {
+      if (!r.ok) {
+        // The words stay, to send again.
+        draft.set(text);
+        failed.set(`没送到：${refusalWord(r)}`);
+        return;
+      }
+      void props.desk.history(props.stream.agent, props.stream.id, 80).then((m) => messages.set(m));
+    });
   };
   const busy = () => !!agent()?.turn;
   return (
@@ -116,9 +126,22 @@ function Thread(props: { desk: Desk; stream: StreamView }) {
         </If>
       </Scroll>
       <If when={canSend()}>
-        <View class="flex-row items-center gap-2" style={{ height: 64, paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
-          <TextField grow placeholder={`跟${agent()?.name ?? "它"}说…`} label="消息" value={draft()} onChange={(v) => draft.set(v)} onSubmit={send} />
-          <Button label="发送" kind="primary" onPress={send} />
+        <View class="gap-1 justify-center" style={{ minHeight: 64, paddingVertical: 12, paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
+          <If
+            when={agent() && !agent()!.up}
+            else={
+              <View class="flex-row items-center gap-2">
+                <TextField grow placeholder={`跟${agent()?.name ?? "它"}说…`} label="消息" value={draft()} onChange={(v) => draft.set(v)} onSubmit={send} />
+                <Button label="发送" kind="primary" onPress={send} />
+              </View>
+            }
+          >
+            <View class="flex-row items-center gap-2" accessibilityLiveRegion="polite">
+              <Glyph status="held" size={10} />
+              <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary") }}>{`${statusOf(agent()!, s())}，现在收不到消息`}</Text>
+            </View>
+          </If>
+          <Failed text={failed()} />
         </View>
       </If>
     </View>
