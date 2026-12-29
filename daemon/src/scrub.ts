@@ -25,6 +25,7 @@ export const scrub = (s: Snapshot): Snapshot => ({
   reminders: s.reminders.map((r) => only(r, "text")),
   bridges: s.bridges.map((b) => only(b, "connection")),
   plugins: s.plugins.map((p) => only(p, "detail")),
+  backup: only(s.backup, "problem"),
   runtimes: s.runtimes.map((r) => ({ ...only(r, "install", "auth"), ...(r.job ? { job: only(r.job, "reason", "detail", "step") } : {}) })),
 });
 

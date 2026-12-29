@@ -8,6 +8,8 @@
 //   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
 //   app ──GET /diagnostics───────────▶ daemon   (→ DiagnosticsView)
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
+//   app ──GET /backups───────────────▶ daemon   (→ BackupView[])
+//   app ──GET /backup?path───────────▶ daemon   (→ BackupView)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //
 // Every call carries the daemon's token (`Authorization: Bearer …`); without it
@@ -18,7 +20,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -640,6 +642,26 @@ export interface Settings {
   /** Minutes after midnight in the owner's zone, `to` the next day when it is before `from`: the app notifies after them. */
   quiet?: { from: number; to: number };
   approvals: ApprovalMode;
+  /** Back everything up by itself, and keep that many of these; absent: only when asked. */
+  backup?: { every: "day" | "week"; keep: number };
+  /** Days what was said in the conversations is kept; absent: always. */
+  keepMessages?: number;
+  /** Days a removed agent's data is kept, from the next removal on. */
+  keepRemoved: number;
+  /** Days the archives of single agents are kept; absent: always. */
+  keepExports?: number;
+}
+
+/** An archive on the daemon's machine: of everything, or of one agent (one that was removed, or replaced, or exported by the owner). */
+export interface BackupView {
+  path: string;
+  of: "all" | "agent";
+  at: number;
+  bytes: number;
+  /** Made by itself: it goes when there are newer ones enough. */
+  auto?: true;
+  /** `here`: that agent is among the running or removed ones, and would be replaced. */
+  agents: { id: string; name: string; tone: Tone; runtime: string; here?: true }[];
 }
 
 /** The daemon and where it runs. */
@@ -684,6 +706,8 @@ export type Did =
   /** One setting, before and after; absent: at its default. */
   | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
   | { kind: "service_set"; on: boolean }
+  /** An agent as it was in an archive made then. */
+  | { kind: "backup_restore"; madeAt: number }
   | { kind: "agent_create" | "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
   /** Only the fields that changed. */
   | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
@@ -730,6 +754,8 @@ export interface Snapshot {
   strangers: StrangerView[];
   plugins: PluginView[];
   usage: UsageView[];
+  /** Backing everything up: under way, when it was done last, and what the last try failed on. */
+  backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */
   actions: number;
 }
@@ -796,6 +822,19 @@ export type Command =
   | { kind: "plugin_logout"; agent: string; name: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
+  /** Back everything up now. It goes on after the answer (`Snapshot.backup`). */
+  | { kind: "backup_make" }
+  /** One agent as an archive, running or not; the result says where. */
+  | { kind: "agent_export"; agent: string }
+  /**
+   * Bring agents back from an archive: these, or all in it. One that is here is
+   * exported and then replaced; one that is not comes as it was. `settings`: the
+   * owner's name and the settings too. Refused (`taken`) when another agent has
+   * its id, `invalid` (`backup`) when it is no archive or a damaged one.
+   */
+  | { kind: "backup_restore"; path: string; agents?: string[]; settings?: boolean }
+  /** Delete one of the archives of `/backups`. */
+  | { kind: "backup_delete"; path: string }
   /** Write the report of `/diagnostics` to a file; the result says where. */
   | { kind: "diagnostics_save" }
   /** Read the limits of the accounts the agents run on now. */
@@ -822,7 +861,7 @@ export type Command =
 export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup";
 
 export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

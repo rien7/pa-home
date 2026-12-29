@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -58,7 +58,7 @@ export const usual: Snapshot = {
   protocol: PROTOCOL,
   now: NOW,
   owner: { id: "owner", name: "我" },
-  settings: { notify: true, approvals: "ask" },
+  settings: { notify: true, approvals: "ask", keepRemoved: 7 },
   host: { versions: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1" }, startedAt: at(8, 2), home: "/home/owner/.pa-home", timeZone: "Asia/Shanghai", service: { kind: "systemd", on: true } },
   agents: [
     {
@@ -111,6 +111,7 @@ export const usual: Snapshot = {
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
   ],
   actions: 1,
+  backup: { making: false, last: { at: at(9, 15, 0, 27), path: "/home/owner/.pa-home/backups/pa-home-20261227-011500.tar" } },
   usage: [
     { agent: "work", days: spent([120, 180, 95, 0, 12, 210, 160, 175, 240, 130, 0, 8, 260, 145], [300, 420, 80, 0, 0, 610, 380, 290, 720, 200, 0, 0, 540, 310]) },
     { agent: "life", days: spent([40, 25, 60, 80, 75, 20, 35, 44, 18, 52, 90, 66, 30, 41], [0, 0, 110, 0, 60, 0, 0, 0, 0, 0, 140, 0, 0, 25]) },
@@ -458,6 +459,7 @@ export const fresh: Snapshot = {
   ...usual,
   agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0 })),
   removed: [],
+  backup: { making: false },
   bridges: usual.bridges.map((b) => off(b.agent, b.bridge)),
   contacts: [],
   strangers: [],
@@ -714,7 +716,8 @@ export const memory: Record<string, MemoryView> = {
 export const settingsOwn: Snapshot = {
   ...usual,
   agents: usual.agents.map((a) => (a.id === "life" ? { ...a, approvals: "allow" } : a)),
-  settings: { timeZone: "Australia/Sydney", language: "en", notify: true, quiet: { from: 13 * 60, to: 15 * 60 + 30 }, approvals: "deny" },
+  settings: { timeZone: "Australia/Sydney", language: "en", notify: true, quiet: { from: 13 * 60, to: 15 * 60 + 30 }, approvals: "deny", keepRemoved: 30, keepMessages: 180, backup: { every: "day", keep: 5 } },
+  backup: { making: false, last: { at: at(3, 10, 0, 28), path: "/home/owner/.pa-home/backups/pa-home-20261227-191000-auto.tar" }, problem: { at: at(3, 10), detail: "tar: out.tar: Cannot write: No space left on device" } },
   quietUntil: at(15, 30),
   host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, service: { kind: "systemd", on: false } },
 };
@@ -744,4 +747,16 @@ export const actions: ActionView[] = [
   { id: 14, at: at(21, 50, 0, 28), agent: { id: "life", name: "生活 PA" }, did: { kind: "answer", title: "周六一起爬山，去吗？", text: "去，不过要下午才能出门" } },
   { id: 13, at: at(18, 12, 0, 28), agent: { id: "life", name: "生活 PA" }, did: { kind: "bridge_connect", bridge: "wechat" } },
   { id: 12, at: at(10, 0, 0, 20), agent: { id: "study", name: "读书 PA" }, did: { kind: "agent_remove" } },
+];
+
+const both: BackupView["agents"] = [
+  { id: "work", name: "工作 PA", tone: "blue", runtime: "codex", here: true },
+  { id: "life", name: "生活 PA", tone: "green", runtime: "claude", here: true },
+];
+/** What there is to go back to: made by itself, by the owner, before a restore, and of an agent that is gone. */
+export const backups: BackupView[] = [
+  { path: "/home/owner/.pa-home/backups/pa-home-20261227-191000-auto.tar", of: "all", at: at(3, 10, 0, 28), bytes: 48_300_000, auto: true, agents: both },
+  { path: "/home/owner/.pa-home/backups/pa-home-20261227-011500.tar", of: "all", at: at(9, 15, 0, 27), bytes: 47_900_000, agents: both },
+  { path: "/home/owner/.pa-home/exports/life-20261221-120000.tar.gz", of: "agent", at: at(20, 0, 0, 21), bytes: 6_120_000, agents: [both[1]!] },
+  { path: "/home/owner/.pa-home/exports/study-20261220-020000.tar.gz", of: "agent", at: at(10, 0, 0, 20), bytes: 410_000, agents: [{ id: "study", name: "读书 PA", tone: "violet", runtime: "claude" }] },
 ];

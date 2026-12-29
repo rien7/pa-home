@@ -75,7 +75,7 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
 export type Part = Omit<Snapshot, "protocol" | keyof Whole>;
 
 /** What is not any agent's. */
-export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "actions">;
+export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "backup" | "actions">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
@@ -215,7 +215,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const texts = new Map<string, { text: string; ask: boolean }>();
   for (const sid of new Set(told.flatMap((j) => (j.posted ?? []).map((p) => p.stream)))) {
     const entries = await h.inbox.history(sid, { limit: 200 }).catch(() => []);
-    for (const e of entries) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
+    // Without its words when it was forgotten.
+    for (const e of entries) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
   }
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
@@ -235,7 +236,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
         ...(st.bindings.length ? { bridges: [...new Set(st.bindings.map((b) => b.bridge))].filter(isKind) } : {}),
         unread: i?.unread ?? 0,
         waiting: (i?.waiting ?? 0) > 0,
-        ...(i?.latest ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
+        // Without words: it was forgotten.
+        ...(i?.latest?.text ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
       };
     });
   const grants: GrantView[] = [];
@@ -274,6 +276,6 @@ export async function history(h: HostedAgent, stream: string, limit = 50): Promi
   const people = new Set((st?.members ?? []).filter((m) => m.kind === "person").map((m) => m.id));
   const entries = await h.inbox.history(stream, { limit });
   return entries
-    .filter((e) => e.kind === "message")
+    .filter((e) => e.kind === "message" && !e.wiped)
     .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", text: e.text, ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
 }

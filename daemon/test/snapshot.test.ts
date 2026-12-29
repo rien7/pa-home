@@ -76,6 +76,7 @@ test("what looks like a secret stays in the daemon, whoever said it; what is onl
     plugins: [{ name: "p", detail: said, signIn: { url: "https://example.com/authorize?state=synthetic-1", expiresAt: 0 } }],
     runtimes: [{ id: "claude", auth: { state: "unknown", detail: said }, job: { kind: "login", state: "running", url: "https://example.com/device", code: "ABCD-1234", detail: said } }],
     streams: [{ id: "chat", latest: { text: "自己写的话", at: 0, author: "owner" } }],
+    backup: { making: false, problem: { at: 0, detail: said } },
     grants: [],
     memory: [],
     contacts: [],

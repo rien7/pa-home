@@ -4,10 +4,11 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { actsOf, answerOf, type Before } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
+import { type Backups, createBackups } from "./backups.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
@@ -23,6 +24,7 @@ export interface DeskOptions {
   runtimes: Runtimes;
   /** Absent: a daemon that is nobody's to start. */
   machine?: Machine;
+  backups?: Backups;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -44,6 +46,10 @@ export interface Desk {
   memory(agent: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
   diagnostics(): Promise<DiagnosticsView>;
+  /** The archives there are, newest first. */
+  backups(): Promise<BackupView[]>;
+  /** One anywhere on this machine; rejects when it is none. */
+  backup(path: string): Promise<BackupView>;
   /** What the owner did, newest first. */
   actions(): Promise<ActionView[]>;
   close(): Promise<void>;
@@ -52,6 +58,7 @@ export interface Desk {
 export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
   const machine = o.machine ?? thisMachine({ home: "", service: null, now });
+  const backups = o.backups ?? createBackups({ host: o.host, now });
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -114,7 +121,7 @@ export function createDesk(o: DeskOptions): Desk {
     noteSeen(parts);
     const settings = o.host.settings();
     const quiet = quietUntil(settings, now());
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), actions: o.host.actions.rev() }, parts);
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), backup: backups.view(), actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -160,7 +167,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const offs = [o.host.on(soon), o.runtimes.on(soon)];
+  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon)];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */
@@ -199,11 +206,12 @@ export function createDesk(o: DeskOptions): Desk {
     if (u.kind === "lines") await data(u.agent, (h) => putBack(h.memory.space(), u.back, now()));
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
-    else await run(u);
+    else await run(u, true);
     o.host.actions.undone(id, now());
   };
 
-  const run = async (c: Command): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[] } | void> => {
+  /** `undoing`: it is no action of its own. */
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; open?: string; path?: string; back?: LineBack[] } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -302,6 +310,28 @@ export function createDesk(o: DeskOptions): Desk {
       }
       case "action_undo":
         return undo(c.id);
+      case "backup_make":
+        // It says itself how it goes.
+        void backups.make().catch(() => undefined);
+        return;
+      case "agent_export":
+        return { path: await o.host.export(c.agent) };
+      case "backup_restore": {
+        const whole = await backups.restore(String(c.path ?? ""), c.agents, ({ id, madeAt, was }) => {
+          if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...(was ? { undo: { kind: "backup_restore", path: was } } : {}) });
+        });
+        if (!whole || !c.settings) return;
+        const was = o.host.settings();
+        const back = Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(whole.settings)])].map((k) => [k, whole.settings[k as keyof typeof was] ?? null]));
+        // As the owner would, so each can be undone.
+        for (const x of [{ kind: "settings_update", settings: back }, ...(whole.owner ? [{ kind: "owner_update", name: whole.owner }] : [])] as Command[]) {
+          const r = await command(x);
+          if (!r.ok) throw new Error(r.error);
+        }
+        return;
+      }
+      case "backup_delete":
+        return backups.remove(String(c.path ?? ""));
       case "quota_check":
         return o.runtimes.readQuota(o.host.runtimesInUse());
       case "runtime_install":
@@ -321,6 +351,20 @@ export function createDesk(o: DeskOptions): Desk {
     }
   };
 
+  const command = async (c: Command): Promise<CommandResult> => {
+    try {
+      const was: Before = { ...standing(), snapshot: beforeIt() };
+      const { back, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}) })) note({ ...a, at: now() });
+      // What agents there are is shown by the time the command is answered.
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      else soon();
+      return { ok: true, ...made };
+    } catch (e) {
+      return { ok: false, error: scrubText(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
+    }
+  };
+
   const snapshot = async () => {
     if (!current) await refresh();
     return current as Snapshot;
@@ -332,19 +376,7 @@ export function createDesk(o: DeskOptions): Desk {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    async command(c) {
-      try {
-        const was: Before = { ...standing(), snapshot: beforeIt() };
-        const { back, ...made } = (await run(c)) ?? {};
-        for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}) })) note({ ...a, at: now() });
-        // What agents there are is shown by the time the command is answered.
-        if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind === "action_undo") await afresh();
-        else soon();
-        return { ok: true, ...made };
-      } catch (e) {
-        return { ok: false, error: scrubText(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
-      }
-    },
+    command,
     async signedIn(url) {
       const state = new URL(url).searchParams.get("state") ?? "";
       const of = signIns.get(state);
@@ -360,6 +392,8 @@ export function createDesk(o: DeskOptions): Desk {
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
+    backups: () => backups.list(),
+    backup: (path) => backups.look(path),
     actions: async () => scrubActions(o.host.actions.list()),
     async close() {
       closed = true;

@@ -13,7 +13,7 @@ import type { AgentProblem, AgentSpec, AgentState, Command, RemovedAgent, Settin
 import type { ActionLog } from "./actions.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
-import { exportAgent } from "./export.ts";
+import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
@@ -23,8 +23,7 @@ import type { AgentRow, Owner, Store } from "./store.ts";
 
 type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
-/** How long a removed agent's data is kept. */
-export const GRACE_MS = 7 * 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
 
 /** How long an agent that is let go waits for what still reads its data. */
 const DRAIN_MS = 5000;
@@ -67,6 +66,8 @@ export interface HostOptions {
 }
 
 export interface Host {
+  /** The daemon's directory. */
+  home: string;
   owner(): Owner;
   agents(): DeskAgent[];
   removed(): RemovedAgent[];
@@ -89,6 +90,14 @@ export interface Host {
   resume(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   restore(id: string): Promise<void>;
+  /** Its archive, made in `dir` (else among the exports) while it goes on. */
+  export(id: string, dir?: string, name?: string): Promise<string>;
+  /**
+   * An agent as it was in its archive: new here, or in the place of the one it
+   * was made of, which is exported first (`was`; a removed one was before). A
+   * work directory that is not on this machine is left out.
+   */
+  load(path: string, paused?: boolean): Promise<{ id: string; madeAt: number; was?: string }>;
   /** A runtime was fixed: its agents that could not run, or whose last turn it failed, start again. */
   retry(runtime: string): Promise<void>;
   /** The runtimes of the agents that are not paused. */
@@ -141,6 +150,7 @@ export function createHost(o: HostOptions): Host {
   const entries = new Map<string, Entry>();
   let closed = false;
 
+  const exportsDir = join(o.home, "exports");
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
 
   /** Stops it and lets go of its data, once nothing reads it any more. */
@@ -264,6 +274,7 @@ export function createHost(o: HostOptions): Host {
   for (const row of o.store.agents()) if (!row.removed) void next(add(row), () => bring(entries.get(row.id)!));
 
   return {
+    home: o.home,
     owner: () => o.store.owner(),
     agents: () => [...entries.values()],
     removed: () =>
@@ -341,15 +352,13 @@ export function createHost(o: HostOptions): Host {
         await letGo(e);
         try {
           mkdirSync(e.row.dir, { recursive: true, mode: 0o700 });
-          const path = await exportAgent(e.row, connect(e), join(o.home, "exports"), now());
-          o.store.setRemoved(id, { at: now(), purgeAt: now() + GRACE_MS, export: path });
+          const path = await exportAgent(e.row, exportsDir, now());
+          o.store.setRemoved(id, { at: now(), purgeAt: now() + o.store.settings().keepRemoved * DAY_MS, export: path });
         } catch (x) {
           // Nothing is removed without its export: it goes on as it was.
           await bring(e);
           throw x;
         }
-        e.db?.close();
-        e.db = null;
         entries.delete(id);
       });
       changed();
@@ -362,6 +371,53 @@ export function createHost(o: HostOptions): Host {
       const e = add(o.store.agent(id)!);
       void next(e, () => bring(e));
       changed();
+    },
+
+    export(id, dir = exportsDir, name) {
+      const e = entry(id);
+      // Not while it is brought up or down.
+      return next(e, () => exportAgent(e.row, dir, now(), name));
+    },
+
+    async load(path, paused = false) {
+      const { dir, of } = await unpack(path, join(o.home, "agents"));
+      try {
+        const { id, createdAt, ...given } = of.agent;
+        const missing = given.cwd && !existsSync(expand(given.cwd));
+        const spec = cleanSpec(missing ? { ...given, cwd: undefined } : given);
+        const row = o.store.agent(id);
+        if (row ? row.createdAt !== createdAt : existsSync(join(o.home, "agents", id, "agent.db"))) throw new Refused("taken", `another agent is ${id}`, "backup");
+        const e = entries.get(id);
+        if (!row || !e) {
+          const to = row?.dir ?? join(o.home, "agents", id);
+          putInPlace(dir, to);
+          o.store.tx(() => {
+            if (!row) return o.store.add({ ...spec, id, dir: to, paused, createdAt });
+            o.store.setRemoved(id, null);
+            o.store.update(id, row.version, spec);
+          });
+          const made = add(o.store.agent(id)!);
+          void next(made, () => bring(made));
+          changed();
+          return { id, madeAt: of.exportedAt };
+        }
+        const was = await next(e, async () => {
+          await letGo(e);
+          try {
+            const kept = await exportAgent(e.row, exportsDir, now());
+            putInPlace(dir, e.row.dir);
+            o.store.update(id, e.row.version, spec);
+            reread(e);
+            return kept;
+          } finally {
+            await bring(e);
+          }
+        });
+        changed();
+        return { id, madeAt: of.exportedAt, was };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
 
     async retry(runtime) {

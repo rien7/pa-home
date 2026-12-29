@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRuntimes } from "@botiverse/oar";
 import { serveMcpTools } from "@botiverse/oar/mcp";
+import { createBackups } from "./backups.ts";
 import { cli, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
 import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
@@ -79,8 +80,15 @@ const host = createHost({
   log,
 });
 mkdirSync(join(data, "agents"), { recursive: true, mode: 0o700 });
+const backups = createBackups({ host, log });
+const tidy = () => {
+  host.purge();
+  void backups.tick().catch((e) => log(`tidying: ${e instanceof Error ? e.message : String(e)}`));
+};
 host.purge();
-const purging = setInterval(() => host.purge(), 3_600_000);
+// Not while everything comes up.
+const firstTidy = setTimeout(tidy, 60_000);
+const tidying = setInterval(tidy, 3_600_000);
 
 // A runtime fixed outside the app (a terminal) is noticed while an agent waits for it.
 const runtimes = createRuntimes({ list: demo ? [demoRuntime(() => null)] : defaultRuntimes.list(), onFixed: (id) => (void host.retry(id), readQuota()) });
@@ -99,7 +107,7 @@ const readQuota = () => demo ? undefined : void runtimes.readQuota(host.runtimes
 const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
 if (!demo) readQuota();
 
-const desk = createDesk({ host, runtimes, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
+const desk = createDesk({ host, runtimes, backups, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {
@@ -120,7 +128,8 @@ const stop = async () => {
   if (stopping) return;
   stopping = true;
   forget();
-  clearInterval(purging);
+  clearTimeout(firstTidy);
+  clearInterval(tidying);
   clearInterval(watching);
   clearInterval(metering);
   served.stop();

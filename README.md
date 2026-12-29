@@ -55,6 +55,16 @@ and what can be taken back is, there, as long as nothing done since was about
 the same thing. It is in `host.db`, the last 5000 of them; what is about an
 agent goes with that agent's data.
 
+备份, another page of 设置, keeps copies of everything: when you press it, or
+every day or week with as many kept as you choose. Each is one file in
+`~/.pa-home/backups`, made while the agents run; the archives of single agents
+(removed, replaced or exported) are in `exports`. All of it, or one agent, can
+be put back from there or from a file brought from another machine; what is
+replaced is exported first, so that can be undone in 日志. The `key` is not in a
+backup: elsewhere, messengers and plugins are connected again unless you bring
+it. The same page says how long old messages, removed agents and exports are
+kept; messages are kept for good unless you say otherwise.
+
 诊断, a page of 设置, shows what does not work, the end of the daemon's log, and a
 report to hand to someone who helps: states, versions and errors, with names,
 places and secrets taken out and nothing of what was said or noted. It is shown
@@ -73,7 +83,7 @@ Each agent has a directory of its own (`~/.pa-home/agents/<id>`) with its
 `agent.db` and, unless you give it one, its work directory. An agent that is
 paused, or whose runtime cannot run it, is opened but not started: what it has
 stays readable, and the others go on. Removing one exports it to
-`~/.pa-home/exports` first and deletes its data seven days later; until then it
+`~/.pa-home/exports` first and deletes its data after a week, or as long as you set; until then it
 can be taken back. A work directory you chose is never copied or deleted.
 
 The 插件 page gives an agent the tools of MCP servers: a command, or a URL, with

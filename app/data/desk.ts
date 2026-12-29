@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type ActionView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
@@ -39,6 +39,10 @@ export interface Desk {
   models(runtime: string, cwd?: string): Promise<ModelsView | null>;
   /** The daemon's log and a report to hand on. With no daemon to ask, the log as it is on this machine, without a report; else null. */
   diagnostics(): Promise<DiagnosticsView | null>;
+  /** The archives on the daemon's machine, newest first; null when they cannot be read. */
+  backups(): Promise<BackupView[] | null>;
+  /** One anywhere there; null: it is none, or the daemon cannot be asked. */
+  backup(path: string): Promise<BackupView | null>;
   /** What the owner did, newest first; null when it cannot be read. */
   actions(): Promise<ActionView[] | null>;
   close(): void;
@@ -164,6 +168,22 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
       }
       return own() ? logHere() : null;
     },
+    async backups() {
+      try {
+        const res = await get("/backups");
+        return res.ok ? ((await res.json()) as BackupView[]) : null;
+      } catch {
+        return null;
+      }
+    },
+    async backup(path) {
+      try {
+        const res = await get(`/backup?path=${encodeURIComponent(path)}`);
+        return res.ok ? ((await res.json()) as BackupView) : null;
+      } catch {
+        return null;
+      }
+    },
     async actions() {
       try {
         const res = await get("/actions");
@@ -197,7 +217,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
 }
 
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
-export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}, diagnostics: DiagnosticsView | null = null, actions: ActionView[] | null = []): Desk & { sent: Command[] } {
+export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}, diagnostics: DiagnosticsView | null = null, actions: ActionView[] | null = [], backups: BackupView[] | null = []): Desk & { sent: Command[] } {
   const sent: Command[] = [];
   return {
     snapshot: () => s,
@@ -220,6 +240,12 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async diagnostics() {
       return diagnostics;
+    },
+    async backups() {
+      return backups;
+    },
+    async backup(path) {
+      return backups?.find((b) => b.path === path) ?? null;
     },
     async actions() {
       return actions;

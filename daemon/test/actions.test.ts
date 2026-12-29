@@ -2,12 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import type { Command, Did } from "../../protocol/src/index.ts";
 import { KEEP } from "../src/actions.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
-import { GRACE_MS, type Host } from "../src/host.ts";
+import { type Host } from "../src/host.ts";
 import type { Machine } from "../src/machine.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { serveDesk } from "../src/server.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
+const GRACE_MS = 7 * 24 * 3_600_000;
 let desk: Desk | null = null;
 let host: Host | null = null;
 let place: Place | null = null;
@@ -100,7 +101,7 @@ test("settings go back one by one, to their default too; the owner's name and th
   expect(zone!.did).toEqual({ kind: "settings_update", setting: "timeZone", was: {}, now: { timeZone: "Asia/Tokyo" } });
   expect(mode!.did).toEqual({ kind: "settings_update", setting: "approvals", was: { approvals: "ask" }, now: { approvals: "deny" } });
   expect(await undo(d, zone!.id)).toEqual({ ok: true });
-  expect((await d.snapshot()).settings).toEqual({ notify: true, approvals: "deny" });
+  expect((await d.snapshot()).settings).toEqual({ notify: true, approvals: "deny", keepRemoved: 7 });
 
   const name = await does(d, { kind: "owner_update", name: "Ann" });
   expect(name.did).toEqual({ kind: "owner_update", was: "Owner", name: "Ann" });
