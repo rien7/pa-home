@@ -2,10 +2,10 @@
 // leave, stop it, say how it is, and be a service or not. Each says what came
 // of it in one line, and the app reads the exit code.
 
-import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, RestartView, Snapshot } from "../../protocol/src/index.ts";
 import { lineOf } from "../../sealed/src/index.ts";
 import { apiToken } from "./home.ts";
-import { runningDaemon, type Running, selfCommand, spawnDaemon, stopDaemon, waitFor } from "./instance.ts";
+import { pause, runApart, runningDaemon, type Running, selfCommand, spawnDaemon, stopDaemon, waitFor } from "./instance.ts";
 import { logPath } from "./log.ts";
 import { type Service, service } from "./service.ts";
 
@@ -15,7 +15,9 @@ export const USAGE = `pa-home daemon
   --demo               run it here on two scripted agents
   start                start it in the background, if it does not run
   stop                 stop it
-  restart              stop it and start this one
+  restart              start this one in its place, once what its agents are at is over
+                       (five minutes at most; what still runs goes on after)
+  restart now          without waiting for it
   status               say whether it runs, and whether it is a service
   pair                 make a code that lets the app on another machine in
   relay <address>      be reachable through that relay; asks for its key
@@ -37,6 +39,22 @@ export interface CliOptions {
   ask?: (what: string) => Promise<string | null>;
   /** How long a daemon has to answer after it was started. */
   waitMs?: number;
+  /** How long a restart waits for what is under way. */
+  settleMs?: number;
+  /** Hears what it waits for. */
+  waiting?: (line: string) => void;
+  /** Restarts in a process of its own, so that ending this one leaves nothing half done. */
+  detach?: boolean;
+}
+
+const SETTLE_MS = 5 * 60_000;
+/** Between two looks at what is still under way. */
+const LOOK_MS = 500;
+
+/** What a daemon is at, by its snapshot: for one from before it said so itself. */
+export function underWay(s: Pick<Snapshot, "agents" | "tasks" | "runtimes" | "backup">): RestartView["waits"] {
+  const works = (a: Snapshot["agents"][number]) => !!a.turn || a.calls.length > 0 || s.tasks.some((t) => t.agent === a.id && t.actions.some((x) => x.running));
+  return { agents: s.agents.filter(works).map((a) => a.id), runtimes: s.runtimes.filter((r) => r.job?.state === "running").map((r) => r.id), ...(s.backup?.making ? { backup: true } : {}) };
 }
 
 const askLine = async (what: string) => prompt(what);
@@ -56,6 +74,30 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
 
   const tell = async (on: Running, c: Command) => (await (await fetch(`${on.url}/command`, { method: "POST", headers: { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" }, body: JSON.stringify(c) })).json()) as CommandResult;
   const see = async (on: Running) => (await (await fetch(`${on.url}/snapshot`, { headers: { authorization: `Bearer ${apiToken(home)}` } })).json()) as Snapshot;
+
+  /** Until what it is at is over. It begins nothing new meanwhile, and says so to the app; one that does not know how to is only waited for. */
+  const settle = async (on: Running) => {
+    const by = Date.now() + (o.settleMs ?? SETTLE_MS);
+    let told = "";
+    // Twice nothing: what was just beginning when it was asked shows by then.
+    for (let quiet = 0; quiet < 2; ) {
+      const s = await tell(on, { kind: "restart_prepare", by }).then(() => see(on)).catch(() => null);
+      if (!s?.agents) {
+        // It ended by itself; or it did not say this once, which is no sign that it is done.
+        if (Date.now() >= by || !(await runningDaemon(home))) return;
+        await pause(LOOK_MS);
+        continue;
+      }
+      const { restarting: r } = s.host;
+      const w = r?.waits ?? underWay(s);
+      const what = [...w.agents, ...w.runtimes, ...(w.backup ? ["a backup"] : [])];
+      if (Date.now() >= (r?.by ?? by)) return;
+      quiet = what.length ? 0 : quiet + 1;
+      const line = what.length ? `waiting for ${what.join(", ")}` : "";
+      if (line && line !== told) o.waiting?.((told = line));
+      if (quiet < 2) await pause(LOOK_MS);
+    }
+  };
 
   if (words[0] === "relay" && words.length === 2) {
     const on = await runningDaemon(home);
@@ -82,8 +124,21 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
       if (!(await byService)) (o.spawn ?? spawnDaemon)(home, command);
       return upOrSay(await up());
     }
-    case "restart":
-      await stopDaemon(home);
+    case "restart": {
+      const on = await runningDaemon(home);
+      if (on) await settle(on);
+      if (!o.detach) return cli(["restart", "now"], o);
+      const { code, said } = await runApart(home, ["restart", "now"], command);
+      if (said) say(said);
+      return code;
+    }
+    case "restart now":
+      try {
+        await stopDaemon(home);
+      } catch (e) {
+        say((e as Error).message);
+        return 1;
+      }
       return cli(["start"], o);
     case "stop":
       say((await stopDaemon(home)) ? "stopped" : "it does not run");

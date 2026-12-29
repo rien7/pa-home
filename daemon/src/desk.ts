@@ -142,7 +142,7 @@ export function createDesk(o: DeskOptions): Desk {
     const parts = await Promise.all(
       agents.map(async (a) => {
         const id = a.row.id;
-        const part = await o.host.use(id, (h) => collectAgent(a, h, summaryOf(h)));
+        const part = await o.host.use(id, (h) => collectAgent(a, h, summaryOf(h), o.host.restarting() !== null));
         if (part) shown.set(id, part);
         return part ?? stillAgent(a, shown.get(id));
       }),
@@ -153,7 +153,11 @@ export function createDesk(o: DeskOptions): Desk {
     const quiet = quietUntil(settings, now());
     const pairing = devices?.pairing();
     const through = relay?.view();
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views(), templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: backups.view(), actions: o.host.actions.rev() }, parts);
+    const ending = o.host.restarting();
+    const making = backups.view();
+    const runtimes = o.runtimes.views();
+    const restarting = ending && { since: ending.since, by: ending.by, waits: { agents: ending.agents, runtimes: runtimes.filter((r) => r.job?.state === "running").map((r) => r.id), ...(making.making ? { backup: true as const } : {}) } };
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -361,6 +365,15 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.setSettings(c.settings);
       case "service_set":
         return machine.atLogin(c.on === true);
+      case "restart_prepare": {
+        const by = Number(c.by);
+        if (!Number.isFinite(by)) throw new Refused("invalid", "by: no time", "at");
+        const fresh = !o.host.restarting();
+        o.host.prepare(by);
+        // Whoever asks looks next at what there is to wait for.
+        if (fresh) await afresh();
+        return;
+      }
       case "agent_create":
         return create(c);
       case "template_save": {

@@ -786,6 +786,13 @@ export const settingsOwn: Snapshot = {
   host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, service: { kind: "systemd", on: false } },
 };
 
+/** The app was updated; its daemon is let come to the end of what it is at. */
+export const restarting: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, turn: null, calls: [], held: [{ stream: "chat", by: "restart" }] } : a)),
+  host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, restarting: { since: usual.now - 20_000, by: usual.now + 280_000, waits: { agents: ["work"], runtimes: ["codex"] } } },
+};
+
 /** The end of a daemon's log, and what it makes of it to hand on. */
 export const diagnostics: DiagnosticsView = {
   path: "/home/owner/.pa-home/daemon.log",

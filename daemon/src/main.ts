@@ -2,7 +2,7 @@
 //
 //   bun daemon/src/main.ts [--home ~/.pa-home] [--port 4319] [--config pa.config.json]
 //   bun daemon/src/main.ts --demo [--port 4319]
-//   bun daemon/src/main.ts start | stop | status | pair | service install | service uninstall
+//   bun daemon/src/main.ts start | stop | restart | status | pair | service install | service uninstall
 //
 // The agents are in `<home>/host.db`, made and changed from the app. A
 // `pa.config.json` from before that is imported the first time. `--demo` runs
@@ -42,7 +42,7 @@ if (args.includes("--help")) words.splice(0, words.length, "help");
 
 const home = homeDir(flag("--home"));
 if (words.length) {
-  const code = await cli(words, { home });
+  const code = await cli(words, { home, detach: true, ...(process.stdout.isTTY ? { waiting: console.log } : {}) });
   if (code === null) console.error(`unknown: ${words.join(" ")}\n\n${USAGE}`);
   process.exit(code ?? 2);
 }
@@ -119,14 +119,22 @@ const listen = () => {
   } catch (e) {
     // Another program is there. The app reads where it is instead, so any port will do, unless one was asked for.
     if (given !== undefined || (e as { code?: string }).code !== "EADDRINUSE") throw e;
+  }
+  try {
+    // Where it was before: another computer's tunnel ends there.
+    return serve(Number(store.get("port_other") ?? 0));
+  } catch {
     return serve(0);
   }
 };
 const served = listen();
+if (given === undefined && !demo) store.set("port_other", new URL(served.url).port);
 relay.start(desk, () => served.url);
 const forget = demo ? () => {} : writeEndpoint(home, served.url);
 log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
 
+/** Less than `stopDaemon` waits. */
+const CLOSE_MS = 20_000;
 let stopping = false;
 const stop = async () => {
   if (stopping) return;
@@ -137,7 +145,8 @@ const stop = async () => {
   clearInterval(watching);
   clearInterval(metering);
   served.stop();
-  await desk.close();
+  // Bounded: whoever waits for this to end starts the next one, and what was cut off goes on there.
+  await Promise.race([desk.close(), new Promise((r) => setTimeout(r, CLOSE_MS))]);
   store.close();
   log("stopped");
   if (demo) rmSync(data, { recursive: true, force: true });

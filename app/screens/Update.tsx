@@ -6,7 +6,7 @@ import { Button, Card, CardHead, Glyph, Meter, Notice, type Status, TextLink, ty
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Updates, UpdateState } from "../data/update";
-import { hm } from "../data/words";
+import { hm, replacingSaid } from "../data/words";
 
 const status: Record<UpdateState["at"], Status> = { unknown: "planned", looking: "planned", latest: "done", found: "waiting", getting: "live", got: "waiting", restarting: "live", onquit: "planned", failed: "failed" };
 const failedWord = { look: "没查成", get: "没下载下来", put: "没换成，还是现在这个" } as const;
@@ -103,14 +103,26 @@ export function UpdateCard(props: { updates: Updates }) {
   );
 }
 
-/** On 现在: a newer app, or one that is newer than the daemon it left running. */
+/** On 现在: the daemon being replaced after an update, or that it was not; a newer app; an app of another version than the daemon. */
 export function UpdateNotice(props: { updates?: Updates; desk: Desk; s: Snapshot; onSettings?: () => void }) {
   const text = () => {
     const x = props.updates?.state();
     if (x?.at === "found") return `应用有新的：${x.to.version}`;
     if (x?.at === "got") return `应用 ${x.to.version} 下载好了，重启就换上`;
     const [mine, runs] = [appInfo().version, props.s.host.versions.daemon];
-    return props.updates?.on && mine && runs !== mine && props.desk.replace() && props.desk.starting() !== "now" ? `应用是 ${mine}，在运行的 daemon 还是 ${runs}` : null;
+    return props.updates?.on && mine && runs !== mine && props.desk.replace() ? `应用是 ${mine}，在运行的 daemon 是 ${runs}` : null;
   };
-  return <If when={text()}>{(t) => <Notice status="planned" text={t()} act={props.onSettings && { label: "去设置", press: () => props.onSettings?.() }} />}</If>;
+  const other = () => replacingSaid(props.desk, props.s);
+  const act = () => {
+    const x = other();
+    const again = props.desk.replace();
+    // A past end: whatever still runs goes on after.
+    if (x?.hurry) return { label: "现在就换", press: () => void props.desk.command({ kind: "restart_prepare", by: 0 }) };
+    return x?.failed && again ? { label: "再试一次", press: again } : undefined;
+  };
+  return (
+    <If when={other()} else={<If when={text()}>{(t) => <Notice status="planned" text={t()} act={props.onSettings && { label: "去设置", press: () => props.onSettings?.() }} />}</If>}>
+      {(x) => <Notice status={x().failed ? "failed" : "live"} text={x().text} act={act()} />}
+    </If>
+  );
 }

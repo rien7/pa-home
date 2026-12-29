@@ -3,7 +3,7 @@
 
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Hello } from "../../protocol/src/index.ts";
 
@@ -56,7 +56,7 @@ export function writeLaunch(home: string, command = selfCommand()): void {
   if (command[1]) writeFileSync(join(home, "launch.json"), JSON.stringify({ script: command[1] }), { mode: 0o600 });
 }
 
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function waitFor<T>(get: () => Promise<T | null>, ms: number): Promise<T | null> {
   for (const end = Date.now() + ms; ; await pause(100)) {
@@ -68,6 +68,28 @@ export async function waitFor<T>(get: () => Promise<T | null>, ms: number): Prom
 /** Runs a daemon on its own: it outlives who started it, and writes to its log. */
 export function spawnDaemon(home: string, command = selfCommand()): void {
   spawn(command[0]!, [...command.slice(1), "--home", home], { detached: true, stdio: "ignore", cwd: home }).unref();
+}
+
+/**
+ * Runs one of the daemon's own commands on its own, and says what came of it:
+ * it is seen through also when who asked for it ends, as an app that is closed
+ * takes with it what it ran.
+ */
+export async function runApart(home: string, words: string[], command = selfCommand()): Promise<{ code: number; said: string }> {
+  const path = join(home, "restart.log");
+  rmSync(path, { force: true });
+  const out = openSync(path, "wx", 0o600);
+  try {
+    const code = await new Promise<number>((done, failed) => {
+      const child = spawn(command[0]!, [...command.slice(1), ...words, "--home", home], { detached: true, stdio: ["ignore", out, out], cwd: home });
+      child.on("error", failed);
+      child.on("exit", (c) => done(c ?? 1));
+    });
+    return { code, said: readFileSync(path, "utf8").trim() };
+  } finally {
+    closeSync(out);
+    rmSync(path, { force: true });
+  }
 }
 
 /** Asks the daemon of this directory to end, and waits until it has. A runtime may take ten seconds to end its session. */

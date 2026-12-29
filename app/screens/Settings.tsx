@@ -247,9 +247,9 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
   const h = () => props.s.host;
   const mine = appInfo().version;
   const differs = () => !!mine && h().versions.daemon !== mine;
-  const busy = () => props.desk.starting() === "now";
+  const busy = () => props.desk.replacing() === "now";
   const lost = () => {
-    const st = props.desk.starting();
+    const st = props.desk.replacing();
     return st && st !== "now" ? `没换成${st.detail ? `：${st.detail}` : ""}` : null;
   };
   const rows = () => [
@@ -282,7 +282,7 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
       </View>
       <If when={differs()}>
         <View class="flex-row flex-wrap items-center gap-3">
-          <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{busy() ? "正在换，最多半分钟" : `在运行的 daemon 是 ${h().versions.daemon}，应用是 ${mine}`}</Text>
+          <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{busy() ? "正在换成应用这边的，手上的事做完就换" : `在运行的 daemon 是 ${h().versions.daemon}，应用是 ${mine}`}</Text>
           <If when={!busy() ? props.desk.replace() : null}>{(replace) => <Button small label="换成应用这边的" onPress={() => replace()()} />}</If>
         </View>
       </If>

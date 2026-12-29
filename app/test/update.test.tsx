@@ -100,7 +100,7 @@ test("a daemon ahead of the app: the update is right there", async () => {
 
 test("a daemon left behind by an update is said on 现在", async () => {
   const app = await page("none");
-  expect(app.texts()).toContain("应用是 1.0.0，在运行的 daemon 还是 0.9.0");
+  expect(app.texts()).toContain("应用是 1.0.0，在运行的 daemon 是 0.9.0");
   await app.press("去设置");
   await app.press("换成应用这边的");
   expect(asked(app)).toBe("look replace");

@@ -31,6 +31,8 @@ export interface Desk {
   start: () => (() => void) | null;
   /** Puts the app's own daemon in the place of the one that runs; absent as above. */
   replace: () => (() => void) | null;
+  /** That is under way, or why the last try did not work. One older than the app is replaced by itself, once. */
+  replacing: () => "now" | NotStarted | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
@@ -75,20 +77,33 @@ export type NoPackage = { error: string; reason: PackageRefused["reason"] | "no_
 /** Which side is behind; null: they speak the same. */
 export const behind = (theirs: number): "daemon_old" | "app_old" | null => (theirs === PROTOCOL ? null : theirs < PROTOCOL ? "daemon_old" : "app_old");
 
+/** `1.9.0` before `1.10.0`; what is no version is neither. */
+export function older(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number));
+  const i = x && y ? x.findIndex((n, k) => n !== y[k]) : -1;
+  return i >= 0 && x![i]! < y![i]!;
+}
+
 const RETRY_MS = 1500;
 
 /**
  * `where` is asked again before every try: a daemon started later may listen
  * elsewhere, or have made a new token. `launch` starts one on this machine: by
- * itself once, when none was ever reached, and then when the owner asks.
+ * itself once, when none was ever reached, and then when the owner asks. `mine`
+ * is the app's version: a daemon here that is older (the app was updated) is
+ * replaced by itself once. A newer one is not: its data may be past this one.
  */
-export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?: (how: "start" | "restart") => Promise<Started>): Desk {
+export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?: (how: "start" | "restart") => Promise<Started>, mine?: string): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
   const url = signal("");
   const protocol = signal<number | null>(null);
   const starting = signal<"now" | NotStarted | null>(null);
   let tried = false;
+  const replacing = signal<"now" | NotStarted | null>(null);
+  /** The other one is there, by who started it: what is reached next is to be it. */
+  let replaced = false;
+  let renewed = false;
   const own = signal(false);
   let at: Where = { url: "", token: null };
   const trouble = signal<Missing | null>(null);
@@ -118,7 +133,10 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
     const theirs = res.ok ? ((await res.json()) as Hello).protocol : 1;
     protocol.set(theirs);
     const old = behind(theirs);
-    if (old) return old;
+    if (old) {
+      if (old === "daemon_old") tooOld();
+      return old;
+    }
     const socket = await wire.events(headers());
     if (closed) {
       socket.close();
@@ -132,24 +150,45 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
       if (ev.kind !== "snapshot") continue;
       snapshot.set(ev.snapshot);
       starting.set(null);
+      const { daemon } = ev.snapshot.host.versions;
+      if (mine && older(daemon, mine)) tooOld();
+      else if (replaced || (replacing() !== "now" && (!mine || daemon === mine))) replacing.set(null);
       tries = 0;
       trouble.set(null);
       link.set("live");
     }
   };
 
-  const run = (how: "start" | "restart") => {
-    if (!launch || starting() === "now") return;
+  /** It is there now: no need to wait out the pause. */
+  const hurry = async () => {
+    if (closed || !retry) return;
+    clearTimeout(retry);
+    await open();
+  };
+  const start = () => {
+    if (!launch || starting() === "now" || replacing() === "now") return;
     tried = true;
     starting.set("now");
-    void launch(how).then(async (r) => {
-      if (r.ok && !closed && retry) {
-        // It is there now: no need to wait out the pause.
-        clearTimeout(retry);
-        await open();
-      }
+    void launch("start").then(async (r) => {
+      if (r.ok) await hurry();
       starting.set(r.ok ? null : r);
     });
+  };
+  const replace = () => {
+    if (!launch || starting() === "now" || replacing() === "now") return;
+    renewed = true;
+    replaced = false;
+    replacing.set("now");
+    void launch("restart").then((r) => {
+      if (!r.ok) return replacing.set(r);
+      replaced = true;
+      void hurry();
+    });
+  };
+  const tooOld = () => {
+    if (!launch || !own()) return;
+    if (replacing() === "now" && replaced) replacing.set({ ok: false, why: "same" });
+    else if (!renewed) replace();
   };
 
   const open = async () => {
@@ -159,7 +198,7 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
     if (closed) return;
     trouble.set(over === "down" ? (wire.trouble?.() ?? null) : null);
     link.set(over);
-    if (over === "down" && !snapshot() && !tried && own()) run("start");
+    if (over === "down" && !snapshot() && !tried && own()) start();
     retry = setTimeout(() => void open(), wire.pauseMs ? Math.min(wire.pauseMs, RETRY_MS * 2 ** Math.min(tries++, 8)) : RETRY_MS);
   };
   void open();
@@ -171,8 +210,9 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
     protocol,
     trouble,
     starting,
-    start: () => (launch && own() ? () => run("start") : null),
-    replace: () => (launch && own() ? () => run("restart") : null),
+    start: () => (launch && own() ? start : null),
+    replace: () => (launch && own() ? replace : null),
+    replacing,
     async command(c) {
       try {
         const res = await send("/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) });
@@ -317,6 +357,7 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     starting: () => null,
     start: () => null,
     replace: () => null,
+    replacing: () => null,
     sent,
     async command(c) {
       sent.push(c);
