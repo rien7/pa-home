@@ -1,6 +1,8 @@
 node_modules/
 .nsh/
 target/
+# the compiled daemon, made by `bun run package`
+app/bin/
 # local config and data stay on this machine
 pa.config.json
 .pa-home/

@@ -2,6 +2,7 @@
 //
 //   bun daemon/src/main.ts [--home ~/.pa-home] [--port 4319] [--config pa.config.json]
 //   bun daemon/src/main.ts --demo [--port 4319]
+//   bun daemon/src/main.ts start | stop | status | service install | service uninstall
 //
 // The agents are in `<home>/host.db`, made and changed from the app. A
 // `pa.config.json` from before that is imported the first time. `--demo` runs
@@ -13,11 +14,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRuntimes } from "@botiverse/oar";
 import { serveMcpTools } from "@botiverse/oar/mcp";
+import { cli, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
 import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
 import { createDesk } from "./desk.ts";
 import { apiToken, homeDir, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
+import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
+import { openLog } from "./log.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
 import { serveDesk } from "./server.ts";
 import { openStore } from "./store.ts";
@@ -29,7 +33,31 @@ const flag = (name: string) => {
 };
 const demo = args.includes("--demo");
 
+const words = args.filter((a, i) => !a.startsWith("--") && !(args[i - 1]?.startsWith("--") && args[i - 1] !== "--demo"));
+if (args.includes("--help")) words.splice(0, words.length, "help");
+
 const home = homeDir(flag("--home"));
+if (words.length) {
+  const code = await cli(words, { home });
+  if (code === null) console.error(`unknown: ${words.join(" ")}\n\n${USAGE}`);
+  process.exit(code ?? 2);
+}
+
+const log = demo ? (line: string) => console.log(line) : openLog(home);
+if (!demo) {
+  if (!holdHome(home)) {
+    console.log(`another daemon runs on ${home}`);
+    process.exit(0);
+  }
+  writeLaunch(home);
+  process.env.PATH = joinPath(process.env.PATH, await shellPath());
+  // Said before it ends: a service has no terminal to say it on.
+  process.on("uncaughtException", (e) => {
+    log(`stopped by an error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+    process.exit(1);
+  });
+  process.on("unhandledRejection", (e) => log(`not handled: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`));
+}
 const token = apiToken(home);
 // The demo shares the token, so the app finds it, and nothing else.
 const data = demo ? mkdtempSync(join(tmpdir(), "pa-home-demo-")) : home;
@@ -38,7 +66,7 @@ if (demo) seedDemo(store, data);
 else {
   const config = findConfig(home, flag("--config"));
   const taken = config ? importConfig(store, config, home) : null;
-  if (taken) console.log(`imported ${config}: ${taken.join(", ") || "nothing new"}; it is not read again`);
+  if (taken) log(`imported ${config}: ${taken.join(", ") || "nothing new"}; it is not read again`);
 }
 
 const host = createHost({
@@ -46,7 +74,7 @@ const host = createHost({
   home: data,
   runtime: (id, agent) => (id === "demo" ? { runtime: demoRuntime(agent), extra: demoTools() } : { runtime: defaultRuntimes.get(id) }),
   ...(demo ? {} : { serve: serveMcpTools }),
-  log: (line) => console.error(line),
+  log,
 });
 mkdirSync(join(data, "agents"), { recursive: true, mode: 0o700 });
 host.purge();
@@ -65,10 +93,20 @@ const watching = setInterval(async () => {
 }, 60_000);
 
 const desk = createDesk({ host, runtimes });
-const port = Number(flag("--port") ?? store.get("port") ?? 4319);
-const served = serveDesk(desk, runtimes, { port, token });
+const given = flag("--port");
+const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
+const listen = () => {
+  try {
+    return serve(Number(given ?? store.get("port") ?? 4319));
+  } catch (e) {
+    // Another program is there. The app reads where it is instead, so any port will do, unless one was asked for.
+    if (given !== undefined || (e as { code?: string }).code !== "EADDRINUSE") throw e;
+    return serve(0);
+  }
+};
+const served = listen();
 const forget = demo ? () => {} : writeEndpoint(home, served.url);
-console.log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
+log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
 
 let stopping = false;
 const stop = async () => {
@@ -80,6 +118,7 @@ const stop = async () => {
   served.stop();
   await desk.close();
   store.close();
+  log("stopped");
   if (demo) rmSync(data, { recursive: true, force: true });
   process.exit(0);
 };

@@ -2,10 +2,10 @@
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { AppShell, Glyph, padX, type ShellSection, type } from "../components";
+import { AppShell, Button, Glyph, num, padX, type ShellSection, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentSub, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
+import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
 import { ChatPage } from "./Chat";
 import { Home } from "./Home";
@@ -139,14 +139,21 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
 
 /** Before the first snapshot: what is being reached, and what to do when it cannot be. */
 function Waiting(props: { desk: Desk }) {
-  const word = () => linkWord(props.desk.link(), props.desk.protocol());
+  const word = () => linkSaid(props.desk);
+  const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now";
   return (
     <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }} accessibilityLiveRegion="polite">
       <View class="flex-row items-center gap-2">
-        <Glyph status={props.desk.link() === "connecting" ? "planned" : "held"} />
+        <Glyph status={busy() ? "planned" : "held"} />
         <Text style={{ ...type.title, color: token("foreground") }}>{word().title}</Text>
       </View>
       <Text style={{ ...type.body, color: token("muted-foreground"), textAlign: "center", maxWidth: 440 }}>{word().body}</Text>
+      <If when={word().detail}>
+        <View selectable style={{ maxWidth: 440 }}>
+          <Text style={{ ...type.caption, ...num, color: token("foreground-secondary") }}>{word().detail}</Text>
+        </View>
+      </If>
+      <If when={props.desk.link() === "down" && !busy() ? props.desk.start() : null}>{(start) => <Button kind="primary" label="启动 daemon" onPress={() => start()()} />}</If>
       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
     </View>
   );

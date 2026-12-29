@@ -5,7 +5,8 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 
-export type Where = { url: string; token: string | null };
+/** `named`: the owner said which daemon, so it is not the app's to start. */
+export type Where = { url: string; token: string | null; named?: true };
 
 const DEFAULT_URL = "http://127.0.0.1:4319";
 
@@ -16,7 +17,7 @@ const read = (path: string) => readFile(path, "utf8").catch(() => null);
 export async function whereDaemon(): Promise<Where> {
   const home = homeDir();
   const token = (await read(`${home}/token`))?.trim() || null;
-  if (process.env.PA_DESK_URL) return { url: process.env.PA_DESK_URL, token: process.env.PA_DESK_TOKEN || token };
+  if (process.env.PA_DESK_URL) return { url: process.env.PA_DESK_URL, token: process.env.PA_DESK_TOKEN || token, named: true };
   const said = await read(`${home}/endpoint.json`);
   if (said)
     try {

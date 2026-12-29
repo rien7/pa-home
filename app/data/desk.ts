@@ -7,6 +7,7 @@ import { connect, type WebSocketConnection } from "websocket";
 
 import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
 import type { Where } from "./home";
+import type { NotStarted, Started } from "./launch";
 
 /**
  * The link to the daemon. Besides reached or not: `refused`, it does not take
@@ -22,6 +23,10 @@ export interface Desk {
   url: () => string;
   /** The daemon's protocol, once it said it. */
   protocol: () => number | null;
+  /** Starting the daemon: under way, or why the last try did not work. */
+  starting: () => "now" | NotStarted | null;
+  /** Starts the daemon here; absent when it is not the app's to start. */
+  start: () => (() => void) | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
@@ -38,12 +43,19 @@ export const behind = (theirs: number): "daemon_old" | "app_old" | null => (thei
 
 const RETRY_MS = 1500;
 
-/** `where` is asked again before every try: a daemon started later may listen elsewhere, or have made a new token. */
-export function liveDesk(where: () => Promise<Where>): Desk {
+/**
+ * `where` is asked again before every try: a daemon started later may listen
+ * elsewhere, or have made a new token. `launch` starts one on this machine: by
+ * itself once, when none was ever reached, and then when the owner asks.
+ */
+export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Started>): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
   const url = signal("");
   const protocol = signal<number | null>(null);
+  const starting = signal<"now" | NotStarted | null>(null);
+  let tried = false;
+  const own = signal(false);
   let at: Where = { url: "", token: null };
   let ws: WebSocketConnection | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -56,6 +68,9 @@ export function liveDesk(where: () => Promise<Where>): Desk {
   const follow = async (): Promise<Link> => {
     at = await where();
     url.set(at.url);
+    own.set(!at.named);
+    // No daemon ever ran here: what answers on that port is something else.
+    if (!at.token && !at.named) return "down";
     const res = await get("/hello");
     if (res.status === 401) return "refused";
     // From before `/hello`: protocol 1.
@@ -75,15 +90,32 @@ export function liveDesk(where: () => Promise<Where>): Desk {
       const ev = JSON.parse(text) as ServerEvent;
       if (ev.kind !== "snapshot") continue;
       snapshot.set(ev.snapshot);
+      starting.set(null);
       link.set("live");
     }
   };
 
+  const start = () => {
+    if (!launch || starting() === "now") return;
+    tried = true;
+    starting.set("now");
+    void launch().then(async (r) => {
+      if (r.ok && !closed && retry) {
+        // It is there now: no need to wait out the pause.
+        clearTimeout(retry);
+        await open();
+      }
+      starting.set(r.ok ? null : r);
+    });
+  };
+
   const open = async () => {
+    retry = undefined;
     const over = await follow().catch((): Link => "down");
     ws = null;
     if (closed) return;
     link.set(over);
+    if (over === "down" && !snapshot() && !tried && own()) start();
     retry = setTimeout(() => void open(), RETRY_MS);
   };
   void open();
@@ -93,6 +125,8 @@ export function liveDesk(where: () => Promise<Where>): Desk {
     link,
     url,
     protocol,
+    starting,
+    start: () => (launch && own() ? start : null),
     async command(c) {
       try {
         const res = await fetch(`${at.url}/command`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(c) });
@@ -146,6 +180,8 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     link: () => "live",
     url: () => "fixture",
     protocol: () => PROTOCOL,
+    starting: () => null,
+    start: () => null,
     sent,
     async command(c) {
       sent.push(c);

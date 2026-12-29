@@ -3,6 +3,26 @@
   "id": "com.example.pahome",
   "version": "1.0.0",
   "build": 1,
+  "window": {
+    "defaultSize": {
+      "width": 1280,
+      "height": 860
+    },
+    "minSize": {
+      "width": 380,
+      "height": 560
+    }
+  },
+  "macos": {
+    "assets": [
+      "bin/macos"
+    ]
+  },
+  "linux": {
+    "assets": [
+      "bin/linux"
+    ]
+  },
   "capabilities": {
     "network": {
       "http": [
@@ -24,6 +44,9 @@
       ]
     },
     "process": {
+      "execute": [
+        "bun"
+      ],
       "env": [
         "PA_DESK_URL",
         "PA_DESK_TOKEN"
