@@ -35,6 +35,8 @@ interface Kept {
   /** It did not start when it was tried (`why`; absent: it did not answer in time): the agent goes without it. */
   out?: { at: number; why?: string };
 }
+/** A server as another agent may have it: `values` are only names. */
+export type PluginShape = Pick<Kept, "name" | "at" | "values" | "ask" | "on" | "client">;
 interface Sealed {
   values: Record<string, string>;
   clientSecret?: string;
@@ -67,6 +69,10 @@ export interface Plugins {
   /** Where the browser was sent back to. */
   finish(name: string, given: string): Promise<void>;
   logout(name: string): Promise<void>;
+  /** The servers, for another agent to have. */
+  shapes(): PluginShape[];
+  /** Another's, in one that has none and is not started: each is tried once it is. */
+  begin(all: readonly PluginShape[]): Promise<void>;
   close(): void;
 }
 
@@ -392,6 +398,10 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       else await credentials.delete(canonical(s.at));
       await readSignIns();
       o.onChange();
+    },
+    shapes: () => servers.map(({ name, at, values, ask, on, client }) => ({ name, at, values, ask, on, ...(client ? { client } : {}) })),
+    async begin(all) {
+      await keep(all.map((s) => ({ ...s })));
     },
     close() {
       closed = true;

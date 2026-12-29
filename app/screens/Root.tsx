@@ -1,6 +1,6 @@
 // The whole app: the shell (agents, sections, counts, link state) and the
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 
 import { AppShell, Button, Choices, Glyph, num, padX, type ShellSection, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
@@ -9,7 +9,7 @@ import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
 import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
-import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
+import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
 import { ContactsPage } from "./Contacts";
@@ -32,7 +32,7 @@ import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics`, `backups` and `hosts` are pages of 设置. */
 export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
@@ -43,7 +43,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
   const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
   props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : go({ section: "now", scope: to.agent, ask: to })));
   // What is filled in stays while you go and fix a runtime.
-  const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : null);
+  const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : props.nav?.like && s() ? likeDraft(s()!, blankDraft(s()!), { agent: props.nav.like }) : null);
   const add = () => {
     if (draft()?.agent) draft.set(null);
     go({ section: "agent" });
@@ -51,6 +51,12 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
   const edit = (id: string) => {
     draft.set(draftOf(s()!, id));
     go({ section: "agent", edit: id });
+  };
+  let form: ScrollRef | undefined;
+  const like = (id: string) => {
+    draft.set(likeDraft(s()!, blankDraft(s()!), { agent: id }));
+    go({ section: "agent" });
+    form?.scrollTo({ y: 0, animated: false });
   };
   const made = (id: string) => {
     const wasNew = !draft()?.agent;
@@ -121,7 +127,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
               </View>
             </If>
             <If when={nav().section === "agent" || (nav().section === "now" && !snap().agents.length)}>
-              <Scroll class="flex-1" contentClass="pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+              <Scroll ref={(r: ScrollRef) => (form = r)} class="flex-1" contentClass="pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
                 <View class="gap-6" style={{ width: "100%", maxWidth: 640 }}>
                   <If when={nav().section === "agent"} else={<Welcome desk={props.desk} draft={draft() ?? blankDraft(snap())} onDraft={(d) => draft.set(d)} onDone={made} onRuntime={toRuntime} />}>
                     <AgentPage
@@ -134,6 +140,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
                         go({ section: "now" });
                       }}
                       onRuntime={toRuntime}
+                      onLike={like}
                     />
                   </If>
                 </View>

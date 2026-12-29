@@ -1,0 +1,110 @@
+// A new agent from another one, or from a template: what it gets, and what not.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Command, Snapshot, StartFrom } from "../../protocol/src/index.ts";
+import { createDesk, type Desk } from "../src/desk.ts";
+import { sealingKey } from "../src/home.ts";
+import type { Host } from "../src/host.ts";
+import { createRuntimes } from "../src/runtimes.ts";
+import { fakeMcp } from "./mcp.ts";
+import { makePlace, type Place, until } from "./place.ts";
+
+let place: Place;
+let host: Host;
+let desk: Desk;
+let mcp: ReturnType<typeof fakeMcp>;
+
+const up = async () => {
+  host = place.host({ key: sealingKey(place.dir), tryMs: 600, serve: async () => ({ server: { name: "agent", type: "http", url: "http://127.0.0.1:1/mcp" }, setTools() {}, close: async () => {} }) });
+  desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
+  await host.idle();
+};
+const send = (c: Command) => desk.command(c);
+const ok = async (c: Command) => {
+  const r = await send(c);
+  expect(r).toMatchObject({ ok: true });
+  return r as { agent?: string };
+};
+const see = <T>(f: (s: Snapshot) => T | false | null | undefined, what: string) => until(async () => f(await desk.snapshot()), what);
+const texts = async (agent: string) => (await desk.memory(agent)).notes.flatMap((n) => n.lines.filter((l) => l.kind === "text").map((l) => l.text));
+const make = async (name: string, from?: StartFrom) => {
+  const { agent } = await ok({ kind: "agent_create", spec: { name, tone: "green", host: "", runtime: "demo" }, from });
+  await see((s) => s.agents.find((a) => a.id === agent)?.state === "running", `${name} runs`);
+  return agent!;
+};
+
+beforeEach(async () => {
+  place = makePlace();
+  mcp = fakeMcp();
+  place.add({ id: "work", name: "Work" });
+  await up();
+  await ok({ kind: "agent_update", agent: "work", version: 1, spec: { name: "Work", tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", maxWorkers: 3, approvals: "deny", cwd: place.dir } });
+  await host.idle();
+  await ok({ kind: "text", agent: "work", text: "记住：用公司邮箱" });
+  await see((s) => s.memory[0]?.lines === 1, "it is noted");
+  await ok({ kind: "contact_save", agent: "work", contact: { name: "Ann", description: "", kind: "person", identities: [{ bridge: "telegram", id: "telegram:1" }] } });
+  await ok({ kind: "plugin_add", agent: "work", plugin: { name: "notes", at: mcp.url, values: [], ask: "always" } });
+  await ok({ kind: "plugin_add", agent: "work", plugin: { name: "tracker", at: mcp.url, values: [{ name: "X-Key", value: "synthetic-secret" }], ask: "writes" } });
+  await see((s) => s.plugins.length === 2 && s.plugins.every((p) => p.state === "idle"), "both servers are there");
+});
+afterEach(async () => {
+  await desk.close();
+  mcp.close();
+  place.gone();
+});
+
+test("a new agent has another's notes and servers, and nothing of who it talks to or was trusted with", async () => {
+  const id = await make("Study", { agent: "work", memory: true, plugins: true });
+  expect(await texts(id)).toEqual(await texts("work"));
+  const s = await see((s) => s.plugins.some((p) => p.agent === id && p.name === "notes" && p.state === "idle") && s, "its server is there");
+  expect(s.plugins.filter((p) => p.agent === id)).toMatchObject([{ name: "notes", ask: "always" }, { name: "tracker", state: "needs_setup", missing: ["X-Key"], ask: "writes" }]);
+  expect(s.contacts.filter((c) => c.agent === id)).toEqual([]);
+  expect((await desk.history(id, "chat")).length).toBe(0);
+  expect((await desk.actions())[0]).toMatchObject({ agent: { id, name: "Study" }, did: { kind: "agent_create", from: "Work" } });
+  // Each its own from here on.
+  const note = (await desk.memory(id)).notes.find((n) => n.lines.some((l) => l.text.includes("公司邮箱")))!;
+  const line = note.lines.find((l) => l.text.includes("公司邮箱"))!;
+  expect(line.via?.kind).toBe("owner");
+  await ok({ kind: "memory_edit", agent: id, edits: [{ key: note.key, index: line.index, was: line.text, text: null }] });
+  expect((await texts("work")).join()).toContain("公司邮箱");
+});
+
+test("only what is asked for comes along", async () => {
+  const id = await make("Study", { agent: "work" });
+  expect(await texts(id)).toEqual([]);
+  expect((await desk.snapshot()).plugins.filter((p) => p.agent === id)).toEqual([]);
+});
+
+test("a template keeps an agent as it was, without its place and its secrets, after it is gone and a restart", async () => {
+  await ok({ kind: "template_save", agent: "work", name: "  做  研究的 " });
+  const [t] = (await desk.snapshot()).templates;
+  expect(t).toMatchObject({ name: "做 研究的", spec: { tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", maxWorkers: 3, approvals: "deny" }, lines: 1, plugins: ["notes", "tracker"] });
+  expect(t!.spec).not.toHaveProperty("cwd");
+  expect(JSON.stringify(place.store.templates.all())).not.toContain("synthetic-secret");
+  expect(await send({ kind: "template_save", agent: "work", name: "做 研究的" })).toMatchObject({ ok: false, code: "taken", field: "name" });
+  expect(await send({ kind: "template_save", agent: "work", name: " " })).toMatchObject({ ok: false, code: "invalid", field: "name" });
+  const was = await texts("work");
+  await ok({ kind: "agent_remove", agent: "work" });
+  await desk.close();
+  await up();
+  const id = await make("Study", { template: t!.id, memory: true, plugins: true });
+  expect(await texts(id)).toEqual(was);
+  await ok({ kind: "template_remove", template: t!.id });
+  expect((await desk.snapshot()).templates).toEqual([]);
+  expect(await send({ kind: "template_remove", template: t!.id })).toMatchObject({ ok: false, code: "not_found" });
+  expect((await desk.actions()).map((a) => a.did).filter((d) => d.kind.startsWith("template"))).toEqual([{ kind: "template_remove", template: "做 研究的" }, { kind: "template_save", template: "做 研究的" }]);
+});
+
+test("one that cannot get what it starts with is not made", async () => {
+  expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { template: "9" } })).toMatchObject({ ok: false, code: "not_found" });
+  expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { agent: "gone", memory: true } })).toMatchObject({ ok: false, code: "not_found" });
+  // A note its memory does not take.
+  place.store.templates.add({ name: "broken", at: 1, spec: { tone: "blue", host: "", runtime: "demo" }, notes: { "../out.md": "- x" }, plugins: [] });
+  const broken = place.store.templates.list().find((t) => t.name === "broken")!;
+  expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { template: broken.id, memory: true } })).toMatchObject({ ok: false });
+  expect((await desk.snapshot()).agents.map((a) => a.id)).toEqual(["work"]);
+  expect(readdirSync(join(place.dir, "agents"))).toEqual(["work"]);
+  // The name is free.
+  expect(await make("Study")).toBe("study");
+});

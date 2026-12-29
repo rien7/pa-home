@@ -5,14 +5,14 @@ import { mount, signal, Storage, type StorageModule, Text, View } from "nsh";
 
 import type { ActionView, Command, Snapshot } from "../../protocol/src/index.ts";
 import { type Desk, fixedDesk } from "../data/desk";
-import { actions, mini, models, usual } from "../data/fixture";
+import { actions, mini, models, templated, usual } from "../data/fixture";
 import { hostsOf, mergedDesk } from "../data/hosts";
 import { Root } from "../screens/Root";
 
 const sent = signal<string[]>([]);
 const kept = signal("");
 const storage = { ...Storage, getItem: (k) => Storage.getItem(k), setItem: async (k, v) => (kept.set(v), Storage.setItem(k, v)) } as StorageModule;
-const line = (c: Command) => (c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${"agent" in c ? c.agent : "-"} ${c.spec.name} on ${c.spec.runtime}` : c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` : Object.values(c).join(" "));
+const line = (c: Command) => (c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${"agent" in c ? c.agent : "-"} ${c.spec.name} on ${c.spec.runtime}${c.kind === "agent_create" && c.from ? ` like ${c.from.agent ?? c.from.template}` : ""}` : c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` : Object.values(c).join(" "));
 
 const played = (key: string, url: string, start: Snapshot, log: ActionView[]): Desk => {
   const now = signal(start);
@@ -34,7 +34,7 @@ const played = (key: string, url: string, start: Snapshot, log: ActionView[]): D
 };
 
 const theirs: ActionView[] = [{ id: actions[0]!.id, at: usual.now - 1000, agent: { id: "work", name: "家务 PA" }, did: { kind: "agent_pause" }, undo: true }];
-const hosts = hostsOf(played("", "http://127.0.0.1:4319", { ...usual, devices: [{ id: 7, name: "旧笔记本", at: usual.now - 86_400_000 }] }, actions), { storage, open: (h) => played(h.key, h.url, mini, theirs) });
+const hosts = hostsOf(played("", "http://127.0.0.1:4319", { ...usual, devices: [{ id: 7, name: "旧笔记本", at: usual.now - 86_400_000 }] }, actions), { storage, open: (h) => played(h.key, h.url, { ...mini, templates: templated.templates.slice(0, 1) }, theirs) });
 const desk = mergedDesk(hosts);
 
 mount(() => (

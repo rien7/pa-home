@@ -86,6 +86,13 @@ stays readable, and the others go on. Removing one exports it to
 `~/.pa-home/exports` first and deletes its data after a week, or as long as you set; until then it
 can be taken back. A work directory you chose is never copied or deleted.
 
+A new agent can start like another one: its settings, and if you want its notes
+and plugins as they are then. 存成模板, in an agent's settings, keeps the same
+under a name for later, also when that agent is gone. Neither takes along who it
+talks to, what it was trusted with, its work directory, or what its plugins were
+given to know: those are filled in again. Templates are in `host.db` and in a
+backup of everything.
+
 The 插件 page gives an agent the tools of MCP servers: a command, or a URL, with
 a sign-in when the server wants one. The daemon talks to them itself, so its
 approvals, grants and journal hold for their tools too, and the agent's workers

@@ -95,7 +95,7 @@ const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Objec
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; back?: LineBack[] }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -118,7 +118,11 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     case "service_set":
       return was.atLogin === after.atLogin ? [] : [{ topic: "service", did: { kind: c.kind, on: c.on }, undo: { kind: c.kind, on: !c.on } }];
     case "agent_create":
-      return made.agent ? [{ agent: made.agent, did: { kind: c.kind } }] : [];
+      return made.agent ? [{ agent: made.agent, did: { kind: c.kind, ...(made.from ? { from: made.from } : {}) } }] : [];
+    case "template_save":
+      return [{ agent: c.agent, did: { kind: c.kind, template: c.name.replace(/\s+/g, " ").trim() } }];
+    case "template_remove":
+      return [{ did: { kind: c.kind, template: made.from ?? "" } }];
     case "agent_update": {
       const [a, b] = [was.row(c.agent), after.row(c.agent)];
       if (!a || !b) return [];

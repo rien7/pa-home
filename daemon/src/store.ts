@@ -7,6 +7,7 @@ import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
 import { type DeviceStore, deviceStore } from "./devices.ts";
 import { DEFAULTS } from "./settings.ts";
+import { type TemplateStore, templateStore } from "./templates.ts";
 
 export interface Owner {
   id: string;
@@ -66,6 +67,12 @@ const MIGRATIONS = [
      at integer not null,
      last_at integer
    );`,
+  `create table templates (
+     id integer primary key autoincrement,
+     name text not null unique,
+     at integer not null,
+     body text not null
+   );`,
 ];
 
 type Raw = {
@@ -124,6 +131,8 @@ export interface Store {
   actions: ActionLog;
   /** The other devices let in. */
   devices: DeviceStore;
+  /** What new agents can start from. */
+  templates: TemplateStore;
   /** All or nothing. */
   tx(f: () => void): void;
   close(): void;
@@ -173,6 +182,7 @@ export function openStore(path: string): Store {
     },
     actions,
     devices: deviceStore(db),
+    templates: templateStore(db),
     tx: (f) => db.transaction(f)(),
     close: () => db.close(),
   };

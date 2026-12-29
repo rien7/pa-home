@@ -98,6 +98,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
       ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
     })),
     removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
+    templates: s.templates.map((t) => ({ ...t, id: id(t.id), name: `${t.name} · ${h.name}`, spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
     runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
     asks: of(s.asks),
     // Who said a line is an agent as well as who it is about.
@@ -138,6 +139,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       agents: of("agents"),
       removed: of("removed"),
       runtimes: of("runtimes"),
+      templates: of("templates"),
       asks: of("asks"),
       tasks: of("tasks"),
       turns: by(of("turns"), (t) => -t.startedAt),
@@ -179,14 +181,15 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
       return first!;
     }
-    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : "runtime" in c ? c.runtime : undefined;
+    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : "runtime" in c ? c.runtime : undefined;
     if (named === undefined) return base().command(c);
     const [desk, there, key] = at(named);
     if (!desk) return gone;
     if (!key) return desk.command(c);
     const sent: Command =
       c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
-      : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there } }
+      : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
+      : c.kind === "template_remove" ? { ...c, template: there }
       : "agent" in c ? ({ ...c, agent: there } as Command)
       : ({ ...c, runtime: there } as Command);
     const r = await desk.command(sent);

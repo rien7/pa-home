@@ -50,6 +50,7 @@ describe("what is taken out", () => {
     owner: { id: "owner", name: "Lin Example" },
     agents: [{ id: "work", name: "工作 PA", host: "Lin's laptop", cwd: "/srv/secret-project" }],
     removed: [],
+    templates: [{ name: "做研究的" }],
     devices: [{ name: "阳台平板" }],
     contacts: [{ name: "Ann" }],
     strangers: [{ name: "周予" }],
@@ -68,6 +69,7 @@ describe("what is taken out", () => {
     ["key=Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4MTIz done", "key=••• done"],
     ["chat 100200300 at lin_example_bot in /srv/secret-project", "chat … at a-bot in a-directory"],
     ["阳台平板 was shut out", "a-device was shut out"],
+    ["no 做研究的 any more", "no a-template any more"],
     ["exit code 137 after 15000 ms at 127.0.0.1:4319", "exit code 137 after 15000 ms at 127.0.0.1:4319"],
     ["Lin Example's laptop, LIN", "the-owner's laptop, user"],
   ])("%s", (raw, said) => expect(clean(raw)).toBe(said));
