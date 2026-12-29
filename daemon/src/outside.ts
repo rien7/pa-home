@@ -17,6 +17,8 @@
 //   agent's count like a message of its, once they are read.
 // - Notes: so is a line of those that agents share, where a project stands
 //   too. An agent's own notes are its own.
+// - What is about the owner, notes and todos, is nobody else's words, whoever
+//   wrote it: it came through this same rule, or is the owner's.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
 //   kit gives them and none of its own have. What the server says of itself
 //   (that it does not reach outside) is not gone by.
@@ -76,8 +78,6 @@ const WITH_NOTES = new Set(["memory_read", "memory_search"]);
 const RECALLS = new Set(["context_search", "context_read", "context_resolve"]);
 const STREAM = "inbox:stream/";
 const ENTRY = "inbox:entry/";
-/** A note about the owner, as a reference. */
-const ABOUT_OWNER = `memory:${OWNER}/`;
 
 const BACKGROUND: From = { kind: "background", name: "" };
 
@@ -154,6 +154,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
   /** Lines of the notes a tool takes by this name: whose they are is known of each. */
   const readNotes = async (t: Seen, name: string, text: string) => {
     const at = projects.spaces(agent).find((x) => x.name === name);
+    if (at?.id === OWNER) return;
     const [meta, writer] = [await at?.space.meta(), at && projects.writer(at.id)];
     for (const { id } of splitLines(text)) {
       if (!id) continue;
@@ -272,7 +273,8 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             return;
           }
           if (WITH_TODOS.has(call.tool)) {
-            for (const x of todosOf(r)) if (x.from !== undefined && x.from !== agent) add(t, { kind: "agent", name: projects.nameOf(x.from) ?? "" });
+            const others = todosOf(r, String(project)).filter((x) => projects.named(agent, x.project)?.id !== OWNER);
+            for (const x of others.flatMap((x) => x.todos)) if (x.from !== undefined && x.from !== agent) add(t, { kind: "agent", name: projects.nameOf(x.from) ?? "" });
             if (call.tool === "project_open" && r.ok) {
               const { project, entry, status } = r.value as { project: string; entry: string; status: string };
               await readNotes(t, project, `${entry}\n${status}`);
@@ -288,7 +290,6 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
             for (const x of refsOf(r)) {
               // What a server has to read is named so, and is the server's.
               if (x.startsWith("mcp:")) add(t, { kind: "tool", name: x.split("/").slice(0, 2).join("/") });
-              else if (x.startsWith(ABOUT_OWNER)) await readNote(t, OWNER, x.slice(ABOUT_OWNER.length));
               else await readEntry(ctx, t, x);
             }
           }
@@ -324,11 +325,11 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
   };
 }
 
-/** The items a result has in it: by project, all of one, or the one that was changed. */
-function todosOf(r: ToolResult): Todo[] {
+/** The items a result has in it, by project: of those listed, or of the one the call named (`project`), all or the one that was changed. */
+function todosOf(r: ToolResult, project: string): { project: string; todos: Todo[] }[] {
   if (!r.ok) return [];
-  const v = r.value as { todos: Todo[] }[] | { todo?: Todo | Todo[] };
-  return Array.isArray(v) ? v.flatMap((x) => x.todos) : [v.todo ?? []].flat();
+  const v = r.value as { project: string; todos: Todo[] }[] | { todo?: Todo | Todo[] };
+  return Array.isArray(v) ? v : [{ project, todos: [v.todo ?? []].flat() }];
 }
 
 /** The lines of notes a result has in it: one note, or those that were found. */

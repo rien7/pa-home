@@ -206,6 +206,24 @@ export async function newest(inbox: Inbox, stream: string, limit: number, before
   return inbox.history(stream, { before: end, limit });
 }
 
+/** How far one read goes. */
+const SPAN = 200;
+/** Those entries of a conversation, by seq, however long ago they are: near ones are read together. One that cannot be read is not there. */
+export async function entriesAt(inbox: Pick<Inbox, "history">, stream: string, seqs: Iterable<number>): Promise<Map<number, ViewEntry>> {
+  const wanted = new Set(seqs);
+  const out = new Map<number, ViewEntry>();
+  let end = 0;
+  for (const seq of [...wanted].sort((a, b) => a - b)) {
+    if (seq < end) continue;
+    end = seq + SPAN;
+    for (const e of await inbox.history(stream, { after: seq - 1, before: end, limit: SPAN }).catch(() => [])) if (wanted.has(e.seq)) out.set(e.seq, e);
+  }
+  return out;
+}
+
+/** Pages of 50 that are looked through for the last words in a conversation. */
+const PAGES = 4;
+
 /** Everything one agent shows, read now. A failing part leaves itself empty, not the whole. */
 export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>, resting = false): Promise<Part> {
   const id = h.id;
@@ -216,9 +234,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   for (const s of streams) {
     const states = await asksIn(h.inbox, s.id, 50).catch(() => [] as AskState[]);
     if (!states.length) continue;
-    const entries = await newest(h.inbox, s.id, 200).catch(() => []);
-    const atOf = new Map(entries.map((e) => [e.seq, ms(e.at)]));
-    for (const st of states) asks.push(askView(id, s.id, st, atOf.get(st.seq) ?? 0));
+    const entries = await entriesAt(h.inbox, s.id, states.map((st) => st.seq));
+    for (const st of states) asks.push(askView(id, s.id, st, ms(entries.get(st.seq)?.at ?? "") || 0));
   }
   const tasks: TaskView[] = [];
   for (const t of await crew.list({ all: true }).catch(() => [] as Task[])) {
@@ -231,10 +248,11 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const taskIds = new Set(tasks.map((t) => t.id));
   const told = journaled.map((j) => (j.posted ? { ...j, posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : j));
   const texts = new Map<string, { text: string; ask: boolean }>();
-  for (const sid of new Set(told.flatMap((j) => (j.posted ?? []).map((p) => p.stream)))) {
-    const entries = await newest(h.inbox, sid, 200).catch(() => []);
+  const posts = told.flatMap((j) => j.posted ?? []);
+  for (const sid of new Set(posts.map((p) => p.stream))) {
+    const entries = await entriesAt(h.inbox, sid, posts.filter((p) => p.stream === sid).map((p) => p.seq));
     // Without its words when it was forgotten.
-    for (const e of entries) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
+    for (const e of entries.values()) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
   }
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
@@ -246,8 +264,12 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     const l = itemOf.get(st.id)?.latest;
     if (l?.author.id !== APP.id) return l;
     let e: ViewEntry | undefined;
-    // Further back while there is only the agent's own, and what it was told.
-    for (let end = st.seq + 1; !e && end > 1; end -= 50) e = (await newest(h.inbox, st.id, 50, end).catch(() => [])).findLast((x) => x.author.id !== APP.id && x.author.id !== id);
+    // Further back while there is only the agent's own, and what it was told; not through all there is, for one line.
+    for (let page = 0, end = st.seq + 1; !e && page < PAGES && end > 1; page++, end -= 50) {
+      const entries = await newest(h.inbox, st.id, 50, end).catch(() => null);
+      if (!entries) return;
+      e = entries.findLast((x) => x.author.id !== APP.id && x.author.id !== id);
+    }
     return e && { text: e.wiped ? "" : e.text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
   };
   const streamViews: StreamView[] = await Promise.all(streams

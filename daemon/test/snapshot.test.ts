@@ -9,7 +9,8 @@ import { PROTOCOL } from "../../protocol/src/index.ts";
 import { logPath, openLog } from "../src/log.ts";
 import { scrub } from "../src/scrub.ts";
 import { lineView } from "../src/memory.ts";
-import { turnView } from "../src/snapshot.ts";
+import { collectAgent, entriesAt, turnView } from "../src/snapshot.ts";
+import { allDown, up } from "./up.ts";
 
 /** Shaped like a key, and nobody's. */
 const KEY = `sk-${"aB3".repeat(8)}`;
@@ -18,6 +19,7 @@ afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
   dir = null;
 });
+afterEach(allDown);
 
 const base = { turn: "t1", reason: "person", focus: ["chat"], attempt: 1, startedAt: "2026-12-29T10:00:00.000Z", steps: [] };
 
@@ -123,4 +125,43 @@ test("nor does it get into the log", () => {
   openLog(dir, { echo: (l) => lines.push(l) })(`mcp notes: refused ${KEY}`);
   expect(lines).toEqual(["mcp notes: refused •••"]);
   expect(readFileSync(logPath(dir), "utf8")).not.toContain(KEY);
+});
+
+test("what a turn posted keeps its words, and an ask its time, however much was said since", async () => {
+  const u = await up();
+  await u.turn(async (call) => {
+    await call("message_post", { text: "先说一句" });
+    await call("ask_person", { question: "周六去吗？", options: ["去", "不去"] });
+  });
+  await u.send({ kind: "agent_pause", agent: "work" });
+  await u.host.idle();
+  const owner = u.host.owner().id;
+  const says = (n: number) => u.host.use("work", async (h) => {
+    for (let i = 0; i < n; i++) await h.inbox.append("chat", { author: owner, body: { text: `第 ${i}` } }, { basis: null });
+  });
+  // Read now: the desk's own may be from before what was said.
+  const read = () => {
+    const a = u.host.agents().find((x) => x.row.id === "work")!;
+    return collectAgent(a, a.hosted!);
+  };
+  await says(40);
+  const ask = (await read()).asks[0]!;
+  expect(ask.title).toBe("周六去吗？");
+  expect(Date.now() - ask.at).toBeLessThan(60_000);
+  await says(220);
+  const posted = (await read()).turns.flatMap((t) => t.posted).filter((p) => p.stream === "chat");
+  expect(posted.map((p) => p.text)).toEqual(expect.arrayContaining(["先说一句", expect.stringContaining("周六去吗？")]));
+});
+
+test("entries are read by where they are, near ones at once, and one that cannot be read is left out", async () => {
+  const reads: number[] = [];
+  const history = async (_stream: string, { after = 0, before = Infinity, limit }: { after?: number; before?: number; limit: number }) => {
+    reads.push(after + 1);
+    if (after === 899) throw new Error("it cannot be read");
+    return Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, text: `${i + 1}` })).filter((e) => e.seq > after && e.seq < before).slice(0, limit) as never;
+  };
+  const got = await entriesAt({ history }, "chat", [900, 3, 202, 203, 3, 5000]);
+  expect([...got].map(([seq, e]) => [seq, e.text])).toEqual([[3, "3"], [202, "202"], [203, "203"]]);
+  expect(reads).toEqual([3, 203, 900, 5000]);
+  expect(await entriesAt({ history }, "chat", [])).toEqual(new Map());
 });

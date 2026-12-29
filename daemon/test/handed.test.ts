@@ -2,7 +2,7 @@
 
 import { afterEach, expect, test } from "bun:test";
 import type { TodoView } from "../../protocol/src/index.ts";
-import { newest } from "../src/snapshot.ts";
+import { collectAgent, newest } from "../src/snapshot.ts";
 import { until } from "./place.ts";
 import { allDown, type Up, up } from "./up.ts";
 
@@ -70,7 +70,9 @@ test("in a long chat its line is still the last that was said to the agent, and 
     for (let i = 1; i <= n; i++) await h.inbox.append("chat", { author, body: { text: `${text} ${i}` } }, { basis: null });
   });
   await says(owner, 60, "第");
-  const line = async () => (await u.see()).streams.find((x) => x.agent === "work" && x.id === "chat")?.latest;
+  const a = u.host.agents().find((x) => x.row.id === "work")!;
+  // Read now: the desk's own may be from before what was said.
+  const line = async () => (await collectAgent(a, a.hosted!)).streams.find((x) => x.id === "chat")?.latest;
   await add(u, "owner", "交物业费");
   await until(async () => (await told(u)).length === 1, "it is told");
   expect(await line()).toMatchObject({ text: "第 60", author: owner });
@@ -79,8 +81,29 @@ test("in a long chat its line is still the last that was said to the agent, and 
   // Further back than is looked at at once.
   await says("work", 120, "我");
   await add(u, "owner", "订蛋糕");
-  await until(async () => (await told(u, "work")).length === 1 && (await u.desk.history("work", "chat")).at(-1)?.text === "我 120", "it is told");
+  await until(async () => (await told(u)).at(-1)?.includes(item(u, "owner", "订蛋糕").id), "it is told");
   expect(await line()).toMatchObject({ text: "第 60", author: owner });
+  // Not through all there is, for one line: then it has none.
+  await says("work", 90, "又");
+  await add(u, "owner", "寄合同");
+  await until(async () => (await told(u)).at(-1)?.includes(item(u, "owner", "寄合同").id), "it is told");
+  const reads = async (fails: boolean) => {
+    const { inbox } = a.hosted!;
+    let n = 0;
+    const history: typeof inbox.history = (stream, o) => {
+      if (stream !== "chat" || o.limit !== 50) return inbox.history(stream, o);
+      n++;
+      return fails ? Promise.reject(new Error("it cannot be read")) : inbox.history(stream, o);
+    };
+    const part = await collectAgent(a, Object.create(a.hosted!, { inbox: { value: { ...inbox, history } } }));
+    const chat = part.streams.find((x) => x.id === "chat")!;
+    expect(chat.unread).toBeGreaterThan(0);
+    expect(chat).not.toHaveProperty("latest");
+    return n;
+  };
+  // One is for the asks.
+  expect(await reads(false)).toBe(1 + 4);
+  expect(await reads(true)).toBe(1 + 1);
 });
 
 test("only the agent it is for is woken, whichever others take part", async () => {
