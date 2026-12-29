@@ -8,7 +8,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 
-export const LABEL = "com.example.pahome.daemon";
+export const LABEL = "com.rien7.pahome.daemon";
+/** What it was called while the app had a placeholder for an id. */
+export const LABEL_BEFORE = "com.example.pahome.daemon";
 const UNIT = "pa-home.service";
 
 type Ran = { ok: boolean; output: string };
@@ -100,28 +102,38 @@ export function service(o: ServiceOptions = {}): Service | null {
 
   if (platform === "darwin") {
     const path = join(home, "Library", "LaunchAgents", `${LABEL}.plist`);
+    const before = join(dirname(path), `${LABEL_BEFORE}.plist`);
     const domain = `gui/${uid}`;
+    // Under the old name it is not `current`, so the next start puts it under the new one.
+    const drop = async () => {
+      if (!existsSync(before)) return;
+      await run("launchctl", ["bootout", `${domain}/${LABEL_BEFORE}`]);
+      rmSync(before);
+    };
     return {
       kind: "launchd",
       path,
-      installed: () => existsSync(path),
+      installed: () => existsSync(path) || existsSync(before),
       current: (command) => same(path, launchdPlist(command)),
       async install(command) {
+        await drop();
         // Loaded from before: launchd takes no second one under the same name.
         await run("launchctl", ["bootout", `${domain}/${LABEL}`]);
         write(path, launchdPlist(command));
         await must("launchctl", ["bootstrap", domain, path]);
       },
       start: () => must("launchctl", ["kickstart", `${domain}/${LABEL}`]),
-      // launchd reads the directory at login.
+      // launchd reads the directory at login. One that runs by the old name may be this very process: only its file goes.
       async atLogin(command) {
+        rmSync(before, { force: true });
         if (command) write(path, launchdPlist(command));
         else rmSync(path, { force: true });
       },
       async uninstall() {
-        if (!existsSync(path)) return false;
+        if (!existsSync(path) && !existsSync(before)) return false;
+        await drop();
         await run("launchctl", ["bootout", `${domain}/${LABEL}`]);
-        rmSync(path);
+        rmSync(path, { force: true });
         return true;
       },
     };

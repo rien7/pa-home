@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cli } from "../src/cli.ts";
 import { holdHome, joinPath, runningDaemon, selfCommand, shellPath, writeLaunch } from "../src/instance.ts";
 import { logPath, openLog } from "../src/log.ts";
-import { LABEL, launchdPlist, type Service, service, systemdUnit } from "../src/service.ts";
+import { LABEL, LABEL_BEFORE, launchdPlist, type Service, service, systemdUnit } from "../src/service.ts";
 
 let home: string;
 beforeEach(() => {
@@ -153,6 +153,26 @@ describe("as a service", () => {
     const none = service({ platform: "linux", userHome: home, uid: 501, env: {}, run: record(/show-environment/).run })!;
     await expect(none.atLogin(command)).rejects.toThrow("no bus");
     expect(none.installed()).toBe(false);
+  });
+
+  test("launchd: one from before the app's id is still a service, and gets the new name", async () => {
+    const dir = join(home, "Library/LaunchAgents");
+    const old = join(dir, `${LABEL_BEFORE}.plist`);
+    const begin = () => (mkdirSync(dir, { recursive: true }), writeFileSync(old, "x"));
+    const { ran, run } = record();
+    const s = service({ platform: "darwin", userHome: home, uid: 501, run })!;
+    begin();
+    expect([s.installed(), s.current(command)]).toEqual([true, false]);
+    await s.install(command);
+    expect([s.current(command), existsSync(old)]).toEqual([true, false]);
+    expect(ran).toEqual([`launchctl bootout gui/501/${LABEL_BEFORE}`, `launchctl bootout gui/501/${LABEL}`, `launchctl bootstrap gui/501 ${s.path}`]);
+    begin();
+    await s.atLogin(null);
+    expect(s.installed()).toBe(false);
+    expect(ran.length).toBe(3);
+    begin();
+    expect(await s.uninstall()).toBe(true);
+    expect(existsSync(old)).toBe(false);
   });
 
   test("elsewhere there is none", () => expect(service({ platform: "win32", userHome: home, uid: 0 })).toBe(null));

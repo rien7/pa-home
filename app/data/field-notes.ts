@@ -48,21 +48,21 @@ export function notesExtended(desk: Desk, more: { id: string; version: string; a
       return { id: x.id, ok: false, error };
     }
   });
-  const installed = [{ id: "com.example.pahome.field-notes", version: "1.0.0" }, ...more].map((x) => ({ id: x.id, version: x.version, build: 1, api: "api" in x && x.api ? x.api : "1.0", state: "state" in x && x.state ? x.state : ("running" as const) }));
-  extended.went([{ id: "com.example.pahome.field-notes", ok: true }, ...done], installed);
+  const installed = [{ id: "com.rien7.pahome.field-notes", version: "1.0.0" }, ...more].map((x) => ({ id: x.id, version: x.version, build: 1, api: "api" in x && x.api ? x.api : "1.0", state: "state" in x && x.state ? x.state : ("running" as const) }));
+  extended.went([{ id: "com.rien7.pahome.field-notes", ok: true }, ...done], installed);
   return extended;
 }
 
 /** One that breaks where it is drawn, one that does not start, one for another version. */
 export const troubled = [
   {
-    id: "com.example.pahome.broken",
+    id: "com.rien7.pahome.broken",
     version: "0.3.0",
     activate: (home: PaHome) => {
       home.addSection({ id: "broken", label: "坏掉的一页", count: () => (undefined as unknown as { n: number }).n, view: () => { throw new Error("tides is not defined"); } });
       home.addOverview({ id: "broken", title: "坏掉的一块", view: () => { throw new Error("tides is not defined"); } });
     },
   },
-  { id: "com.example.pahome.never", version: "0.1.0", activate: () => { throw new Error("no server to talk to"); } },
-  { id: "com.example.pahome.old", version: "4.0.0", api: "2.0", state: "incompatible" as const },
+  { id: "com.rien7.pahome.never", version: "0.1.0", activate: () => { throw new Error("no server to talk to"); } },
+  { id: "com.rien7.pahome.old", version: "4.0.0", api: "2.0", state: "incompatible" as const },
 ];
