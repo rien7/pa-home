@@ -18,6 +18,7 @@ import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
 import { createDesk } from "./desk.ts";
 import { apiToken, homeDir, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
+import { checkRuntime, createRuntimes } from "./runtimes.ts";
 import { serveDesk } from "./server.ts";
 import { openStore } from "./store.ts";
 
@@ -51,9 +52,21 @@ mkdirSync(join(data, "agents"), { recursive: true, mode: 0o700 });
 host.purge();
 const purging = setInterval(() => host.purge(), 3_600_000);
 
-const desk = createDesk({ host });
+// A runtime fixed outside the app (a terminal) is noticed while an agent waits for it.
+const runtimes = createRuntimes({ list: demo ? [demoRuntime(() => null)] : defaultRuntimes.list(), onFixed: (id) => void host.retry(id) });
+void runtimes.check();
+const watching = setInterval(async () => {
+  for (const id of host.waitingFor()) {
+    const runtime = defaultRuntimes.get(id);
+    if (!runtime || !(await checkRuntime(id, runtime).catch(() => null))?.ok) continue;
+    await runtimes.check(id).catch(() => undefined);
+    await host.retry(id);
+  }
+}, 60_000);
+
+const desk = createDesk({ host, runtimes });
 const port = Number(flag("--port") ?? store.get("port") ?? 4319);
-const served = serveDesk(desk, { port, token });
+const served = serveDesk(desk, runtimes, { port, token });
 const forget = demo ? () => {} : writeEndpoint(home, served.url);
 console.log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
 
@@ -63,6 +76,7 @@ const stop = async () => {
   stopping = true;
   forget();
   clearInterval(purging);
+  clearInterval(watching);
   served.stop();
   await desk.close();
   store.close();

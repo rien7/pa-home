@@ -45,7 +45,7 @@ export default definePage({
       size: [1000, 260],
       render: () => (
         <Stage row>
-          <AgentCard name="生活 PA" tone="green" mood="offline" status="家里的 Mac mini · 25 分钟前离线，下面是离线前的状态" call={call} tags={[{ text: "后台：比较周末去杭州的高铁", tone: "live" }]} marks={marks} now="14:20" since="07:40" />
+          <AgentCard name="生活 PA" tone="green" mood="offline" status="Claude Code 没登录" fix={{ label: "去登录" }} call={call} tags={[{ text: "后台：比较周末去杭州的高铁", tone: "live" }]} marks={marks} now="14:20" since="07:40" />
           <AgentCard name="家务 PA" tone="violet" mood="idle" status="空闲" marks={[]} now="07:15" />
         </Stage>
       ),

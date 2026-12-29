@@ -5,6 +5,7 @@
 import { Text, token, View } from "nsh";
 
 import { CallLine } from "../activity/CallLine";
+import { Button } from "../base/Button";
 import { Card } from "../base/Card";
 import { Tag } from "../base/Tag";
 import { DayStrip, type DayMark } from "../status/DayStrip";
@@ -12,9 +13,11 @@ import { type, type Mood, type Tone } from "../theme";
 import { Face } from "./Face";
 
 export type AgentCall = { tool: string; title: string; since?: string };
+/** What gets an agent that cannot run going again. */
+export type AgentFix = { label: string; onPress?: () => void };
 export type AgentTag = { text: string; tone?: "plain" | "live" | "wait" };
 
-export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status: string; waiting?: number; call?: AgentCall; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string }) {
+export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status: string; waiting?: number; call?: AgentCall; fix?: AgentFix; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string }) {
   const off = () => props.mood === "offline";
   return (
     <Card grow={1} gap={12}>
@@ -27,6 +30,7 @@ export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status:
         <If when={props.waiting}>
           <Tag text={`${props.waiting} 件等你`} tone="wait" />
         </If>
+        <If when={props.fix}>{(f) => <Button small label={f().label} onPress={f().onPress} />}</If>
       </View>
       <If when={props.call && !off()}>
         <CallLine tool={props.call!.tool} title={props.call!.title} since={props.call!.since} live />

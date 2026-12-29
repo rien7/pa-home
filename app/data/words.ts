@@ -3,7 +3,7 @@
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Link } from "./desk";
-import type { AgentState, AgentView, AskView, CommandResult, GrantView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentState, AgentView, AskView, CommandResult, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -100,11 +100,11 @@ export const well = (a: AgentView) => a.state === "running";
 export const hostName = (a: AgentView) => a.host || "这台电脑";
 
 /** A runtime's name for people. */
-export const runtimeName = (id: string) => ({ claude: "Claude Code", codex: "Codex" })[id] ?? id;
+export const runtimeName = (s: Snapshot, id: string) => s.runtimes.find((r) => r.id === id)?.name ?? id;
 
 /** Why an agent cannot run, short enough for a line. */
-export function problemWord(a: AgentView): string {
-  const rt = runtimeName(a.runtime);
+export function problemWord(a: AgentView, s: Snapshot): string {
+  const rt = runtimeName(s, a.runtime);
   switch (a.problem?.kind) {
     case "runtime_missing":
       return nameThen(rt, "没装");
@@ -116,6 +116,22 @@ export function problemWord(a: AgentView): string {
       return nameThen(rt, "的额度用完了");
     default:
       return "没能启动";
+  }
+}
+
+/** What to do about it, for the way to the runtime's place; null: nothing there helps. */
+export function fixWord(a: AgentView): string | null {
+  switch (a.problem?.kind) {
+    case "runtime_missing":
+      return "去安装";
+    case "runtime_unsupported":
+      return "去升级";
+    case "not_logged_in":
+      return "去登录";
+    case "quota":
+      return "看账号";
+    default:
+      return null;
   }
 }
 
@@ -132,13 +148,15 @@ export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
       return "已经在别处答过了";
     case "changed":
       return "这期间又变了，已经换成最新的";
+    case "busy":
+      return "它正忙着上一件事";
     default:
       return r.error;
   }
 }
 
 /** The line under an agent's name in the sidebar. */
-export const agentSub = (a: AgentView) => (well(a) ? hostName(a) : a.state === "error" ? problemWord(a) : `${hostName(a)} · ${stateWord[a.state]}`);
+export const agentSub = (a: AgentView, s: Snapshot) => (well(a) ? hostName(a) : a.state === "error" ? problemWord(a, s) : `${hostName(a)} · ${stateWord[a.state]}`);
 
 export function moodOf(a: AgentView, s: Snapshot): Mood {
   if (!well(a)) return "offline";
@@ -149,7 +167,7 @@ export function moodOf(a: AgentView, s: Snapshot): Mood {
 
 /** The agent's status line. */
 export function statusOf(a: AgentView, s: Snapshot): string {
-  if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a);
+  if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a, s);
   if (!well(a)) return stateWord[a.state];
   if (a.turn) return `正在回复：${streamName(s, a.id, a.turn.focus[0] ?? "chat")} · ${since(a.turn.startedAt, s.now)}`;
   const parts = ["没在回复谁"];
@@ -376,3 +394,72 @@ export function refusalLine(a: AskView, now: number): string {
   if (d.state !== "answered") return "";
   return `${d.choice === "stop" ? "你拒绝了，并让它停下" : "你拒绝了"} · ${dayWord(d.at, now)} ${hm(d.at)}`;
 }
+
+// Runtimes.
+
+/** A runtime an agent could run on now. */
+export const usable = (r: RuntimeView) => r.install?.state === "available" && r.auth?.state !== "logged_out";
+
+/** Its state, as a glyph. One nobody uses waits for no one. */
+export function runtimeStatus(r: RuntimeView, used: boolean): Status {
+  if (r.job?.state === "running") return r.job.ask || r.job.url ? "waiting" : "live";
+  if (r.install?.state === "unsupported") return "failed";
+  if (r.install?.state !== "available") return "planned";
+  return r.auth?.state !== "logged_out" ? "done" : used ? "waiting" : "planned";
+}
+
+/** The line under a runtime's name: its version, who is signed in, what is newer. */
+export function runtimeLine(r: RuntimeView): string {
+  const i = r.install;
+  if (!i) return "正在看装没装";
+  if (i.state === "not_found") return "没装";
+  if (i.state === "unsupported") return i.required ? `装的是 ${i.installed ?? "旧版"}，要 ${i.required} 以上才能用` : `用不了：${i.reason}`;
+  const parts = [i.bundled ? "daemon 自带" : (i.version ?? "装了")];
+  if (r.auth?.state === "logged_in") parts.push(`${r.auth.email ?? "已登录"}${r.auth.plan ? `（${r.auth.plan}）` : ""}`);
+  if (r.auth?.state === "logged_out") parts.push("没登录");
+  if (r.auth?.state === "unknown") parts.push("看不出登没登录");
+  if (r.update) parts.push(`有新版 ${r.update.latest}`);
+  return parts.join(" · ");
+}
+
+const REASON: Record<string, string> = {
+  timed_out: "等太久了，没等到结果",
+  download_failed: "下载没成功，看看网络",
+  non_script_response: "下载到的不是安装程序，网络可能被拦了",
+  checksum_mismatch: "下载到的文件和官方的对不上，没有用它",
+  installer_failed: "它的安装程序报了错",
+  not_found_after_install: "装完了却找不到它",
+  unusable_after_install: "装完了却跑不起来",
+  platform: "它不支持这个系统",
+  requires_privileges: "要管理员权限，得你自己在终端里装",
+  requires_gui: "要在它自己的窗口里装",
+  missing_tool: "缺了安装要用的工具",
+  line_required: "先选一个版本",
+  bundled: "daemon 自带，不用装",
+  rejected: "对方没有接受",
+  not_logged_in: "走完了，但还是没登录",
+  interaction_failed: "登录中途断了",
+  still_logged_in: "退出之后它还是登录着",
+  unchanged: "升级跑完了，版本没变",
+  package_manager: "它是用包管理器装的，要用包管理器升级",
+};
+/** Why the daemon could not do something to a runtime; oar's own word where there is none here. */
+export const reasonOf = (reason: string | undefined) => (reason ? (REASON[reason] ?? `没做成（${reason}）`) : "没做成");
+
+const DOING: Record<RuntimeJob["kind"], string> = { install: "正在安装", login: "正在登录", logout: "正在退出登录", upgrade: "正在升级" };
+const DONE: Record<RuntimeJob["kind"], string> = { install: "装好了", login: "登录好了", logout: "已经退出登录", upgrade: "升级好了" };
+const FAILED: Record<RuntimeJob["kind"], string> = { install: "没装上", login: "没登录上", logout: "没退出", upgrade: "没升级成" };
+
+/** What is being done to a runtime, or how it ended. */
+export function jobWord(j: RuntimeJob): string {
+  if (j.state === "running") {
+    if (j.kind === "login" && (j.ask || j.url)) return j.ask ? "登录要你填一项" : j.code ? "在打开的页面里填这个码" : "在浏览器里登录，登好了这里会自己接上";
+    return j.step && j.step.of > 1 ? `${DOING[j.kind]}，第 ${j.step.index + 1} 步，共 ${j.step.of} 步` : DOING[j.kind];
+  }
+  if (j.state === "cancelled") return "登录停下了";
+  if (j.state === "failed") return `${FAILED[j.kind]}：${reasonOf(j.reason)}`;
+  return j.version ? `${DONE[j.kind]}，现在是 ${j.version}` : DONE[j.kind];
+}
+
+/** What an install will do, in a line above its commands. */
+export const planWord = (p: InstallPlanView) => (p.ok ? "会在 daemon 那台电脑上运行它的官方安装程序：" : p.steps?.length ? `${reasonOf(p.reason)}：` : reasonOf(p.reason));

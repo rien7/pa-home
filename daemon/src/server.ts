@@ -7,11 +7,15 @@
 //   POST /command  (Command)             → CommandResult
 //   GET  /history?agent=&stream=&limit=  → Message[]
 //   GET  /memory?agent=                  → MemoryView
+//   GET  /install-plan?runtime=&line=    → InstallPlanView
+//   GET  /models?runtime=&cwd=           → ModelsView
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import { type Command, type Hello, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
+import { expand } from "./home.ts";
+import type { Runtimes } from "./runtimes.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -23,7 +27,7 @@ export interface ServeOptions {
   token: string;
 }
 
-export function serveDesk(desk: Desk, { port, token }: ServeOptions): { url: string; stop(): void } {
+export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models">, { port, token }: ServeOptions): { url: string; stop(): void } {
   if (!token) throw new Error("the local API needs a token");
   const expected = digest(`Bearer ${token}`);
   const allowed = (req: Request) => timingSafeEqual(digest(req.headers.get("authorization") ?? ""), expected);
@@ -46,19 +50,19 @@ export function serveDesk(desk: Desk, { port, token }: ServeOptions): { url: str
         if (!body || typeof body !== "object" || !("kind" in body)) return json({ ok: false, error: "bad command" }, 400);
         return json(await desk.command(body));
       }
-      if (url.pathname === "/history" && req.method === "GET") {
-        const agent = url.searchParams.get("agent") ?? "";
-        const stream = url.searchParams.get("stream") ?? "";
-        const limit = Number(url.searchParams.get("limit") ?? 50);
+      if (req.method === "GET") {
+        const q = (name: string) => url.searchParams.get(name) ?? "";
         try {
-          return json(await desk.history(agent, stream, Math.min(200, Math.max(1, limit))));
-        } catch (e) {
-          return json({ error: e instanceof Error ? e.message : String(e) }, 404);
-        }
-      }
-      if (url.pathname === "/memory" && req.method === "GET") {
-        try {
-          return json(await desk.memory(url.searchParams.get("agent") ?? ""));
+          switch (url.pathname) {
+            case "/history":
+              return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
+            case "/memory":
+              return json(await desk.memory(q("agent")));
+            case "/install-plan":
+              return json(await runtimes.plan(q("runtime"), q("line") || undefined));
+            case "/models":
+              return json(await runtimes.models(q("runtime"), q("cwd") ? expand(q("cwd")) : undefined));
+          }
         } catch (e) {
           return json({ error: e instanceof Error ? e.message : String(e) }, 404);
         }

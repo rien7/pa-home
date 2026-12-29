@@ -14,7 +14,7 @@ import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts
 import { exportAgent } from "./export.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
-import { checkRuntime } from "./runtimes.ts";
+import { checkRuntime, turnProblem } from "./runtimes.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, Store } from "./store.ts";
 
@@ -74,6 +74,10 @@ export interface Host {
   resume(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   restore(id: string): Promise<void>;
+  /** A runtime was fixed: its agents that could not run, or whose last turn it failed, start again. */
+  retry(runtime: string): Promise<void>;
+  /** The runtimes some agent waits for. */
+  waitingFor(): string[];
   /** Deletes the data of removed agents whose time is up. */
   purge(): void;
   /** Settles when no agent is being brought up or down. */
@@ -325,6 +329,23 @@ export function createHost(o: HostOptions): Host {
       void next(e, () => bring(e));
       changed();
     },
+
+    async retry(runtime) {
+      await Promise.all(
+        [...entries.values()]
+          .filter((e) => e.row.runtime === runtime && !e.row.paused)
+          .map((e) =>
+            next(e, async () => {
+              if (e.live) {
+                const [last] = (await e.hosted?.journal.list({ limit: 1 }).catch(() => [])) ?? [];
+                if (last?.outcome !== "failed" || !turnProblem(last.failure)) return;
+              }
+              if (entries.get(e.row.id) === e) await bring(e);
+            }),
+          ),
+      );
+    },
+    waitingFor: () => [...new Set([...entries.values()].filter((e) => e.state === "error" && e.problem && e.problem.kind !== "failed").map((e) => e.row.runtime))],
 
     purge() {
       for (const row of o.store.agents()) {

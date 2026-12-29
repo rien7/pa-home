@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type Command, type CommandResult, type Hello, type MemoryView, type Message, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
 import type { Where } from "./home";
 
 /**
@@ -26,6 +26,8 @@ export interface Desk {
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
   memory(agent: string): Promise<MemoryView | null>;
+  /** What installing a runtime would run; null when the daemon cannot be asked. */
+  installPlan(runtime: string, line?: string): Promise<InstallPlanView | null>;
   close(): void;
 }
 
@@ -110,6 +112,14 @@ export function liveDesk(where: () => Promise<Where>): Desk {
         return null;
       }
     },
+    async installPlan(runtime, line) {
+      try {
+        const res = await get(`/install-plan?runtime=${encodeURIComponent(runtime)}${line ? `&line=${encodeURIComponent(line)}` : ""}`);
+        return res.ok ? ((await res.json()) as InstallPlanView) : null;
+      } catch {
+        return null;
+      }
+    },
     close() {
       closed = true;
       if (retry) clearTimeout(retry);
@@ -136,6 +146,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async memory(agent) {
       return memory[agent] ?? null;
+    },
+    async installPlan(runtime, line) {
+      return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };
     },
     close() {},
   };

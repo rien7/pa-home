@@ -13,15 +13,16 @@ import { JournalPage } from "./Journal";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
+import { RuntimesPage } from "./Runtimes";
 import { TaskPage, TasksPage } from "./Tasks";
 
-export type Section = "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string } };
+export type Section = "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal" | "runtimes";
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; runtime?: string };
 
 export function Root(props: { desk: Desk; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
-  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ...n });
+  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, runtime: undefined, ...n });
   const sections = (snap: Snapshot): ShellSection[] => {
     const scope = nav().scope;
     return [
@@ -32,6 +33,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
+      { id: "runtimes", label: "运行时", icon: "runtimes" },
     ];
   };
   return (
@@ -40,7 +42,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
         <View class="flex-1">
           <LinkBar desk={props.desk} />
           <AppShell
-            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
+            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
             sections={sections(snap())}
             scope={nav().scope}
             section={nav().section}
@@ -49,7 +51,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
             onSection={(id) => go({ section: id as Section })}
           >
             <If when={nav().section === "now"}>
-              <Home desk={props.desk} scope={nav().scope} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} scope={nav().scope} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={nav().section === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
@@ -60,7 +62,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
               <RemindersPage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "streams"}>
-              <ChatPage desk={props.desk} scope={nav().scope} />
+              <ChatPage desk={props.desk} scope={nav().scope} onFix={(runtime) => go({ section: "runtimes", runtime })} />
             </If>
             <If when={nav().section === "memory"}>
               <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />
@@ -70,6 +72,9 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
             </If>
             <If when={nav().section === "journal"}>
               <JournalPage desk={props.desk} scope={nav().scope} />
+            </If>
+            <If when={nav().section === "runtimes"}>
+              <RuntimesPage desk={props.desk} first={nav().runtime} />
             </If>
           </AppShell>
         </View>

@@ -6,12 +6,12 @@ import { effect, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 import { Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, type } from "../components";
 import type { Message, Snapshot, StreamView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
+import { agentOf, dayWord, fixWord, hm, refusalWord, statusOf, streamLabel } from "../data/words";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
 
-export function ChatPage(props: { desk: Desk; scope: Scope }) {
+export function ChatPage(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const streams = () => s().streams.filter((x) => inScope(props.scope, x.agent)).sort((a, b) => (b.latest?.at ?? 0) - (a.latest?.at ?? 0));
   const picked = signal<string | null>(null);
@@ -49,13 +49,13 @@ export function ChatPage(props: { desk: Desk; scope: Scope }) {
         </View>
       </If>
       <If when={open()} else={<Quiet text="还没有对话" />}>
-        {(st) => <Thread desk={props.desk} stream={st()} />}
+        {(st) => <Thread desk={props.desk} stream={st()} onFix={props.onFix} />}
       </If>
     </View>
   );
 }
 
-function Thread(props: { desk: Desk; stream: StreamView }) {
+function Thread(props: { desk: Desk; stream: StreamView; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agent = () => agentOf(s(), props.stream.agent);
   const messages = signal<Message[]>([]);
@@ -139,6 +139,7 @@ function Thread(props: { desk: Desk; stream: StreamView }) {
             <View class="flex-row items-center gap-2" accessibilityLiveRegion="polite">
               <Glyph status="held" size={10} />
               <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary") }}>{`${statusOf(agent()!, s())}，现在收不到消息`}</Text>
+              <If when={fixWord(agent()!)}>{(label) => <Button label={label()} onPress={() => props.onFix?.(agent()!.runtime)} />}</If>
             </View>
           </If>
           <Failed text={failed()} />

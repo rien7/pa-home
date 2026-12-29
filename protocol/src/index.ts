@@ -5,6 +5,8 @@
 //   app ──GET /snapshot, WS /events──▶ daemon   (a whole Snapshot on every change)
 //   app ──POST /command (Command)────▶ daemon   (→ CommandResult)
 //   app ──GET /history?agent&stream──▶ daemon   (→ Message[])
+//   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
+//   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
 //
 // Every call carries the daemon's token (`Authorization: Bearer …`); without it
 // the answer is 401. The token is in the daemon's directory, which only the
@@ -14,7 +16,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -326,6 +328,80 @@ export interface GrantView {
   ask?: { stream: string; seq: number; title?: string };
 }
 
+/** What is installed of a runtime. `unsupported`: there, but this copy cannot be used (`reason`, raw). */
+export type RuntimeInstall =
+  | { state: "available"; version?: string; /** Part of the daemon: nothing to install or upgrade. */ bundled?: true }
+  | { state: "not_found" }
+  | { state: "unsupported"; reason: string; installed?: string; required?: string };
+
+/** Whether a runtime is signed in, in its own words. `unknown`: it cannot tell. */
+export type RuntimeAuth =
+  | { state: "logged_in"; email?: string; plan?: string; method?: string; expiresAt?: number }
+  | { state: "logged_out"; detail?: string }
+  | { state: "unknown"; detail?: string };
+
+/** What a sign-in waits for the owner to give. */
+export interface RuntimeAsk {
+  id: number;
+  kind: "text" | "secret" | "manual_code" | "select";
+  message: string;
+  options?: { id: string; label: string }[];
+}
+
+/** Something the owner had done to a runtime: running, or how the last one ended. */
+export interface RuntimeJob {
+  kind: "install" | "login" | "logout" | "upgrade";
+  state: "running" | "done" | "failed" | "cancelled";
+  startedAt: number;
+  endedAt?: number;
+  /** Installing: the step it is at, with a share done when that is measured. */
+  step?: { index: number; of: number; label: string; done?: number; total?: number };
+  /** Signing in: the page to open, and a code to type there. */
+  url?: string;
+  code?: string;
+  /** Signing in: the runtime's own guidance. */
+  info?: string;
+  ask?: RuntimeAsk;
+  /** Upgraded to. */
+  version?: string;
+  /** Failed: oar's reason, and the last of what the program said. */
+  reason?: string;
+  detail?: string;
+}
+
+/** A program that runs agents (claude, codex, …) as it is on the daemon's machine. */
+export interface RuntimeView {
+  id: string;
+  name: string;
+  /** Null: not looked at yet. */
+  install: RuntimeInstall | null;
+  /** Absent when it is not installed, or has no sign-in to ask about. */
+  auth?: RuntimeAuth;
+  /** What the daemon can do to it here and now. */
+  can: { install: boolean; login: boolean; logout: boolean; upgrade: boolean };
+  /** Its parallel release lines, one of which an install names. */
+  lines?: { line: string; description: string }[];
+  /** A newer version, once one was looked for. */
+  update?: { installed: string; latest: string };
+  job?: RuntimeJob;
+}
+
+/** What installing a runtime would run, or why the daemon cannot. */
+export type InstallPlanView = { ok: true; steps: string[]; source: string } | { ok: false; reason: string; detail?: string; steps?: string[]; source?: string };
+
+export interface ModelView {
+  id: string;
+  name?: string;
+  /** What a session uses when none is named, where the runtime says. */
+  default?: true;
+  provider?: string;
+  /** Listed, but the runtime refuses it: why. */
+  disabled?: string;
+}
+
+/** The models a runtime takes now. */
+export type ModelsView = { ok: true; models: ModelView[] } | { ok: false; reason: "logged_out" | "unavailable"; detail?: string };
+
 /** An agent the owner removed: stopped, exported, and deleted at `purgeAt` unless restored. */
 export interface RemovedAgent {
   id: string;
@@ -344,6 +420,7 @@ export interface Snapshot {
   owner: { id: string; name?: string };
   agents: AgentView[];
   removed: RemovedAgent[];
+  runtimes: RuntimeView[];
   asks: AskView[];
   tasks: TaskView[];
   turns: TurnView[];
@@ -375,14 +452,26 @@ export type Command =
   /** Stop it, export its data, and delete that after a grace period. */
   | { kind: "agent_remove"; agent: string }
   /** Take a removed agent back, before its data is gone. */
-  | { kind: "agent_restore"; agent: string };
+  | { kind: "agent_restore"; agent: string }
+  /** Look again at what is installed, signed in and newer: one runtime, or all. */
+  | { kind: "runtime_check"; runtime?: string }
+  /** Run its own installer, sign-in, sign-out or updater. They go on after the answer, as its `job`. */
+  | { kind: "runtime_install"; runtime: string; line?: string }
+  | { kind: "runtime_login"; runtime: string }
+  | { kind: "runtime_logout"; runtime: string }
+  | { kind: "runtime_upgrade"; runtime: string }
+  /** What the sign-in asked for (`RuntimeAsk.id`). Goes to the runtime only: kept and logged nowhere. */
+  | { kind: "runtime_reply"; runtime: string; ask: number; text: string }
+  /** Stop a sign-in. */
+  | { kind: "runtime_cancel"; runtime: string };
 
 /**
  * Why a command was not done, where the app has words for it. `invalid` names
  * the setting (`field`); `changed`: made on a version that is no longer the
- * latest; `not_running`: the agent has to run for it.
+ * latest; `not_running`: the agent has to run for it; `busy`: something else is
+ * being done to that runtime; `unsupported`: the daemon cannot do that to it.
  */
-export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled";
+export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported";
 
 export type CommandResult = { ok: true; agent?: string } | { ok: false; error: string; code?: RefusalCode; field?: AgentField };
 

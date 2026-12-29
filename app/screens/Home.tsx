@@ -6,7 +6,7 @@ import { Scroll, Text, token, View } from "nsh";
 import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { brief, day, dayMarks, dayShort, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { inScope, Quiet, type Scope, Source, TimeLead } from "./parts";
 
@@ -31,12 +31,18 @@ function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
   ].map((t) => (well(a) ? t : { text: t.text }));
 }
 
+/** The way to its runtime, when that is what stops it. */
+function fixOf(a: AgentView, onFix?: (runtime: string) => void) {
+  const label = fixWord(a);
+  return label ? { label, onPress: () => onFix?.(a.runtime) } : undefined;
+}
+
 function callOf(a: AgentView, s: Snapshot) {
   const c = a.calls.at(-1);
   return well(a) && c ? { tool: c.tool, title: c.title ?? c.tool, since: since(c.startedAt, s.now) } : undefined;
 }
 
-export function Presence(props: { s: Snapshot; agent: AgentView }) {
+export function Presence(props: { s: Snapshot; agent: AgentView; onFix?: (runtime: string) => void }) {
   return (
     <AgentCard
       name={props.agent.name}
@@ -45,6 +51,7 @@ export function Presence(props: { s: Snapshot; agent: AgentView }) {
       status={statusOf(props.agent, props.s)}
       waiting={openAsks(props.s, props.agent.id).length}
       call={callOf(props.agent, props.s)}
+      fix={fixOf(props.agent, props.onFix)}
       tags={tagsOf(props.agent, props.s)}
       marks={dayMarks(props.s, props.agent.id)}
       now={hm(props.s.now)}
@@ -169,7 +176,7 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; scope: Scope; onSection?: (id: string) => void; onTask?: (agent: string, id: string) => void }) {
+export function Home(props: { desk: Desk; scope: Scope; onFix?: (runtime: string) => void; onTask?: (agent: string, id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   return (
@@ -185,7 +192,7 @@ export function Home(props: { desk: Desk; scope: Scope; onSection?: (id: string)
             <Each of={agents()} key={(a) => a.id}>
               {(a) => (
                 <View style={col(1)}>
-                  <Presence s={s()} agent={a()} />
+                  <Presence s={s()} agent={a()} onFix={props.onFix} />
                 </View>
               )}
             </Each>
@@ -194,7 +201,7 @@ export function Home(props: { desk: Desk; scope: Scope; onSection?: (id: string)
       >
         <AgentRoster
           now={hm(s().now)}
-          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: statusOf(a, s()), waiting: openAsks(s(), a.id).length, marks: dayMarks(s(), a.id) }))}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: statusOf(a, s()), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
         />
       </If>
       <View style={cols()}>

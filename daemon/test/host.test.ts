@@ -7,6 +7,7 @@ import { importConfig } from "../src/config.ts";
 import { demoRuntime, demoTools } from "../src/demo.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { GRACE_MS, type Host, newId } from "../src/host.ts";
+import { createRuntimes } from "../src/runtimes.ts";
 import { openStore } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
@@ -16,7 +17,7 @@ let desk: Desk;
 
 const start = (o: Parameters<Place["host"]>[0] = {}) => {
   host = place.host(o);
-  desk = createDesk({ host, settleMs: 5, tickMs: 100 });
+  desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 100 });
 };
 const view = async (id: string): Promise<AgentView | undefined> => (await desk.snapshot()).agents.find((a) => a.id === id);
 const inState = (id: string, state: AgentView["state"]) => until(async () => ((await view(id))?.state === state ? view(id) : null), `${id} is ${state}`);

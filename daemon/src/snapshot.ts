@@ -69,7 +69,10 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
 }
 
 /** One agent's share of the snapshot. */
-export type Part = Omit<Snapshot, "protocol" | "now" | "owner" | "removed">;
+export type Part = Omit<Snapshot, "protocol" | keyof Whole>;
+
+/** What is not any agent's. */
+export type Whole = Pick<Snapshot, "now" | "owner" | "removed" | "runtimes">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
@@ -239,13 +242,11 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants };
 }
 
-export function merge(owner: Snapshot["owner"], now: number, parts: Part[], removed: Snapshot["removed"] = []): Snapshot {
+export function merge(whole: Whole, parts: Part[]): Snapshot {
   return {
     protocol: PROTOCOL,
-    now,
-    owner,
+    ...whole,
     agents: parts.flatMap((p) => p.agents),
-    removed,
     asks: parts.flatMap((p) => p.asks),
     tasks: parts.flatMap((p) => p.tasks),
     turns: parts.flatMap((p) => p.turns).sort((a, b) => b.startedAt - a.startedAt),
