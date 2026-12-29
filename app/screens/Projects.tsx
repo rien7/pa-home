@@ -38,7 +38,7 @@ export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /
   };
   return (
     <If when={open()} else={<List desk={props.desk} hosts={props.hosts} scope={props.scope} held={held} form={form()} onForm={(f) => form.set(f)} onNew={create} onSaved={saved} onOpen={props.onOpen} />}>
-      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} editing={props.editing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
+      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} at={props.scope === "all" ? undefined : props.scope} editing={props.editing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
     </If>
   );
 }
@@ -111,7 +111,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
   );
 }
 
-function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; editing?: string; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
+function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; /** The agent in view, by id. */ at?: string; editing?: string; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
@@ -122,7 +122,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
   // What is the owner's to do elsewhere is there also when nothing of their own is.
   const toDo = () => (
     <If when={todoMount(p()) || (owner() && todosFor(s(), p()).length)}>
-      <TodoCard desk={props.desk} p={p()} held={props.held} editing={props.editing} />
+      <TodoCard desk={props.desk} p={p()} held={props.held} at={props.at} editing={props.editing} />
     </If>
   );
   const away = () => {

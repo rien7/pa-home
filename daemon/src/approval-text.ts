@@ -53,14 +53,14 @@ function lineAsk(input: unknown): { what: string; options: { once: string; deny:
 const quoted = (t: string, max = 200) => `「${clip(t.replace(/\s+/g, " ").trim(), max)}」`;
 /** Some of them, and how many there are when that is not all. */
 const some = (lines: string[], most = 6) => `${lines.slice(0, most).map((l) => quoted(lineBody(l))).join("")}${lines.length > most ? `等 ${lines.length} 条` : ""}`;
-const doneBy = (by: TodoState["by"]) => (by === "owner" ? "你来做" : "agent 来做");
+const doneBy = (t: Pick<TodoState, "by" | "agent">) => (t.by === "owner" ? "你来做" : then(t.agent ?? "agent", "来做"));
 
 /** Whose words, or which tool, a turn had in it. */
 function fromWords(from: readonly From[]): string {
   const names = (kinds: From["kind"][]) => from.filter((f) => kinds.includes(f.kind)).map((f) => f.name);
   const [people, workers, tools] = [names(["person", "agent"]), names(["worker"]), names(["tool"])];
   const all = [
-    people.length ? `读了${people.slice(0, 3).map((n) => quoted(n, 40)).join("")}${people.length > 3 ? `等 ${people.length} 个人或 agent ` : ""}写的话` : "",
+    people.length ? `读了${people.slice(0, 3).map((n) => (n ? quoted(n, 40) : "一个已经不在的 agent ")).join("")}${people.length > 3 ? `等 ${people.length} 个人或 agent ` : ""}写的话` : "",
     workers.length ? "读了它派出去的 worker 写的话" : "",
     tools.some(Boolean) ? `用了外部工具 ${tools.filter(Boolean).slice(0, 3).map((n) => clip(n, 60)).join("、")}${tools.length > 3 ? ` 等 ${tools.length} 个` : ""}` : "",
     tools.includes("") ? "有几次工具调用没记下来" : "",
@@ -85,12 +85,12 @@ function outsideAsk({ from, change: c }: OutsideHold): { what: string; options: 
       return r.length ? ask(`想从「我」的笔记里删掉${some(r)}`, remove) : ask("想调整「我」的笔记的顺序和排版", change);
     }
     case "todo_add":
-      return ask(`想在「我」的待办里加一条${quoted(c.text, 300)}（${doneBy(c.by)}）`, write);
+      return ask(`想在「我」的待办里加一条${quoted(c.text, 300)}（${doneBy(c)}）`, write);
     case "todo_remove":
       return ask(`想从「我」的待办里删掉${quoted(c.text, 300)}`, remove);
     case "todo_change": {
       const { was, now } = c;
-      const to = [now.text !== was.text ? `改成${quoted(now.text, 300)}` : "", now.by !== was.by ? `换成${doneBy(now.by)}` : "", now.done !== was.done ? (now.done ? "标成做完了" : "标成还没做完") : ""].filter(Boolean);
+      const to = [now.text !== was.text ? `改成${quoted(now.text, 300)}` : "", now.by !== was.by || now.agent !== was.agent ? `换成${doneBy(now)}` : "", now.done !== was.done ? (now.done ? "标成做完了" : "标成还没做完") : ""].filter(Boolean);
       return ask(`想把「我」的待办${quoted(was.text, 300)}${to.join("，") || "原样再存一次"}`, change);
     }
     case "mount": {
@@ -145,14 +145,16 @@ export const peersText: Pick<AgentPeersText, "notice" | "parked"> = {
 };
 
 /**
- * What is written into an agent's chat when the owner gives one something to do
- * (`Host.handed`), which wakes it: the project, the item and what it says.
- * `name`: the project as the agent's tools take it. `others`: the agents told
- * the same, by name.
+ * What is written into an agent's chat when the owner gives it something to do
+ * (`Host.handed`), which wakes it: where, and which one. For the agent alone,
+ * the app and the messengers do not show it. Not what the item says: that may
+ * be in the words of another agent, and this is taken for the owner's doing.
+ * It reads them with its tools, where they count as whose they are
+ * (`outside.ts`). `name`: the project as the agent's tools take it.
  */
-export function handedText(o: { project: string; name: string; agent: string; todo: { id: string; text: string }; others: string[] }): string {
-  const where = o.project === OWNER ? `「我」（${o.name}）` : agentOfHome(o.project) !== null ? `${o.agent} 自己（${o.name}）` : `「${o.name}」`;
-  return `${where}的待办里有一件交给 agent 做：${o.todo.id}「${o.todo.text}」${o.others.length ? `。这个项目的其他 agent 也收到了：${o.others.join("、")}` : ""}`;
+export function handedText(project: string, name: string, todo: string): string {
+  const where = project === OWNER ? `「我」（${name}）` : agentOfHome(project) !== null ? `你自己（${name}）` : `「${name}」`;
+  return `${where}的待办里有一件交给你做：${todo}`;
 }
 
 const FILE: Record<string, string> = { image: "图片", file: "文件", voice: "语音", audio: "音频", video: "视频" };

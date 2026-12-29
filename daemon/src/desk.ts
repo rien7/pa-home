@@ -287,9 +287,10 @@ export function createDesk(o: DeskOptions): Desk {
 
   const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
 
-  /** What the owner did to an item: agents are told of one that is now theirs to do, and was not before. */
+  /** What the owner did to an item: an agent is told of one that is now its to do, and was not before. */
   const handed = (project: string, todo: TodoBack) => {
-    if (todo.now?.by === "agent" && !todo.now.doneAt && todo.was?.by !== "agent") o.host.handed(project, todo.now);
+    const { was, now } = todo;
+    if (now?.agent !== undefined && !now.doneAt && now.agent !== was?.agent) o.host.handed(project, now.agent, now.id);
     return { todo };
   };
 

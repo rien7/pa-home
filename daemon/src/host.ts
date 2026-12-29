@@ -102,8 +102,8 @@ export interface Host {
   /** The plugins of this machine. An agent that has one starts again when it is replaced, and goes without it when it is removed. */
   packages: Packages;
   projects: Projects;
-  /** The owner gave an agent this to do: every one that takes part in the project is told, and so woken. */
-  handed(project: string, todo: { id: string; text: string }): void;
+  /** The owner gave an agent an item of a project to do: it is told, and so woken. */
+  handed(project: string, agent: string, todo: string): void;
   /** `first`: gives it what it starts with; when that fails there is no new agent. */
   create(spec: AgentSpec, first?: (h: HostedAgent) => Promise<void>): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
@@ -185,7 +185,7 @@ export function createHost(o: HostOptions): Host {
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
 
-  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.keys()], now, changed });
+  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, changed });
 
   const exportsDir = join(o.home, "exports");
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
@@ -371,17 +371,13 @@ export function createHost(o: HostOptions): Host {
     actions: o.store.actions,
     templates: o.store.templates,
     projects,
-    handed(project, { id, text }) {
-      const to = [...entries.values()].flatMap((e) => {
-        // One that was put away is nobody's to work in.
-        const p = projects.reach(e.row.id).find((x) => x.id === project);
-        return p ? [{ e, name: p.name }] : [];
-      });
-      for (const { e, name } of to) {
-        const said = handedText({ project, name, agent: e.row.name, todo: { id, text }, others: to.filter((x) => x.e !== e).map((x) => x.e.row.name) });
-        // In its turn: one that is being started has its chat only then. What it is told is in the list all the same.
-        void next(e, async () => e.hosted?.happened(said, { project, todo: id })).catch((x) => log(`[${e.row.id}] was not told of ${id}: ${message(x)}`));
-      }
+    handed(project, agent, todo) {
+      const e = entries.get(agent);
+      // Of one that was put away it can do nothing.
+      const p = e && projects.reach(agent).find((x) => x.id === project);
+      if (!p) return;
+      // In its turn: one that is being started has its chat only then. The item is in the list all the same.
+      void next(e, async () => e.hosted?.happened(handedText(project, p.name, todo), { project, todo })).catch((x) => log(`[${agent}] was not told of ${todo}: ${message(x)}`));
     },
     packages: {
       ...packages,

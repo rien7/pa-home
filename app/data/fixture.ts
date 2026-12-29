@@ -79,7 +79,8 @@ function part(over: Partial<PartView>): PartView {
 
 /** An agent's own project: its notes. */
 const home = (id: string, name: string, more: MountView[] = []): ProjectView => ({ id: `home:${id}`, kind: "home", name, agents: [id], open: true, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }, ...more] });
-const todo = (id: string, text: string, by: TodoBy, when: number, over: Partial<TodoView> = {}): TodoView => ({ id, text, by, at: when, version: 1, ...over });
+/** `who` does it: the owner, or an agent by its id. */
+const todo = (id: string, text: string, who: string, when: number, over: Partial<TodoView> = {}): TodoView => ({ id, text, ...(who === "owner" ? { by: "owner" } : { by: "agent", agent: who }), at: when, version: 1, ...over });
 const todos = (...items: TodoView[]): MountView => ({ plugin: "todo", items, more: 0 });
 
 export const usual: Snapshot = {
@@ -125,10 +126,10 @@ export const usual: Snapshot = {
     },
   ],
   projects: [
-    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }, todos(todo("t-fee", "交物业费", "owner", at(9, 10)), todo("t-suit", "西装送去干洗，周五要穿", "owner", at(18, 40, 0, 28), { from: "life" }), todo("t-rail", "看看高铁会员怎么换", "agent", at(9, 12)), todo("t-cake", "给小林订生日蛋糕", "owner", at(10, 0, 0, 27), { doneAt: at(20, 5, 0, 28), version: 2 }))] },
+    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }, todos(todo("t-fee", "交物业费", "owner", at(9, 10)), todo("t-suit", "西装送去干洗，周五要穿", "owner", at(18, 40, 0, 28), { from: "life" }), todo("t-rail", "看看高铁会员怎么换", "life", at(9, 12)), todo("t-cake", "给小林订生日蛋糕", "owner", at(10, 0, 0, 27), { doneAt: at(20, 5, 0, 28), version: 2 }))] },
     home("work", "工作 PA", [{ plugin: "server", agent: "work", name: "notes" }, { plugin: "server", agent: "work", name: "tracker" }, { plugin: "package", agent: "work", name: "field-notes" }]),
-    home("life", "生活 PA", [{ plugin: "package", agent: "life", name: "field-notes" }, { plugin: "package", agent: "life", name: "reading-list" }, todos(todo("t-tidy", "把旧的行程笔记并成一份", "agent", at(21, 0, 0, 28), { from: "life" }))]),
-    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }, todos(todo("t-tile", "定下瓷砖的颜色", "owner", at(12, 20), { from: "life" }), todo("t-visit", "约监理周四上午来验收", "agent", at(12, 21), { from: "life" }), todo("t-quote", "再问一家橱柜的报价", "agent", at(10, 30, 0, 28)), todo("t-size", "量厨房的尺寸", "agent", at(9, 0, 0, 26), { from: "work", doneAt: at(16, 0, 0, 27), version: 2 }))], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
+    home("life", "生活 PA", [{ plugin: "package", agent: "life", name: "field-notes" }, { plugin: "package", agent: "life", name: "reading-list" }, todos(todo("t-tidy", "把旧的行程笔记并成一份", "life", at(21, 0, 0, 28), { from: "life" }))]),
+    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }, todos(todo("t-tile", "定下瓷砖的颜色", "owner", at(12, 20), { from: "life" }), todo("t-visit", "约监理周四上午来验收", "life", at(12, 21), { from: "life" }), todo("t-quote", "再问一家橱柜的报价", "work", at(10, 30, 0, 28)), todo("t-size", "量厨房的尺寸", "work", at(9, 0, 0, 26), { from: "work", doneAt: at(16, 0, 0, 27), version: 2 }))], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
     { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] },
     { id: "p-trip", kind: "project", name: "国庆去云南", agents: ["life"], open: false, archivedAt: at(20, 0, 0, 10), mounts: [{ plugin: "memory", notes: 2, lines: 6, updatedAt: at(19, 0, 0, 8), findings: 0 }], status: { text: "回来了，报销也交了", at: at(19, 0, 0, 8) } },
   ],
@@ -864,7 +865,7 @@ export const diagnostics: DiagnosticsView = {
 
 /** What the owner did lately, newest first: one of each kind that reads differently. */
 export const actions: ActionView[] = [
-  { id: 26, at: at(14, 12), did: { kind: "todo_change", project: "老房翻新", was: { text: "约监理周四上午来验收", by: "owner", done: false }, now: { text: "约监理周四上午来验收", by: "agent", done: false } }, undo: true },
+  { id: 26, at: at(14, 12), did: { kind: "todo_change", project: "老房翻新", was: { text: "约监理周四上午来验收", by: "owner", done: false }, now: { text: "约监理周四上午来验收", by: "agent", agent: "生活 PA", done: false } }, undo: true },
   { id: 25, at: at(14, 10), agent: { id: "life", name: "生活 PA" }, did: { kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" }, undo: true },
   { id: 24, at: at(14, 8), did: { kind: "todo_add", owner: true, text: "交物业费", by: "owner" }, undo: true },
   { id: 22, at: at(14, 5), did: { kind: "memory_edit", project: "老房翻新", lines: [{ was: null, text: "- 总预算二十万，超过要先问我" }] }, undo: true },

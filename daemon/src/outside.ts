@@ -13,6 +13,8 @@
 // - Entries: a conversation with someone in it besides the owner and the agent
 //   is another's. Looked at are those the turn was given, is about or read,
 //   and what is unread, as the turn's opening shows its first words.
+// - Todos: an item is in the words of the agent that wrote it, and another
+//   agent's count like a message of its, once they are read.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
 //   kit gives them and none of its own have. What the server says of itself
 //   (that it does not reach outside) is not gone by.
@@ -22,7 +24,7 @@
 //   it left running counts in the turn that is told how that ended.
 
 import type { Trace } from "@rien7/agent/context/core";
-import type { Member, Stream } from "@rien7/agent/inbox";
+import type { InboxItem, Member, Stream } from "@rien7/agent/inbox";
 import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
@@ -32,8 +34,8 @@ import { theirsIn } from "./memory.ts";
 import { ownTool } from "./own-tools.ts";
 import { OWNER } from "./project-ids.ts";
 import type { Projects } from "./projects.ts";
-import { stateOf } from "./todos.ts";
-import { MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
+import { stateOf, type Todo } from "./todos.ts";
+import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
 
 /** Who or what it is from. `background`: something the runtime left running. */
 export interface From {
@@ -44,7 +46,7 @@ export interface From {
 /** What the held call would do, for the words of the ask (`approval-text.ts`). */
 export type HeldChange =
   | { kind: "note"; key: string; added: string[]; removed: string[] }
-  | { kind: "todo_add" | "todo_remove"; text: string; by: TodoBy }
+  | ({ kind: "todo_add" | "todo_remove" } & Omit<TodoState, "done">)
   | { kind: "todo_change"; was: TodoState; now: TodoState }
   /** On any project: `project` by id, `name` as the agent calls it. */
   | { kind: "mount"; project: string; name: string; plugin: OwnPlugin; on: boolean };
@@ -62,6 +64,10 @@ const KEEP = 8;
 
 /** The kit's tools that read a conversation, by the stream they name, else the turn's. */
 const READS = new Set(["inbox_read", "attachment_open"]);
+/** The one that lists the conversations. */
+const CHECK = "inbox_check";
+/** Those that give items of the todos. */
+const WITH_TODOS = new Set<string>([...Object.values(TODO_TOOLS), "project_open"]);
 /** Those of recall, which name entries. */
 const RECALLS = new Set(["context_search", "context_read", "context_resolve"]);
 const STREAM = "inbox:stream/";
@@ -104,13 +110,20 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
     for (; id !== undefined && !all.has(id); id = turns.get(id)?.parent) all.add(id);
     return all;
   };
-  /** What there is of a turn, which is then the last to go. */
-  const turnOf = (id: string): Seen => {
-    const t = turns.get(id) ?? { begun: false, from: new Map(), own: new Set(), focus: [] };
-    turns.delete(id);
+  /** What there is of a turn, which is then the last to go. `parent`: the one it goes on from. */
+  const turnOf = (id: string, parent?: string): Seen => {
+    const t: Seen = turns.get(id) ?? { begun: false, from: new Map(), own: new Set(), focus: [] };
+    // Before any is dropped: not the one it goes on from.
+    if (parent !== undefined) t.parent = parent;
     turns.set(id, t);
+    // With those it goes on from: without them it would not be known what it had.
+    const mine = chain(id);
+    for (const x of [...mine].reverse()) {
+      const seen = turns.get(x);
+      if (seen && turns.delete(x)) turns.set(x, seen);
+    }
     if (turns.size > KEEP) {
-      const stay = chain(last).add(id);
+      const stay = new Set([...chain(last), ...mine]);
       const free = [...turns.keys()].filter((x) => !stay.has(x));
       for (const old of free.slice(0, Math.max(0, free.length - KEEP))) turns.delete(old);
     }
@@ -161,7 +174,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
 
   /** What a call does that is asked about; a string: why it cannot; null: nothing of that. */
   const changeOf = async (tool: string, given: unknown): Promise<HeldChange | string | null> => {
-    const input = (given ?? {}) as { space?: string; project?: string; plugin?: OwnPlugin; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; done?: boolean };
+    const input = (given ?? {}) as { space?: string; project?: string; plugin?: OwnPlugin; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
     if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
       const p = projects.named(agent, String(input.project));
       if (!p) return null;
@@ -176,14 +189,23 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
       case "memory_edit":
       case "memory_delete":
         return projects.inTurn(OWNER, (space) => noteChange(space, tool, input));
-      case TODO_TOOLS.add:
-        return { kind: "todo_add", text: String(input.text).trim(), by: input.by! };
+      case TODO_TOOLS.add: {
+        const to = doerOf(projects, OWNER, input);
+        if (typeof to === "string") return to;
+        const { done: _, ...one } = stateOf({ text: String(input.text).trim(), by: input.by!, ...(input.by === "agent" ? { agent: to.agent ?? agent } : {}) }, projects.nameOf);
+        return { kind: "todo_add", ...one };
+      }
       case TODO_TOOLS.change:
       case TODO_TOOLS.remove: {
         const t = (await projects.todos(OWNER, (x) => x.all()).catch(() => [])).find((x) => x.id === input.id);
         if (!t) return `no item ${input.id}`;
-        const was = stateOf(t);
-        return tool === TODO_TOOLS.remove ? { kind: "todo_remove", text: was.text, by: was.by } : { kind: "todo_change", was, now: { text: input.text?.trim() ?? was.text, by: input.by ?? was.by, done: input.done ?? was.done } };
+        const { done, ...one } = stateOf(t, projects.nameOf);
+        if (tool === TODO_TOOLS.remove) return { kind: "todo_remove", ...one };
+        const to = doerOf(projects, OWNER, input);
+        if (typeof to === "string") return to;
+        const by = input.by ?? (to.agent === undefined ? t.by : "agent");
+        const now = stateOf({ text: input.text?.trim() ?? t.text, by, ...(by === "agent" ? { agent: to.agent ?? t.agent ?? agent } : {}) }, projects.nameOf);
+        return { kind: "todo_change", was: { ...one, done }, now: { ...now, done: input.done ?? done } };
       }
       default:
         return null;
@@ -218,6 +240,15 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
           const kept = !r.ok && r.error.code === "held";
           if (stream !== undefined && (READS.has(call.tool) || (kept && call.tool === "message_post"))) return readStream(ctx, t, stream);
           if (kept && call.tool === "contact_send") return add(t, { kind: "person", name: String(contact) });
+          if (call.tool === CHECK && r.ok) {
+            // It lists more than what is unread, each with the first words of its last entry.
+            for (const { stream, latest } of r.value as InboxItem[]) if (latest && isOther(latest.author)) add(t, fromOf(await ctx.inbox.stream(stream), latest.author));
+            return;
+          }
+          if (WITH_TODOS.has(call.tool)) {
+            for (const x of todosOf(r)) if (x.from !== undefined && x.from !== agent) add(t, { kind: "agent", name: projects.nameOf(x.from) ?? "" });
+            return;
+          }
           if (call.tool === "task_list" && r.ok && (r.value as unknown[]).length) return add(t, { kind: "worker", name: "" });
           if (RECALLS.has(call.tool)) {
             for (const x of refsOf(r)) {
@@ -238,14 +269,13 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
               owed = true;
               if (running && last !== undefined) add(turnOf(last), BACKGROUND);
             } else if (e.kind === "turn_starting" || e.kind === "turn_started") {
-              const t = turnOf(e.turn.id);
+              const t = turnOf(e.turn.id, e.turn.parent);
               t.begun = true;
               last = e.turn.id;
               running = true;
               if (owed) add(t, BACKGROUND);
               owed = false;
               t.focus = e.turn.focus;
-              if (e.turn.parent !== undefined) t.parent = e.turn.parent;
               if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
             } else if (e.kind === "turn_ending") {
               const t = turnOf(e.turn.id);
@@ -257,6 +287,13 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
       };
     },
   };
+}
+
+/** The items a result has in it: by project, all of one, or the one that was changed. */
+function todosOf(r: ToolResult): Todo[] {
+  if (!r.ok) return [];
+  const v = r.value as { todos: Todo[] }[] | { todo?: Todo | Todo[] };
+  return Array.isArray(v) ? v.flatMap((x) => x.todos) : [v.todo ?? []].flat();
 }
 
 /** What a result of recall is of, in full: messages that were found or read, or one record. */

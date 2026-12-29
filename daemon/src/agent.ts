@@ -33,7 +33,7 @@ import { TODO } from "./todo-plugin.ts";
 export const CHAT = "chat";
 
 /** Who writes into the chat that the owner did something the agent is to know of (`HostedAgent.happened`). */
-const APP: Member = { id: "app", kind: "system", name: "app" };
+export const APP: Member = { id: "app", kind: "system", name: "app" };
 
 export interface HostedAgentOptions {
   id: string;

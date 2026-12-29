@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, hm, languages, modeWord, mountWord, refusalWord, runtimeName, todoByWord, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountWord, refusalWord, runtimeName, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -74,14 +74,14 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `${d.self ? "它自己动手，" : ""}${d.on ? `给${where}挂上了${what}` : `从${where}卸下了${what}`}` };
     }
     case "todo_add":
-      return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${todoByWord[d.by]}）` };
+      return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${doesWord(d.by, d.agent)}）` };
     case "todo_remove":
       return { text: `删了${placeOf(d)}的一件待办`, detail: d.text };
     case "todo_change": {
       const { was, now } = d;
       const words = was.text === now.text ? now.text : `${was.text}\n→ ${now.text}`;
       if (was.done !== now.done) return { text: `把${placeOf(d)}的一件待办标成${now.done ? "做完了" : "还没做完"}`, detail: words };
-      return { text: `改了${placeOf(d)}的一件待办`, detail: was.by === now.by ? words : `${words}（${todoByWord[was.by]} → ${todoByWord[now.by]}）` };
+      return { text: `改了${placeOf(d)}的一件待办`, detail: was.by === now.by && was.agent === now.agent ? words : `${words}（${doesWord(was.by, was.agent)} → ${doesWord(now.by, now.agent)}）` };
     }
     case "owner_update":
       return { text: "改了 agent 怎么叫你", detail: d.was ? `${d.was} → ${d.name}` : d.name };

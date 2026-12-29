@@ -111,6 +111,11 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   await app.press("鱼缸换水 · 家里的 Mac mini");
   await app.press("做完了：周末换滤芯");
   expect(sent(app).at(-1)).toBe("h1: todo_change p-tank t-filter 1 true");
+  // Which agent does it is told by the id it has there.
+  await app.press("修改：周末换滤芯");
+  await app.press("家务 PA 做");
+  await app.press("保存");
+  expect(sent(app).at(-1)).toBe("h1: todo_change p-tank t-filter 1 周末换滤芯 agent work");
 });
 
 test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {

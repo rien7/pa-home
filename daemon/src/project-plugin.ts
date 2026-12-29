@@ -118,7 +118,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
             const others = (await space.store.list()).filter((d) => !d.deleted && d.key !== entry && d.key !== STATUS_NOTE).map((d) => d.key);
             const shown = text.length > ENTRY_CHARS ? `${text.slice(0, ENTRY_CHARS)}\n… (cut: ${text.length} characters in all)` : text;
             projects.open(agent, p.id, now.version, p.context);
-            const toDo = todo.length ? [`To do:\n${todo.map(todoLine).join("\n")}`] : [];
+            const toDo = todo.length ? [`To do:\n${todo.map((t) => todoLine(t, agent, projects.nameOf)).join("\n")}`] : [];
             const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.`;
             return ok(
               { project: p.name, plugins: mounted, todo, entry: shown, status: now.text, notes: others },

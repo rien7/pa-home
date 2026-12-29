@@ -40,9 +40,12 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   expect(word({ kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" })).toEqual(["它自己动手，给「老房翻新」挂上了待办", undefined]);
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, project: "老房翻新" })).toEqual(["从「老房翻新」卸下了待办", undefined]);
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, owner: true })[0]).toBe("从「我」卸下了待办");
-  expect(word({ kind: "todo_add", text: "交物业费", by: "agent" })).toEqual(["在它自己的待办里加了一件", "交物业费（agent 做）"]);
+  expect(word({ kind: "todo_add", text: "交物业费", by: "agent", agent: "生活 PA" })).toEqual(["在它自己的待办里加了一件", "交物业费（生活 PA 做）"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, done: true } })).toEqual(["把「我」的一件待办标成做完了", "交物业费"]);
-  expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, text: "交水费", by: "agent" } })).toEqual(["改了「我」的一件待办", "交物业费\n→ 交水费（你做 → agent 做）"]);
+  expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, text: "交水费", by: "agent", agent: "生活 PA" } })).toEqual(["改了「我」的一件待办", "交物业费\n→ 交水费（你做 → 生活 PA 做）"]);
+  expect(word({ kind: "todo_change", owner: true, was: { ...todo, by: "agent", agent: "生活 PA" }, now: { ...todo, by: "agent", agent: "工作 PA" } })[1]).toBe("交物业费（生活 PA 做 → 工作 PA 做）");
+  // One that is gone for good has no name.
+  expect(word({ kind: "todo_add", text: "交物业费", by: "agent", owner: true })[1]).toBe("交物业费（agent 做）");
   expect(word({ kind: "todo_remove", project: "老房翻新", text: "交物业费", by: "owner" })).toEqual(["删了「老房翻新」的一件待办", "交物业费"]);
 });
 

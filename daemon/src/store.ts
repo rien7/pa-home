@@ -134,6 +134,7 @@ const MIGRATIONS = [
      id text not null,
      text text not null,
      by text not null,
+     agent text,
      author text,
      at integer not null,
      done_at integer,

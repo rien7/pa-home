@@ -175,13 +175,15 @@ export type MountView =
   | { plugin: "todo"; items: TodoView[]; more: number }
   | { plugin: "server" | "package"; agent: string; name: string };
 
-/** Who does it: the owner, or an agent that takes part in the project. */
+/** Who does it: the owner, or one of the agents that take part in the project. */
 export type TodoBy = "owner" | "agent";
 
 export interface TodoView {
   id: string;
   text: string;
   by: TodoBy;
+  /** Which agent does it; there when `by` is `agent`, and only then. It may take part no more. */
+  agent?: string;
   at: number;
   /** The agent whose words it is in; absent: the owner's. No agent changes those, or removes it. */
   from?: string;
@@ -1007,6 +1009,8 @@ export interface InProject {
 export interface TodoState {
   text: string;
   by: TodoBy;
+  /** The agent that does it, by name. */
+  agent?: string;
   done: boolean;
 }
 
@@ -1025,7 +1029,7 @@ export type Did =
   | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
   /** `self`: the agent the line is about did it, by itself. */
   | ({ kind: "plugin_mount"; plugin: OwnPlugin; on: boolean; self?: true } & InProject)
-  | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy } & InProject)
+  | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy; /** By name. */ agent?: string } & InProject)
   | ({ kind: "todo_change"; was: TodoState; now: TodoState } & InProject)
   | { kind: "owner_update"; was?: string; name: string }
   /** One setting, before and after; absent: at its default. */
@@ -1131,10 +1135,10 @@ export type Command =
   | { kind: "project_restore"; project: string }
   /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. Refused (`unsupported`) for any other than these: its notes always are there. */
   | { kind: "plugin_mount"; project: string; plugin: OwnPlugin; on: boolean }
-  /** Something to do, where `todo` hangs on the project (else refused, `not_found`). */
-  | { kind: "todo_add"; project: string; text: string; by: TodoBy }
-  /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. */
-  | { kind: "todo_change"; project: string; todo: string; version: number; text?: string; by?: TodoBy; done?: boolean }
+  /** Something to do, where `todo` hangs on the project (else refused, `not_found`). `agent`: with `by: "agent"`, and only then, which one: it takes part in the project (else refused, `invalid`), and is told, which wakes it. */
+  | { kind: "todo_add"; project: string; text: string; by: TodoBy; agent?: string }
+  /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. An agent it is given to is told, as with `todo_add`. */
+  | { kind: "todo_change"; project: string; todo: string; version: number; text?: string; by?: TodoBy; agent?: string; done?: boolean }
   | { kind: "todo_remove"; project: string; todo: string; version: number }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }

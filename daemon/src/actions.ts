@@ -146,8 +146,9 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       const { id, was: before, now } = made.todo ?? {};
       if (!made.todo || before === now) return [];
       const { agent, where } = inProject(c.project, after.projects);
-      const [a, b] = [before, now].map((t) => t && stateOf(t));
-      const did: Did = a && b ? { kind: "todo_change", was: a, now: b, ...where } : { kind: b ? "todo_add" : "todo_remove", text: (b ?? a)!.text, by: (b ?? a)!.by, ...where };
+      const [a, b] = [before, now].map((t) => t && stateOf(t, (id) => after.row(id)?.name));
+      const { done: _, ...one } = (b ?? a)!;
+      const did: Did = a && b ? { kind: "todo_change", was: a, now: b, ...where } : { kind: b ? "todo_add" : "todo_remove", ...one, ...where };
       return [{ ...(agent ? { agent } : {}), topic: `todo:${c.project}:${id}`, did, undo: { kind: "todo", project: c.project, back: made.todo } }];
     }
     case "project_save": {

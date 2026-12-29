@@ -334,7 +334,7 @@ function alike(a: KeptProject, b: KeptProject): boolean {
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
       Object.entries(p.mounts).sort(),
-      p.todos.map((t) => JSON.stringify([t.id, t.text, t.by, t.at, t.from ?? null, t.doneAt ?? null])).sort(),
+      p.todos.map((t) => JSON.stringify([t.id, t.text, t.by, t.agent ?? null, t.at, t.from ?? null, t.doneAt ?? null])).sort(),
     ]);
   return of(a) === of(b);
 }
@@ -375,6 +375,10 @@ export interface Projects {
   wouldMount(id: string, plugin: OwnPlugin, on: boolean, agent?: string): boolean | string;
   /** Changes what there is to do in one, or reads it: refused (`not_found`) where `todo` does not hang on it. One after another, as with the notes. */
   todos<T>(id: string, f: (todos: Todos) => T): Promise<T>;
+  /** The agents that take part in it: about the owner all. */
+  agentsOf(id: string): Named[];
+  /** What an agent is called, also one that was removed. */
+  nameOf(agent: string): string | undefined;
   /** The same to read only, whether or not it hangs there. */
   todosOf(id: string): Todo[];
   /** What the tools of an agent take a project by: `owner`, `home`, and the name of each it takes part in. `open`: it can be worked in now. */
@@ -415,7 +419,13 @@ export interface Projects {
   bring(kept: KeptProject[], save: (p: KeptProject) => Promise<string>, done: (b: Brought) => void): Promise<void>;
 }
 
-export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => string[]; now: () => number; changed: () => void }): Projects {
+/** An agent, as others know it. */
+export interface Named {
+  id: string;
+  name: string;
+}
+
+export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => Named[]; /** Also of one that was removed. */ nameOf: (agent: string) => string | undefined; now: () => number; changed: () => void }): Projects {
   const { store } = o;
   const get = (id: string) => store.all().find((p) => p.id === id);
   const need = (id: string): ProjectRow => {
@@ -451,7 +461,11 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   const there = (id: string) => {
     const agent = agentOfHome(id);
     if (agent === null) return void (id === OWNER || need(id));
-    if (!o.agents().includes(agent)) throw new Refused("not_found", `no agent ${agent}`);
+    if (!o.agents().some((a) => a.id === agent)) throw new Refused("not_found", `no agent ${agent}`);
+  };
+  const agentsOf = (id: string): Named[] => {
+    const home = agentOfHome(id);
+    return o.agents().filter((a) => (home === null ? id === OWNER || need(id).agents.includes(a.id) : a.id === home));
   };
   const restOf = (id: string): KeptRest => ({ mounts: mounts.kept(id), todos: todos.all(id) });
   const putRest = (id: string, r: KeptRest) => {
@@ -511,7 +525,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     opened,
     save({ project, name: given, agents }) {
       const name = cleanName(given);
-      const here = o.agents();
+      const here = o.agents().map((a) => a.id);
       const wrong = !Array.isArray(agents) || agents.some((a) => !here.includes(a));
       if (wrong) throw new Refused("invalid", "agents: one of them is not here", "agents");
       const was = project === undefined ? null : need(project);
@@ -553,9 +567,11 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       after(id, async () => {
         there(id);
         if (!mounts.has(id, "todo")) throw new Refused("not_found", "todo does not hang on it");
-        return f(todosIn(todos, id, o.now));
+        return f(todosIn(todos, id, o.now, agentsOf(id).map((a) => a.id)));
       }),
     todosOf: todos.all,
+    agentsOf,
+    nameOf: o.nameOf,
     reach,
     named(agent, name) {
       const said = name.replace(/\s+/g, " ").trim();

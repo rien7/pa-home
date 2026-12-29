@@ -87,7 +87,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
       <Each of={[home()?.id ?? ""]} key={(id) => id}>
         {(id) => (
           <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" aside={<If when={home()}>{(p) => <MountsCard desk={props.desk} p={p()} held={held} />}</If>}>
-            <If when={home() && todoMount(home()!) ? home() : null}>{(p) => <TodoCard desk={props.desk} p={p()} held={held} />}</If>
+            <If when={home() && todoMount(home()!) ? home() : null}>{(p) => <TodoCard desk={props.desk} p={p()} held={held} at={p().agents[0]} />}</If>
           </NotesView>
         )}
       </Each>

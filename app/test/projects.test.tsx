@@ -166,6 +166,8 @@ test("我的待办 has the owner's own, and what is theirs to do in every projec
   expect(app.texts()).toContain("你做 · 你写的 · 今天 09:10");
   expect(app.texts()).toContain("你做 · 生活 PA 记下的 · 昨天 18:40");
   expect(app.texts()).toContain("老房翻新 · 你做 · 生活 PA 记下的 · 今天 12:20");
+  // An agent's says which one.
+  expect(app.texts()).toContain("生活 PA 做 · 你写的 · 今天 09:12");
   // An agent's in a project, and what is done, are not there.
   expect(app.texts()).not.toContain("约监理周四上午来验收");
   expect(app.texts()).not.toContain("给小林订生日蛋糕");
@@ -180,13 +182,14 @@ test("我的待办 has the owner's own, and what is theirs to do in every projec
 test("in a project the owner adds, changes, finishes and takes back what is to do; one is removed after a hold", async () => {
   const app = await start();
   await app.press("老房翻新");
-  expect(app.texts()).toContain("agent 做 · 你写的 · 昨天 10:30");
+  expect(app.texts()).toContain("工作 PA 做 · 你写的 · 昨天 10:30");
   expect(app.texts()).not.toContain("agent 做");
   await app.type("加一件待办", "选门把手");
   await app.press("agent 做");
   await app.press("加上");
-  expect(sent(app)).toBe("sent: todo_add p-move agent 选门把手");
-  expect(app.texts()).toContain("agent 做 · 你写的 · 今天 14:20");
+  // No agent's page: the first that takes part.
+  expect(sent(app)).toBe("sent: todo_add p-move life 选门把手");
+  expect(app.texts()).toContain("生活 PA 做 · 你写的 · 今天 14:20");
   await app.press("做完了：选门把手");
   expect(app.texts()).not.toContain("选门把手");
   await app.press("待办：做完的 2 件");
@@ -250,4 +253,40 @@ test("what hangs on an agent's own project is with its notes, which stay", async
   await app.press("记忆 >> nth=0");
   for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "reading-list", "卸下待办"]) expect(app.texts()).toContain(t);
   expect(app.texts()).not.toContain("卸下笔记");
+});
+
+test("what an agent is to do is for one of those that take part: the one whose page it is, or another that is picked", async () => {
+  const app = await start();
+  await app.press("现在 >> nth=0");
+  await app.press("工作 PA >> nth=0");
+  await app.press("项目 >> nth=0");
+  await app.press("老房翻新");
+  await app.type("加一件待办", "选门把手");
+  // Until it is an agent's there is none to pick.
+  const picks = () => app.texts().filter((t) => t === "工作 PA").length;
+  const before = picks();
+  await app.press("agent 做");
+  expect(picks()).toBe(before + 1);
+  await app.press("加上");
+  expect(sent(app)).toBe("sent: todo_add p-move work 选门把手");
+  await app.press("修改：选门把手");
+  await app.press("生活 PA");
+  await app.press("保存");
+  expect(sent(app)).toContain('todo_change p-move t-4 v1 {"text":"选门把手","by":"agent","agent":"life"}');
+  // As it was, nothing is sent.
+  await app.press("修改：选门把手");
+  await app.press("保存");
+  expect(sent(app)).toContain("t-4 v1");
+  expect(sent(app)).not.toContain("t-4 v2");
+});
+
+test("where one agent takes part, it is that one's", async () => {
+  const app = await start();
+  await app.press("供应商年审");
+  await app.press("挂上待办");
+  await app.wait(5200);
+  await app.type("加一件待办", "催两家");
+  await app.press("工作 PA 做");
+  await app.press("加上");
+  expect(sent(app)).toContain("todo_add p-bids work 催两家");
 });

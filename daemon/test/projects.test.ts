@@ -895,7 +895,7 @@ test("while a project is replaced nothing is written to it; what waited, or come
   const place = makePlace();
   const path = join(place.dir, "host.db");
   const store = openStore(path);
-  const projects = createProjects({ store: store.projects, agents: () => ["work"], now: () => 1, changed: () => {} });
+  const projects = createProjects({ store: store.projects, agents: () => [{ id: "work", name: "Work" }], nameOf: () => undefined, now: () => 1, changed: () => {} });
   const id = projects.save({ name: "报价", agents: ["work"] });
   const by = { kind: "turn" as const, id: "t1", author: "agent" as const, at: new Date().toISOString() };
   const old = await projects.space(id);

@@ -196,7 +196,7 @@ export default definePage({
     { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
     { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
     { id: "project-narrow", title: "A project · narrow", titleZh: "一个项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
-    { id: "project-todo", title: "A project · an item is being changed", titleZh: "一个项目 · 你在改一件待办", size: [1280, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", todo: "t-tile" }) },
+    { id: "project-todo", title: "A project · an item is being changed", titleZh: "一个项目 · 你在改一件待办", size: [1280, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", todo: "t-visit" }) },
     { id: "memory-home", title: "Memory · an agent's own todos and plugins", titleZh: "记忆 · agent 自己的待办和插件", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "life" }) },
     { id: "owner-narrow", title: "What is about the owner · narrow", titleZh: "我 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "projects", scope: "all", project: "owner" }) },
     { id: "owner", title: "What is about the owner", titleZh: "我", size: [1280, 700], category: "usage", ...screen({ section: "projects", scope: "all", project: "owner" }) },

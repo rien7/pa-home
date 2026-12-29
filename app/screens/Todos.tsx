@@ -1,25 +1,23 @@
 // 待办 of one project, and which plugins hang on it. Each item says who does
-// it, the owner or an agent; the owner writes, changes, finishes and removes
+// it, the owner or one of the agents that take part; the owner writes, changes, finishes and removes
 // any of them, an agent only says that one of the owner's is done. On 我 are
 // also those the owner is to do in every project, each with where it is from.
 import { signal, Text, token, View } from "nsh";
 import { Toggle } from "nsh/base";
 
-import { Button, Card, CardHead, Choices, Glyph, Icon, type IconName, Row, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, TextField, TextLink, type } from "../components";
 import { type Command, type CommandResult, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { authorIn, mountWord, packageName, projectName, refusalWord, todoByWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
+import { agentOf, authorIn, doesWord, mountWord, packageName, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
 import type { Held } from "./hold";
 import { Failed, Quiet } from "./parts";
 
-const BY: { id: TodoBy; label: string }[] = [
-  { id: "owner", label: todoByWord.owner },
-  { id: "agent", label: todoByWord.agent },
-];
+/** Who does an item: the owner, or an agent by its id. */
+type Doer = { by: TodoBy; agent?: string };
 const keyOf = (x: TodoItem) => `${x.p.id}/${x.t.id}`;
 const refused = (r: Extract<CommandResult, { ok: false }>) => (r.code === "too_much" ? "没做完的太多了，先做完或者删掉一些" : r.code === "invalid" ? `最多 ${TODO_MAX} 个字` : refusalWord(r));
 
-export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** One is being changed, at first (a design frame). */ editing?: string }) {
+export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** The agent whose page it is on: the one meant by `agent 做`, at first. */ at?: string; /** One is being changed, at first (a design frame). */ editing?: string }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const mine = () => props.p.kind === "owner";
   const all = () => todosFor(s(), props.p);
@@ -28,7 +26,8 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** On
   const more = () => todoMount(props.p)?.more ?? 0;
   const showDone = signal(false);
   const adding = signal("");
-  const by = signal<TodoBy>("owner");
+  const who = signal<Doer>({ by: "owner" });
+  const usual = () => (props.p.agents.includes(props.at ?? "") ? props.at : props.p.agents[0]);
   const editing = signal<string | null>(props.editing ? `${props.p.id}/${props.editing}` : null);
   const failed = signal<string | null>(null);
   const send = async (c: Command, what: string) => {
@@ -39,7 +38,7 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** On
   };
   const add = async () => {
     const text = adding().trim();
-    if (text && (await send({ kind: "todo_add", project: props.p.id, text, by: by() }, "没加上"))) adding.set("");
+    if (text && (await send({ kind: "todo_add", project: props.p.id, text, ...who() }, "没加上"))) adding.set("");
   };
   const remove = ({ p, t }: TodoItem) => {
     editing.set(null);
@@ -59,9 +58,11 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** On
       onDone={(d) => void send({ kind: "todo_change", project: x().p.id, todo: x().t.id, version: x().t.version, done: d }, "没改成")}
       onEdit={() => editing.set(keyOf(x()))}
       onCancel={() => editing.set(null)}
+      agents={x().p.agents}
+      usual={props.at}
       onSave={async (text, who) => {
         const { p, t } = x();
-        if ((text === t.text && who === t.by) || (await send({ kind: "todo_change", project: p.id, todo: t.id, version: t.version, text, by: who }, "没改成"))) editing.set(null);
+        if ((text === t.text && who.by === t.by && who.agent === t.agent) || (await send({ kind: "todo_change", project: p.id, todo: t.id, version: t.version, text, ...who }, "没改成"))) editing.set(null);
       }}
       onRemove={() => remove(x())}
     />
@@ -90,7 +91,7 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** On
             <Button label="加上" onPress={() => void add()} />
           </View>
           <If when={adding().trim()}>
-            <Choices label="谁来做" items={BY} value={by()} onChange={(x) => by.set(x as TodoBy)} />
+            <WhoDoes s={s()} agents={props.p.agents} usual={usual()} value={who()} onChange={(x) => who.set(x)} />
           </If>
         </View>
       </If>
@@ -103,16 +104,33 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** On
   );
 }
 
-function Item(props: { x: TodoItem; s: Snapshot; from?: string; first: boolean; editing: boolean; onDone: (done: boolean) => void; onEdit: () => void; onCancel: () => void; onSave: (text: string, by: TodoBy) => void; onRemove: () => void }) {
+/** 你做, or an agent; which one, where several take part. */
+function WhoDoes(props: { s: Snapshot; agents: string[]; /** The one meant at first. */ usual?: string; value: Doer; onChange: (d: Doer) => void }) {
+  // One that left still has what it was given.
+  const all = () => [...props.agents, ...(props.value.agent !== undefined && !props.agents.includes(props.value.agent) ? [props.value.agent] : [])];
+  const name = (agent?: string) => authorIn(props.s, "agent")({ agent });
+  const by = () => [{ id: "owner", label: doesWord("owner") }, ...(all().length ? [{ id: "agent", label: doesWord("agent", all().length === 1 ? name(all()[0]) : undefined) }] : [])];
+  return (
+    <View class="gap-2">
+      <Choices label="谁来做" items={by()} value={props.value.by} onChange={(x) => props.onChange(x === "owner" ? { by: "owner" } : { by: "agent", agent: props.value.agent ?? props.usual ?? all()[0] })} />
+      <If when={props.value.by === "agent" && all().length > 1}>
+        <Choices label="哪个 agent" items={all().map((id) => ({ id, label: name(id), lead: <Face tone={agentOf(props.s, id)?.tone ?? "blue"} mood="idle" size={20} /> }))} value={props.value.agent ?? null} onChange={(agent) => props.onChange({ by: "agent", agent })} />
+      </If>
+    </View>
+  );
+}
+
+function Item(props: { /** Those that take part in its project. */ agents: string[]; usual?: string; x: TodoItem; s: Snapshot; from?: string; first: boolean; editing: boolean; onDone: (done: boolean) => void; onEdit: () => void; onCancel: () => void; onSave: (text: string, who: Doer) => void; onRemove: () => void }) {
   const t = () => props.x.t;
   const text = signal(props.x.t.text);
-  const by = signal<TodoBy>(props.x.t.by);
+  const doer = (): Doer => ({ by: t().by, ...(t().agent === undefined ? {} : { agent: t().agent }) });
+  const who = signal<Doer>(doer());
   const edit = () => {
     text.set(t().text);
-    by.set(t().by);
+    who.set(doer());
     props.onEdit();
   };
-  const save = () => text().trim() && props.onSave(text().trim(), by());
+  const save = () => text().trim() && props.onSave(text().trim(), who());
   return (
     <If
       when={props.editing}
@@ -142,7 +160,7 @@ function Item(props: { x: TodoItem; s: Snapshot; from?: string; first: boolean; 
         <View class="flex-row">
           <TextField grow max={TODO_MAX} label="改这一件" placeholder="要做什么" value={text()} onChange={(v) => text.set(v)} onSubmit={save} />
         </View>
-        <Choices label="谁来做" items={BY} value={by()} onChange={(x) => by.set(x as TodoBy)} />
+        <WhoDoes s={props.s} agents={props.agents} usual={props.agents.includes(props.usual ?? "") ? props.usual : props.agents[0]} value={who()} onChange={(x) => who.set(x)} />
         <View class="flex-row items-center gap-2">
           <Button small label="保存" kind="primary" onPress={save} />
           <Button small label="删掉" kind="danger" onPress={props.onRemove} />

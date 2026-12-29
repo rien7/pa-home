@@ -144,7 +144,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   const raw = new Set(s.agents.map((a) => a.id));
   const live = h.desk.link() === "live";
   const mounted = (m: MountView): MountView =>
-    m.plugin === "todo" ? { ...m, items: m.items.map((t) => (t.from === undefined ? t : { ...t, from: id(t.from) })) }
+    m.plugin === "todo" ? { ...m, items: m.items.map((t) => ({ ...t, ...(t.from === undefined ? {} : { from: id(t.from) }), ...(t.agent === undefined ? {} : { agent: id(t.agent) }) })) }
     : m.plugin === "server" ? { ...m, agent: id(m.agent) }
     : m.plugin === "package" ? { ...m, agent: id(m.agent), name: id(m.name) }
     : m;
@@ -251,7 +251,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
       return first!;
     }
-    const named = "agent" in c ? c.agent : "project" in c && c.project ? c.project : c.kind === "project_save" ? c.agents[0] : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
+    // Who does an item is on the host its project is on.
+    const todo = c.kind === "todo_add" || c.kind === "todo_change";
+    const named = todo ? c.project : "agent" in c ? c.agent : "project" in c && c.project ? c.project : c.kind === "project_save" ? c.agents[0] : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
     if (named === undefined) return base().command(c);
     const [desk, there, key] = at(named);
     if (!desk) return gone;
@@ -260,6 +262,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
+      : todo ? { ...c, project: there, ...(c.agent === undefined ? {} : { agent: hostOf(c.agent)[1] }) }
       : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }

@@ -1,4 +1,4 @@
-// What the owner gives an agent to do wakes it.
+// An item says which agent does it; the one the owner gives it to is woken.
 
 import { afterEach, expect, test } from "bun:test";
 import type { TodoView } from "../../protocol/src/index.ts";
@@ -7,9 +7,11 @@ import { allDown, type Up, up } from "./up.ts";
 
 afterEach(allDown);
 
-const add = (u: Up, project: string, text: string, by: "owner" | "agent" = "agent") => u.send({ kind: "todo_add", project, text, by });
+/** `who` does it: the owner, or an agent by its id. */
+const doer = (who: string) => (who === "owner" ? { by: "owner" as const } : { by: "agent" as const, agent: who });
+const add = (u: Up, project: string, text: string, who = "work") => u.send({ kind: "todo_add", project, text, ...doer(who) });
 const item = (u: Up, project: string, text: string): TodoView => u.host.projects.todosOf(project).find((t) => t.text === text)!;
-const change = (u: Up, project: string, text: string, to: { text?: string; by?: "owner" | "agent"; done?: boolean }) => {
+const change = (u: Up, project: string, text: string, to: { text?: string; by?: "owner" | "agent"; agent?: string; done?: boolean }) => {
   const t = item(u, project, text);
   return u.send({ kind: "todo_change", project, todo: t.id, version: t.version, ...to });
 };
@@ -21,7 +23,7 @@ const withTodos = async (u: Up, name: string, agents = ["work"]) => {
   return id;
 };
 
-test("what the owner gives an agent wakes it, with the project, the item and what it says; and is no word of anyone else's", async () => {
+test("what the owner gives an agent wakes it, with the project and the item, not with what it says; and is no word of anyone else's", async () => {
   const u = await up();
   const id = await withTodos(u, "老房翻新");
   const { input, did } = await u.turn(async (call) => {
@@ -33,35 +35,98 @@ test("what the owner gives an agent wakes it, with the project, the item and wha
     return { list, mine };
   }, "work", () => add(u, id, "约监理"));
   const t = item(u, id, "约监理");
-  expect(input).toContain(`「老房翻新」的待办里有一件交给 agent 做：${t.id}「约监理」`);
-  expect(did.list).toContain(t.id);
+  expect(input).toContain(`「老房翻新」的待办里有一件交给你做：${t.id}`);
+  expect(input).not.toContain("约监理");
+  expect(did.list).toContain(`${t.id}: 约监理 (you do it, the owner wrote it)`);
   expect(did.mine).toMatchObject({ ok: true });
-  // It is nobody's message in the chat.
-  expect((await u.desk.history("work", "chat")).map((m) => m.text)).toEqual(["约好了"]);
 });
 
-test("about the owner every agent is woken, on an agent's own project that one, on another those that take part", async () => {
+test("it is for the agent alone: neither the chat nor its line in the list of chats shows it", async () => {
+  const u = await up();
+  await u.turn((call) => call("message_post", { text: "在" }));
+  // Not running, it leaves what it is told unread, where the list would have it.
+  for (const agent of ["work", "life"]) await u.send({ kind: "agent_pause", agent });
+  await u.host.idle();
+  /** Its line in the list of chats, once the agent has something unread there. */
+  const chat = (agent: string) => u.shows((s) => s.streams.find((x) => x.agent === agent && x.id === "chat" && x.unread === 1), "it is there, unread");
+  await add(u, "owner", "交物业费");
+  await until(async () => (await told(u)).length === 1, "it is told");
+  expect((await chat("work")).latest).toMatchObject({ text: "go on", author: u.host.owner().id });
+  expect((await u.desk.history("work", "chat")).map((m) => m.text).join()).not.toContain("交给你做");
+  // Nor where nobody wrote yet.
+  await add(u, "owner", "订蛋糕", "life");
+  await until(async () => (await told(u, "life")).length === 1, "it is told");
+  expect(await chat("life")).not.toHaveProperty("latest");
+});
+
+test("only the agent it is for is woken, whichever others take part", async () => {
   const u = await up();
   const both = await withTodos(u, "老房翻新", ["work", "life"]);
-  const one = await withTodos(u, "报价", ["life"]);
   await u.send({ kind: "plugin_mount", project: "home:work", plugin: "todo", on: true });
   await add(u, "owner", "交物业费");
   await add(u, "home:work", "整理模板");
-  await add(u, both, "约监理");
-  await add(u, one, "问三家");
-  const said = (project: string, text: string) => `${item(u, project, text).id}「${text}」`;
-  await until(async () => (await told(u, "life")).length === 3 && (await told(u)).length === 3, "they are told");
-  expect(await told(u)).toEqual([
-    `「我」（owner）的待办里有一件交给 agent 做：${said("owner", "交物业费")}。这个项目的其他 agent 也收到了：Life`,
-    `Work 自己（home）的待办里有一件交给 agent 做：${said("home:work", "整理模板")}`,
-    `「老房翻新」的待办里有一件交给 agent 做：${said(both, "约监理")}。这个项目的其他 agent 也收到了：Life`,
-  ]);
-  expect(await told(u, "life")).toEqual([
-    `「我」（owner）的待办里有一件交给 agent 做：${said("owner", "交物业费")}。这个项目的其他 agent 也收到了：Work`,
-    `「老房翻新」的待办里有一件交给 agent 做：${said(both, "约监理")}。这个项目的其他 agent 也收到了：Work`,
-    `「报价」的待办里有一件交给 agent 做：${said(one, "问三家")}`,
-  ]);
-  await until(() => u.told("整理模板") > 0 && u.told("问三家", "life") > 0, "they are woken");
+  await add(u, both, "约监理", "life");
+  await until(async () => (await told(u, "life")).length === 1 && (await told(u)).length === 2, "they are told");
+  await until(() => u.told("home") > 0 && u.told("老房翻新", "life") > 0, "they are woken");
+  await u.host.idle();
+  expect(await told(u)).toEqual([`「我」（owner）的待办里有一件交给你做：${item(u, "owner", "交物业费").id}`, `你自己（home）的待办里有一件交给你做：${item(u, "home:work", "整理模板").id}`]);
+  expect(await told(u, "life")).toEqual([`「老房翻新」的待办里有一件交给你做：${item(u, both, "约监理").id}`]);
+  // Given on to the other, that one is.
+  await change(u, both, "约监理", { agent: "work" });
+  await until(async () => (await told(u)).length === 3, "it is told");
+  expect(await told(u, "life")).toHaveLength(1);
+});
+
+test("an agent's item names one of those that take part; the owner's names none", async () => {
+  const u = await up();
+  const id = await withTodos(u, "老房翻新");
+  const send = (project: string, more: object) => u.send({ kind: "todo_add", project, text: "约监理", ...more } as never);
+  for (const [project, more] of [[id, { by: "agent" }], [id, { by: "agent", agent: "life" }], ["home:work", { by: "agent", agent: "life" }], ["owner", { by: "agent", agent: "nobody" }], [id, { by: "owner", agent: "work" }]] as const) {
+    if (project === "home:work") await u.send({ kind: "plugin_mount", project, plugin: "todo", on: true });
+    expect([more, await send(project, more)]).toMatchObject([more, { ok: false, code: "invalid" }]);
+  }
+  expect(await send("owner", { by: "agent", agent: "life" })).toEqual({ ok: true });
+  await add(u, id, "量尺寸", "owner");
+  expect(await change(u, id, "量尺寸", { by: "agent" })).toMatchObject({ code: "invalid" });
+  expect(await change(u, id, "量尺寸", { by: "agent", agent: "work" })).toEqual({ ok: true });
+  expect((await u.desk.actions())[0]!.did).toMatchObject({ kind: "todo_change", was: { by: "owner" }, now: { by: "agent", agent: "Work" } });
+  // One that left keeps it, until the owner gives it to another.
+  await u.send({ kind: "project_save", project: id, name: "老房翻新", agents: ["life"] });
+  expect(await change(u, id, "量尺寸", { text: "量厨房" })).toEqual({ ok: true });
+  expect(item(u, id, "量厨房").agent).toBe("work");
+  expect(await change(u, id, "量厨房", { by: "owner" })).toEqual({ ok: true });
+  expect(item(u, id, "量厨房")).not.toHaveProperty("agent");
+  expect(await change(u, id, "量厨房", { by: "agent", agent: "work" })).toMatchObject({ code: "invalid" });
+});
+
+test("an agent means itself, or names another that takes part; what it gives another wakes nobody", async () => {
+  const u = await up();
+  const both = await withTodos(u, "老房翻新", ["work", "life"]);
+  const one = await withTodos(u, "报价");
+  const { did } = await u.turn(async (call) => {
+    await call("project_open", { project: "老房翻新" });
+    await call("project_open", { project: "报价" });
+    return [
+      await call("todo_add", { project: "老房翻新", text: "量尺寸", by: "agent" }),
+      await call("todo_add", { project: "老房翻新", text: "约监理", by: "agent", agent: "life" }),
+      await call("todo_add", { project: "报价", text: "问三家", by: "agent", agent: "Life" }),
+      await call("todo_add", { project: "报价", text: "问三家", by: "owner", agent: "Work" }),
+    ];
+  });
+  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, true, "invalid_input", "invalid_input"]);
+  expect(did[0]!.text).toContain("(you do it, you wrote it)");
+  expect(did[1]!.text).toContain("(the agent Life does it, you wrote it)");
+  expect(did[2]!.text).toContain("There are: Work");
+  expect([item(u, both, "量尺寸").agent, item(u, both, "约监理").agent]).toEqual(["work", "life"]);
+  expect(u.host.projects.todosOf(one)).toEqual([]);
+  // What is another's stays so when only something else is said of it.
+  const id = item(u, both, "约监理").id;
+  await u.turn(async (call) => (await call("project_open", { project: "老房翻新" }), await call("todo_change", { project: "老房翻新", id, by: "agent", text: "约两次监理" })));
+  expect(item(u, both, "约两次监理").agent).toBe("life");
+  await u.turn((call) => call("todo_change", { project: "老房翻新", id, agent: "Work" }));
+  expect(item(u, both, "约两次监理").agent).toBe("work");
+  await u.host.idle();
+  expect([await told(u), await told(u, "life")]).toEqual([[], []]);
 });
 
 test("told is what becomes the agent's to do, not what else the owner or an agent does to it", async () => {
@@ -70,20 +135,19 @@ test("told is what becomes the agent's to do, not what else the owner or an agen
   await add(u, id, "选瓷砖", "owner");
   await change(u, id, "选瓷砖", { text: "选地砖" });
   // Done already: there is nothing to do.
-  await change(u, id, "选地砖", { done: true, by: "agent" });
+  await change(u, id, "选地砖", { done: true, by: "agent", agent: "work" });
   await change(u, id, "选地砖", { by: "owner", done: false });
   expect(await told(u)).toEqual([]);
-  await change(u, id, "选地砖", { by: "agent", text: "选两种地砖" });
+  await change(u, id, "选地砖", { by: "agent", agent: "work", text: "选两种地砖" });
   await until(async () => (await told(u)).length === 1, "it is told");
-  expect((await told(u))[0]).toContain("「选两种地砖」");
-  await change(u, id, "选两种地砖", { text: "选三种地砖" });
+  await change(u, id, "选两种地砖", { text: "选三种地砖", by: "agent", agent: "work" });
   await change(u, id, "选三种地砖", { done: true });
   await change(u, id, "选三种地砖", { done: false });
   const t = item(u, id, "选三种地砖");
   await u.send({ kind: "todo_remove", project: id, todo: t.id, version: t.version });
   // Back by undoing, it is as it was.
   expect(await u.send({ kind: "action_undo", id: (await u.desk.actions())[0]!.id })).toEqual({ ok: true });
-  expect(item(u, id, "选三种地砖").by).toBe("agent");
+  expect(item(u, id, "选三种地砖").agent).toBe("work");
   await u.turn((call) => call("todo_add", { project: "owner", text: "它自己记的", by: "agent" }));
   await u.host.idle();
   expect(await told(u)).toHaveLength(1);
@@ -93,10 +157,11 @@ test("told is what becomes the agent's to do, not what else the owner or an agen
 test("several soon after one another are one turn", async () => {
   const u = await up();
   const id = await withTodos(u, "老房翻新");
+  const all = ["约监理", "量尺寸", "问报价"];
   const { input } = await u.turn((call) => call("message_post", { text: "好" }), "work", async () => {
-    for (const text of ["约监理", "量尺寸", "问报价"]) await add(u, id, text);
+    for (const text of all) await add(u, id, text);
   });
-  for (const text of ["约监理", "量尺寸", "问报价"]) expect(input).toContain(`「${text}」`);
+  for (const text of all) expect(input).toContain(item(u, id, text).id);
 });
 
 test("an agent that does not run is told once it does; a project that was put away wakes nobody", async () => {
@@ -107,9 +172,10 @@ test("an agent that does not run is told once it does; a project that was put aw
   expect(await add(u, id, "约监理")).toEqual({ ok: true });
   await u.host.idle();
   expect(await told(u)).toHaveLength(1);
-  expect(u.told("约监理")).toBe(0);
+  const { id: todo } = item(u, id, "约监理");
+  expect(u.told(todo)).toBe(0);
   await u.send({ kind: "agent_resume", agent: "work" });
-  await until(() => u.told("约监理") > 0, "it is woken");
+  await until(() => u.told(todo) > 0, "it is woken");
   await u.send({ kind: "project_archive", project: id });
   await add(u, id, "量尺寸");
   await u.host.idle();

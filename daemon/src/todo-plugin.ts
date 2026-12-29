@@ -7,7 +7,7 @@
 
 import type { AgentPlugin, ToolSet, TurnScope } from "@rien7/agent/kit";
 import { defineTool, fail, ok, s, type ToolResult } from "@rien7/agent/tools";
-import { type OwnPlugin, TODO_MAX } from "../../protocol/src/index.ts";
+import { type OwnPlugin, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import { OWN_PLUGINS } from "./mounts.ts";
 import type { Projects } from "./projects.ts";
 import { OWNER } from "./project-ids.ts";
@@ -19,11 +19,26 @@ export const TODO = "todo";
 export const TODO_TOOLS = { list: "todo_list", add: "todo_add", change: "todo_change", remove: "todo_remove" } as const;
 export const MOUNT_TOOLS = { on: "plugin_mount", off: "plugin_unmount" } as const;
 
-const ABOUT = `What there is to do is kept as todos, by project (the domain ${TODO}): in \`${OWNER}\` what is the owner's own affair, in \`home\` what is about how you work, else in the project it is about. Each says who does it, the owner or an agent. Put there what is to be done later and asked for or agreed on, not the steps of what you do now. When the owner gives an agent one, your chat says so, as something that happened: you were asked to do it.`;
+const ABOUT = `What there is to do is kept as todos, by project (the domain ${TODO}): in \`${OWNER}\` what is the owner's own affair, in \`home\` what is about how you work, else in the project it is about. Each says who does it: the owner, or one of the agents. Put there what is to be done later and asked for or agreed on, not the steps of what you do now. When the owner gives you one, your chat says so, as something that happened, with its project and its id: you were asked to do it, and todo_list says what it is.`;
 const HOW = `\`project\` is \`${OWNER}\`, \`home\`, or a project you have open, where ${TODO} hangs on it; plugin_mount hangs it on one. What the owner wrote stays as they wrote it: you may say that it is done, not change its words or remove it.`;
 
-/** One, as the model reads it. */
-export const todoLine = (t: Todo) => `- ${t.id}: ${t.text} (${t.by === "owner" ? "the owner does it" : "an agent does it"}${isOwners(t) ? ", the owner wrote it" : ""}${t.doneAt ? `, done ${new Date(t.doneAt).toISOString()}` : ""})`;
+/** One, as the agent `self` reads it. */
+export const todoLine = (t: Todo, self: string, nameOf: Projects["nameOf"]) => {
+  const who = (agent: string) => (agent === self ? "you" : `the agent ${nameOf(agent) ?? agent}`);
+  const [does, wrote] = [t.agent === undefined ? "the owner does it" : `${who(t.agent)} ${t.agent === self ? "do" : "does"} it`, t.from === undefined ? "the owner" : who(t.from)];
+  return `- ${t.id}: ${t.text} (${does}, ${wrote} wrote it${t.doneAt ? `, done ${new Date(t.doneAt).toISOString()}` : ""})`;
+};
+/** Which agent a tool names for an item, by its id; none: it names none. A string: why it cannot be that one. */
+export function doerOf(projects: Projects, project: string, { by, agent: said }: { by?: TodoBy; agent?: string }): { agent?: string } | string {
+  if (said === undefined) return {};
+  if (by === "owner") return "agent: only when an agent does it";
+  const all = projects.agentsOf(project);
+  const name = said.replace(/\s+/g, " ").trim().toLowerCase();
+  const byId = all.find((a) => a.id === said);
+  const fits = byId ? [byId] : all.filter((a) => a.name.toLowerCase() === name);
+  if (fits.length === 1) return { agent: fits[0]!.id };
+  return fits.length ? `agent: ${fits.length} are called ${said}, so give the id: ${fits.map((a) => a.id).join(", ")}` : `agent: no ${said} takes part in it. There are: ${all.map((a) => a.name).join(", ")}`;
+}
 
 const refused = (e: unknown): ToolResult<never> => {
   if (!(e instanceof Refused)) throw e;
@@ -52,6 +67,14 @@ export function todoPlugin({ projects, agent, mounted }: TodoPluginOptions): Age
   const id = s.string({ min: 1 }).describe("As todo_list gives it.");
   const by = s.enum(["owner", "agent"]).describe("Who does it: the owner, or an agent.");
   const text = s.string({ min: 1, max: TODO_MAX });
+  const whose = s.string({ min: 1 }).describe("With `by` agent: which one, by name, of those that take part in the project. Without it: you.");
+  const line = (t: Todo) => todoLine(t, agent, projects.nameOf);
+  /** `f` on the project, with the agent the call names, by id. */
+  const given = <T extends { project: string; by?: TodoBy; agent?: string }>(input: T, f: (todos: Todos, who: { agent?: string }) => ToolResult): Promise<ToolResult> =>
+    on(input.project, (t) => {
+      const who = doerOf(projects, projects.named(agent, input.project)!.id, input);
+      return typeof who === "string" ? fail("invalid_input", who, { retry: "fix_input" }) : f(t, who);
+    });
 
   const todos: ToolSet<TurnScope> = {
     exposure: "discover",
@@ -73,28 +96,32 @@ export function todoPlugin({ projects, agent, mounted }: TodoPluginOptions): Age
             if (!r.ok) return r;
             said.push({ project: name, todos: r.value as Todo[] });
           }
-          return ok(said, said.map((x) => `${x.project}:\n${x.todos.map(todoLine).join("\n") || "nothing"}`).join("\n\n"));
+          return ok(said, said.map((x) => `${x.project}:\n${x.todos.map(line).join("\n") || "nothing"}`).join("\n\n"));
         },
       }),
       defineTool({
         name: TODO_TOOLS.add,
         description: "Add something to do, in one line that says what is to come of it.",
-        input: s.object({ project, text, by }),
+        input: s.object({ project, text, by, agent: whose.optional() }),
         effect: "write",
-        run: (input) => on(input.project, (t) => { const { now } = t.add(input, agent); return ok({ id: now!.id }, `Added:\n${todoLine(now!)}`); }),
+        run: (input) =>
+          given(input, (t, who) => {
+            const { now } = t.add({ text: input.text, by: input.by, ...who }, agent);
+            return ok({ id: now!.id, todo: now! }, `Added:\n${line(now!)}`);
+          }),
       }),
       defineTool({
         name: TODO_TOOLS.change,
         description: "Say that one is done (or, with false, that it is not), who does it, or in other words what it is.",
-        input: s.object({ project, id, done: s.boolean().optional(), by: by.optional(), text: text.optional() }),
+        input: s.object({ project, id, done: s.boolean().optional(), by: by.optional(), agent: whose.optional(), text: text.optional() }),
         effect: "write",
         idempotent: true,
         run: (input) =>
-          on(input.project, (t) => {
+          given(input, (t, who) => {
             const was = t.all().find((x) => x.id === input.id);
-            if (was && isOwners(was) && ((input.text !== undefined && input.text.trim() !== was.text) || (input.by !== undefined && input.by !== was.by))) return fail("denied", "the owner wrote it, so what it says is theirs to change: tell them. You may say that it is done");
-            const { now } = t.change(input.id, { ...(input.done === undefined ? {} : { done: input.done }), ...(input.by === undefined ? {} : { by: input.by }), ...(input.text === undefined ? {} : { text: input.text }) }, agent);
-            return ok({ id: input.id }, `Now:\n${todoLine(now!)}`);
+            if (was && isOwners(was) && ((who.agent !== undefined && who.agent !== was.agent) || (input.text !== undefined && input.text.trim() !== was.text) || (input.by !== undefined && input.by !== was.by))) return fail("denied", "the owner wrote it, so what it says is theirs to change: tell them. You may say that it is done");
+            const { now } = t.change(input.id, { ...(input.done === undefined ? {} : { done: input.done }), ...(input.by === undefined ? {} : { by: input.by }), ...who, ...(input.text === undefined ? {} : { text: input.text }) }, agent);
+            return ok({ id: input.id, todo: now! }, `Now:\n${line(now!)}`);
           }),
       }),
       defineTool({

@@ -10,7 +10,7 @@ afterEach(allDown);
 const mounts = async (u: Up, id: string) => (await u.see()).projects.find((p) => p.id === id)!.mounts;
 const names = async (u: Up, id: string) => (await mounts(u, id)).map((m) => m.plugin);
 const todos = async (u: Up, id: string): Promise<TodoView[]> => (await mounts(u, id)).flatMap((m): TodoView[] => (m.plugin === "todo" ? m.items : []));
-const texts = async (u: Up, id: string) => (await todos(u, id)).map((t) => `${t.text}/${t.by}/${t.from ?? "you"}${t.doneAt ? "/done" : ""}`);
+const texts = async (u: Up, id: string) => (await todos(u, id)).map((t) => `${t.text}/${t.agent ?? "you"}/${t.from ?? "you"}${t.doneAt ? "/done" : ""}`);
 const last = async (u: Up) => (await u.desk.actions())[0]!;
 const undo = async (u: Up) => u.send({ kind: "action_undo", id: (await u.desk.actions()).find((a) => a.undo)!.id });
 /** What an agent did is shown a moment later. */
@@ -19,8 +19,8 @@ const soon = async <T>(get: () => Promise<T>, what: T) => {
   expect<unknown>(await get()).toEqual(what);
 };
 const hang = (u: Up, project: string, on = true) => u.send({ kind: "plugin_mount", project, plugin: "todo", on });
-const add = async (u: Up, project: string, text: string, by: "owner" | "agent" = "owner") => {
-  expect(await u.send({ kind: "todo_add", project, text, by })).toEqual({ ok: true });
+const add = async (u: Up, project: string, text: string, agent?: string) => {
+  expect(await u.send({ kind: "todo_add", project, text, ...(agent ? { by: "agent", agent } : { by: "owner" }) })).toEqual({ ok: true });
   return (await todos(u, project)).find((t) => t.text === text)!;
 };
 const codes = (all: { ok: boolean; code?: string }[]) => all.map((r) => r.code ?? r.ok);
@@ -57,7 +57,7 @@ test("the owner hangs todos on a project and takes them off; what is there stays
   expect(await hang(u, id, false)).toEqual({ ok: true });
   await soon(() => names(u, id), ["memory"]);
   expect(await undo(u)).toEqual({ ok: true });
-  await soon(() => texts(u, id), ["约监理/owner/you"]);
+  await soon(() => texts(u, id), ["约监理/you/you"]);
   // Done again as it is, it is nothing.
   const n = (await u.desk.actions()).length;
   expect(await hang(u, id)).toEqual({ ok: true });
@@ -135,19 +135,19 @@ test("the owner adds, changes, finishes and removes what there is to do, and und
   expect(item).toMatchObject({ text: "交 物业费", by: "owner", version: 1 });
   expect(await last(u)).toMatchObject({ did: { kind: "todo_add", text: "交 物业费", by: "owner", owner: true }, undo: true });
   const change = (to: object, version: number) => u.send({ kind: "todo_change", project: "owner", todo: item!.id, version, ...to });
-  expect(await change({ text: "交两个月物业费", by: "agent" }, 1)).toEqual({ ok: true });
-  expect(await last(u)).toMatchObject({ did: { kind: "todo_change", was: { text: "交 物业费", by: "owner", done: false }, now: { text: "交两个月物业费", by: "agent", done: false } } });
+  expect(await change({ text: "交两个月物业费", by: "agent", agent: "work" }, 1)).toEqual({ ok: true });
+  expect(await last(u)).toMatchObject({ did: { kind: "todo_change", was: { text: "交 物业费", by: "owner", done: false }, now: { text: "交两个月物业费", by: "agent", agent: "Work", done: false } } });
   expect(await change({ done: true }, 1)).toMatchObject({ ok: false, code: "changed" });
   expect(await change({ done: true }, 2)).toEqual({ ok: true });
-  await soon(() => texts(u, "owner"), ["交两个月物业费/agent/you/done"]);
+  await soon(() => texts(u, "owner"), ["交两个月物业费/work/you/done"]);
   expect(await undo(u)).toEqual({ ok: true });
   expect(await undo(u)).toEqual({ ok: true });
-  await soon(() => texts(u, "owner"), ["交 物业费/owner/you"]);
+  await soon(() => texts(u, "owner"), ["交 物业费/you/you"]);
   const [now] = await todos(u, "owner");
   expect(await u.send({ kind: "todo_remove", project: "owner", todo: now!.id, version: now!.version })).toEqual({ ok: true });
   await soon(() => texts(u, "owner"), []);
   expect(await undo(u)).toEqual({ ok: true });
-  await soon(() => texts(u, "owner"), ["交 物业费/owner/you"]);
+  await soon(() => texts(u, "owner"), ["交 物业费/you/you"]);
   expect((await todos(u, "owner"))[0]!.at).toBe(item!.at);
 });
 
@@ -174,7 +174,7 @@ test("undoing does not take away what an agent did to it since", async () => {
   const t = await add(u, "owner", "交物业费");
   await u.turn((call) => call("todo_change", { project: "owner", id: t.id, done: true }));
   expect(await undo(u)).toMatchObject({ ok: false, code: "changed" });
-  await soon(() => texts(u, "owner"), ["交物业费/owner/you/done"]);
+  await soon(() => texts(u, "owner"), ["交物业费/you/you/done"]);
 });
 
 test("an agent works in the todos about the owner, its own and those of what it has open, where they hang", async () => {
@@ -183,7 +183,7 @@ test("an agent works in the todos about the owner, its own and those of what it 
   const none = await u.make("报价");
   await u.make("别人的", ["life"]);
   await hang(u, id);
-  await add(u, id, "约监理", "agent");
+  await add(u, id, "约监理", "work");
   const { did, text } = await u.turn(async (call) => {
     const did = [
       await call("todo_add", { project: "老房翻新", text: "x", by: "agent" }),
@@ -196,11 +196,11 @@ test("an agent works in the todos about the owner, its own and those of what it 
   }).then((t) => t.did);
   expect(codes(did)).toEqual(["denied", "denied", "not_found", true, true]);
   expect(did[0]!.text).toContain("project_open it first");
-  expect(text[0]).toContain("约监理 (an agent does it, the owner wrote it)");
-  expect(text[1]).toMatch(/owner:\n.*选瓷砖 \(the owner does it\)[^]*老房翻新:\n.*约监理.*\n.*量尺寸/);
+  expect(text[0]).toContain("约监理 (you do it, the owner wrote it)");
+  expect(text[1]).toMatch(/owner:\n.*选瓷砖 \(the owner does it, you wrote it\)[^]*老房翻新:\n.*约监理.*\n.*量尺寸/);
   expect(text[2]).not.toContain("选瓷砖");
-  await soon(() => texts(u, id), ["约监理/agent/you", "量尺寸/agent/work"]);
-  await soon(() => texts(u, "owner"), ["选瓷砖/owner/work"]);
+  await soon(() => texts(u, id), ["约监理/work/you", "量尺寸/work/work"]);
+  await soon(() => texts(u, "owner"), ["选瓷砖/you/work"]);
   await soon(() => names(u, none), ["memory"]);
   // What an agent adds is no action of the owner's.
   expect((await u.desk.actions()).filter((a) => a.did.kind === "todo_add")).toHaveLength(1);
@@ -222,7 +222,7 @@ test("what was opened in a context that is over is closed to the todos too, also
     return [open, await put("选门把手")];
   });
   expect(codes(did)).toEqual([true, "denied"]);
-  await soon(() => texts(u, id), ["量尺寸/agent/work"]);
+  await soon(() => texts(u, id), ["量尺寸/work/work"]);
 });
 
 test("what the owner wrote an agent may say is done, and no more; what an agent wrote any of them changes", async () => {
@@ -236,12 +236,12 @@ test("what the owner wrote an agent may say is done, and no more; what an agent 
     return out;
   });
   expect(codes(did)).toEqual(["denied", "denied", "denied", true, true, true, true]);
-  await soon(() => texts(u, "owner"), ["交物业费/owner/you"]);
+  await soon(() => texts(u, "owner"), ["交物业费/you/you"]);
   // Said otherwise by the owner, an agent's becomes theirs.
   await u.turn((call) => call("todo_add", { project: "owner", text: "订酒店", by: "agent" }));
   const b = await until(async () => (await todos(u, "owner")).find((x) => x.text === "订酒店"), "it is shown");
   await u.send({ kind: "todo_change", project: "owner", todo: b.id, version: b.version, text: "订两晚酒店" });
-  await soon(() => texts(u, "owner"), ["交物业费/owner/you", "订两晚酒店/agent/you"]);
+  await soon(() => texts(u, "owner"), ["交物业费/you/you", "订两晚酒店/work/you"]);
 });
 
 test("a project put away is out of reach, and its todos are there when it is back", async () => {
@@ -253,7 +253,7 @@ test("a project put away is out of reach, and its todos are there when it is bac
   await u.send({ kind: "project_archive", project: id });
   expect((await u.turn((call) => call("todo_list", { project: "老房翻新" }))).did).toMatchObject({ code: "not_found" });
   await u.send({ kind: "project_restore", project: id });
-  await soon(() => texts(u, id), ["约监理/owner/you"]);
+  await soon(() => texts(u, id), ["约监理/you/you"]);
 });
 
 test("which plugins hang where, and the todos, stay over a restart, and are in a backup of everything", async () => {
@@ -263,12 +263,12 @@ test("which plugins hang where, and the todos, stay over a restart, and are in a
   await hang(a, id);
   await hang(a, "home:work");
   await add(a, id, "约监理");
-  await add(a, "home:work", "整理模板", "agent");
+  await add(a, "home:work", "整理模板", "work");
   await add(a, "owner", "交物业费");
   await down(a);
   const u = await up(place);
   const all = async () => [await texts(u, id), await texts(u, "home:work"), await texts(u, "owner")];
-  const before = [["约监理/owner/you"], ["整理模板/agent/you"], ["交物业费/owner/you"]];
+  const before = [["约监理/you/you"], ["整理模板/work/you"], ["交物业费/you/you"]];
   expect(await all()).toEqual(before);
   await u.send({ kind: "backup_make" });
   const { path } = (await until(async () => (await u.see()).backup.last, "it is made"))!;
@@ -287,12 +287,12 @@ test("which plugins hang where, and the todos, stay over a restart, and are in a
 test("an agent that is removed takes its own todos with it, and has them again when it is back", async () => {
   const u = await up();
   await hang(u, "home:work");
-  await add(u, "home:work", "整理模板", "agent");
+  await add(u, "home:work", "整理模板", "work");
   expect(await u.send({ kind: "agent_remove", agent: "work" })).toMatchObject({ ok: true });
   await u.host.idle();
   expect((await u.see()).projects.some((p) => p.id === "home:work")).toBe(false);
   expect(await undo(u)).toEqual({ ok: true });
   await u.host.idle();
   expect(await u.shows(async (s) => s.agents.some((a) => a.id === "work"), "it is back")).toBeTruthy();
-  await soon(() => texts(u, "home:work"), ["整理模板/agent/you"]);
+  await soon(() => texts(u, "home:work"), ["整理模板/work/you"]);
 });

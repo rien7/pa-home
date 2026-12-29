@@ -514,15 +514,15 @@ export function todosFor(s: Snapshot, p: ProjectView): TodoItem[] {
   const others = s.projects.filter((x) => x.kind !== "owner" && !x.archivedAt && hostOf(x.id)[0] === hostOf(p.id)[0]);
   return [...of(p), ...others.flatMap(of).filter((x) => x.t.by === "owner")];
 }
-/** Who does it, as the owner reads it. */
-export const todoByWord: Record<TodoBy, string> = { owner: "你做", agent: "agent 做" };
+/** Who does it, as the owner reads it; `agent`: which one, by name. */
+export const doesWord = (by: TodoBy, agent = "agent") => (by === "owner" ? "你做" : nameThen(agent, "做"));
 /** pa-home's own plugins, by what is in them. */
 export const mountWord: Record<OwnPlugin, string> = { todo: "待办" };
 
 /** Under an item: who does it, whose words it is, and since when: "你做 · 生活 PA 记下的 · 今天 12:20". */
 export function todoLine(t: TodoView, author: Author, now: number): string {
   const when = (ms: number) => `${dayWord(ms, now)} ${hm(ms)}`;
-  return [todoByWord[t.by], t.from === undefined ? "你写的" : nameThen(author({ agent: t.from }), "记下的"), t.doneAt ? `${when(t.doneAt)}做完` : when(t.at)].join(" · ");
+  return [doesWord(t.by, author(t)), t.from === undefined ? "你写的" : nameThen(author({ agent: t.from }), "记下的"), t.doneAt ? `${when(t.doneAt)}做完` : when(t.at)].join(" · ");
 }
 
 /** Under its name in the list: where it stands, or what is in it, and how much is to do. */

@@ -26,7 +26,7 @@ import type {
   TurnView,
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
-import type { HostedAgent } from "./agent.ts";
+import { APP, type HostedAgent } from "./agent.ts";
 import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
@@ -234,10 +234,18 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream }));
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
   const itemOf = new Map(items.map((i) => [i.stream, i]));
-  const streamViews: StreamView[] = streams
+  /** The last one there, but for what only the agent is told (`HostedAgent.happened`). */
+  const latestOf = async (st: { id: string }) => {
+    const l = itemOf.get(st.id)?.latest;
+    if (l?.author.id !== APP.id) return l;
+    const e = (await h.inbox.history(st.id, { limit: 50 }).catch(() => [])).findLast((e) => e.author.id !== APP.id && e.author.id !== id);
+    return e && { text: e.wiped ? "" : e.text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
+  };
+  const streamViews: StreamView[] = await Promise.all(streams
     .filter((st) => !taskIds.has(st.id) && !st.parent)
-    .map((st) => {
+    .map(async (st) => {
       const i = itemOf.get(st.id);
+      const latest = await latestOf(st);
       return {
         agent: id,
         id: st.id,
@@ -248,9 +256,9 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
         unread: i?.unread ?? 0,
         waiting: (i?.waiting ?? 0) > 0,
         // Without words: it was forgotten.
-        ...(i?.latest?.text ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
+        ...(latest?.text ? { latest: { text: latest.text, at: ms(latest.at), author: latest.author.id } } : {}),
       };
-    });
+    }));
   const grants: GrantView[] = [];
   for (const g of await h.approvals.grants().catch(() => [] as LastingGrant[])) {
     const title = g.ask ? asks.find((a) => a.stream === g.ask!.stream && a.seq === g.ask!.seq)?.title : undefined;
