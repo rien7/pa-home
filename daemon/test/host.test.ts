@@ -6,13 +6,14 @@ import type { AgentSpec, AgentView, Command } from "../../protocol/src/index.ts"
 import { importConfig } from "../src/config.ts";
 import { demoRuntime, demoTools } from "../src/demo.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
-import { GRACE_MS, type Host, newId } from "../src/host.ts";
+import { type Host, newId } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { openStore } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
 let place: Place;
 let host: Host;
+const GRACE_MS = 7 * 24 * 3_600_000;
 let desk: Desk;
 
 const start = (o: Parameters<Place["host"]>[0] = {}) => {

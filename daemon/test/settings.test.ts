@@ -48,10 +48,10 @@ describe("quiet hours", () => {
 });
 
 test("what cannot be is refused by its name; null goes back to the default", () => {
-  const all = changed(DEFAULTS, { timeZone: " asia/shanghai ", language: "zh-cn", notify: false, approvals: "allow", quiet: { from: 0, to: 60 } });
-  expect(all).toEqual({ timeZone: "Asia/Shanghai", language: "zh-CN", notify: false, approvals: "allow", quiet: { from: 0, to: 60 } });
-  expect(changed(all, { timeZone: null, language: null, approvals: null, quiet: null })).toEqual({ notify: false, approvals: "ask" });
-  for (const [field, by] of [["timeZone", { timeZone: "Mars/Base" }], ["language", { language: "not a language" }], ["quiet", { quiet: { from: 60, to: 60 } }], ["quiet", { quiet: { from: -1, to: 60 } }], ["approvals", { approvals: "whatever" }]] as const)
+  const all = changed(DEFAULTS, { timeZone: " asia/shanghai ", language: "zh-cn", notify: false, approvals: "allow", quiet: { from: 0, to: 60 }, backup: { every: "week", keep: 4 }, keepRemoved: 30, keepMessages: 365 });
+  expect(all).toEqual({ backup: { every: "week", keep: 4 }, keepRemoved: 30, keepMessages: 365, timeZone: "Asia/Shanghai", language: "zh-CN", notify: false, approvals: "allow", quiet: { from: 0, to: 60 } });
+  expect(changed(all, { timeZone: null, language: null, approvals: null, quiet: null, backup: null, keepRemoved: null, keepMessages: null })).toEqual({ notify: false, approvals: "ask", keepRemoved: 7 });
+  for (const [field, by] of [["timeZone", { timeZone: "Mars/Base" }], ["language", { language: "not a language" }], ["quiet", { quiet: { from: 60, to: 60 } }], ["quiet", { quiet: { from: -1, to: 60 } }], ["approvals", { approvals: "whatever" }], ["backup", { backup: { every: "hour", keep: 1 } }], ["backup", { backup: { every: "day", keep: 0 } }], ["keepMessages", { keepMessages: 0 }], ["keepRemoved", { keepRemoved: 1.5 }]] as const)
     expect(() => changed(DEFAULTS, by as never)).toThrow(expect.objectContaining({ code: "invalid", field }));
 });
 

@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, languages, modeWord, refusalWord, runtimeName, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, hm, languages, modeWord, refusalWord, runtimeName, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -18,7 +18,13 @@ function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string 
   return of[f] === undefined ? "默认" : String(of[f]);
 }
 
-const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时" };
+const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时", backup: "自动备份", keepMessages: "对话留多久", keepRemoved: "移除的 agent 留多久", keepExports: "单个 agent 的存档留多久" };
+
+/** How long something is kept, by days; absent: always. */
+export const keepWord = (days?: number) => (days === undefined ? "一直留着" : days % 365 === 0 ? `${days / 365} 年` : days === 180 ? "半年" : `${days} 天`);
+/** 820 KB, 12.4 MB */
+export const bytesWord = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+
 function settingValue(k: keyof Settings, of: Partial<Settings>): string {
   switch (k) {
     case "timeZone":
@@ -31,6 +37,10 @@ function settingValue(k: keyof Settings, of: Partial<Settings>): string {
       return of.quiet ? `${clockWord(of.quiet.from)} 到 ${clockWord(of.quiet.to)}` : "不设";
     case "approvals":
       return modeWord[of.approvals ?? "ask"].label;
+    case "backup":
+      return of.backup ? `${of.backup.every === "day" ? "每天" : "每周"}，留 ${of.backup.keep} 份` : "不备份";
+    default:
+      return keepWord(of[k]);
   }
 }
 
@@ -59,6 +69,8 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `改了设置：${settingName[d.setting]}`, detail: `${settingValue(d.setting, d.was)} → ${settingValue(d.setting, d.now)}` };
     case "service_set":
       return { text: d.on ? "让 daemon 登录时启动" : "不让 daemon 登录时启动" };
+    case "backup_restore":
+      return { text: `把它恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":
       return { text: "建了它" };
     case "agent_update":
