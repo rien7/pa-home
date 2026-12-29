@@ -24,10 +24,18 @@ bun run demo                 # two agents on a scripted runtime, no model needed
 cd app && nsh run App.tsx    # the window
 ```
 
-For real agents, copy `pa.config.example.json` to `pa.config.json` and pick
-oar runtime ids (`claude`, `codex`, …) that are installed and signed in, then
-`bun run daemon`. Each agent keeps its data under `dataDir/<id>/agent.db`; an
-agent whose runtime fails to start shows as not running, the others go on.
+For real agents, `bun run daemon`. It keeps what it hosts in `~/.pa-home/host.db`:
+who you are and each agent's settings, made and changed from the app. A
+`pa.config.json` from before (`--config`, else beside the daemon or in
+`~/.pa-home`) is imported the first time and not read again; its agents keep
+their data where it was.
+
+Each agent has a directory of its own (`~/.pa-home/agents/<id>`) with its
+`agent.db` and, unless you give it one, its work directory. An agent that is
+paused, or whose runtime cannot run it, is opened but not started: what it has
+stays readable, and the others go on. Removing one exports it to
+`~/.pa-home/exports` first and deletes its data seven days later; until then it
+can be taken back. A work directory you chose is never copied or deleted.
 
 The local API listens on 127.0.0.1 and takes only calls that carry the
 daemon's token. The daemon makes it once, in `~/.pa-home/token` (mode 0600;

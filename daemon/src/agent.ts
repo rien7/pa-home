@@ -48,6 +48,8 @@ export interface HostedAgent {
   memory: MemoryPlugin;
   approvals: InboxApprover;
   start(): Promise<void>;
+  /** The owner goes by another name now. */
+  setOwnerName(name: string): Promise<void>;
   /** The owner says something in the chat. */
   text(text: string, stream?: string): Promise<void>;
   close(): Promise<void>;
@@ -59,16 +61,20 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     store: o.db ? createSqliteStore({ db: o.db }) : createMemoryStore(),
     actions: askActions,
   });
-  if (!(await inbox.stream(CHAT)))
-    await inbox.saveStream({
-      id: CHAT,
-      kind: "chat",
-      members: [
-        { id: o.owner.id, kind: "person", ...(o.owner.name ? { name: o.owner.name } : {}) },
-        { id: o.id, kind: "agent", name: o.name },
-      ],
-      bindings: [],
-    });
+  // The chat's members carry the names people go by now.
+  const nameChat = async (owner: string | undefined) => {
+    const was = await inbox.stream(CHAT);
+    const members = [
+      { id: o.owner.id, kind: "person" as const, ...(owner ? { name: owner } : {}) },
+      { id: o.id, kind: "agent" as const, name: o.name },
+    ];
+    if (!was) return inbox.saveStream({ id: CHAT, kind: "chat", members, bindings: [] });
+    const named = (id: string) => was.members.find((m) => m.id === id)?.name;
+    if (members.every((m) => named(m.id) === m.name)) return;
+    const others = was.members.filter((m) => !members.some((x) => x.id === m.id));
+    await inbox.saveStream({ ...was, members: [...members, ...others] });
+  };
+  await nameChat(o.owner.name);
 
   const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name) });
   await approvals.ready;
@@ -107,6 +113,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     memory: notes,
     approvals,
     start: () => kit.start(),
+    setOwnerName: async (name) => void (await nameChat(name)),
     async text(text, stream = CHAT) {
       await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });
     },

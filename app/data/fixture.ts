@@ -18,7 +18,10 @@ export const usual: Snapshot = {
       name: "工作 PA",
       host: "公司笔记本",
       tone: "blue",
-      online: true,
+      runtime: "claude",
+      version: 1,
+      state: "running",
+      up: true,
       turn: { id: "u9", reason: "person", focus: ["feishu-ann"], startedAt: at(14, 19, 16), ending: false },
       calls: [{ id: "c1", tool: "read_mail", title: "读取「项目往来」第 15 封", startedAt: at(14, 19, 52) }],
       next: null,
@@ -31,7 +34,10 @@ export const usual: Snapshot = {
       name: "生活 PA",
       host: "家里的 Mac mini",
       tone: "green",
-      online: true,
+      runtime: "claude",
+      version: 1,
+      state: "running",
+      up: true,
       turn: null,
       calls: [],
       next: { reason: "follow_up", at: at(18, 0) },
@@ -40,6 +46,7 @@ export const usual: Snapshot = {
       workers: 1,
     },
   ],
+  removed: [],
   asks: [
     {
       agent: "work",
@@ -366,6 +373,7 @@ export const messages: Record<string, Message[]> = {
 export const fresh: Snapshot = {
   ...usual,
   agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0 })),
+  removed: [],
   asks: [],
   tasks: [],
   turns: [],
@@ -378,7 +386,7 @@ export const fresh: Snapshot = {
 /** The home host could not start its agent. */
 export const lifeDown: Snapshot = {
   ...usual,
-  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, online: false, error: "claude: not installed", turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, state: "error" as const, up: false, problem: { kind: "runtime_missing" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
 };
 
 // Memory: notes line by line, each with the write that brought it in.

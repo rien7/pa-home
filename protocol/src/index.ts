@@ -14,7 +14,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -29,17 +29,52 @@ export type TurnReason = "person" | "agent" | "auto" | "follow_up" | "retry" | "
 /** A rule that holds a stream back (`Held.by`). */
 export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard";
 
-/** One agent now: `agent.activity()` reduced to what a view shows. */
-export interface AgentView {
-  id: string;
+/** What the owner decides about an agent. */
+export interface AgentSpec {
   name: string;
-  /** Where it runs, as the owner named it in the config. */
-  host: string;
   tone: Tone;
-  /** Its process is up and its runtime answered. */
-  online: boolean;
-  /** Why it is not online, when it is not. */
-  error?: string;
+  /** Where it runs, in the owner's words; may be empty. */
+  host: string;
+  /** An oar runtime id (`claude`, `codex`, …). */
+  runtime: string;
+  /** Absent: the runtime's own default. */
+  model?: string;
+  /** Where it works; absent: a directory of its own. */
+  cwd?: string;
+  /** How many workers may run at once; absent: the kit's default. */
+  maxWorkers?: number;
+}
+
+export type AgentField = keyof AgentSpec;
+
+/**
+ * `starting`: being brought up. `running`: up, and its last turn did not fail
+ * for its runtime. `paused`: the owner stopped it. `error`: it wants to run
+ * and cannot (`problem`).
+ */
+export type AgentState = "starting" | "running" | "paused" | "error";
+
+/** Why an agent cannot run, or cannot answer. */
+export interface AgentProblem {
+  /**
+   * `runtime_missing`: not installed. `runtime_unsupported`: installed, but this
+   * copy cannot be used. `not_logged_in`: signed out, or its credentials were
+   * refused. `quota`: a usage limit or the account's credit is used up.
+   * `failed`: anything else; `detail` is the raw error.
+   */
+  kind: "runtime_missing" | "runtime_unsupported" | "not_logged_in" | "quota" | "failed";
+  detail?: string;
+}
+
+/** One agent now: its settings, its state, and `agent.activity()` reduced to what a view shows. */
+export interface AgentView extends AgentSpec {
+  id: string;
+  /** Of its settings: an edit names the version it was made on. */
+  version: number;
+  state: AgentState;
+  problem?: AgentProblem;
+  /** It is started and takes messages. In `error` it may be: a turn failed, and the next may work. */
+  up: boolean;
   turn: {
     id: string;
     reason: TurnReason;
@@ -291,12 +326,24 @@ export interface GrantView {
   ask?: { stream: string; seq: number; title?: string };
 }
 
+/** An agent the owner removed: stopped, exported, and deleted at `purgeAt` unless restored. */
+export interface RemovedAgent {
+  id: string;
+  name: string;
+  tone: Tone;
+  removedAt: number;
+  purgeAt: number;
+  /** The archive of its data, on the daemon's machine. It stays when the data goes. */
+  export: string;
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
   now: number;
   owner: { id: string; name?: string };
   agents: AgentView[];
+  removed: RemovedAgent[];
   asks: AskView[];
   tasks: TaskView[];
   turns: TurnView[];
@@ -314,9 +361,30 @@ export type Command =
   /** Take a lasting grant back: what it allowed is asked about again. */
   | { kind: "revoke_grant"; agent: string; principal: string; what: string }
   /** The owner changes lines of the notes, all or none. */
-  | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] };
+  | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] }
+  /** What the agents call the owner. */
+  | { kind: "owner_update"; name: string }
+  /** A new agent, started at once. The result names it. */
+  | { kind: "agent_create"; spec: AgentSpec }
+  /** New settings, whole. Refused (`changed`) when the agent is past `version`. */
+  | { kind: "agent_update"; agent: string; version: number; spec: AgentSpec }
+  /** Stop it until it is resumed; what it has stays readable. */
+  | { kind: "agent_pause"; agent: string }
+  /** Start a paused agent, or try again with one in `error`. */
+  | { kind: "agent_resume"; agent: string }
+  /** Stop it, export its data, and delete that after a grace period. */
+  | { kind: "agent_remove"; agent: string }
+  /** Take a removed agent back, before its data is gone. */
+  | { kind: "agent_restore"; agent: string };
 
-export type CommandResult = { ok: true } | { ok: false; error: string };
+/**
+ * Why a command was not done, where the app has words for it. `invalid` names
+ * the setting (`field`); `changed`: made on a version that is no longer the
+ * latest; `not_running`: the agent has to run for it.
+ */
+export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled";
+
+export type CommandResult = { ok: true; agent?: string } | { ok: false; error: string; code?: RefusalCode; field?: AgentField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

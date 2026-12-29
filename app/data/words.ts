@@ -3,7 +3,7 @@
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Link } from "./desk";
-import type { AgentView, AskView, GrantView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentState, AgentView, AskView, CommandResult, GrantView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -93,8 +93,55 @@ export function openAsks(s: Snapshot, agent?: string): AskView[] {
   return s.asks.filter((a) => a.decision.state === "open" && (!agent || a.agent === agent)).sort((a, b) => a.at - b.at);
 }
 
+/** It runs, with nothing wrong. */
+export const well = (a: AgentView) => a.state === "running";
+
+/** Where it runs, as the owner calls it. */
+export const hostName = (a: AgentView) => a.host || "这台电脑";
+
+/** A runtime's name for people. */
+export const runtimeName = (id: string) => ({ claude: "Claude Code", codex: "Codex" })[id] ?? id;
+
+/** Why an agent cannot run, short enough for a line. */
+export function problemWord(a: AgentView): string {
+  const rt = runtimeName(a.runtime);
+  switch (a.problem?.kind) {
+    case "runtime_missing":
+      return nameThen(rt, "没装");
+    case "runtime_unsupported":
+      return nameThen(rt, "这个版本用不了");
+    case "not_logged_in":
+      return nameThen(rt, "没登录");
+    case "quota":
+      return nameThen(rt, "的额度用完了");
+    default:
+      return "没能启动";
+  }
+}
+
+export const stateWord: Record<AgentState, string> = { starting: "正在启动", running: "在运行", paused: "暂停着", error: "没在运行" };
+
+/** Why a command was not done, for the end of a line that says what was not. */
+export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
+  switch (r.code) {
+    case "not_running":
+      return "它现在没在运行";
+    case "not_found":
+      return "已经不在了";
+    case "settled":
+      return "已经在别处答过了";
+    case "changed":
+      return "这期间又变了，已经换成最新的";
+    default:
+      return r.error;
+  }
+}
+
+/** The line under an agent's name in the sidebar. */
+export const agentSub = (a: AgentView) => (well(a) ? hostName(a) : a.state === "error" ? problemWord(a) : `${hostName(a)} · ${stateWord[a.state]}`);
+
 export function moodOf(a: AgentView, s: Snapshot): Mood {
-  if (!a.online) return "offline";
+  if (!well(a)) return "offline";
   if (a.turn) return a.calls.length ? "working" : "thinking";
   if (openAsks(s, a.id).length) return "parked";
   return "idle";
@@ -102,7 +149,8 @@ export function moodOf(a: AgentView, s: Snapshot): Mood {
 
 /** The agent's status line. */
 export function statusOf(a: AgentView, s: Snapshot): string {
-  if (!a.online) return a.error ? `没在运行：${a.error}` : "没在运行";
+  if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a);
+  if (!well(a)) return stateWord[a.state];
   if (a.turn) return `正在回复：${streamName(s, a.id, a.turn.focus[0] ?? "chat")} · ${since(a.turn.startedAt, s.now)}`;
   const parts = ["没在回复谁"];
   if (a.workers) parts.push(`${a.workers} 个 worker 在做事`);

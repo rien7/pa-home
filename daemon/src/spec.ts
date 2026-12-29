@@ -1,0 +1,45 @@
+// An agent's settings as the owner gives them: what is refused, and what a
+// change of them asks for.
+
+import { statSync } from "node:fs";
+import type { AgentField, AgentSpec, Tone } from "../../protocol/src/index.ts";
+import { expand } from "./home.ts";
+import { Refused } from "./refused.ts";
+
+const TONES = new Set<Tone>(["green", "blue", "violet"]);
+const MAX_WORKERS = 8;
+
+const refuse = (field: AgentField, why: string): never => {
+  throw new Refused("invalid", `${field}: ${why}`, field);
+};
+
+/** The settings, trimmed and whole; throws `invalid` with the field that is not. */
+export function cleanSpec(given: AgentSpec): AgentSpec {
+  if (!given || typeof given !== "object") return refuse("name", "no settings");
+  const text = (field: AgentField, v: unknown): string => (v === undefined || v === null ? "" : typeof v === "string" ? v.trim() : refuse(field, "not text"));
+  const name = text("name", given.name);
+  if (!name) refuse("name", "empty");
+  if (name.length > 40) refuse("name", "too long");
+  if (!TONES.has(given.tone)) refuse("tone", "unknown");
+  const runtime = text("runtime", given.runtime);
+  if (!runtime) refuse("runtime", "empty");
+  const model = text("model", given.model);
+  const cwd = text("cwd", given.cwd);
+  if (cwd) {
+    if (!cwd.startsWith("/") && cwd !== "~" && !cwd.startsWith("~/")) refuse("cwd", "not an absolute path");
+    let dir = false;
+    try {
+      dir = statSync(expand(cwd)).isDirectory();
+    } catch {
+      // Not there.
+    }
+    if (!dir) refuse("cwd", "no such directory");
+  }
+  const n = given.maxWorkers;
+  if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
+  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}) };
+}
+
+/** Whether the agent must start again for the change; its face and its host's name are only shown. */
+export const needsRestart = (a: AgentSpec, b: AgentSpec): boolean =>
+  a.name !== b.name || a.runtime !== b.runtime || (a.model ?? "") !== (b.model ?? "") || (a.cwd ?? "") !== (b.cwd ?? "") || (a.maxWorkers ?? 0) !== (b.maxWorkers ?? 0);

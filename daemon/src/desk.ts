@@ -1,24 +1,19 @@
-// The agents this desktop runs, and the one Snapshot of all of them. Any
-// change an agent tells of (activity, a task, an inbox entry) takes a new
-// snapshot soon after; what has no events (the journal, reminders) is read
-// again on a slow tick. Listeners hear only snapshots that differ.
+// The one Snapshot of all the agents a host runs, and the commands on them. Any
+// change the host tells of (an agent's state, its activity, a task, an inbox
+// entry) takes a new snapshot soon after; what has no events (the journal,
+// reminders) is read again on a slow tick. Listeners hear only snapshots that
+// differ.
 
-import type { Command, CommandResult, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import type { HostedAgent } from "./agent.ts";
+import type { Host } from "./host.ts";
 import { editMemory, memorySummary, memoryView } from "./memory.ts";
-import { type AgentCard, agentView, collectAgent, history, merge } from "./snapshot.ts";
-
-export interface DeskAgent {
-  card: AgentCard;
-  /** Null: it could not start (`error` says why). */
-  hosted: HostedAgent | null;
-  error?: string;
-}
+import { Refused } from "./refused.ts";
+import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
-  owner: { id: string; name?: string };
-  agents: DeskAgent[];
+  host: Host;
   now?: () => number;
   /** How soon after a change a snapshot is taken. Default 120 ms. */
   settleMs?: number;
@@ -46,25 +41,55 @@ export function createDesk(o: DeskOptions): Desk {
   let taking: Promise<Snapshot> | null = null;
   let closed = false;
 
-  const summaries = new Map(o.agents.flatMap((a) => (a.hosted ? [[a.card.id, memorySummary(a.card.id, (a.hosted as HostedAgent).memory.space, now)] as const] : [])));
+  /** Each opened agent's notes in brief, kept while they do not change. */
+  const summaries = new WeakMap<HostedAgent, () => Promise<MemorySummary>>();
+  const summaryOf = (h: HostedAgent) => {
+    let f = summaries.get(h);
+    if (!f) {
+      f = memorySummary(h.id, h.memory.space, now);
+      summaries.set(h, f);
+    }
+    return f;
+  };
+
+  /** What each agent last showed: it goes on showing while the agent is brought up or down. */
+  const shown = new Map<string, Part>();
 
   const take = async (): Promise<Snapshot> => {
+    const agents = o.host.agents();
     const parts = await Promise.all(
-      o.agents.map((a) =>
-        a.hosted
-          ? collectAgent(a.hosted, a.card, summaries.get(a.card.id))
-          : Promise.resolve({ agents: [agentView(a.card, null, a.error)], asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [] }),
-      ),
+      agents.map(async (a) => {
+        const id = a.row.id;
+        const part = await o.host.use(id, (h) => collectAgent(a, h, summaryOf(h)));
+        if (part) shown.set(id, part);
+        return part ?? stillAgent(a, shown.get(id));
+      }),
     );
-    return merge(o.owner, now(), parts);
+    for (const id of shown.keys()) if (!agents.some((a) => a.row.id === id)) shown.delete(id);
+    return merge(o.host.owner(), now(), parts, o.host.removed());
   };
+
+  /** Something changed while a snapshot was being taken: it may have missed it. */
+  let missed = false;
 
   const refresh = async () => {
     if (closed) return;
-    taking ??= take().finally(() => {
+    if (taking) {
+      missed = true;
+      await taking;
+      return;
+    }
+    taking = take();
+    let s: Snapshot;
+    try {
+      s = await taking;
+    } finally {
       taking = null;
-    });
-    const s = await taking;
+      if (missed) {
+        missed = false;
+        soon();
+      }
+    }
     current = s;
     // `now` changes every time: compare without it.
     const key = JSON.stringify({ ...s, now: 0 });
@@ -81,47 +106,71 @@ export function createDesk(o: DeskOptions): Desk {
     }, o.settleMs ?? 120);
   };
 
-  const offs: (() => void)[] = [];
-  for (const a of o.agents) {
-    if (!a.hosted) continue;
-    offs.push(a.hosted.kit.on(soon), a.hosted.crew.crew().on(soon), a.hosted.inbox.on(soon));
-  }
-  const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
-
-  const hostedOf = (id: string) => {
-    const a = o.agents.find((x) => x.card.id === id);
-    if (!a) throw new Error(`no agent ${id}`);
-    if (!a.hosted) throw new Error(`agent ${id} is not running`);
-    return a.hosted;
+  /** A snapshot begun after now, told of before this settles. */
+  const afresh = async () => {
+    await taking?.catch(() => undefined);
+    await refresh();
   };
 
-  const run = async (c: Command): Promise<void> => {
-    const h = hostedOf(c.agent);
+  const off = o.host.on(soon);
+  const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
+
+  /** On its data: there while it is open, running or not. */
+  const data = <T>(id: string, f: (h: HostedAgent) => Promise<T>): Promise<T> => {
+    const doing = o.host.use(id, f);
+    if (!doing) throw new Refused("not_running", `agent ${id} is not open`);
+    return doing;
+  };
+  /** With the agent itself, while it runs. */
+  const live = <T>(id: string, f: (h: HostedAgent) => Promise<T>): Promise<T> =>
+    data(id, (h) => {
+      if (!o.host.agents().find((a) => a.row.id === id)?.live) throw new Refused("not_running", `agent ${id} is not running`);
+      return f(h);
+    });
+
+  const owner = () => o.host.owner().id;
+
+  const run = async (c: Command): Promise<{ agent?: string } | void> => {
     switch (c.kind) {
-      case "answer": {
-        const state = (await asksIn(h.inbox, c.stream, 200)).find((s) => s.seq === c.seq);
-        if (!state) throw new Error("no such ask");
-        if (state.decision.state !== "open") throw new Error("already settled");
-        await answerAsk(h.inbox, c.stream, { ask: state.ask, seq: c.seq, by: o.owner.id, choice: c.choice });
-        return;
-      }
+      case "answer":
+        return live(c.agent, async (h) => {
+          const state = (await asksIn(h.inbox, c.stream, 200)).find((s) => s.seq === c.seq);
+          if (!state) throw new Refused("not_found", "no such ask");
+          if (state.decision.state !== "open") throw new Refused("settled", "already settled");
+          await answerAsk(h.inbox, c.stream, { ask: state.ask, seq: c.seq, by: owner(), choice: c.choice });
+        });
       case "text":
         if (!c.text.trim()) throw new Error("empty");
-        await h.text(c.text, c.stream);
-        return;
+        return live(c.agent, (h) => h.text(c.text, c.stream));
       case "stop_task":
-        if (!(await h.crew.crew().stop(c.task, undefined, { by: o.owner.id }))) throw new Error("not running");
-        return;
+        return live(c.agent, async (h) => {
+          if (!(await h.crew.crew().stop(c.task, undefined, { by: owner() }))) throw new Error("not running");
+        });
       case "note_task":
         if (!c.text.trim()) throw new Error("empty");
-        await h.crew.crew().send(c.task, c.text, { by: o.owner.id });
-        return;
+        return live(c.agent, async (h) => void (await h.crew.crew().send(c.task, c.text, { by: owner() })));
       case "revoke_grant":
-        if (!(await h.approvals.revoke(c.principal, c.what, { by: o.owner.id }))) throw new Error("no such grant");
-        return;
+        return data(c.agent, async (h) => {
+          if (!(await h.approvals.revoke(c.principal, c.what, { by: owner() }))) throw new Refused("not_found", "no such grant");
+        });
       case "memory_edit":
-        await editMemory(h.memory.space(), c.edits, now());
-        return;
+        return data(c.agent, async (h) => void (await editMemory(h.memory.space(), c.edits, now())));
+      case "owner_update":
+        return o.host.setOwnerName(String(c.name ?? ""));
+      case "agent_create":
+        return { agent: await o.host.create(c.spec) };
+      case "agent_update":
+        return o.host.update(c.agent, c.version, c.spec);
+      case "agent_pause":
+        return o.host.pause(c.agent);
+      case "agent_resume":
+        return o.host.resume(c.agent);
+      case "agent_remove":
+        return o.host.remove(c.agent);
+      case "agent_restore":
+        return o.host.restore(c.agent);
+      default:
+        throw new Error(`unknown command ${(c as { kind: string }).kind}`);
     }
   };
 
@@ -136,21 +185,23 @@ export function createDesk(o: DeskOptions): Desk {
     },
     async command(c) {
       try {
-        await run(c);
-        soon();
-        return { ok: true };
+        const made = await run(c);
+        // What agents there are is shown by the time the command is answered.
+        if (c.kind.startsWith("agent_") || c.kind === "owner_update") await afresh();
+        else soon();
+        return { ok: true, ...made };
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        return { ok: false, error: e instanceof Error ? e.message : String(e), ...(e instanceof Refused ? { code: e.code, ...(e.field ? { field: e.field } : {}) } : {}) };
       }
     },
-    history: (agent, stream, limit) => history(hostedOf(agent), stream, limit),
-    memory: (agent) => memoryView(agent, hostedOf(agent).memory.space()),
+    history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
+    memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
     async close() {
       closed = true;
       clearInterval(tick);
       if (timer) clearTimeout(timer);
-      for (const off of offs) off();
-      await Promise.all(o.agents.map((a) => a.hosted?.close()));
+      off();
+      await o.host.close();
     },
   };
 }

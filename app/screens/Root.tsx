@@ -5,7 +5,7 @@ import { signal, Text, token, View } from "nsh";
 import { AppShell, Glyph, type ShellSection, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { linkWord, moodOf, openAsks, underWay } from "../data/words";
+import { agentSub, linkWord, moodOf, openAsks, underWay } from "../data/words";
 import { ChatPage } from "./Chat";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
@@ -40,7 +40,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
         <View class="flex-1">
           <LinkBar desk={props.desk} />
           <AppShell
-            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: a.online ? a.host : `${a.host} · 没在运行`, tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
+            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
             sections={sections(snap())}
             scope={nav().scope}
             section={nav().section}

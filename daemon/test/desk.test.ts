@@ -1,28 +1,15 @@
-import { Database } from "bun:sqlite";
 import { defineTool, ok, s } from "@rien7/agent/tools";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Snapshot } from "../../protocol/src/index.ts";
-import { type HostedAgent, hostAgent } from "../src/agent.ts";
 import { callWords } from "../src/approval-text.ts";
 import { parseConfig } from "../src/config.ts";
-import { demoRuntime, demoTools } from "../src/demo.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { serveDesk } from "../src/server.ts";
+import { makePlace, type Place, until } from "./place.ts";
 
-type Maybe<T> = T | false | null | undefined | 0 | "";
-const until = async <T>(get: () => Maybe<T> | Promise<Maybe<T>>, what: string, ms = 8000): Promise<T> => {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await get();
-    if (v) return v as T;
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
-
-const owner = { id: "owner", name: "Owner" };
 let desk: Desk | null = null;
 let served: { url: string; stop(): void } | null = null;
+let place: Place | null = null;
 
 const token = "test-token";
 const serve = (d: Desk) => {
@@ -31,26 +18,13 @@ const serve = (d: Desk) => {
   return { url: served.url, headers, get: (path: string, init: RequestInit = {}) => fetch(`${served!.url}${path}`, { ...init, headers }) };
 };
 
-async function demoAgent(db?: Database): Promise<HostedAgent> {
-  let hosted: HostedAgent | null = null;
-  const runtime = demoRuntime(() => hosted, 30);
-  hosted = await hostAgent({
-    id: "work",
-    name: "Work",
-    owner,
-    runtime,
-    installation: (await runtime.installation?.()) as never,
-    sessionOptions: (conversation) => ({ cwd: process.cwd(), env: { CONVERSATION: conversation } }),
-    ...(db ? { db } : {}),
-    ...demoTools(),
-  });
-  return hosted;
-}
-
-async function demoDesk(db?: Database): Promise<Desk> {
-  const hosted = await demoAgent(db);
-  await hosted.start();
-  desk = createDesk({ owner, agents: [{ card: { id: "work", name: "Work", host: "here", tone: "blue" }, hosted }], settleMs: 10, tickMs: 200 });
+/** A desk with one agent, `work`, on the demo runtime. */
+async function demoDesk(): Promise<Desk> {
+  place = makePlace();
+  place.add({ id: "work", name: "Work" });
+  const host = place.host();
+  desk = createDesk({ host, settleMs: 10, tickMs: 200 });
+  await host.idle();
   return desk;
 }
 
@@ -59,12 +33,14 @@ afterEach(async () => {
   served = null;
   await desk?.close();
   desk = null;
+  place?.gone();
+  place = null;
 });
 
 describe("desk over the demo runtime", () => {
   test("a text becomes a task; its plan, calls and exchange show; the result comes back in the chat", async () => {
     const d = await demoDesk();
-    expect((await d.snapshot()).agents[0]).toMatchObject({ id: "work", online: true, turn: null });
+    expect((await d.snapshot()).agents[0]).toMatchObject({ id: "work", state: "running", turn: null });
     expect(await d.command({ kind: "text", agent: "work", text: "整理三家报价" })).toEqual({ ok: true });
 
     const done = await until(async () => (await d.snapshot()).tasks.find((t) => t.status === "done"), "the task is done");
@@ -108,7 +84,7 @@ describe("desk over the demo runtime", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect((await d.snapshot()).tasks).toEqual([]);
     // Twice is refused, not appended again.
-    expect(await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: answer })).toEqual({ ok: false, error: "already settled" });
+    expect(await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: answer })).toMatchObject({ ok: false, code: "settled" });
   });
 
   test("a fresh agent lists its chat before anyone wrote in it", async () => {
@@ -138,7 +114,7 @@ describe("desk over the demo runtime", () => {
     const res = await api.get("/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "work", text: "查一下周报" }) });
     expect(await res.json()).toEqual({ ok: true });
     await until(() => seen.some((s) => s.tasks.length > 0), "a task arrives on the socket");
-    expect(await (await api.get("/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "nobody", text: "x" }) })).json()).toEqual({ ok: false, error: "no agent nobody" });
+    expect(await (await api.get("/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "nobody", text: "x" }) })).json()).toMatchObject({ ok: false, code: "not_found" });
     const hist = await (await api.get("/history?agent=work&stream=chat")).json();
     expect(Array.isArray(hist)).toBe(true);
     ws.close();
@@ -166,7 +142,7 @@ describe("memory", () => {
     const edit = { key: "MEMORY.md", index: line?.index ?? -1, was: "- 周会改到周三", text: "- 周会改到周四" };
     expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toEqual({ ok: true });
     // The same edit again: the line no longer reads as it says.
-    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toEqual({ ok: false, error: "changed meanwhile: MEMORY.md" });
+    expect(await d.command({ kind: "memory_edit", agent: "work", edits: [edit] })).toMatchObject({ ok: false, code: "changed" });
     const edited = (await d.memory("work")).notes[0]?.lines.find((l) => l.text === "- 周会改到周四");
     expect(edited?.via?.kind).toBe("owner");
     // An edit keeps what the line said before, and who wrote that.
@@ -185,14 +161,15 @@ describe("memory", () => {
     expect((await api.get("/memory?agent=nobody")).status).toBe(404);
   });
 
-  test("notes outlive the process when the agent has a database", async () => {
-    const db = new Database(":memory:");
-    const first = await demoAgent(db);
-    await first.memory.space().write("MEMORY.md", "# 记住的事\n- 用公司邮箱\n", { kind: "owner", id: "o1", author: "owner", at: new Date().toISOString() });
-    await first.close();
-    const again = await demoAgent(db);
-    expect((await again.memory.space().load()).snapshot.get("MEMORY.md")).toContain("用公司邮箱");
-    await again.close();
+  test("notes outlive the daemon", async () => {
+    const d = await demoDesk();
+    await d.command({ kind: "text", agent: "work", text: "记住：用公司邮箱" });
+    await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "one line noted");
+    await d.close();
+    const host = place!.host();
+    desk = createDesk({ host, settleMs: 10, tickMs: 200 });
+    await host.idle();
+    expect((await desk.memory("work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
   });
 });
 
@@ -219,7 +196,7 @@ describe("grants", () => {
 
     expect(await d.command({ kind: "revoke_grant", agent: "work", principal: grant.principal, what: grant.what })).toEqual({ ok: true });
     await until(async () => (await d.snapshot()).grants.length === 0, "the grant is gone");
-    expect(await d.command({ kind: "revoke_grant", agent: "work", principal: grant.principal, what: grant.what })).toEqual({ ok: false, error: "no such grant" });
+    expect(await d.command({ kind: "revoke_grant", agent: "work", principal: grant.principal, what: grant.what })).toMatchObject({ ok: false, code: "not_found" });
 
     await d.command({ kind: "text", agent: "work", text: "发：第三条" });
     await until(async () => (await d.snapshot()).asks.some((a) => a.tool === "post_notice" && a.decision.state === "open"), "asked again");

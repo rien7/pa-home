@@ -8,7 +8,7 @@ import { effect, Scroll, signal, Text, token, View } from "nsh";
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
 import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemoryView, MemoryWriter, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, textLines, writerWord } from "../data/words";
+import { agentOf, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, well, writerWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
@@ -39,12 +39,12 @@ function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
             const m = () => s().memory.find((x) => x.agent === a().id);
             return (
               <ListRow inCard onPress={() => props.onScope(a().id)}>
-                <Face tone={a().tone} mood={a().online ? "idle" : "offline"} size={28} />
+                <Face tone={a().tone} mood={well(a()) ? "idle" : "offline"} size={28} />
                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{a().name}</Text>
                   <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>
-                    {!a().online
-                      ? "没在运行，读不到它的记忆"
+                    {!m()
+                      ? "读不到它的记忆"
                       : m()?.lines
                         ? `${m()!.lines} 条 · ${m()!.notes} 份笔记 · 最近改动 ${m()!.updatedAt ? when(m()!.updatedAt!, s().now) : "—"}`
                         : "还没有记下什么"}
@@ -89,7 +89,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
     held.start(what, async () => {
       const r = await props.desk.command({ kind: "memory_edit", agent: props.agent, edits });
       load();
-      return r.ok ? `${what}，已经改好` : r.error.startsWith("changed meanwhile") ? "没改成：这期间笔记又变了，已经换成最新的" : `没改成：${r.error}`;
+      return r.ok ? `${what}，已经改好` : `没改成：${refusalWord(r)}`;
     });
   };
 
@@ -149,7 +149,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
       />
       <HeldBar held={held} />
       <If when={view() !== undefined} else={<Quiet text="正在读…" />}>
-        <If when={view()} else={<Quiet text={agent()?.online === false ? nameThen(name(), "没在运行，读不到它的记忆") : "读不到记忆，daemon 那边出了问题"} />}>
+        <If when={view()} else={<Quiet text={nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
           <If when={all().length} else={<Quiet text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
             <If when={narrow(960) && picked()} else={
               <View style={cols(960)}>

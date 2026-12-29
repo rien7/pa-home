@@ -6,6 +6,7 @@ import { PROTOCOL } from "../../protocol/src/index.ts";
 import { createDesk } from "../src/desk.ts";
 import { apiToken, homeDir, writeEndpoint } from "../src/home.ts";
 import { serveDesk } from "../src/server.ts";
+import { makePlace } from "./place.ts";
 
 const homes: string[] = [];
 const home = () => {
@@ -56,9 +57,10 @@ test("the endpoint is there while the daemon is, and a newer daemon's is left al
 
 describe("the local API", () => {
   const start = async () => {
-    const desk = createDesk({ owner: { id: "owner" }, agents: [], tickMs: 60_000 });
+    const place = makePlace();
+    const desk = createDesk({ host: place.host(), tickMs: 60_000 });
     const served = serveDesk(desk, { port: 0, token: "right" });
-    return { url: served.url, async stop() { served.stop(); await desk.close(); } };
+    return { url: served.url, async stop() { served.stop(); await desk.close(); place.gone(); } };
   };
 
   test("refuses every call without the token, or with another", async () => {
@@ -100,8 +102,10 @@ describe("the local API", () => {
   });
 
   test("is never served without a token", async () => {
-    const desk = createDesk({ owner: { id: "owner" }, agents: [], tickMs: 60_000 });
+    const place = makePlace();
+    const desk = createDesk({ host: place.host(), tickMs: 60_000 });
     expect(() => serveDesk(desk, { port: 0, token: "" })).toThrow("token");
     await desk.close();
+    place.gone();
   });
 });

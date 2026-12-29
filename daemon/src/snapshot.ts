@@ -8,6 +8,7 @@ import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
 import type { Activity } from "@rien7/agent/kit";
 import type {
+  AgentProblem,
   AgentView,
   AskView,
   GrantView,
@@ -19,7 +20,6 @@ import type {
   StreamView,
   TaskLine,
   TaskView,
-  Tone,
   TurnOutcome,
   TurnReason,
   TurnStep,
@@ -27,29 +27,55 @@ import type {
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { CHAT, type HostedAgent } from "./agent.ts";
+import type { DeskAgent } from "./host.ts";
+import { turnProblem } from "./runtimes.ts";
 
 const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 
-export interface AgentCard {
-  id: string;
-  name: string;
-  host: string;
-  tone: Tone;
-}
-
-export function agentView(card: AgentCard, a: Activity | null, error?: string): AgentView {
-  if (!a) return { ...card, online: false, ...(error ? { error } : {}), turn: null, calls: [], next: null, held: [], background: null, workers: 0 };
+/** An agent's settings and state, without its activity. */
+function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held" | "background" | "workers"> {
+  const { row } = a;
   return {
-    ...card,
-    online: true,
-    turn: a.turn ? { id: a.turn.id, reason: a.turn.reason as TurnReason, focus: a.turn.focus, startedAt: a.turn.startedAt, ending: a.turn.state === "ending" } : null,
-    calls: a.calls.map((c) => ({ id: c.id, tool: c.tool, ...(c.title ? { title: c.title } : {}), startedAt: c.startedAt, ...(c.stream ? { stream: c.stream } : {}), ...(c.askedAt ? { asked: true } : {}) })),
-    next: a.next ? { reason: a.next.reason as TurnReason, at: a.next.at } : null,
-    held: a.held.map((h) => ({ stream: h.stream, by: h.by as HeldBy, ...(h.until ? { until: h.until } : {}) })),
-    background: a.background ? { name: a.background.name, startedAt: a.background.startedAt } : null,
-    workers: a.workers.length,
+    id: row.id,
+    name: row.name,
+    tone: row.tone,
+    host: row.host,
+    runtime: row.runtime,
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.cwd ? { cwd: row.cwd } : {}),
+    ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
+    version: row.version,
+    state: a.state,
+    ...(a.problem ? { problem: a.problem } : {}),
+    up: a.live,
   };
 }
+
+/** `lately`: what the last turn of this run says is wrong with its runtime. */
+export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null): AgentView {
+  const card = cardOf(a);
+  if (!now) return { ...card, turn: null, calls: [], next: null, held: [], background: null, workers: 0 };
+  return {
+    ...card,
+    // While it tries again, it runs.
+    ...(lately && card.state === "running" && !now.turn ? { state: "error" as const, problem: lately } : {}),
+    turn: now.turn ? { id: now.turn.id, reason: now.turn.reason as TurnReason, focus: now.turn.focus, startedAt: now.turn.startedAt, ending: now.turn.state === "ending" } : null,
+    calls: now.calls.map((c) => ({ id: c.id, tool: c.tool, ...(c.title ? { title: c.title } : {}), startedAt: c.startedAt, ...(c.stream ? { stream: c.stream } : {}), ...(c.askedAt ? { asked: true } : {}) })),
+    next: now.next ? { reason: now.next.reason as TurnReason, at: now.next.at } : null,
+    held: now.held.map((h) => ({ stream: h.stream, by: h.by as HeldBy, ...(h.until ? { until: h.until } : {}) })),
+    background: now.background ? { name: now.background.name, startedAt: now.background.startedAt } : null,
+    workers: now.workers.length,
+  };
+}
+
+/** One agent's share of the snapshot. */
+export type Part = Omit<Snapshot, "protocol" | "now" | "owner" | "removed">;
+
+/** An agent whose data is not open now: what it is and its state, beside what it last showed. */
+export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
+  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [] }),
+  agents: [agentView(a, null)],
+});
 
 export function askView(agent: string, stream: string, s: AskState, at: number): AskView {
   const d = s.decision;
@@ -145,7 +171,7 @@ export function turnView(agent: string, j: Journaled, said?: string): TurnView {
 }
 
 /** Everything one agent shows, read now. A failing part leaves itself empty, not the whole. */
-export async function collectAgent(h: HostedAgent, card: AgentCard, notes?: () => Promise<MemorySummary>): Promise<Omit<Snapshot, "protocol" | "now" | "owner">> {
+export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>): Promise<Part> {
   const id = h.id;
   const crew = h.crew.crew();
   const streams = await h.inbox.streams(id).catch(() => []);
@@ -208,15 +234,18 @@ export async function collectAgent(h: HostedAgent, card: AgentCard, notes?: () =
     grants.push(grantView(id, g, title));
   }
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
-  return { agents: [agentView(card, h.kit.activity())], asks, tasks, turns, reminders, streams: streamViews, memory, grants };
+  const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
+  const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
+  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants };
 }
 
-export function merge(owner: Snapshot["owner"], now: number, parts: Omit<Snapshot, "protocol" | "now" | "owner">[]): Snapshot {
+export function merge(owner: Snapshot["owner"], now: number, parts: Part[], removed: Snapshot["removed"] = []): Snapshot {
   return {
     protocol: PROTOCOL,
     now,
     owner,
     agents: parts.flatMap((p) => p.agents),
+    removed,
     asks: parts.flatMap((p) => p.asks),
     tasks: parts.flatMap((p) => p.tasks),
     turns: parts.flatMap((p) => p.turns).sort((a, b) => b.startedAt - a.startedAt),

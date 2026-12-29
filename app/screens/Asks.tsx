@@ -8,7 +8,7 @@ import { signal, Text, token, View } from "nsh";
 import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, TextLink } from "../components";
 import type { AskView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, askKindWord, askWhere, cardOptions, hm, refuses } from "../data/words";
+import { agentOf, askKindWord, askWhere, cardOptions, hm, refusalWord, refuses } from "../data/words";
 
 /** Asks answered in this run of the app, by `agent/id`: they keep their place. */
 const answeredHere = signal<Record<string, true>>({});
@@ -25,7 +25,7 @@ function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact
       answeredHere.set({ ...answeredHere(), [keyOf(a)]: true });
       void props.desk.command({ kind: "answer", agent: a.agent, stream: a.stream, seq: a.seq, choice }).then((r) => {
         const at = hm(Date.now());
-        if (!r.ok) return settle({ state: "failed", choice: o.label, at, note: r.error === "already settled" ? "已经在别处答过了" : `没送到：${r.error}` });
+        if (!r.ok) return settle({ state: "failed", choice: o.label, at, note: r.code === "settled" ? refusalWord(r) : `没送到：${refusalWord(r)}` });
         const refused = refuses(choice);
         settle({
           state: "done",
