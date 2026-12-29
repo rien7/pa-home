@@ -1,0 +1,99 @@
+import { expect, open, test } from "nsh/test";
+
+const desktop = { clock: {}, width: 1280, height: 1200, platform: "macos" as const };
+type App = { texts(): string[] };
+const sent = (app: App) => (app.texts().find((t) => t.startsWith("sent:")) ?? "").slice(6);
+const last = (app: App) => sent(app).split(" | ").at(-1);
+
+/** From nothing to a first agent called 工作 PA. */
+const first = async () => {
+  const app = await open("./Agents.app.tsx", desktop);
+  await app.type("怎么称呼你", "小林");
+  await app.press("就这样");
+  await app.press("安装 >> nth=0");
+  await app.press("开始安装");
+  await app.type("名字", "工作 PA");
+  await app.press("建好它");
+  return app;
+};
+
+test("the first run: what to call you, a runtime, the first agent, then its chat", async () => {
+  const app = await open("./Agents.app.tsx", desktop);
+  expect(app.texts()).toContain("从这里开始");
+  expect(app.texts()).toContain("前面两件做完就能建");
+  await app.press("就这样");
+  expect(app.texts()).toContain("写个称呼，之后随时能改");
+  await app.type("怎么称呼你", "小林");
+  await app.press("就这样");
+  expect(sent(app)).toBe("owner_update 小林");
+  await app.press("安装 >> nth=0");
+  await app.press("开始安装");
+  expect(app.texts()).toContain("Claude Code、Pi");
+  await app.press("建好它");
+  expect(app.texts()).toContain("起个名字，最多 40 个字");
+  await app.type("名字", "工作 PA");
+  await app.press("Sonnet");
+  await app.type("工作目录", "~/nowhere");
+  await app.press("建好它");
+  expect(app.texts()).toContain("要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起");
+  await app.clear("工作目录");
+  await app.type("工作目录", "~/work");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","host":"","runtime":"claude","model":"sonnet","cwd":"~/work"}');
+  // Its chat is open, to say the first thing.
+  await app.type("消息", "你好");
+  await app.press("发送");
+  expect(last(app)).toBe("text new 你好");
+});
+
+test("settings: what is there is filled in; changed elsewhere meanwhile, a second save goes through", async () => {
+  const app = await first();
+  await app.press("现在");
+  await app.press("设置");
+  expect(app.texts()).toContain("工作 PA 的设置");
+  await app.clear("名字");
+  await app.type("名字", "办公 PA");
+  await app.press("保存");
+  expect(app.texts()).toContain("它的设置刚在别处改过。再按一次保存，就按这里填的来");
+  await app.press("保存");
+  expect(last(app)).toBe('agent_update new v2 {"name":"办公 PA","tone":"blue","host":"","runtime":"claude"}');
+  expect(app.texts()).toContain("办公 PA");
+});
+
+test("pausing goes at once and comes back; removing is held, and can be undone", async () => {
+  const app = await first();
+  await app.press("现在");
+  await app.press("暂停");
+  expect(last(app)).toBe("agent_pause new");
+  await app.press("继续");
+  expect(last(app)).toBe("agent_resume new");
+  await app.press("移除");
+  // Held wherever you go meanwhile.
+  await app.press("日志");
+  await app.wait(1000);
+  await app.press("撤回");
+  await app.wait(6000);
+  expect(last(app)).toBe("agent_resume new");
+  await app.press("现在");
+  await app.press("移除");
+  await app.wait(5200);
+  expect(last(app)).toBe("agent_remove new");
+  expect(app.texts()).toContain("移除了「工作 PA」。7 天内能在「新 agent」那里拿回来");
+  await app.press("拿回来");
+  expect(last(app)).toBe("agent_restore new");
+});
+
+test("a runtime that does not work leads to its fix, and what was filled in is still there after", async () => {
+  const app = await first();
+  await app.press("新 agent");
+  await app.type("名字", "生活 PA");
+  await app.press("去登录");
+  expect(app.texts()).toContain("0.162.1 · 没登录 · 有新版 0.163.0");
+  await app.press("接着建 agent");
+  await app.press("Pi");
+  // Many models: one is found by its name.
+  await app.type("找一个模型", "model-17");
+  await app.press("lab/model-17");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","host":"","runtime":"pi","model":"lab/model-17"}');
+});

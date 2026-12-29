@@ -16,6 +16,20 @@ const no = (kind: AgentProblem["kind"], detail?: string): RuntimeCheck => ({ ok:
 /** One without a probe is compiled in. */
 const probe = async (r: Runtime): Promise<InstallationSnapshot> => (r.installation ? await r.installation({ timeoutMs: PROBE_MS }) : { kind: "available", via: "bundled" });
 
+/** Whether it is signed in. One that cannot say is asked for its models: with no account or key it has none to give. */
+async function authOf(r: Runtime, found: AvailableInstallation): Promise<RuntimeAuth | null> {
+  if (r.authStatus) {
+    const a = await r.authStatus(found, { timeoutMs: PROBE_MS }).catch((x) => ({ kind: "unknown" as const, detail: message(x) }));
+    if (a.kind !== "logged_in") return { state: a.kind, ...(a.detail ? { detail: a.detail } : {}) };
+    const { email, plan, method, expiresAt } = a.account ?? {};
+    return { state: "logged_in", ...(email ? { email } : {}), ...(plan ? { plan } : {}), ...(method ? { method } : {}), ...(expiresAt ? { expiresAt: new Date(expiresAt as never).getTime() } : {}) };
+  }
+  if (!r.listModels) return null;
+  const got = await r.listModels(found, { timeoutMs: PROBE_MS }).catch((x) => ({ kind: "unsupported" as const, reason: message(x) }));
+  if (got.kind === "ok") return null;
+  return got.kind === "unauthenticated" ? { state: "logged_out", ...(got.detail ? { detail: got.detail } : {}) } : { state: "unknown", detail: tail(got.reason) };
+}
+
 /** Whether a runtime can run an agent now: installed, usable, signed in. */
 export async function checkRuntime(id: string, runtime: Runtime | undefined): Promise<RuntimeCheck> {
   if (!runtime) return no("runtime_missing", `no runtime called ${id}`);
@@ -23,8 +37,8 @@ export async function checkRuntime(id: string, runtime: Runtime | undefined): Pr
   if (found.kind === "not_found") return no("runtime_missing");
   if (found.kind === "unsupported") return no("runtime_unsupported", found.reason);
   // Only a plain "signed out" stops it: what the runtime cannot tell, its first turn will.
-  const auth = await runtime.authStatus?.(found, { timeoutMs: PROBE_MS }).catch(() => null);
-  if (auth?.kind === "logged_out") return no("not_logged_in", auth.detail);
+  const auth = await authOf(runtime, found);
+  if (auth?.state === "logged_out") return no("not_logged_in", auth.detail);
   return { ok: true, installation: found };
 }
 
@@ -115,14 +129,7 @@ export function createRuntimes(o: RuntimesOptions): Runtimes {
   const look = async (e: Entry, updates: boolean) => {
     const { runtime: r } = e;
     const found = await probe(r).catch((x): InstallationSnapshot => ({ kind: "unsupported", code: "readiness_failed", via: "executable", command: r.id, reason: message(x) }));
-    let auth: RuntimeAuth | undefined;
-    if (found.kind === "available" && r.authStatus) {
-      const a = await r.authStatus(found, { timeoutMs: PROBE_MS }).catch((x) => ({ kind: "unknown" as const, detail: message(x) }));
-      if (a.kind === "logged_in") {
-        const { email, plan, method, expiresAt } = a.account ?? {};
-        auth = { state: "logged_in", ...(email ? { email } : {}), ...(plan ? { plan } : {}), ...(method ? { method } : {}), ...(expiresAt ? { expiresAt: new Date(expiresAt as never).getTime() } : {}) };
-      } else auth = { state: a.kind, ...(a.detail ? { detail: a.detail } : {}) };
-    }
+    const auth = found.kind === "available" ? await authOf(r, found) : null;
     e.found = found;
     if (auth) e.auth = auth;
     else delete e.auth;

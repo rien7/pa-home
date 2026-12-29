@@ -3,7 +3,7 @@
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Link } from "./desk";
-import type { AgentState, AgentView, AskView, CommandResult, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentField, AgentState, AgentView, AskView, CommandResult, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -400,6 +400,17 @@ export function refusalLine(a: AskView, now: number): string {
 /** A runtime an agent could run on now. */
 export const usable = (r: RuntimeView) => r.install?.state === "available" && r.auth?.state !== "logged_out";
 
+/** One that surely works: signed in, or with nothing to sign in to. */
+export const ready = (r: RuntimeView) => usable(r) && r.auth?.state !== "unknown";
+
+/** What stands in the way of using it; null: nothing known. */
+export function stuckWord(r: RuntimeView): string | null {
+  if (r.install?.state === "not_found") return "没装";
+  if (r.install?.state === "unsupported") return "这个版本用不了";
+  if (r.auth?.state === "logged_out") return "没登录";
+  return r.auth?.state === "unknown" ? "看不出登没登录" : null;
+}
+
 /** Its state, as a glyph. One nobody uses waits for no one. */
 export function runtimeStatus(r: RuntimeView, used: boolean): Status {
   if (r.job?.state === "running") return r.job.ask || r.job.url ? "waiting" : "live";
@@ -459,6 +470,23 @@ export function jobWord(j: RuntimeJob): string {
   if (j.state === "cancelled") return "登录停下了";
   if (j.state === "failed") return `${FAILED[j.kind]}：${reasonOf(j.reason)}`;
   return j.version ? `${DONE[j.kind]}，现在是 ${j.version}` : DONE[j.kind];
+}
+
+/** After a model's name: whose it is, or that it is what the runtime takes by itself. */
+export const modelNote = (m: ModelView) => [m.default ? "它的默认" : "", m.provider ?? ""].filter(Boolean).join(" · ") || undefined;
+
+/** What a field of an agent's settings takes. */
+export function fieldWord(f: AgentField): string {
+  switch (f) {
+    case "name":
+      return "起个名字，最多 40 个字";
+    case "runtime":
+      return "选一个运行时";
+    case "cwd":
+      return "要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起";
+    default:
+      return "这个不行，换一个";
+  }
 }
 
 /** What an install will do, in a line above its commands. */

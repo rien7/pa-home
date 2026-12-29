@@ -1,28 +1,56 @@
 // The whole app: the shell (agents, sections, counts, link state) and the
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
-import { signal, Text, token, View } from "nsh";
+import { Scroll, signal, Text, token, View } from "nsh";
 
-import { AppShell, Glyph, type ShellSection, type } from "../components";
+import { AppShell, Glyph, padX, type ShellSection, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentSub, linkWord, moodOf, openAsks, underWay } from "../data/words";
+import { agentSub, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
+import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
 import { ChatPage } from "./Chat";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
 import { JournalPage } from "./Journal";
+import { HeldBar, heldChange } from "./hold";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
 import { RuntimesPage } from "./Runtimes";
 import { TaskPage, TasksPage } from "./Tasks";
+import { Welcome } from "./Welcome";
 
-export type Section = "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal" | "runtimes";
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; runtime?: string };
+/** `agent`: a new one, or one's settings; it has no place among the plugins. */
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "memory" | "grants" | "journal" | "runtimes";
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; runtime?: string; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
-  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, runtime: undefined, ...n });
+  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, runtime: undefined, edit: undefined, back: undefined, ...n });
+  // What is filled in stays while you go and fix a runtime.
+  const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : null);
+  const add = () => {
+    if (draft()?.agent) draft.set(null);
+    go({ section: "agent" });
+  };
+  const edit = (id: string) => {
+    draft.set(draftOf(s()!, id));
+    go({ section: "agent", edit: id });
+  };
+  const made = (id: string) => {
+    const wasNew = !draft()?.agent;
+    draft.set(null);
+    go({ section: wasNew ? "streams" : "now", scope: id });
+  };
+  const toRuntime = (runtime?: string) => go({ section: "runtimes", runtime, back: true });
+  const held = heldChange();
+  const remove = (id: string, name: string) =>
+    held.start(`移除「${name}」`, async () => {
+      const r = await props.desk.command({ kind: "agent_remove", agent: id });
+      if (!r.ok) return `没移除「${name}」：${refusalWord(r)}`;
+      if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: nav().section === "agent" ? "now" : nav().section, task: undefined });
+      return `移除了「${name}」。7 天内能在「新 agent」那里拿回来`;
+    });
   const sections = (snap: Snapshot): ShellSection[] => {
     const scope = nav().scope;
     return [
@@ -47,11 +75,37 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
             scope={nav().scope}
             section={nav().section}
             footer={linkWord(props.desk.link(), props.desk.protocol()).title}
-            onScope={(id) => go({ scope: id })}
+            onAdd={add}
+            adding={nav().section === "agent" && !draft()?.agent}
+            onScope={(id) => go({ scope: id, ...(nav().section === "agent" ? { section: "now" as const } : {}) })}
             onSection={(id) => go({ section: id as Section })}
           >
-            <If when={nav().section === "now"}>
-              <Home desk={props.desk} scope={nav().scope} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+            <If when={held.pending() || held.note()}>
+              <View style={{ paddingHorizontal: padX(), paddingTop: 16 }}>
+                <HeldBar held={held} />
+              </View>
+            </If>
+            <If when={nav().section === "agent" || (nav().section === "now" && !snap().agents.length)}>
+              <Scroll class="flex-1" contentClass="pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+                <View class="gap-6" style={{ width: "100%", maxWidth: 640 }}>
+                  <If when={nav().section === "agent"} else={<Welcome desk={props.desk} draft={draft() ?? blankDraft(snap())} onDraft={(d) => draft.set(d)} onDone={made} onRuntime={toRuntime} />}>
+                    <AgentPage
+                      desk={props.desk}
+                      draft={draft() ?? blankDraft(snap())}
+                      onDraft={(d) => draft.set(d)}
+                      onDone={made}
+                      onCancel={() => {
+                        draft.set(null);
+                        go({ section: "now" });
+                      }}
+                      onRuntime={toRuntime}
+                    />
+                  </If>
+                </View>
+              </Scroll>
+            </If>
+            <If when={nav().section === "now" && snap().agents.length > 0}>
+              <Home desk={props.desk} scope={nav().scope} onEdit={edit} onRemove={remove} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={nav().section === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
@@ -74,7 +128,7 @@ export function Root(props: { desk: Desk; nav?: Nav }) {
               <JournalPage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "runtimes"}>
-              <RuntimesPage desk={props.desk} first={nav().runtime} />
+              <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
             </If>
           </AppShell>
         </View>

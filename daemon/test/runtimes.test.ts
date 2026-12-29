@@ -211,6 +211,21 @@ describe("signing in", () => {
   });
 });
 
+test("one that cannot say whether it is signed in is asked for its models", async () => {
+  let got: unknown = { kind: "unauthenticated", detail: "no key" };
+  const { runtime } = fake({ authStatus: undefined, installation: undefined, listModels: async () => got as never });
+  place.add({ id: "work", name: "Work", runtime: "tool" });
+  start(runtime);
+  await runtimes.check();
+  expect(await when((v) => v.auth, "asked")).toMatchObject({ install: { state: "available", bundled: true }, auth: { state: "logged_out", detail: "no key" } });
+  await until(async () => (await desk.snapshot()).agents[0]?.problem?.kind === "not_logged_in", "its agent cannot run");
+  got = { kind: "ok", models: [{ id: "big" }] };
+  await runtimes.check();
+  await when((v) => !v.auth, "nothing to say");
+  await host.retry("tool");
+  await until(async () => (await desk.snapshot()).agents[0]?.state === "running", "it runs");
+});
+
 test("models are asked once for a while; a failure is asked again", async () => {
   let asked = 0;
   const { at, runtime } = fake({

@@ -48,7 +48,7 @@ export function ChatPage(props: { desk: Desk; scope: Scope; onFix?: (runtime: st
           </Each>
         </View>
       </If>
-      <If when={open()} else={<Quiet text="还没有对话" />}>
+      <If when={open()} else={<View style={{ padding: padX() }}><Quiet text={agentOf(s(), props.scope)?.state === "starting" ? "正在启动，马上就能说话" : "还没有对话"} /></View>}>
         {(st) => <Thread desk={props.desk} stream={st()} onFix={props.onFix} />}
       </If>
     </View>

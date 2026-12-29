@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
+import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -410,6 +410,10 @@ export const fresh: Snapshot = {
   grants: [],
 };
 
+function fresh0(): Snapshot {
+  return { ...fresh, agents: [], streams: [], memory: [] };
+}
+
 const running = (job: Partial<RuntimeView["job"]> & { kind: "install" | "login" | "upgrade" | "logout" }): RuntimeView["job"] => ({ state: "running", startedAt: at(14, 19), ...job });
 
 /** Runtimes with things going on: one installing, one signing in with a code, one that asks for a key. */
@@ -437,6 +441,20 @@ export const runtimesWrong: Snapshot = {
 
 /** A machine with nothing on it. */
 export const runtimesNone: Snapshot = { ...usual, agents: [], runtimes: [none("claude", "Claude Code"), none("codex", "Codex"), opencode, none("kimi", "Kimi Code")] };
+
+/** The first run: nothing here yet, not even what to call the owner. */
+export const firstRun: Snapshot = { ...fresh0(), owner: { id: "owner" }, runtimes: runtimesNone.runtimes };
+
+/** The first run, up to the first agent. */
+export const firstAgent: Snapshot = { ...fresh0(), runtimes: usual.runtimes };
+
+/** One agent was removed two days ago. */
+export const oneRemoved: Snapshot = { ...usual, removed: [{ id: "read", name: "读书 PA", tone: "violet", removedAt: at(9, 30, 0, 27), purgeAt: later(5, 9, 30), export: "/home/owner/.pa-home/exports/read-20261227.tar.gz" }] };
+
+export const models: Record<string, ModelsView> = {
+  claude: { ok: true, models: [{ id: "opus", name: "Opus", default: true }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "old", name: "Old", disabled: "retired" }] },
+  pi: { ok: true, models: Array.from({ length: 24 }, (_, i) => ({ id: `lab/model-${i + 1}`, provider: i % 2 ? "Lab" : "Other" })) },
+};
 
 /** The home host could not start its agent. */
 export const lifeDown: Snapshot = {
