@@ -6,6 +6,7 @@ import { AppShell, Button, Choices, Glyph, num, padX, type ShellSection, type } 
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
+import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
 import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, partsOff, refusalWord, underWay } from "../data/words";
@@ -17,9 +18,10 @@ import { DiagnosticsPage, WhyNot } from "./Diagnostics";
 import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
 import { JournalPage } from "./Journal";
+import { counted, ExtensionPage } from "./Extensions";
 import { HeldBar, heldChange } from "./hold";
 import { MemoryPage } from "./Memory";
-import { inScope, LinkBar, type Scope } from "./parts";
+import { inScope, LinkBar, ofExtension, type Scope, type Section } from "./parts";
 import { RemindersPage } from "./Reminders";
 import { HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
@@ -30,17 +32,20 @@ import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
-/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics`, `backups` and `hosts` are pages of 设置. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts";
+export type { Section };
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
 
-export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: Nav }) {
+export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extended?: Extended; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
   const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
+  /** The page of an extension that is open. One that is gone, or not there yet, leaves 现在. */
+  const theirs = () => props.extended?.sections().find((x) => ofExtension(x.id) === nav().section);
+  const section = (): Section => (nav().section.startsWith("x:") && !theirs() ? "now" : nav().section);
+  props.extended?.onOpen((id, scope) => go({ section: ofExtension(id), ...(scope ? { scope } : {}) }));
   props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : go({ section: "now", scope: to.agent, ask: to })));
   // What is filled in stays while you go and fix a runtime.
   const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : props.nav?.like && s() ? likeDraft(s()!, blankDraft(s()!), { agent: props.nav.like }) : null);
@@ -99,6 +104,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
+      ...(props.extended?.sections() ?? []).map((x): ShellSection => ({ id: ofExtension(x.id), label: x.label, icon: x.icon ?? "plugins", count: counted(x.count && (() => x.count!(scope))), urgent: x.urgent })),
       { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length + partsOff(snap, (a) => inScope(scope, a)).length },
       { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length },
       { id: "runtimes", label: "运行时", icon: "runtimes" },
@@ -114,11 +120,11 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
             agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
             sections={sections(snap())}
             scope={nav().scope}
-            section={["diagnostics", "backups", "hosts"].includes(nav().section) ? "settings" : nav().section}
+            section={["diagnostics", "backups", "hosts"].includes(section()) ? "settings" : section()}
             footer={footer()}
             onAdd={add}
-            adding={nav().section === "agent" && !draft()?.agent}
-            onScope={(id) => go({ scope: id, ...(nav().section === "agent" ? { section: "now" as const } : {}) })}
+            adding={section() === "agent" && !draft()?.agent}
+            onScope={(id) => go({ scope: id, ...(section() === "agent" ? { section: "now" as const } : {}) })}
             onSection={(id) => go({ section: id as Section })}
           >
             <If when={held.pending() || held.note()}>
@@ -126,10 +132,10 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
                 <HeldBar held={held} />
               </View>
             </If>
-            <If when={nav().section === "agent" || (nav().section === "now" && !snap().agents.length)}>
+            <If when={section() === "agent" || (section() === "now" && !snap().agents.length)}>
               <Scroll ref={(r: ScrollRef) => (form = r)} class="flex-1" contentClass="pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
                 <View class="gap-6" style={{ width: "100%", maxWidth: 640 }}>
-                  <If when={nav().section === "agent"} else={<Welcome desk={props.desk} draft={draft() ?? blankDraft(snap())} onDraft={(d) => draft.set(d)} onDone={made} onRuntime={toRuntime} />}>
+                  <If when={section() === "agent"} else={<Welcome desk={props.desk} draft={draft() ?? blankDraft(snap())} onDraft={(d) => draft.set(d)} onDone={made} onRuntime={toRuntime} />}>
                     <AgentPage
                       desk={props.desk}
                       draft={draft() ?? blankDraft(snap())}
@@ -146,61 +152,64 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
                 </View>
               </Scroll>
             </If>
-            <If when={nav().section === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+            <If when={section() === "now" && snap().agents.length > 0}>
+              <Home desk={props.desk} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
-            <If when={nav().section === "tasks"}>
+            <If when={section() === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
                 {(t) => <TaskPage desk={props.desk} agent={t().agent} id={t().id} onBack={() => go({})} />}
               </If>
             </If>
-            <If when={nav().section === "reminders"}>
+            <If when={section() === "reminders"}>
               <RemindersPage desk={props.desk} scope={nav().scope} />
             </If>
-            <If when={nav().section === "streams"}>
+            <If when={section() === "streams"}>
               <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onTurn={(agent, id) => go({ section: "journal", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
             </If>
-            <If when={nav().section === "contacts"}>
+            <If when={section() === "contacts"}>
               <ContactsPage desk={props.desk} scope={nav().scope} open={props.nav?.contacts} />
             </If>
-            <If when={nav().section === "memory"}>
+            <If when={section() === "memory"}>
               <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />
             </If>
-            <If when={nav().section === "grants"}>
+            <If when={section() === "grants"}>
               <GrantsPage desk={props.desk} scope={nav().scope} />
             </If>
-            <If when={nav().section === "journal"}>
+            <If when={section() === "journal"}>
               <JournalPage desk={props.desk} scope={nav().scope} mine={props.nav?.mine} open={nav().turn} onStream={(agent, id, seq) => go({ section: "streams", stream: { agent, id, seq } })} />
             </If>
-            <If when={nav().section === "plugins"}>
-              <PluginsPage desk={props.desk} hosts={props.hosts} scope={nav().scope} form={props.nav?.plugin} />
+            <If when={section() === "plugins"}>
+              <PluginsPage desk={props.desk} hosts={props.hosts} extended={props.extended} scope={nav().scope} form={props.nav?.plugin} />
             </If>
-            <If when={nav().section === "usage"}>
+            <Each of={theirs() ? [theirs()!] : []} key={(x) => x.n}>
+              {(x) => <ExtensionPage section={x()} scope={nav().scope} />}
+            </Each>
+            <If when={section() === "usage"}>
               <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
-            <If when={several() && OF_ONE.includes(nav().section)}>
+            <If when={several() && OF_ONE.includes(section())}>
               <View style={{ paddingHorizontal: padX(), paddingTop: 24 }}>
                 <Choices label="哪台电脑" items={props.hosts!.all().map((h) => ({ id: h.key || HERE, label: h.name }))} value={picked()!.key || HERE} onChange={(id) => setting.set(id === HERE ? "" : id)} />
               </View>
             </If>
             {/* A page each: what is typed and read for one is not the other's. */}
-            <Each of={OF_ONE.includes(nav().section) ? [setting()] : []} key={(k) => k}>
+            <Each of={OF_ONE.includes(section()) ? [setting()] : []} key={(k) => k}>
               {() => (
               <If when={one().snapshot()} else={<Waiting desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
-                <If when={nav().section === "settings"}>
+                <If when={section() === "settings"}>
                   <SettingsPage desk={one()} alerts={props.alerts} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
                 </If>
-                <If when={nav().section === "backups"}>
+                <If when={section() === "backups"}>
                   <BackupsPage desk={one()} onBack={() => go({ section: "settings" })} />
                 </If>
-                <If when={nav().section === "diagnostics"}>
+                <If when={section() === "diagnostics"}>
                   <DiagnosticsPage desk={one()} scope={several() ? "all" : nav().scope} onBack={() => go({ section: "settings" })} />
                 </If>
               </If>
               )}
             </Each>
-            <If when={nav().section === "hosts" ? props.hosts : undefined}>{(h) => <HostsPage hosts={h()} onBack={() => go({ section: "settings" })} />}</If>
-            <If when={nav().section === "runtimes"}>
+            <If when={section() === "hosts" ? props.hosts : undefined}>{(h) => <HostsPage hosts={h()} onBack={() => go({ section: "settings" })} />}</If>
+            <If when={section() === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
             </If>
           </AppShell>

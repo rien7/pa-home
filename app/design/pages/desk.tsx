@@ -4,6 +4,7 @@ import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
+import { notesDesk, notesExtended, troubled } from "../../data/field-notes";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { Approve } from "../../screens/Packages";
 import { type Nav, Root } from "../../screens/Root";
@@ -65,6 +66,12 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual) => {
   const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
+/** With the example extension; `more`: and others that do not do well. */
+const extended = (nav: Nav, d = "usual", more: Parameters<typeof notesExtended>[1] = []) =>
+  which.frame(() => {
+    const desk = notesDesk(deskOf(d));
+    return <Root desk={desk} extended={notesExtended(desk, more)} nav={nav} />;
+  });
 /** What the owner is shown before a plugin's server may run. */
 function Look(props: { desk: Desk }) {
   const t = signal<TrustView | null>(null);
@@ -130,6 +137,12 @@ export default definePage({
     { id: "plugins-none", title: "Plugins · none yet", titleZh: "插件 · 还没有", size: [1280, 800], category: "state", ...screen({ section: "plugins", scope: "all" }, "fresh") },
     { id: "plugins-approve", title: "Plugins · what one runs", titleZh: "插件 · 它要运行什么", size: [760, 420], category: "state", ...which.frame((p) => <Look desk={deskOf(p.data)} />) },
     { id: "plugins-narrow", title: "Plugins · narrow", titleZh: "插件 · 窄窗口", size: [390, 1500], category: "usage", ...screen({ section: "plugins", scope: "work" }, "servers") },
+    { id: "extension", title: "An extension's page", titleZh: "扩展加的一页", size: [1280, 900], category: "usage", ...extended({ section: "x:field-notes.list", scope: "work" }) },
+    { id: "extension-login", title: "An extension's page · sign in first", titleZh: "扩展加的一页 · 要先登录", size: [1280, 900], category: "state", ...extended({ section: "x:field-notes.list", scope: "work" }, "servers") },
+    { id: "extension-broken", title: "An extension's page · it broke", titleZh: "扩展加的一页 · 出错了", size: [1280, 900], category: "state", ...extended({ section: "x:broken", scope: "all" }, "usual", troubled) },
+    { id: "extension-narrow", title: "An extension's page · narrow", titleZh: "扩展加的一页 · 窄窗口", size: [390, 844], category: "usage", ...extended({ section: "x:field-notes.list", scope: "work" }) },
+    { id: "now-extended", title: "Now · with cards of extensions", titleZh: "现在 · 有扩展加的卡片", size: [1280, 1500], category: "usage", ...extended({ section: "now", scope: "all" }, "usual", troubled) },
+    { id: "plugins-extensions", title: "Plugins · the app's extensions", titleZh: "插件 · 应用的扩展", size: [1280, 1500], category: "state", ...extended({ section: "plugins", scope: "all" }, "usual", troubled) },
     { id: "usage", title: "Usage", titleZh: "用量", size: [1280, 900], category: "usage", ...screen({ section: "usage", scope: "all" }) },
     { id: "usage-short", title: "Usage · running out", titleZh: "用量 · 快用完了", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "short") },
     { id: "usage-none", title: "Usage · nothing yet", titleZh: "用量 · 还没有", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "fresh") },

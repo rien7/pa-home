@@ -7,7 +7,10 @@ import { Meter, TextLink, type } from "../components";
 
 export type Pending = { what: string; left: number; seconds: number };
 
-export function heldChange(hold = 5) {
+/** What is held, to those who show it. */
+export type Held = { pending: () => Pending | null; note: () => string | null; start: (what: string, send: () => Promise<string>) => void; undo: () => void };
+
+export function heldChange(hold = 5): Held {
   const pending = signal<Pending | null>(null);
   const note = signal<string | null>(null);
   let timer: number | undefined;
@@ -49,7 +52,7 @@ export function heldChange(hold = 5) {
 }
 
 /** The bar a held change shows while it waits, then the line saying what came of it. */
-export function HeldBar(props: { held: ReturnType<typeof heldChange> }) {
+export function HeldBar(props: { held: Held }) {
   return (
     <>
       <If when={props.held.pending()}>

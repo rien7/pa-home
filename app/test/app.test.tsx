@@ -34,7 +34,7 @@ test("an answer in words goes as the words", async () => {
 
 test("the sidebar opens tasks; a task opens its page; a note is sent", async () => {
   const app = await open(entry, desktop);
-  await app.press("任务");
+  await app.press("任务 >> nth=0");
   expect(app.texts()).toContain("最近 3 小时");
   await app.press("整理三家供应商的报价对比");
   expect(app.texts()).toContain("来往");
@@ -55,7 +55,7 @@ test("the chat sends what you type to the agent", async () => {
 
 test("narrow: the sections are tabs under the top bar", async () => {
   const app = await open(entry, { clock: {} });
-  await app.press("任务");
+  await app.press("任务 >> nth=0");
   expect(app.texts()).toContain("最近 3 小时");
 });
 

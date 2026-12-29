@@ -20,7 +20,7 @@ test("found by any word on screen, all of them", () => {
 
 const page = async () => {
   const app = await open("./Actions.app.tsx", { clock: {}, width: 1280, height: 1600, platform: "macos" });
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   await app.press("你做的");
   await app.waitFor("text:改了一条记忆");
   return app;

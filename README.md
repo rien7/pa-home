@@ -6,6 +6,7 @@ A desktop GUI for personal agents built on [`@rien7/agent`](https://www.npmjs.co
 protocol/  the wire types between daemon and app (pure, no IO)
 daemon/    hosts the agents (kit + oar runtimes) and serves them on 127.0.0.1
 app/       the nsh desktop app; also the Seji design project (app/design)
+examples/  a made-up plugin, and an extension that shows its data in the app
 ```
 
 The daemon owns the agents: their inboxes, tasks, journals and reminders. It
@@ -113,6 +114,41 @@ path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon
 (`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the
 sign-in and never shows them, and reaches that server's origin only.
+
+### Extensions
+
+A service that has a plugin can also have pages in the app, with no line of its
+code in here: an extension, a signed
+[nsh extension package](https://nsh.dev/docs/extensions). It is a module whose
+default export takes the app's API, `PaHome` in `protocol/src/extension.ts`,
+which stands on its own so that it can be copied or published:
+
+- pages in the sidebar and cards on 现在, drawn with the app's own components
+  and its hold with 撤回;
+- the MCP servers of the agents and whether they are signed in, a way to begin
+  a sign-in, and requests to those servers through the daemon, so that keys and
+  tokens stay there;
+- writing to an agent, as you: only what you wrote or pressed for should go
+  this way, never text that came from a server.
+
+`examples/field-notes` has both halves, for a service that does not exist. While
+writing one, run the app with it; to ship it, sign it with a key the app's root
+certified and put the package into `app/extensions` before `bun run package`:
+
+```sh
+cd app && nsh run App.tsx --extension ../examples/field-notes/extension
+
+nsh publish --extension --app ../../../app --key … --cert …   # in its directory
+```
+
+An extension runs inside the app and can do whatever the app can, the daemon's
+token included; the signature is what keeps others out. The root in
+`app/nsh.json` is a placeholder whose secret half was thrown away: nothing can be
+signed for the app until you put your own there (`nsh keygen`, `nsh certify`).
+What breaks in an extension's page stays in that page, and 插件 lists the
+extensions and those that did not start. The API's version is
+`extensions.api` in `nsh.json`: a new minor when something is added, a new major
+when something goes or changes.
 
 The runtimes (Claude Code, Codex, …) are the ones on the daemon's machine. The
 运行时 page installs, signs in and upgrades them by running their own

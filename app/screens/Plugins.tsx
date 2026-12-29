@@ -7,9 +7,11 @@ import { Scroll, signal, Text, token, View } from "nsh";
 import { Button, Card, CardHead, Choices, Face, Field, Glyph, PageHead, padX, Row, TextField, TextLink, type } from "../components";
 import type { AgentView, AskMode, Command, PackageView, PluginSpec, PluginView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
+import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { pasted } from "../data/mcp";
 import { askModeWord, pluginLine, pluginStatus, refusalWord, signInWord } from "../data/words";
+import { ExtensionList } from "./Extensions";
 import { PackageRow, Packages } from "./Packages";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 import { HeldBar, heldChange } from "./hold";
@@ -23,7 +25,7 @@ export type PluginForm = { agent: string; /** Changing one: its name stays. */ w
 const blank = (agent: string): PluginForm => ({ agent, name: "", at: "", values: [], ask: "writes", client: "", clientSecret: "" });
 const formOf = (p: PluginView, wantsClient = false): PluginForm => ({ agent: p.agent, was: p.name, name: p.name, at: p.at, values: p.values.map((name) => ({ name, value: "", kept: true })), ask: p.ask, client: p.client ?? "", clientSecret: "", wantsClient });
 
-export function PluginsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** What is open at first (a design frame). */ form?: PluginForm }) {
+export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Extended; scope: Scope; /** What is open at first (a design frame). */ form?: PluginForm }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -65,6 +67,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /*
             />
           )}
         </Each>
+        <ExtensionList all={props.extended?.all() ?? []} />
       </View>
     </Scroll>
   );

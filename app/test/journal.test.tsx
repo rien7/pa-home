@@ -20,7 +20,7 @@ test("from a message to the turn that handled it, and from there to what it said
 
 test("failures that came back are told once, and can be looked at alone", async () => {
   const app = await open("./Journal.app.tsx", desktop);
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   expect(app.texts()).toContain("反复没做成");
   expect(app.texts()).toContain("3 次 · 11:02 到 14:11");
   expect(app.texts()).toContain("停在半路，没做完");
@@ -33,12 +33,12 @@ test("failures that came back are told once, and can be looked at alone", async 
 
 test("what a turn cost is told where the runtime says it, and nowhere else", async () => {
   const priced = await open("./Journal.app.tsx", desktop);
-  await priced.press("日志");
+  await priced.press("日志 >> nth=0");
   expect(has(priced, "花了 $")).toBe(true);
   await priced.press("用量");
   expect(has(priced, "有的运行时还报了花多少钱")).toBe(true);
   const app = await open("./Desk.app.tsx", desktop);
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   expect(has(app, "花了 $")).toBe(false);
   expect(has(app, "反复没做成")).toBe(false);
   await app.press("用量");
@@ -47,7 +47,7 @@ test("what a turn cost is told where the runtime says it, and nowhere else", asy
 
 test("narrow: a turn opens as its own screen, and back returns to the list", async () => {
   const app = await open("./Journal.app.tsx", { clock: {}, width: 390, height: 844, platform: "macos" as const });
-  await app.press("日志");
+  await app.press("日志 >> nth=0");
   expect(app.texts()).not.toContain("每一步");
   await app.press("停在半路，没做完");
   expect(app.texts()).toContain("每一步");
