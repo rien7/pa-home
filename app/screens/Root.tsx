@@ -2,14 +2,15 @@
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
 import { Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 
-import { AppShell, Button, Choices, Glyph, num, padX, type ShellSection, type } from "../components";
+import { AppShell, Button, Choices, Glyph, Meter, num, padX, type ShellSection, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
-import type { Hosts } from "../data/hosts";
+import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
-import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, partsOff, refusalWord, underWay } from "../data/words";
+import { moveAgent } from "../data/move";
+import { agentSub, farWord, linkSaid, linkWord, moodOf, movedWord, openAsks, partsOff, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -93,6 +94,26 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: nav().section === "agent" ? "now" : nav().section, task: undefined });
       return `移除了「${name}」。${s()!.settings.keepRemoved} 天内能在「新 agent」那里拿回来`;
     });
+  /** How much of an agent on its way to another computer is there. */
+  const moving = signal<{ name: string; to: string; share: number } | null>(null);
+  const move = (id: string, to: HostState) => {
+    const a = s()?.agents.find((x) => x.id === id);
+    const from = props.hosts?.all().find((h) => h.key === hostOf(id)[0]);
+    if (!a || !from) return;
+    const { name, state } = a;
+    held.start(`把「${name}」搬到「${to.name}」`, async () => {
+      // Its page goes with it.
+      if (nav().scope === id || nav().edit === id) {
+        draft.set(null);
+        go({ section: "now", scope: "all" });
+      }
+      moving.set({ name, to: to.name, share: 0 });
+      const r = await moveAgent(from, to, { id: hostOf(id)[1], state }, (share) => moving.set({ name, to: to.name, share }));
+      moving.set(null);
+      if (r.ok) go({ section: "now", scope: mark(to.key, r.id) });
+      return movedWord(r, name, to.name, from.name);
+    });
+  };
   const sections = (snap: Snapshot): ShellSection[] => {
     const scope = nav().scope;
     return [
@@ -132,6 +153,13 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 <HeldBar held={held} />
               </View>
             </If>
+            <If when={moving()}>
+              {(m) => (
+                <View style={{ paddingHorizontal: padX(), paddingTop: 16 }}>
+                  <Moving {...m()} />
+                </View>
+              )}
+            </If>
             <If when={section() === "agent" || (section() === "now" && !snap().agents.length)}>
               <Scroll ref={(r: ScrollRef) => (form = r)} class="flex-1" contentClass="pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
                 <View class="gap-6" style={{ width: "100%", maxWidth: 640 }}>
@@ -147,6 +175,8 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                       }}
                       onRuntime={toRuntime}
                       onLike={like}
+                      hosts={props.hosts}
+                      onMove={move}
                     />
                   </If>
                 </View>
@@ -216,6 +246,16 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         </View>
       )}
     </If>
+  );
+}
+
+/** An agent between two computers: it runs on neither. */
+export function Moving(props: { name: string; to: string; share: number }) {
+  return (
+    <View class="flex-row items-center gap-3" style={{ paddingHorizontal: 14, height: 44, borderRadius: token("radius-row"), backgroundColor: token("muted") }}>
+      <Meter value={props.share} width={64} tone="live" label={`搬「${props.name}」`} track />
+      <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{props.share < 1 ? `正在把「${props.name}」搬到「${props.to}」，先别关应用` : `「${props.name}」到了「${props.to}」，正在那边启动`}</Text>
+    </View>
   );
 }
 

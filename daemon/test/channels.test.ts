@@ -146,8 +146,8 @@ describe("Telegram", () => {
     tg.down(null);
     const made = await send({ kind: "agent_create", spec: { name: "Life", tone: "green", host: "", runtime: "demo" } });
     expect(made.ok).toBe(true);
-    await running("life");
-    expect(await send({ kind: "telegram_connect", agent: "life", token })).toMatchObject({ ok: false, code: "taken" });
+    await running(made.ok ? made.agent! : "");
+    expect(await send({ kind: "telegram_connect", agent: made.ok ? made.agent! : "", token })).toMatchObject({ ok: false, code: "taken" });
   });
 
   test("a refused account and one out of reach say so, and come back", async () => {

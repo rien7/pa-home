@@ -28,7 +28,25 @@ const played = (key: string, url: string, start: Snapshot, log: ActionView[]): D
       if (c.kind === "pair_cancel") now.set({ ...s, pairing: undefined });
       if (c.kind === "device_remove") now.set({ ...s, devices: s.devices.filter((d) => d.id !== c.id) });
       if (c.kind === "agent_create") return { ok: true, agent: "new" };
+      if (c.kind === "agent_remove") {
+        const a = s.agents.find((x) => x.id === c.agent)!;
+        now.set({ ...s, agents: s.agents.filter((x) => x !== a), removed: [{ id: a.id, name: a.name, tone: a.tone, removedAt: s.now, purgeAt: s.now + 7 * 86_400_000, export: "/x/life.tar.gz", ...(c.to ? { to: c.to } : {}) }] });
+        return { ok: true, path: "/x/life.tar.gz" };
+      }
+      if (c.kind === "agent_restore") now.set({ ...s, removed: [], agents: [...s.agents, start.agents.find((a) => a.id === c.agent)!] });
+      if (c.kind === "backup_restore") {
+        if (url.endsWith(":4323")) return { ok: false, error: "it is damaged", code: "invalid" };
+        if (url.endsWith(":4324")) return { ok: false, error: "connection reset" };
+        now.set({ ...s, agents: [...s.agents, { ...usual.agents[1]!, turn: null, calls: [], next: null, held: [], background: null, workers: 0 }] });
+      }
       return { ok: true };
+    },
+    // Two pieces; the one at port 4322 is gone after the first.
+    piece: async (_, from) => ({ bytes: new ArrayBuffer(from ? 40 : 60), size: 100 }),
+    async give(p) {
+      sent.set([...sent(), `${key || "here"}: piece ${p.id ?? "-"} ${p.from}+${p.bytes.byteLength}/${p.size}`]);
+      if (p.from && url.endsWith(":4322")) return { ok: false, error: "connection reset" };
+      return { ok: true, id: "p1", ...(p.from ? { path: "/y/life.tar.gz" } : {}) };
     },
   };
 };

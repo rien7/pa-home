@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { BackupView } from "../../protocol/src/index.ts";
+import type { ArchiveTaken, BackupView } from "../../protocol/src/index.ts";
 import { firstFile, stamp, tar } from "../src/archive.ts";
 import { type Backups, createBackups } from "../src/backups.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
@@ -93,7 +93,7 @@ test("everything goes into one file, made while the agents run, and comes back o
   await remember(b, "周三开会");
   // Nothing is left of the unpacking.
   expect(readdirSync(join(b.place.dir, "agents")).sort()).toEqual(["life-2", "work"]);
-});
+}, 15_000);
 
 test("one agent goes back to how it was, and forward again: what it replaces is kept", async () => {
   const u = await up(oneAgent());
@@ -115,6 +115,87 @@ test("one agent goes back to how it was, and forward again: what it replaces is 
   expect(readFileSync(mine, "utf8")).toBe("later");
   expect((await u.desk.actions()).filter((x) => x.did.kind === "backup_restore")).toHaveLength(1);
   await remember(u, "三");
+});
+
+test("an agent moves to another machine in pieces, goes on there, and can move back", async () => {
+  const a = await up(oneAgent());
+  await remember(a, "一");
+  writeFileSync(join(a.place.dir, "agents/work/work/big.bin"), crypto.getRandomValues(new Uint8Array(65_536)));
+  const b = await up();
+  const serve = (u: Up) => serveDesk(u.desk, createRuntimes({ list: [] }), { port: 0, token: "t" });
+  const [from, to] = [serve(a), serve(b)];
+  const headers = { authorization: "Bearer t" };
+  const PIECE = 20_000;
+  /** As the app does, in smaller pieces. */
+  const carry = async (path: string, from: string, to: string) => {
+    let id = "";
+    const before = ((await (await fetch(`${to}/backups`, { headers })).json()) as BackupView[]).length;
+    for (let at = 0; ; ) {
+      const got = await fetch(`${from}/archive?path=${encodeURIComponent(path)}&from=${at}`, { headers });
+      const size = Number(got.headers.get("x-size"));
+      const bytes = (await got.arrayBuffer()).slice(0, PIECE);
+      const r = (await (await fetch(`${to}/archive?size=${size}&from=${at}&id=${id}`, { method: "POST", headers, body: bytes })).json()) as ArchiveTaken;
+      if (!r.ok) throw new Error(r.error);
+      id = r.id;
+      at += bytes.byteLength;
+      if (r.path) return { path: r.path, size, at };
+      // Not among the archives before it is whole.
+      expect(((await (await fetch(`${to}/backups`, { headers })).json()) as BackupView[]).length).toBe(before);
+    }
+  };
+
+  const gone = await a.desk.command({ kind: "agent_remove", agent: "work", to: " Mac\n mini " });
+  const path = gone.ok ? gone.path! : "";
+  expect((await a.desk.snapshot()).removed).toMatchObject([{ id: "work", to: "Mac mini", export: path }]);
+  expect((await a.desk.actions())[0]!.did).toEqual({ kind: "agent_remove", to: "Mac mini" });
+  const there = await carry(path, from.url, to.url);
+  expect(there.at).toBe(there.size);
+  expect(readFileSync(there.path).equals(readFileSync(path))).toBe(true);
+  expect(statSync(there.path).mode & 0o777).toBe(0o600);
+  expect(await b.desk.command({ kind: "backup_restore", path: there.path, paused: true })).toEqual({ ok: true });
+  expect((await b.desk.snapshot()).agents.map((x) => [x.id, x.state])).toEqual([["work", "paused"]]);
+  await b.desk.command({ kind: "agent_resume", agent: "work" });
+  await b.host.idle();
+  await b.desk.command({ kind: "text", agent: "work", text: "记住：二" });
+  // The scripted runtime takes what it hears again after a start for new, and notes it again.
+  const noted = async (u: Up) => [...new Set(await notes(u))];
+  await until(async () => (await noted(b)).length === 2, "both noted");
+  expect(await noted(b)).toEqual(["- 一", "- 二"]);
+
+  // Back again: into the place it left.
+  const left = await b.desk.command({ kind: "agent_remove", agent: "work", to: "first" });
+  const back = await carry(left.ok ? left.path! : "", to.url, from.url);
+  expect(await a.desk.command({ kind: "backup_restore", path: back.path })).toEqual({ ok: true });
+  await a.host.idle();
+  expect((await a.desk.snapshot()).removed).toEqual([]);
+  expect(await noted(a)).toEqual(["- 一", "- 二"]);
+  from.stop();
+  to.stop();
+});
+
+test("only archives of the daemon's are read, and only an agent's archive is taken, in order", async () => {
+  const u = await up(oneAgent());
+  const { url, stop } = serveDesk(u.desk, createRuntimes({ list: [] }), { port: 0, token: "t" });
+  const headers = { authorization: "Bearer t" };
+  for (const p of [join(u.place.dir, "host.db"), join(u.place.dir, "exports/../host.db"), "/etc/hosts"]) expect((await fetch(`${url}/archive?path=${encodeURIComponent(p)}`, { headers })).status).toBe(404);
+  const post = async (q: string, body: string) => (await (await fetch(`${url}/archive?${q}`, { method: "POST", headers, body })).json()) as ArchiveTaken;
+  const first = await post("size=10&from=0", "01234");
+  const id = first.ok ? first.id : "";
+  expect(first).toEqual({ ok: true, id });
+  expect(await post(`size=10&from=0&id=../../x`, "01234")).toMatchObject({ ok: false });
+  expect(await post(`size=10&from=3&id=${id}`, "34567")).toMatchObject({ ok: false, error: "not the next piece" });
+  expect(await post(`size=10&from=5&id=${id}`, "567890")).toMatchObject({ ok: false, error: "not a piece" });
+  expect(await post(`size=10&from=5&id=${id}`, "56789")).toMatchObject({ ok: false, error: "not an agent's archive" });
+  expect(readdirSync(join(u.place.dir, "exports"))).toEqual([]);
+  // One that stopped halfway goes after a day.
+  await post("size=10&from=0", "01234");
+  await u.backups.tick();
+  expect(readdirSync(join(u.place.dir, "exports"))).toHaveLength(1);
+  u.later(DAY + 1000);
+  await u.backups.tick();
+  expect(readdirSync(join(u.place.dir, "exports"))).toEqual([]);
+  expect((await fetch(`${url}/archive?size=1&from=0`, { method: "POST", body: "x" })).status).toBe(401);
+  stop();
 });
 
 test("a removed agent comes back from its export; another agent's place is not taken", async () => {

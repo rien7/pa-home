@@ -40,12 +40,12 @@ describe("making and changing an agent", () => {
     await inState("life", "running");
     const first = host.agents()[0]!.hosted;
     const made = await send({ kind: "agent_create", spec: spec({ name: "  Work PA " }) });
-    expect(made).toEqual({ ok: true, agent: "work-pa" });
-    expect(await inState("work-pa", "running")).toMatchObject({ name: "Work PA", version: 1, runtime: "demo", host: "" });
+    expect(made).toEqual({ ok: true, agent: "work-pa-2" });
+    expect(await inState("work-pa-2", "running")).toMatchObject({ name: "Work PA", version: 1, runtime: "demo", host: "" });
     // The one that was there was not touched.
     expect(host.agents()[0]!.hosted).toBe(first);
-    expect(await send({ kind: "text", agent: "work-pa", text: "周六去吗？" })).toEqual({ ok: true });
-    await until(async () => (await desk.snapshot()).asks.some((a) => a.agent === "work-pa"), "it asks");
+    expect(await send({ kind: "text", agent: "work-pa-2", text: "周六去吗？" })).toEqual({ ok: true });
+    await until(async () => (await desk.snapshot()).asks.some((a) => a.agent === "work-pa-2"), "it asks");
   });
 
   test("settings it cannot take are refused by name", async () => {
@@ -220,7 +220,7 @@ describe("removing", () => {
     await until(async () => (await desk.snapshot()).memory[0]?.lines === 1, "noted");
     writeFileSync(join(place.dir, "agents/work/work/draft.txt"), "a draft");
 
-    expect(await send({ kind: "agent_remove", agent: "work" })).toEqual({ ok: true });
+    expect(await send({ kind: "agent_remove", agent: "work" })).toMatchObject({ ok: true, path: expect.stringContaining("/exports/work-") });
     const s = await until(async () => ((await desk.snapshot()).removed.length ? desk.snapshot() : null), "it is among the removed");
     expect(s.agents).toEqual([]);
     const gone = s.removed[0]!;
@@ -279,12 +279,16 @@ describe("removing", () => {
   });
 });
 
-test("ids come from the name's Latin letters, and are never reused", () => {
+test("ids come from the name's Latin letters, and are nobody else's, here or on another machine", () => {
+  let n = 0;
+  const tail = () => `x${++n}`;
   const none = () => false;
-  expect(newId("Work PA", none)).toBe("work-pa");
-  expect(newId("工作", none)).toBe("agent-1");
-  expect(newId("2026 计划 B", none)).toBe("b");
-  expect(newId("Work", (x) => x === "work" || x === "work-2")).toBe("work-3");
+  expect(newId("Work PA", none, tail)).toBe("work-pa-x1");
+  expect(newId("工作", none, tail)).toBe("agent-x2");
+  expect(newId("2026 计划 B", none, tail)).toBe("b-x3");
+  expect(newId("Work", (x) => x === "work-x4", tail)).toBe("work-x5");
+  expect(newId("工作", none)).toMatch(/^agent-[a-z0-9]{4}$/);
+  expect(newId("工作", none)).not.toBe(newId("工作", none));
 });
 
 describe("a config file", () => {

@@ -210,3 +210,65 @@ test("a plugin is each computer's own: installed, given and taken away where it 
   await app.wait(5500);
   expect(sent(app)).toEqual(["h1: package_install ~/plugins/other", "h1: package_set work field-notes false", "h1: package_remove field-notes"]);
 });
+
+const toMove = async (app: App, agent = "生活 PA") => {
+  await app.press(agent);
+  await app.press("它的设置");
+};
+const at = (port: number) => [{ ...MINI, url: `http://127.0.0.1:${port}` }];
+
+test("an agent moves to another computer after a while: stopped here, carried in pieces, started there", async () => {
+  const app = await page();
+  await toMove(app);
+  await app.press("搬过去");
+  await app.wait(1000);
+  await app.press("撤回");
+  await app.wait(6000);
+  expect(sent(app)).toEqual(["none"]);
+  await app.press("搬过去");
+  await app.wait(5500);
+  expect(sent(app)).toEqual(["here: agent_remove life 家里的 Mac mini", "h1: piece - 0+60/100", "h1: piece p1 60+40/100", "h1: backup_restore /y/life.tar.gz"]);
+  expect(has(app, "「生活 PA」搬到「家里的 Mac mini」了")).toBe(true);
+  // Its page is open, where it is now.
+  await app.press("暂停");
+  expect(sent(app).at(-1)).toBe("h1: agent_pause life");
+  await app.press("新 agent");
+  expect(app.texts().some((t) => t.includes("搬去了「家里的 Mac mini」，在那边运行"))).toBe(true);
+});
+
+test("one that does not arrive goes on where it was", async () => {
+  for (const [port, why] of [[4322, "半路断了"], [4323, ""]] as const) {
+    const app = await page(at(port));
+    await toMove(app);
+    await app.press("搬过去");
+    await app.wait(5500);
+    expect(sent(app).at(-1)).toBe("here: agent_restore life");
+    expect(has(app, `没搬成「生活 PA」：${why}`)).toBe(true);
+    expect(has(app, "它还在「这台电脑」，照旧")).toBe(true);
+    expect(app.texts().filter((t) => t === "生活 PA").length > 0).toBe(true);
+  }
+});
+
+test("when the other one does not say whether it has it, it is not started here again", async () => {
+  const app = await page(at(4324));
+  await toMove(app);
+  await app.press("搬过去");
+  await app.wait(5500);
+  expect(sent(app).at(-1)).toBe("h1: backup_restore /y/life.tar.gz");
+  expect(has(app, "最后没应答，不知道「生活 PA」在那边起来没有")).toBe(true);
+});
+
+test("a place that is taken, a runtime that is not there and computers out of reach are said before", async () => {
+  const app = await page();
+  await toMove(app, "工作 PA");
+  expect(has(app, "那边已经有一个 agent 占着它的位置")).toBe(true);
+  expect(app.texts()).not.toContain("搬过去");
+  await toMove(app, "家务 PA");
+  expect(app.texts()).not.toContain("搬过去");
+  const down = await page(at(4399));
+  await toMove(down);
+  expect(down.texts()).toContain("别的电脑现在都连不上，连上了再搬");
+  const alone = await page([]);
+  await toMove(alone);
+  expect(alone.texts()).not.toContain("搬到别的电脑");
+});

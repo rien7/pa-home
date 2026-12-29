@@ -41,7 +41,7 @@ test("the owner is made known by a link that opens the bot", async () => {
 
 test("a link that does not open leaves the code to scan", async () => {
   const app = await page();
-  app.failOpenUrls("https://t.me/work_pa_example_bot?start=synthetic-code-0001");
+  await app.failOpenUrls("https://t.me/work_pa_example_bot?start=synthetic-code-0001");
   await app.press("在 Telegram 里打开");
   await app.waitFor("text:打不开，用手机扫上面的码");
 });

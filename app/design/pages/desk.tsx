@@ -7,7 +7,7 @@ import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnos
 import { notesDesk, notesExtended, troubled } from "../../data/field-notes";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { Approve } from "../../screens/Packages";
-import { type Nav, Root } from "../../screens/Root";
+import { Moving, type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
 const which = defineParams({
@@ -72,6 +72,8 @@ const extended = (nav: Nav, d = "usual", more: Parameters<typeof notesExtended>[
     const desk = notesDesk(deskOf(d));
     return <Root desk={desk} extended={notesExtended(desk, more)} nav={nav} />;
   });
+/** One that works in a directory of the owner's, on a runtime the other computer lacks. */
+const withDirectory: Snapshot = { ...usual, agents: usual.agents.map((a) => (a.id === "life" ? { ...a, cwd: "~/life", runtime: "codex" } : a)) };
 /** What the owner is shown before a plugin's server may run. */
 function Look(props: { desk: Desk }) {
   const t = signal<TrustView | null>(null);
@@ -155,6 +157,14 @@ export default definePage({
     { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "hosts", title: "Two computers", titleZh: "两台电脑", size: [1280, 1000], category: "usage", ...hosted({ section: "now", scope: "all" }) },
     { id: "hosts-down", title: "Two computers · one out of reach", titleZh: "两台电脑 · 一台连不上", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "h1~work" }, "down") },
+    { id: "agent-move", title: "An agent's settings · to another computer", titleZh: "agent 的设置 · 搬到别的电脑", size: [1280, 1650], category: "usage", ...hosted({ section: "agent", scope: "life", edit: "life" }, "live", withDirectory) },
+    { id: "agent-move-taken", title: "To another computer · no room there", titleZh: "搬到别的电脑 · 那边占着", size: [390, 1850], category: "state", ...hosted({ section: "agent", scope: "work", edit: "work" }) },
+    { id: "agent-moving", title: "An agent on its way", titleZh: "搬到半路的 agent", size: [760, 160], category: "state", ...which.frame(() => (
+      <View class="flex-1 gap-3" style={{ padding: 24, backgroundColor: token("background") }}>
+        <Moving name="生活 PA" to="家里的 Mac mini" share={0.4} />
+        <Moving name="生活 PA" to="家里的 Mac mini" share={1} />
+      </View>
+    )) },
     { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
     { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },

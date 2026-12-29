@@ -246,6 +246,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [desk, there] = at(agent);
       return desk?.fetch({ agent: there, plugin: hostOf(plugin)[1], part }, ask) ?? { error: "no such host", reason: "not_found" };
     },
+    // Between two of them, each is asked by itself (`move.ts`).
+    piece: (path, from) => base().piece(path, from),
+    give: (piece) => base().give(piece),
     diagnostics: () => base().diagnostics(),
     backups: () => base().backups(),
     backup: (path) => base().backup(path),

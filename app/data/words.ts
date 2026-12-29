@@ -6,6 +6,7 @@ import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
 import { hostOf, awayOf } from "./ids";
+import type { Moved } from "./move";
 import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
@@ -884,4 +885,12 @@ export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
     if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.connection?.error });
   const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);
   return [...now, ...failed.map((t): Trouble => ({ id: `turn/${t.id}`, at: t.startedAt, status: "failed", text: `${reasonWord[t.reason]}的一轮${t.outcome === "stalled" ? "没有动静，被停下了" : t.outcome === "exited" ? "，运行时自己退出了" : "没做成"}`, said: t.failure }))];
+}
+
+/** How an agent's move to another computer went. */
+export function movedWord(r: Moved, name: string, to: string, from: string): string {
+  if (r.ok) return `「${name}」搬到「${to}」了。消息平台、插件的值和登录要在那边重新接上；这边的旧数据到时候自己清掉`;
+  if (r.where === "unsure") return `「${to}」最后没应答，不知道「${name}」在那边起来没有。连上看一眼：在就好了，不在就去「新 agent」那里把它拿回来`;
+  const why = r.why === "taken" ? "那边已经有一个 agent 占着它的位置" : r.why === "lost" ? "半路断了" : r.code ? refusalWord({ ok: false, error: "", code: r.code }) : "那边没收";
+  return r.where === "stays" ? `没搬成「${name}」：${why}。它还在「${from}」，照旧` : `没搬成「${name}」：${why}。它在「${from}」停着，去「新 agent」那里拿回来`;
 }

@@ -61,6 +61,8 @@ export interface HostOptions {
   key?: Uint8Array;
   /** Stand-ins for the messengers' servers. */
   servers?: MessengerServers;
+  /** What a new agent's id ends in. */
+  tail?: () => string;
   /** How long a new MCP server is waited for. */
   tryMs?: number;
   now?: () => number;
@@ -95,7 +97,8 @@ export interface Host {
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
   pause(id: string): Promise<void>;
   resume(id: string): Promise<void>;
-  remove(id: string): Promise<void>;
+  /** Where its archive is. `to`: the computer it goes on on. */
+  remove(id: string, to?: string): Promise<string>;
   restore(id: string): Promise<void>;
   /** Its archive, made in `dir` (else among the exports) while it goes on. */
   export(id: string, dir?: string, name?: string): Promise<string>;
@@ -133,7 +136,7 @@ const idleRuntime = () => scriptedRuntime({ id: "idle", model: "none", turn: (t)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** An id from the name's Latin letters, else `agent`; numbered when it is taken. */
-export function newId(name: string, taken: (id: string) => boolean): string {
+export function newId(name: string, taken: (id: string) => boolean, tail: () => string = randomTail): string {
   const base =
     name
       .toLowerCase()
@@ -141,11 +144,13 @@ export function newId(name: string, taken: (id: string) => boolean): string {
       .replace(/^[^a-z]+|-+$/g, "")
       .slice(0, 24)
       .replace(/-+$/, "") || "agent";
-  for (let n = 1; ; n++) {
-    const id = n === 1 && base !== "agent" ? base : `${base}-${n}`;
+  for (;;) {
+    const id = `${base}-${tail()}`;
     if (!taken(id)) return id;
   }
 }
+/** Four letters or digits: an agent that is moved keeps its id, so it is one no agent of another machine has. */
+const randomTail = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => (n % 36).toString(36)).join("");
 
 export function createHost(o: HostOptions): Host {
   const now = o.now ?? Date.now;
@@ -293,7 +298,7 @@ export function createHost(o: HostOptions): Host {
       o.store
         .agents()
         .filter((r) => r.removed)
-        .map((r) => ({ id: r.id, name: r.name, tone: r.tone, removedAt: r.removed!.at, purgeAt: r.removed!.purgeAt, export: r.removed!.export })),
+        .map((r) => ({ id: r.id, name: r.name, tone: r.tone, removedAt: r.removed!.at, purgeAt: r.removed!.purgeAt, export: r.removed!.export, ...(r.removed!.to ? { to: r.removed!.to } : {}) })),
     use(id, f) {
       const e = entry(id);
       if (!e.hosted) return null;
@@ -342,7 +347,7 @@ export function createHost(o: HostOptions): Host {
     async create(given, first) {
       const spec = cleanSpec(given);
       const known = new Set(o.store.agents().map((r) => r.id));
-      const id = newId(spec.name, (x) => known.has(x) || existsSync(join(o.home, "agents", x)));
+      const id = newId(spec.name, (x) => known.has(x) || existsSync(join(o.home, "agents", x)), o.tail);
       const row = { ...spec, id, dir: join(o.home, "agents", id), paused: false, createdAt: now() };
       if (first) {
         // Not one of the agents before it has all of it.
@@ -389,22 +394,24 @@ export function createHost(o: HostOptions): Host {
       void next(e, () => bring(e));
     },
 
-    async remove(id) {
+    async remove(id, to) {
       const e = entry(id);
-      await next(e, async () => {
+      const path = await next(e, async () => {
         await letGo(e);
         try {
           mkdirSync(e.row.dir, { recursive: true, mode: 0o700 });
           const path = await exportAgent(e.row, exportsDir, now());
-          o.store.setRemoved(id, { at: now(), purgeAt: now() + o.store.settings().keepRemoved * DAY_MS, export: path });
+          o.store.setRemoved(id, { at: now(), purgeAt: now() + o.store.settings().keepRemoved * DAY_MS, export: path, ...(to ? { to } : {}) });
         } catch (x) {
           // Nothing is removed without its export: it goes on as it was.
           await bring(e);
           throw x;
         }
         entries.delete(id);
+        return o.store.agent(id)!.removed!.export;
       });
       changed();
+      return path;
     },
 
     async restore(id) {

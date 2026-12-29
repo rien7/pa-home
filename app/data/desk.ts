@@ -5,7 +5,7 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type ActionView, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
@@ -49,6 +49,10 @@ export interface Desk {
   trust(agent: string, plugin: string, name: string): Promise<TrustView | null>;
   /** What the server of a part answers, asked through the daemon, which adds what lets it in. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk): Promise<Fetched | NotFetched>;
+  /** A piece of one of the daemon's archives, and how long all of it is; null when it cannot be read. */
+  piece(path: string, from: number): Promise<{ bytes: ArrayBuffer; size: number } | null>;
+  /** Hands the daemon a piece of an archive from another machine; `path` comes with the last. */
+  give(piece: { id?: string; from: number; size: number; bytes: ArrayBuffer }): Promise<ArchiveTaken>;
   /** With several hosts: the desk of the one an agent or a runtime is on. */
   of?(id: string): Desk;
   close(): void;
@@ -223,6 +227,22 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
         return { error: e instanceof Error ? e.message : String(e), reason: "no_daemon" };
       }
     },
+    async piece(path, from) {
+      try {
+        const res = await get(`/archive?path=${encodeURIComponent(path)}&from=${from}`);
+        return res.ok ? { bytes: await res.arrayBuffer(), size: Number(res.headers.get("x-size")) } : null;
+      } catch {
+        return null;
+      }
+    },
+    async give({ id, from, size, bytes }) {
+      try {
+        const res = await fetch(`${at.url}/archive?size=${size}&from=${from}${id ? `&id=${id}` : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers() }, body: bytes });
+        return (await res.json()) as ArchiveTaken;
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
     async installPlan(runtime, line) {
       try {
         const res = await get(`/install-plan?runtime=${encodeURIComponent(runtime)}${line ? `&line=${encodeURIComponent(line)}` : ""}`);
@@ -287,6 +307,12 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async fetch() {
       return { error: "nothing answers here", reason: "unreachable" };
+    },
+    async piece() {
+      return null;
+    },
+    async give() {
+      return { ok: false, error: "nothing is kept here" };
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

@@ -3,13 +3,15 @@
 // their fix, and what was filled in stays until you come back.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, type Choice, Choices, Face, Field, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
+import { Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
 import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
+import type { Hosts, HostState } from "../data/hosts";
 import { hostOf } from "../data/ids";
+import { roomFor } from "../data/move";
 import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
-import { Failed } from "./parts";
+import { Failed, Quiet } from "./parts";
 
 /** What is filled in. `agent` and `version`: the one being changed, as it was read. `from`: what a new one starts from. */
 export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom };
@@ -271,7 +273,7 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
               <Face tone={a().tone} mood="offline" size={24} />
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(a().removedAt, s().now)}移除 · 数据留到 ${dayWord(a().purgeAt, s().now)}`}</Text>
+                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(a().removedAt, s().now)}${a().to ? `搬去了「${a().to}」，在那边运行 · 这边的旧数据` : "移除 · 数据"}留到 ${dayWord(a().purgeAt, s().now)}`}</Text>
               </View>
               <TextLink label="拿回来" tone="strong" onPress={() => void back(a())} />
             </Row>
@@ -349,8 +351,56 @@ function Again(props: { desk: Desk; agent: string; onLike?: (agent: string) => v
   );
 }
 
+/** To another computer this app follows; it goes with what it knows, not with what it was let into. */
+function Elsewhere(props: { desk: Desk; hosts: Hosts; agent: string; onMove: (agent: string, to: HostState) => void }) {
+  const s = () => props.desk.snapshot() as Snapshot;
+  const [mine, id] = hostOf(props.agent);
+  const others = () => props.hosts.all().filter((h) => h.key !== mine);
+  const there = () => others().filter((h) => h.desk.link() === "live" && h.desk.snapshot());
+  const picked = signal<string | null>(null);
+  const to = () => there().find((h) => `h${h.key}` === picked()) ?? there()[0];
+  const a = () => agentOf(s(), props.agent);
+  const notes = (h: HostState): { status: "failed" | "held"; text: string }[] => {
+    if (!roomFor(id, h)) return [{ status: "failed", text: "那边已经有一个 agent 占着它的位置，搬不过去。先把那一个移除" }];
+    const r = h.desk.snapshot()!.runtimes.find((x) => x.id === hostOf(a()?.runtime ?? "")[1]);
+    return [
+      ...(!r || !usable(r) ? [{ status: "held" as const, text: `那边的 ${runtimeName(s(), a()?.runtime ?? "")} 还不能用${r && stuckWord(r) ? `（${stuckWord(r)}）` : ""}，搬过去要先弄好它才会动` }] : []),
+      ...(a()?.cwd ? [{ status: "held" as const, text: `工作目录 ${a()!.cwd} 是你指定的，里面的文件不跟着走。那边没有这个目录的话，它会有一个自己的` }] : []),
+    ];
+  };
+  return (
+    <Card pad={20} gap={20}>
+      <CardHead title="搬到别的电脑" />
+      <If when={to()} else={<Quiet text="别的电脑现在都连不上，连上了再搬" />}>
+        {(h) => (
+          <>
+            <Field label="搬到哪台" hint="对话、记忆、任务和文件跟着走。消息平台、插件里填过的值和登录留在这边，过去以后重新接上">
+              <Choices label="搬到哪台" items={there().map((x) => ({ id: `h${x.key}`, label: x.name }))} value={`h${h().key}`} onChange={(x) => picked.set(x)} />
+            </Field>
+            <Each of={notes(h())} key={(n) => n.text}>
+              {(n) => (
+                <View class="flex-row items-start gap-2" accessibilityLiveRegion="polite">
+                  <View style={{ paddingTop: 3 }}>
+                    <Glyph status={n().status} size={10} />
+                  </View>
+                  <Text class="flex-1" style={{ ...type.caption, color: token("foreground-secondary") }}>{n().text}</Text>
+                </View>
+              )}
+            </Each>
+            <If when={roomFor(id, h())}>
+              <View class="flex-row">
+                <Button label="搬过去" onPress={() => props.onMove(props.agent, h())} />
+              </View>
+            </If>
+          </>
+        )}
+      </If>
+    </Card>
+  );
+}
+
 /** The form as a page of its own. */
-export function AgentPage(props: Props) {
+export function AgentPage(props: Props & { /** The computers, and the way to another, when there are several. */ hosts?: Hosts; onMove?: (agent: string, to: HostState) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   return (
     <>
@@ -359,7 +409,12 @@ export function AgentPage(props: Props) {
         <AgentForm {...props} />
       </Card>
       <If when={props.draft.agent} else={<><Templates desk={props.desk} /><RemovedList desk={props.desk} onBack={props.onDone} /></>}>
-        {(id) => <Again desk={props.desk} agent={id()} onLike={props.onLike} />}
+        {(id) => (
+          <>
+            <Again desk={props.desk} agent={id()} onLike={props.onLike} />
+            <If when={props.onMove && (props.hosts?.all().length ?? 1) > 1 ? props.hosts : undefined}>{(h) => <Elsewhere desk={props.desk} hosts={h()} agent={id()} onMove={props.onMove!} />}</If>
+          </>
+        )}
       </If>
     </>
   );
