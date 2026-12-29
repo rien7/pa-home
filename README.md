@@ -37,6 +37,13 @@ stays readable, and the others go on. Removing one exports it to
 `~/.pa-home/exports` first and deletes its data seven days later; until then it
 can be taken back. A work directory you chose is never copied or deleted.
 
+The runtimes (Claude Code, Codex, …) are the ones on the daemon's machine. The
+运行时 page installs, signs in and upgrades them by running their own
+installers and sign-ins through `@botiverse/oar`; it shows what an install runs
+before it runs, and what a sign-in is given goes to the runtime and is kept
+nowhere. Agents that waited for a runtime start again once it works, also when
+it was fixed in a terminal.
+
 The local API listens on 127.0.0.1 and takes only calls that carry the
 daemon's token. The daemon makes it once, in `~/.pa-home/token` (mode 0600;
 `PA_HOME_DIR` moves the directory), and writes where it listens to

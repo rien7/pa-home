@@ -17,6 +17,12 @@
       ]
     },
     "homeDir": true,
+    "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    },
     "process": {
       "env": [
         "PA_DESK_URL",

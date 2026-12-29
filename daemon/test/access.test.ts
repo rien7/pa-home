@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { createDesk } from "../src/desk.ts";
 import { apiToken, homeDir, writeEndpoint } from "../src/home.ts";
+import { createRuntimes } from "../src/runtimes.ts";
 import { serveDesk } from "../src/server.ts";
 import { makePlace } from "./place.ts";
 
+const runtimes = createRuntimes({ list: [] });
 const homes: string[] = [];
 const home = () => {
   const dir = mkdtempSync(join(tmpdir(), "pa-home-"));
@@ -58,8 +60,8 @@ test("the endpoint is there while the daemon is, and a newer daemon's is left al
 describe("the local API", () => {
   const start = async () => {
     const place = makePlace();
-    const desk = createDesk({ host: place.host(), tickMs: 60_000 });
-    const served = serveDesk(desk, { port: 0, token: "right" });
+    const desk = createDesk({ host: place.host(), runtimes, tickMs: 60_000 });
+    const served = serveDesk(desk, runtimes, { port: 0, token: "right" });
     return { url: served.url, async stop() { served.stop(); await desk.close(); place.gone(); } };
   };
 
@@ -103,8 +105,8 @@ describe("the local API", () => {
 
   test("is never served without a token", async () => {
     const place = makePlace();
-    const desk = createDesk({ host: place.host(), tickMs: 60_000 });
-    expect(() => serveDesk(desk, { port: 0, token: "" })).toThrow("token");
+    const desk = createDesk({ host: place.host(), runtimes, tickMs: 60_000 });
+    expect(() => serveDesk(desk, runtimes, { port: 0, token: "" })).toThrow("token");
     await desk.close();
     place.gone();
   });

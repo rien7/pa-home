@@ -4,6 +4,7 @@ import type { Snapshot } from "../../protocol/src/index.ts";
 import { callWords } from "../src/approval-text.ts";
 import { parseConfig } from "../src/config.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
+import { createRuntimes } from "../src/runtimes.ts";
 import { serveDesk } from "../src/server.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
@@ -13,7 +14,7 @@ let place: Place | null = null;
 
 const token = "test-token";
 const serve = (d: Desk) => {
-  served = serveDesk(d, { port: 0, token });
+  served = serveDesk(d, createRuntimes({ list: [] }), { port: 0, token });
   const headers = { authorization: `Bearer ${token}` };
   return { url: served.url, headers, get: (path: string, init: RequestInit = {}) => fetch(`${served!.url}${path}`, { ...init, headers }) };
 };
@@ -23,7 +24,7 @@ async function demoDesk(): Promise<Desk> {
   place = makePlace();
   place.add({ id: "work", name: "Work" });
   const host = place.host();
-  desk = createDesk({ host, settleMs: 10, tickMs: 200 });
+  desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 10, tickMs: 200 });
   await host.idle();
   return desk;
 }
@@ -167,7 +168,7 @@ describe("memory", () => {
     await until(async () => (await d.snapshot()).memory[0]?.lines === 1, "one line noted");
     await d.close();
     const host = place!.host();
-    desk = createDesk({ host, settleMs: 10, tickMs: 200 });
+    desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 10, tickMs: 200 });
     await host.idle();
     expect((await desk.memory("work")).notes[0]?.lines.some((l) => l.text === "- 用公司邮箱")).toBe(true);
   });

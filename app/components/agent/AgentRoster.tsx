@@ -5,11 +5,13 @@ import { Text, token, View } from "nsh";
 
 import { Card } from "../base/Card";
 import { Tag } from "../base/Tag";
+import { TextLink } from "../base/TextLink";
 import { DayStrip, type DayMark } from "../status/DayStrip";
 import { narrow, num, type, type Mood, type Tone } from "../theme";
+import type { AgentFix } from "./AgentCard";
 import { Face } from "./Face";
 
-export type RosterAgent = { id: string; name: string; host: string; tone: Tone; mood: Mood; status: string; waiting?: number; marks: DayMark[] };
+export type RosterAgent = { id: string; name: string; host: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[] };
 
 const STRIP = 300;
 
@@ -34,8 +36,8 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
               </Text>
             </If>
             <View style={{ minWidth: 72, alignItems: "flex-end" }}>
-              <If when={a().waiting}>
-                <Tag text={`${a().waiting} 件等你`} tone="wait" />
+              <If when={a().fix} else={<If when={a().waiting}><Tag text={`${a().waiting} 件等你`} tone="wait" /></If>}>
+                {(f) => <TextLink label={f().label} tone="strong" onPress={f().onPress} />}
               </If>
             </View>
             <If when={strips()}>

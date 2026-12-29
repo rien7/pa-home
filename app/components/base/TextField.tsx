@@ -10,6 +10,8 @@ export function TextField(props: {
   width?: number;
   grow?: boolean;
   small?: boolean;
+  /** What is typed shows as dots. */
+  secret?: boolean;
   value?: string;
   label?: string;
   onChange?: (value: string) => void;
@@ -20,6 +22,7 @@ export function TextField(props: {
       value={props.value}
       placeholder={props.placeholder}
       accessibilityLabel={props.label ?? props.placeholder}
+      masked={props.secret}
       returnKeyType={props.onSubmit ? "send" : undefined}
       onChange={(e) => props.onChange?.(e.value)}
       onSubmit={(e) => props.onSubmit?.(e.text)}

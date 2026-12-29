@@ -10,10 +10,12 @@ import type { HostedAgent } from "./agent.ts";
 import type { Host } from "./host.ts";
 import { editMemory, memorySummary, memoryView } from "./memory.ts";
 import { Refused } from "./refused.ts";
+import type { Runtimes } from "./runtimes.ts";
 import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
   host: Host;
+  runtimes: Runtimes;
   now?: () => number;
   /** How soon after a change a snapshot is taken. Default 120 ms. */
   settleMs?: number;
@@ -66,7 +68,7 @@ export function createDesk(o: DeskOptions): Desk {
       }),
     );
     for (const id of shown.keys()) if (!agents.some((a) => a.row.id === id)) shown.delete(id);
-    return merge(o.host.owner(), now(), parts, o.host.removed());
+    return merge({ owner: o.host.owner(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -112,7 +114,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const off = o.host.on(soon);
+  const offs = [o.host.on(soon), o.runtimes.on(soon)];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */
@@ -169,6 +171,20 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.remove(c.agent);
       case "agent_restore":
         return o.host.restore(c.agent);
+      case "runtime_check":
+        return o.runtimes.check(c.runtime, { updates: true });
+      case "runtime_install":
+        return o.runtimes.install(c.runtime, c.line);
+      case "runtime_login":
+        return o.runtimes.login(c.runtime);
+      case "runtime_logout":
+        return o.runtimes.logout(c.runtime);
+      case "runtime_upgrade":
+        return o.runtimes.upgrade(c.runtime);
+      case "runtime_reply":
+        return o.runtimes.reply(c.runtime, c.ask, String(c.text ?? ""));
+      case "runtime_cancel":
+        return o.runtimes.cancel(c.runtime);
       default:
         throw new Error(`unknown command ${(c as { kind: string }).kind}`);
     }
@@ -200,7 +216,8 @@ export function createDesk(o: DeskOptions): Desk {
       closed = true;
       clearInterval(tick);
       if (timer) clearTimeout(timer);
-      off();
+      for (const off of offs) off();
+      o.runtimes.close();
       await o.host.close();
     },
   };

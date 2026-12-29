@@ -1,12 +1,38 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, PROTOCOL, type Snapshot } from "../../protocol/src/index.ts";
+import { type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
 const later = (days: number, h: number, m: number) => new Date(2026, 11, 29 + days, h, m).getTime();
 const NOW = at(14, 20);
+
+const can = (over: Partial<RuntimeView["can"]> = {}): RuntimeView["can"] => ({ install: false, login: false, logout: false, upgrade: false, ...over });
+const none = (id: string, name: string): RuntimeView => ({ id, name, install: { state: "not_found" }, can: can({ install: true }) });
+const claude: RuntimeView = {
+  id: "claude",
+  name: "Claude Code",
+  install: { state: "available", version: "2.1.296" },
+  auth: { state: "logged_in", email: "owner@example.com", plan: "max" },
+  can: can({ login: true, logout: true, upgrade: true }),
+};
+const codex: RuntimeView = {
+  id: "codex",
+  name: "Codex",
+  install: { state: "available", version: "0.162.1" },
+  auth: { state: "logged_out" },
+  update: { installed: "0.162.1", latest: "0.163.0" },
+  can: can({ login: true, upgrade: true }),
+};
+const pi: RuntimeView = { id: "pi", name: "Pi", install: { state: "available", bundled: true }, can: can() };
+const opencode: RuntimeView = {
+  ...none("opencode", "OpenCode"),
+  lines: [
+    { line: "v1", description: "OpenCode 1: the opencode-ai 1.x releases" },
+    { line: "v2", description: "OpenCode 2: the @opencode/cli 2.x releases" },
+  ],
+};
 
 export const usual: Snapshot = {
   protocol: PROTOCOL,
@@ -47,6 +73,7 @@ export const usual: Snapshot = {
     },
   ],
   removed: [],
+  runtimes: [claude, codex, pi, opencode, none("kimi", "Kimi Code"), none("qwen", "Qwen Code")],
   asks: [
     {
       agent: "work",
@@ -383,9 +410,38 @@ export const fresh: Snapshot = {
   grants: [],
 };
 
+const running = (job: Partial<RuntimeView["job"]> & { kind: "install" | "login" | "upgrade" | "logout" }): RuntimeView["job"] => ({ state: "running", startedAt: at(14, 19), ...job });
+
+/** Runtimes with things going on: one installing, one signing in with a code, one that asks for a key. */
+export const runtimesBusy: Snapshot = {
+  ...usual,
+  runtimes: [
+    claude,
+    { ...codex, job: running({ kind: "login", url: "https://example.com/device", code: "ABCD-1234" }) },
+    { ...none("kimi", "Kimi Code"), job: running({ kind: "install", step: { index: 1, of: 3, label: "Download Kimi Code", done: 42, total: 100 } }) },
+    { ...claude, id: "grok", name: "Grok Build", auth: { state: "logged_out" }, can: can({ login: true }), job: running({ kind: "login", ask: { id: 3, kind: "secret", message: "Paste your API key" } }) },
+  ],
+};
+
+/** Runtimes with things wrong: too old, an install that failed, one signed out that only signs in by itself. */
+export const runtimesWrong: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, runtime: "codex", state: "error" as const, up: false, problem: { kind: "runtime_unsupported" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
+  runtimes: [
+    claude,
+    { ...codex, install: { state: "unsupported", reason: "too old", installed: "0.90.0", required: "0.120.0" }, auth: undefined, can: can({ upgrade: true }) },
+    { ...none("kimi", "Kimi Code"), job: { kind: "install", state: "failed", startedAt: at(14, 10), endedAt: at(14, 12), reason: "download_failed", detail: "curl: (6) Could not resolve host: example.com" } },
+    { ...pi, id: "qwen", name: "Qwen Code", install: { state: "available", version: "0.9.2" }, auth: { state: "logged_out" } },
+  ],
+};
+
+/** A machine with nothing on it. */
+export const runtimesNone: Snapshot = { ...usual, agents: [], runtimes: [none("claude", "Claude Code"), none("codex", "Codex"), opencode, none("kimi", "Kimi Code")] };
+
 /** The home host could not start its agent. */
 export const lifeDown: Snapshot = {
   ...usual,
+  runtimes: usual.runtimes.map((r) => (r.id === "claude" ? none("claude", "Claude Code") : r)),
   agents: usual.agents.map((a) => (a.id === "life" ? { ...a, state: "error" as const, up: false, problem: { kind: "runtime_missing" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
 };
 

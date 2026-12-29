@@ -3,7 +3,7 @@ import { Icon, type IconName } from "../../components/base/Icon";
 import { definePage, defineParams } from "../seji";
 import { Stage } from "../sketches/stage";
 
-const names: IconName[] = ["now", "tasks", "reminders", "memory", "contacts", "grants", "streams", "journal", "bridges"];
+const names: IconName[] = ["now", "tasks", "reminders", "memory", "contacts", "grants", "streams", "journal", "runtimes", "bridges"];
 const params = defineParams({
   name: { type: "select", default: "now", options: names },
   size: { type: "number", default: 16, min: 12, max: 48 },
