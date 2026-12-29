@@ -77,7 +77,7 @@ export type Whole = Pick<Snapshot, "now" | "owner" | "removed" | "runtimes">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
-  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], plugins: [] }),
+  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], plugins: [], usage: [] }),
   agents: [agentView(a, null)],
 });
 
@@ -244,7 +244,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
   const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
-  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live) };
+  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), usage: [h.usage.view(id)] };
 }
 
 export function merge(whole: Whole, parts: Part[]): Snapshot {
@@ -260,6 +260,7 @@ export function merge(whole: Whole, parts: Part[]): Snapshot {
     memory: parts.flatMap((p) => p.memory),
     bridges: parts.flatMap((p) => p.bridges),
     contacts: parts.flatMap((p) => p.contacts),
+    usage: parts.flatMap((p) => p.usage),
     plugins: parts.flatMap((p) => p.plugins),
     strangers: parts.flatMap((p) => p.strangers).sort((a, b) => b.at - a.at),
     grants: parts.flatMap((p) => p.grants).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),

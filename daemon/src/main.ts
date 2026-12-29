@@ -82,7 +82,7 @@ host.purge();
 const purging = setInterval(() => host.purge(), 3_600_000);
 
 // A runtime fixed outside the app (a terminal) is noticed while an agent waits for it.
-const runtimes = createRuntimes({ list: demo ? [demoRuntime(() => null)] : defaultRuntimes.list(), onFixed: (id) => void host.retry(id) });
+const runtimes = createRuntimes({ list: demo ? [demoRuntime(() => null)] : defaultRuntimes.list(), onFixed: (id) => (void host.retry(id), readQuota()) });
 void runtimes.check();
 const watching = setInterval(async () => {
   for (const id of host.waitingFor()) {
@@ -92,6 +92,11 @@ const watching = setInterval(async () => {
     await host.retry(id);
   }
 }, 60_000);
+
+// How much of the accounts' limits is used: also by what else the owner runs on them.
+const readQuota = () => demo ? undefined : void runtimes.readQuota(host.runtimesInUse()).catch((e) => log(`limits: ${e instanceof Error ? e.message : String(e)}`));
+const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
+if (!demo) readQuota();
 
 const desk = createDesk({ host, runtimes, callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
@@ -116,6 +121,7 @@ const stop = async () => {
   forget();
   clearInterval(purging);
   clearInterval(watching);
+  clearInterval(metering);
   served.stop();
   await desk.close();
   store.close();

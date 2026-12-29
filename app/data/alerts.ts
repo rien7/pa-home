@@ -5,7 +5,8 @@ import { effect, Notifications, type NotificationPermission, type NotificationsM
 import { focusedWindow } from "nsh/desktop";
 
 import type { Desk } from "./desk";
-import { askAlert, openAsks } from "./words";
+import { quotaWarnings } from "./usage";
+import { askAlert, openAsks, quotaAlert } from "./words";
 
 export type AskRef = { agent: string; id: string };
 
@@ -14,12 +15,14 @@ export interface Alerts {
   permission: () => NotificationPermission | null;
   /** Asks for the permission, with the system's own prompt: only on the owner's press. */
   request: () => void;
-  /** `open` is called with the ask of a pressed notification, the one that started the app included. */
-  onOpen: (open: (ask: AskRef) => void) => void;
+  /** `open` is called with what a pressed notification is about, the one that started the app included. */
+  onOpen: (open: (to: AskRef | "usage") => void) => void;
 }
 
 const keyOf = (a: AskRef) => `${a.agent}/${a.id}`;
-const refOf = (key: string): AskRef => ({ agent: key.slice(0, key.indexOf("/")), id: key.slice(key.indexOf("/") + 1) });
+/** A limit's; no agent's id has a colon. */
+const LIMIT = "limit:";
+const refOf = (key: string): AskRef | "usage" => (key.startsWith(LIMIT) ? "usage" : { agent: key.slice(0, key.indexOf("/")), id: key.slice(key.indexOf("/") + 1) });
 
 /** `looking`: the owner has the app in front, where 等你 already says it. */
 export function askAlerts(desk: Desk, system: NotificationsModule = Notifications, looking: () => boolean = () => !!focusedWindow()): Alerts {
@@ -44,6 +47,19 @@ export function askAlerts(desk: Desk, system: NotificationsModule = Notification
         for (const k of before) if (!keys.has(k)) quietly(system.close(k));
       }
       if (before?.size !== keys.size) quietly(system.setBadge(keys.size));
+    });
+  });
+
+  /** The limits told of, once each until they start again. */
+  let warned: Set<string> | null = null;
+  effect(() => {
+    const s = desk.snapshot();
+    if (!s) return;
+    const now = quotaWarnings(s);
+    const before = warned;
+    warned = new Set([...(before ?? []), ...now.map((q) => q.key)]);
+    untracked(() => {
+      if (before && !looking()) for (const q of now) if (!before.has(q.key)) quietly(system.show({ id: `${LIMIT}${q.key}`, ...quotaAlert(q, s.now) }));
     });
   });
 

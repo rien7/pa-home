@@ -18,6 +18,7 @@ export * from "./base/Row";
 export * from "./base/Tag";
 export * from "./base/TextLink";
 export * from "./status/DayStrip";
+export * from "./status/DayBars";
 export * from "./status/Glyph";
 export * from "./status/Steps";
 export * from "./status/Meter";

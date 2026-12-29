@@ -21,6 +21,7 @@ import { oarAdapter } from "@rien7/agent/oar";
 import { approvalText, peersText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { createPlugins, type Plugins } from "./plugins.ts";
+import { countUsage, type Usage } from "./usage.ts";
 import { passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
 export const CHAT = "chat";
@@ -67,6 +68,7 @@ export interface HostedAgent {
   channels: Channels;
   /** Its MCP servers. */
   servers: Plugins;
+  usage: Usage;
   /** Hears what the messengers and the servers have to tell: an account, someone new, a message not sent, one that failed. */
   onChannels(listener: () => void): () => void;
   /** The runtime's requests nobody was asked about: they were for the agent's own tools. */
@@ -165,6 +167,14 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
+  const usage = await countUsage({
+    kv: prefixKv(store, "desk/usage/"),
+    onChange: () => {
+      for (const l of heard) l();
+    },
+  });
+  kit.on(usage.hear);
+
   await channels.attach({ inbox, kit });
   servers.attach(kit);
 
@@ -182,6 +192,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     passed: own.passed,
     channels,
     servers,
+    usage,
     onChannels(l) {
       heard.add(l);
       return () => heard.delete(l);
@@ -198,6 +209,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       channels.close();
       servers.close();
       await kit.close();
+      await usage.close();
       approvals.close();
     },
   };

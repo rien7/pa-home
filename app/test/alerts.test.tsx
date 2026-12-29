@@ -43,6 +43,19 @@ test("an ask answered since its notification still shows, with what was answered
   expect(app.texts()).toContain("新的问题 n1");
 });
 
+test("a limit that will not last is told once, and its notification opens 用量", async () => {
+  const app = await start();
+  await app.press("limits run short");
+  const told = did(app).filter((d) => d.startsWith("show limit:"));
+  expect(told.length).toBe(2);
+  expect(told[0]).toContain("Codex 的额度用完了: 每 30 天用了 100%");
+  expect(told[1]).toContain("Claude Code 的额度快用完了: 每周用了 86%，照这个速度");
+  await app.press("read again");
+  expect(did(app).filter((d) => d.startsWith("show limit:")).length).toBe(2);
+  await app.press("press limit");
+  expect(app.texts().some((t) => t.startsWith("账号的额度"))).toBe(true);
+});
+
 test("the permission is asked for only when the owner turns it on", async () => {
   const app = await start();
   expect(did(app)).not.toContain("request");

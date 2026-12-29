@@ -16,7 +16,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -236,6 +236,53 @@ export interface BridgeView {
   };
   /** The last message that could not be sent, until one is. */
   unsent?: { at: number; why: UnsentReason };
+}
+
+export interface TokenCount {
+  /** What was read anew, or written to the cache. */
+  input: number;
+  output: number;
+  /** What was read from the cache: most of a long conversation, at a small part of the price. */
+  cached: number;
+}
+
+export interface UsageDay {
+  /** `2026-12-29`, a day where the daemon runs. */
+  day: string;
+  own: TokenCount;
+  workers: TokenCount;
+  /** The agent's own turns. */
+  turns: number;
+}
+
+/** The tokens an agent used on its last days, oldest first; a day without any is not there. */
+export interface UsageView {
+  agent: string;
+  days: UsageDay[];
+}
+
+/** One limit of an account: how much of it is used, and when it starts again. */
+export interface QuotaWindow {
+  id?: string;
+  /** The runtime's own name for it. */
+  label: string;
+  /** 0 to 1. */
+  used: number;
+  resetsAt?: number;
+  ms?: number;
+  /** The model or models it is for; absent: the whole account, or unknown. */
+  of?: string;
+}
+
+/** What a runtime says of its account's limits. */
+export interface QuotaView {
+  at: number;
+  limited: boolean;
+  windows: QuotaWindow[];
+  /** Credit besides: `balance` as the runtime says it, in a unit it does not name. */
+  credits?: { available: boolean; unlimited?: boolean; balance?: string };
+  /** The last read came to nothing; the rest is from the one before. */
+  problem?: "signed_out" | "unsupported" | "failed";
 }
 
 /** When the owner is asked before a call of a server's tools, besides what else asks: `writes`: every call that is not a read. */
@@ -513,6 +560,8 @@ export interface RuntimeView {
   /** A newer version, once one was looked for. */
   update?: { installed: string; latest: string };
   job?: RuntimeJob;
+  /** Its account's limits, for a runtime some agent runs on that can say. */
+  quota?: QuotaView;
 }
 
 /** What installing a runtime would run, or why the daemon cannot. */
@@ -561,6 +610,7 @@ export interface Snapshot {
   contacts: ContactView[];
   strangers: StrangerView[];
   plugins: PluginView[];
+  usage: UsageView[];
 }
 
 export type Command =
@@ -619,6 +669,8 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string }
+  /** Read the limits of the accounts the agents run on now. */
+  | { kind: "quota_check" }
   /** Look again at what is installed, signed in and newer: one runtime, or all. */
   | { kind: "runtime_check"; runtime?: string }
   /** Run its own installer, sign-in, sign-out or updater. They go on after the answer, as its `job`. */

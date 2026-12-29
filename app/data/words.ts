@@ -2,8 +2,9 @@
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
 import { PROTOCOL } from "../../protocol/src/index.ts";
+import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
-import type { AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -652,3 +653,40 @@ export const signInWord: Partial<Record<string, string>> = {
   refused: "登录被拒绝了",
   failed: "登录没走通，过一会再试",
 };
+
+/** 每 5 小时 / 每周 / 每 30 天, and the model it is for; else the runtime's own name. */
+export function windowName(w: QuotaWindow): string {
+  const hours = (w.ms ?? 0) / 3_600_000;
+  const name = !hours ? w.label : hours === 168 ? "每周" : hours % 24 === 0 ? (hours === 24 ? "每天" : `每 ${hours / 24} 天`) : hours >= 1 ? `每 ${Math.round(hours * 10) / 10} 小时` : w.label;
+  return w.of && !name.includes(w.of) ? `${name}（${w.of}）` : name;
+}
+
+const momentWord = (at: number, now: number) => `${dayShort(at, now)} ${hm(at)}`;
+
+export const resetWord = (w: QuotaWindow, now: number) => (w.resetsAt === undefined ? "" : `${momentWord(w.resetsAt, now)} 重新开始`);
+
+/** What to expect of a limit at its pace; nothing while it lasts. Used up stops the agent, unless credit goes on or it is one model's. */
+export function warningWord(p: Pace, w: QuotaWindow, quota: QuotaView | undefined, now: number): string {
+  if (p.level === "ok") return "";
+  if (p.level === "soon") return p.at === undefined ? "快用完了" : `照这个速度，${momentWord(p.at, now)} 前后就用完了`;
+  if (quota?.credits?.available || quota?.credits?.unlimited) return "用完了，接着用的是额外额度";
+  return w.of ? `用完了，重新开始前用不了 ${w.of}` : "用完了，重新开始前它干不了活";
+}
+
+export const quotaProblemWord: Record<NonNullable<QuotaView["problem"]>, string> = {
+  signed_out: "读不到了，要重新登录这个运行时",
+  unsupported: "这种账号或版本不报额度",
+  failed: "这次没读到，过一会会再读",
+};
+
+/** Beside a runtime's name: when its limits were read, or that it has none to tell. */
+export function quotaTitle(r: RuntimeView, now: number): string {
+  if (!r.quota) return r.install?.state === "available" ? "它不报额度，或者还没读到" : "没装";
+  return r.quota.windows.length ? `${since(r.quota.at, now)}前读的` : "";
+}
+
+/** A limit that will not last, as a system notification says it. */
+export const quotaAlert = (q: QuotaWarning, now: number) => ({
+  title: `${q.runtime.name} 的额度${q.pace.level === "out" ? "用完了" : "快用完了"}`,
+  body: `${windowName(q.window)}用了 ${Math.round(q.window.used * 100)}%${q.pace.level === "soon" && q.pace.at !== undefined ? `，${warningWord(q.pace, q.window, q.runtime.quota, now)}` : ""}${q.window.resetsAt ? `，${resetWord(q.window, now)}` : ""}`,
+});

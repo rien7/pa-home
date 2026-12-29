@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type Snapshot } from "../../protocol/src/index.ts";
+import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -16,6 +16,15 @@ const claude: RuntimeView = {
   install: { state: "available", version: "2.1.296" },
   auth: { state: "logged_in", email: "owner@example.com", plan: "max" },
   can: can({ login: true, logout: true, upgrade: true }),
+  quota: {
+    at: at(14, 12),
+    limited: false,
+    windows: [
+      { id: "five_hour", label: "Current session", used: 0.34, resetsAt: at(16, 0), ms: 5 * 3_600_000 },
+      { id: "seven_day", label: "Current week (all models)", used: 0.41, resetsAt: later(3, 9, 0), ms: 7 * 86_400_000 },
+      { id: "model_scoped:Big", label: "Current week (Big)", used: 0.12, resetsAt: later(3, 9, 0), ms: 7 * 86_400_000, of: "Big" },
+    ],
+  },
 };
 const codex: RuntimeView = {
   id: "codex",
@@ -33,6 +42,15 @@ const opencode: RuntimeView = {
     { line: "v2", description: "OpenCode 2: the @opencode/cli 2.x releases" },
   ],
 };
+
+/** Days up to the 29th: thousands of tokens the agent and its workers read anew. */
+const spent = (own: number[], workers: number[]): UsageDay[] =>
+  own.flatMap((k, i) => {
+    const d = new Date(2026, 11, 29 - (own.length - 1 - i));
+    const count = (n: number) => ({ input: n * 1000, output: n * 130, cached: n * 9000 });
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return k + workers[i]! ? [{ day, own: count(k), workers: count(workers[i]!), turns: Math.ceil(k / 9) }] : [];
+  });
 
 const off = (agent: string, bridge: BridgeView["bridge"]): BridgeView => ({ agent, bridge, state: "none", linked: false });
 
@@ -89,6 +107,10 @@ export const usual: Snapshot = {
   plugins: [
     { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12 },
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
+  ],
+  usage: [
+    { agent: "work", days: spent([120, 180, 95, 0, 12, 210, 160, 175, 240, 130, 0, 8, 260, 145], [300, 420, 80, 0, 0, 610, 380, 290, 720, 200, 0, 0, 540, 310]) },
+    { agent: "life", days: spent([40, 25, 60, 80, 75, 20, 35, 44, 18, 52, 90, 66, 30, 41], [0, 0, 110, 0, 60, 0, 0, 0, 0, 0, 140, 0, 0, 25]) },
   ],
   runtimes: [claude, codex, pi, opencode, none("kimi", "Kimi Code"), none("qwen", "Qwen Code")],
   asks: [
@@ -424,6 +446,7 @@ export const fresh: Snapshot = {
   contacts: [],
   strangers: [],
   plugins: [],
+  usage: [],
   asks: [],
   tasks: [],
   turns: [],
@@ -464,6 +487,19 @@ export const contactsWrong: Snapshot = {
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
+};
+
+/** One account whose week will not last, and one that is used up; a read that failed. */
+export const quotaShort: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, runtime: "codex" } : a)),
+  runtimes: usual.runtimes.map((r) =>
+    r.id === "claude"
+      ? { ...r, quota: { at: at(14, 12), limited: false, windows: [{ id: "five_hour", label: "Current session", used: 0.34, resetsAt: at(16, 0), ms: 5 * 3_600_000 }, { id: "seven_day", label: "Current week (all models)", used: 0.86, resetsAt: later(3, 9, 0), ms: 7 * 86_400_000 }] } }
+      : r.id === "codex"
+        ? { ...r, quota: { at: at(11, 40), limited: true, windows: [{ id: "codex:primary", label: "Codex · 30 days", used: 1, resetsAt: later(6, 20, 0), ms: 30 * 86_400_000 }], credits: { available: false, balance: "0" }, problem: "failed" } }
+        : r,
+  ),
 };
 
 const plugin = (over: Partial<PluginView>): PluginView => ({ agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: [], ask: "writes", on: true, state: "ready", since: at(14, 2), ...over });

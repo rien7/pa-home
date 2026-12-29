@@ -20,17 +20,19 @@ import { RemindersPage } from "./Reminders";
 import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
 import { TaskPage, TasksPage } from "./Tasks";
+import { quotaWarnings } from "../data/usage";
+import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "runtimes";
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
   const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, edit: undefined, back: undefined, ...n });
-  props.alerts?.onOpen((ask) => go({ section: "now", scope: ask.agent, ask }));
+  props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : go({ section: "now", scope: to.agent, ask: to })));
   // What is filled in stays while you go and fix a runtime.
   const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : null);
   const add = () => {
@@ -67,6 +69,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
       { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length },
+      { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length },
       { id: "runtimes", label: "运行时", icon: "runtimes" },
     ];
   };
@@ -111,7 +114,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
               </Scroll>
             </If>
             <If when={nav().section === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} alerts={props.alerts} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
             </If>
             <If when={nav().section === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>
@@ -138,6 +141,9 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             </If>
             <If when={nav().section === "plugins"}>
               <PluginsPage desk={props.desk} scope={nav().scope} form={props.nav?.plugin} />
+            </If>
+            <If when={nav().section === "usage"}>
+              <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
             <If when={nav().section === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
