@@ -9,9 +9,10 @@ import { effect, Scroll, signal, Text, token, View } from "nsh";
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
 import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, well, writerWord } from "../data/words";
+import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, well, writerWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
+import { MountsCard, TodoCard } from "./Todos";
 
 const HOLD = 5;
 /** The note read first; the kit makes it with its first line. */
@@ -70,7 +71,8 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
   const name = () => agentOf(s(), props.agent)?.name ?? props.agent;
   const summary = () => s().memory.find((m) => m.agent === props.agent);
   /** Its notes are those of a project of its own. */
-  const home = () => s().projects.find((p) => p.kind === "home" && p.agents[0] === props.agent)?.id;
+  const home = () => s().projects.find((p) => p.kind === "home" && p.agents[0] === props.agent);
+  const held = heldChange(HOLD);
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <PageHead
@@ -81,8 +83,13 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
             : `${name()} · 还没有记下什么`
         }
       />
-      <Each of={[home() ?? ""]} key={(id) => id}>
-        {(id) => <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" />}
+      <HeldBar held={held} />
+      <Each of={[home()?.id ?? ""]} key={(id) => id}>
+        {(id) => (
+          <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" aside={<If when={home()}>{(p) => <MountsCard desk={props.desk} p={p()} held={held} />}</If>}>
+            <If when={home() && todoMount(home()!) ? home() : null}>{(p) => <TodoCard desk={props.desk} p={p()} held={held} />}</If>
+          </NotesView>
+        )}
       </Each>
     </Scroll>
   );
@@ -94,7 +101,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
  * of a project of the owner's making: there the owner writes lines too, and
  * where a project stands is apart.
  */
-export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** Where it stands is being written, at first (a design frame). */ writing?: boolean }) {
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const name = () => props.name;
   const author = () => authorIn(s(), props.name);
@@ -185,15 +192,16 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   return (
     <>
       <HeldBar held={held} />
-      <If when={view() !== undefined} else={<Quiet text="正在读…" />}>
-        <If when={view()} else={<Quiet text={props.shared ? "笔记读不到，daemon 那边出了问题" : nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
-          <If when={all().length || props.shared} else={<Quiet text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
+      <If when={view() !== undefined} else={<Without {...props} text="正在读…" />}>
+        <If when={view()} else={<Without {...props} text={props.shared ? "笔记读不到，daemon 那边出了问题" : nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
+          <If when={all().length || props.shared} else={<Without {...props} text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
             <If when={narrow(960) && picked()} else={
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
                     <StatusCard note={status()} author={author()} now={s().now} writing={props.writing} onSave={setStatus} />
                   </If>
+                  {props.children}
                   <If when={findings().length}>
                     <Card gap={0}>
                       <CardHead title="要你看一眼" count={findings().length} />
@@ -253,10 +261,12 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                       </View>
                     </If>
                   </Card>
+                  <If when={narrow(960)}>{props.aside}</If>
                 </View>
                 <If when={!narrow(960)}>
                   <View class="gap-4" style={col(1, 960)}>
                     {detail()}
+                    {props.aside}
                   </View>
                 </If>
               </View>
@@ -269,6 +279,21 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
           </If>
         </If>
       </If>
+    </>
+  );
+}
+
+/** A project whose notes are not on screen: what is said instead, and what else hangs on it. */
+export function Without(props: { text?: string; children?: any; aside?: any }) {
+  return (
+    <>
+      <If when={props.text}>
+        <Quiet text={props.text!} />
+      </If>
+      <View style={cols(960)}>
+        <View class="gap-4" style={col(1.3, 960)}>{props.children}</View>
+        <View class="gap-4" style={col(1, 960)}>{props.aside}</View>
+      </View>
     </>
   );
 }

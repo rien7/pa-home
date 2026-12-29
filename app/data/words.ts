@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -313,9 +313,14 @@ const ownDid: Record<string, (n: number) => string> = {
   memory_delete: () => "删了笔记",
   project_open: (n) => (n > 1 ? `打开了 ${n} 个项目` : "打开了项目"),
   project_status: () => "写了现状",
+  todo_add: (n) => (n > 1 ? `记下 ${n} 件待办` : "记下一件待办"),
+  todo_change: () => "改了待办",
+  todo_remove: () => "删了待办",
+  plugin_mount: () => "给项目挂上了插件",
+  plugin_unmount: () => "从项目卸下了插件",
 };
 /** The ones that only look something up, or speak: nothing to tell by themselves. */
-const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|project_close|domain_open|tools_search|tool_describe|tool_call|task_(list|read|check)|memory_(list|read|search|resolve))$/;
+const ownQuiet = /^(message_post|message_read|reminder_list|skill_read|project_close|domain_open|tools_search|tool_describe|tool_call|todo_list|task_(list|read|check)|memory_(list|read|search|resolve))$/;
 
 /** What the agent said in it last. A question is an ask, not what it said. */
 export const saidIn = (t: TurnView) => t.posted.filter((p) => !p.ask && p.text).at(-1)?.text;
@@ -497,12 +502,37 @@ export function lineById(notes: MemoryNote[], id: string, path?: string): { note
 /** What a project is called: the one about the owner is 我. */
 export const projectName = (p: ProjectView) => [p.kind === "owner" ? "我" : p.name, onOf(p)].filter(Boolean).join(" · ");
 
-/** Under its name in the list: where it stands, or what is in it. */
-export function projectLine(p: ProjectView, now: number): string {
+export const todoMount = (p: ProjectView) => p.mounts.find((m) => m.plugin === "todo");
+export interface TodoItem {
+  p: ProjectView;
+  t: TodoView;
+}
+/** What there is to do in a project; about the owner, also what is theirs to do in the other projects of the same computer. */
+export function todosFor(s: Snapshot, p: ProjectView): TodoItem[] {
+  const of = (p: ProjectView) => (todoMount(p)?.items ?? []).map((t) => ({ p, t }));
+  if (p.kind !== "owner") return of(p);
+  const others = s.projects.filter((x) => x.kind !== "owner" && !x.archivedAt && hostOf(x.id)[0] === hostOf(p.id)[0]);
+  return [...of(p), ...others.flatMap(of).filter((x) => x.t.by === "owner")];
+}
+/** Who does it, as the owner reads it. */
+export const todoByWord: Record<TodoBy, string> = { owner: "你做", agent: "agent 做" };
+/** pa-home's own plugins, by what is in them. */
+export const mountWord: Record<OwnPlugin, string> = { memory: "笔记", todo: "待办" };
+
+/** Under an item: who does it, whose words it is, and since when: "你做 · 生活 PA 记下的 · 今天 12:20". */
+export function todoLine(t: TodoView, author: Author, now: number): string {
+  const when = (ms: number) => `${dayWord(ms, now)} ${hm(ms)}`;
+  return [todoByWord[t.by], t.from === undefined ? "你写的" : nameThen(author({ agent: t.from }), "记下的"), t.doneAt ? `${when(t.doneAt)}做完` : when(t.at)].join(" · ");
+}
+
+/** Under its name in the list: where it stands, or what is in it, and how much is to do. */
+export function projectLine(p: ProjectView, s: Snapshot): string {
   const notes = p.mounts.find((m) => m.plugin === "memory");
   const lines = notes?.lines ? `${notes.lines} 条` : "";
-  if (p.kind === "owner") return `关于你的事 · ${lines || "还没写什么"}`;
-  return p.status ? `${p.status.text} · ${dayWord(p.status.at, now)} ${hm(p.status.at)}` : ["还没有现状", lines].filter(Boolean).join(" · ");
+  const n = todosFor(s, p).filter((x) => !x.t.doneAt).length;
+  const toDo = n ? `${n} 件待办` : "";
+  if (p.kind === "owner") return ["关于你的事", lines, toDo].filter(Boolean).join(" · ") + (lines || toDo ? "" : " · 还没写什么");
+  return [...(p.status ? [p.status.text, `${dayWord(p.status.at, s.now)} ${hm(p.status.at)}`] : ["还没有现状", lines]), toDo].filter(Boolean).join(" · ");
 }
 
 /** Which agents have it open now; empty: none. */

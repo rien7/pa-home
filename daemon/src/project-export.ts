@@ -6,8 +6,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
-import { type KeptProject, type KeptProjects, madeId, OWNER, OWNERS } from "./projects.ts";
+import { OWNER } from "./project-ids.ts";
+import { OWN_PLUGINS } from "./mounts.ts";
+import { type KeptProject, type KeptProjects, type KeptRest, madeId, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
+import { keptTodos } from "./todos.ts";
 
 const FORMAT = 1;
 const HEAD = "project.json";
@@ -41,12 +44,18 @@ export async function exportedProject(path: string): Promise<ExportedProject | n
   }
 }
 
+/** What a project of an archive has beside its notes, looked through. Throws when that is not all there. */
+export function keptRest(x: KeptRest): KeptRest {
+  if (!x?.mounts || typeof x.mounts !== "object") throw new Error("it does not say what hangs on it");
+  return { mounts: Object.fromEntries(OWN_PLUGINS.flatMap((p) => (typeof x.mounts[p] === "boolean" ? [[p, x.mounts[p]]] : []))), todos: keptTodos(x.todos) };
+}
+
 /** Those in `projects.json` of a backup of everything, with what is about the owner first. None is taken when one is not what it should be. */
 export function projectsIn(json: string): KeptProject[] {
   try {
     const { owner, projects } = JSON.parse(json) as KeptProjects;
     if (projects.some((p) => !madeId(p.id))) throw new Error("a project has an id that is none");
-    return [{ ...owner, ...OWNERS }, ...projects];
+    return [{ ...owner, ...OWNERS }, ...projects].map((p) => ({ ...p, ...keptRest(p) }));
   } catch (e) {
     throw new Refused("invalid", `its projects are damaged: ${e instanceof Error ? e.message : String(e)}`, "backup");
   }
@@ -61,7 +70,7 @@ export async function readProject(path: string, under: string): Promise<KeptProj
     await tar(["-xzf", path, "-C", dir, NOTES]);
     const p = JSON.parse(readFileSync(join(dir, NOTES), "utf8")) as KeptProject;
     if (p.id !== of?.id || !Array.isArray(p.agents) || !Array.isArray(p.revisions) || !Array.isArray(p.lines)) throw new Error("not what it says it is");
-    return p;
+    return { ...p, ...keptRest(p) };
   } catch (e) {
     throw new Refused("invalid", `it is damaged: ${e instanceof Error ? e.message : String(e)}`, "backup");
   } finally {

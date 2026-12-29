@@ -4,13 +4,15 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, OwnPlugin, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, StatusBack } from "./memory.ts";
-import { agentOfHome, OWNER, type ProjectRow } from "./projects.ts";
+import { agentOfHome, OWNER } from "./project-ids.ts";
+import { type ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
+import { stateOf, type TodoBack } from "./todos.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
-export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack);
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack };
 
 export interface Act {
   did: Did;
@@ -96,6 +98,20 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const FIELDS: AgentField[] = ["name", "tone", "host", "runtime", "model", "cwd", "maxWorkers", "approvals"];
 const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])) as Partial<T>;
 
+/** Which project it was in, and the agent whose own it is. */
+const inProject = (id: string, projects: ProjectRow[]): { agent?: string; where: InProject } => {
+  const agent = agentOfHome(id);
+  const name = projects.find((p) => p.id === id)?.name;
+  return { ...(agent === null ? {} : { agent }), where: id === OWNER ? { owner: true } : name === undefined ? {} : { project: name } };
+};
+
+/** A plugin was put on a project, or taken off. `self`: the agent that did it by itself. */
+export function mountAct(project: string, plugin: OwnPlugin, on: boolean, projects: ProjectRow[], self?: string): Act {
+  const { agent, where } = inProject(project, projects);
+  const of = self ?? agent;
+  return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${plugin}`, did: { kind: "plugin_mount", plugin, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, plugin, on: !on } };
+}
+
 /**
  * What a command that was done amounts to; read with `after` once it was, and
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
@@ -104,7 +120,7 @@ const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Objec
 /** A name somebody gave, on one line. */
 export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
 
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** It hangs where it did not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -114,14 +130,25 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     case "stop_task":
       return [{ agent: c.agent, did: { kind: c.kind, title: s.tasks.find((t) => t.agent === c.agent && t.id === c.task)?.title ?? c.task } }];
     case "memory_edit": {
-      const agent = agentOfHome(c.project);
-      const project = after.projects.find((p) => p.id === c.project)?.name;
-      return [{ ...(agent ? { agent } : {}), did: { kind: c.kind, lines: c.edits.map((e) => ({ was: e.was, text: e.text })), ...(c.project === OWNER ? { owner: true as const } : project ? { project } : {}) }, ...(made.back ? { undo: { kind: "lines", project: c.project, back: made.back } } : {}) }];
+      const { agent, where } = inProject(c.project, after.projects);
+      return [{ ...(agent ? { agent } : {}), did: { kind: c.kind, lines: c.edits.map((e) => ({ was: e.was, text: e.text })), ...where }, ...(made.back ? { undo: { kind: "lines", project: c.project, back: made.back } } : {}) }];
     }
     case "project_status": {
       const project = after.projects.find((p) => p.id === c.project)?.name;
       if (!project || !made.status || made.status.was === made.status.now) return [];
       return [{ topic: `status:${c.project}`, did: { kind: c.kind, project, was: made.status.was.trim(), text: made.status.now.trim() }, undo: { kind: "status", project: c.project, ...made.status } }];
+    }
+    case "plugin_mount":
+      return made.mounted ? [mountAct(c.project, c.plugin, c.on, after.projects)] : [];
+    case "todo_add":
+    case "todo_change":
+    case "todo_remove": {
+      const { id, was: before, now } = made.todo ?? {};
+      if (!made.todo || before === now) return [];
+      const { agent, where } = inProject(c.project, after.projects);
+      const [a, b] = [before, now].map((t) => t && stateOf(t));
+      const did: Did = a && b ? { kind: "todo_change", was: a, now: b, ...where } : { kind: b ? "todo_add" : "todo_remove", text: (b ?? a)!.text, by: (b ?? a)!.by, ...where };
+      return [{ ...(agent ? { agent } : {}), topic: `todo:${c.project}:${id}`, did, undo: { kind: "todo", project: c.project, back: made.todo } }];
     }
     case "project_save": {
       const id = c.project ?? made.project;

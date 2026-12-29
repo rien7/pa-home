@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { memory, mini, usual } from "../data/fixture";
 import { fixedDesk } from "../data/desk";
 import { addressOf, mergedDesk } from "../data/hosts";
+import { todosFor } from "../data/words";
 
 const MINI = { key: "h1", name: "家里的 Mac mini", url: "http://127.0.0.1:4320", token: "t-mini" };
 const page = async (kept: object[] = [MINI], network: Record<string, object> = {}) => {
@@ -93,6 +94,23 @@ test("who wrote in another computer's notes is an agent of that one", async () =
   const [ours, theirs] = [await writers("p-move"), await writers("h1~p-tank")];
   expect([ours.lines[1]!.via!.agent, ours.revisions[0]!.agent]).toEqual(["work", "work"]);
   expect([theirs.lines[1]!.via!.agent, theirs.revisions[0]!.agent]).toEqual(["h1~work", "h1~work"]);
+});
+
+test("what is to do, and what hangs where, is told by the ids of its computer, and 我的待办 has only what is there", async () => {
+  const life = usual.projects.find((p) => p.id === "home:life")!;
+  const other = { ...mini, projects: mini.projects.map((p) => (p.kind === "home" ? { ...life, id: p.id } : p)), plugins: usual.plugins.slice(0, 1) };
+  const s = mergedDesk({ all: () => [{ key: "", name: "这台电脑", desk: fixedDesk(usual, {}, memory) }, { key: "h1", name: "家里的 Mac mini", desk: fixedDesk(other, {}, {}) }] }).snapshot()!;
+  const project = (id: string) => s.projects.find((p) => p.id === id)!;
+  expect(todosFor(s, project("h1~p-tank")).map((x) => x.t.from)).toEqual(["h1~work"]);
+  expect(project("h1~home:work").mounts.filter((m) => m.plugin === "package")[0]).toEqual({ plugin: "package", agent: "h1~life", name: "h1~field-notes" });
+  expect(s.plugins.map((p) => p.mounts)).toContainEqual(["h1~home:work"]);
+  expect(todosFor(s, project("owner")).map((x) => x.t.text)).not.toContain("周末换滤芯");
+  expect(todosFor(s, project("h1~owner")).map((x) => x.t.text)).toContain("周末换滤芯");
+  const app = await page();
+  await app.press("项目 >> nth=0");
+  await app.press("鱼缸换水 · 家里的 Mac mini");
+  await app.press("做完了：周末换滤芯");
+  expect(sent(app).at(-1)).toBe("h1: todo_change p-tank t-filter 1 true");
 });
 
 test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {

@@ -49,6 +49,8 @@ test("what a turn did with projects is told in the app's words", () => {
   expect(did("mcp__agent__project_open", "mcp__agent__project_open")).toBe("打开了 2 个项目");
   expect(did("project_open", "project_status", "project_close")).toBe("写了现状");
   expect(did("project_close")).toBe("做了 1 步");
+  expect(did("mcp__agent__todo_list", "mcp__agent__todo_add", "mcp__agent__todo_add")).toBe("记下 2 件待办");
+  expect(did("plugin_mount")).toBe("给项目挂上了插件");
 });
 
 test("a turn its process left is neither running nor done", () => {

@@ -50,7 +50,7 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
   const empty = () => (got() === undefined ? "正在读" : got() === null ? "没读到。连上 daemon 就会再读" : said().trim() ? `没有提到「${said().trim()}」的` : "你答了什么、改了什么，会记在这里");
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead title="日志" sub="你答过、改过、收回过的。能撤的，在这里撤销">
+      <PageHead title="日志" sub="你答过、改过、收回过的，还有 agent 自己挂上和卸下的插件。能撤的，在这里撤销">
         {props.children}
       </PageHead>
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>

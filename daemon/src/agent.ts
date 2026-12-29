@@ -28,6 +28,7 @@ import type { Packages } from "./packages.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
+import { TODO } from "./todo-plugin.ts";
 
 export const CHAT = "chat";
 
@@ -161,7 +162,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...shared,
     signIns,
     kv: prefixKv(store, "desk/plugins/"),
-    clash: (name) => packages.uses(o.id).some((u) => wouldClash(u.package, name)),
+    // Its tools are listed under its name, as the todos' are under theirs.
+    clash: (name) => name === TODO || packages.uses(o.id).some((u) => wouldClash(u.package, name)),
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
   const packages: AgentPackages = await createAgentPackages({

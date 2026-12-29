@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, TrustError } from "@rien7/agent/kit";
 import { type LoadedPlugin, loadPlugin, type McpPool } from "@rien7/agent/kit/external";
 import type { AskMode, Command, PackageUse, PartView, TrustView } from "../../protocol/src/index.ts";
+import { homesOf } from "./mounts.ts";
 import type { Packages } from "./packages.ts";
 import { Refused } from "./refused.ts";
 import { scrubText } from "./scrub.ts";
@@ -239,7 +240,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     uses: (agent) =>
       list.map((u): PackageUse => {
         const problem = !o.installed.dir(u.name) ? "gone" : u.on && broken.has(u.name) ? "failed" : undefined;
-        return { agent, package: u.name, on: u.on, ask: u.ask, values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
+        return { agent, package: u.name, on: u.on, ask: u.ask, mounts: homesOf(agent), values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
       }),
     parts: (agent, live) => (live ? list.filter((u) => u.on).flatMap((u) => partsOf(u.name).map((p) => view(agent, u.name, p))) : []),
     has: (name) => list.some((u) => u.name === name && u.on),

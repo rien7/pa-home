@@ -1,0 +1,276 @@
+// What a turn was given by others than the owner, and what that keeps an agent
+// from doing by itself: with words of someone else's in the turn (a contact, another
+// agent, a worker), or what a tool brought in from outside (the web, a
+// server that is not pa-home's), it writes nothing into what hangs on the
+// project about the owner, which every agent takes for theirs. The call is
+// held and the owner asked, with what would be written and where the turn got
+// its words; once they agree it is run as it was made.
+//
+// It is judged at the call, of the turn it is in and of the one that turn
+// follows up. What earlier turns left in the context does not count.
+//
+// - Entries: a conversation with someone in it besides the owner and the agent
+//   is another's. Looked at are those the turn was given, is about or read,
+//   and what is unread, as the turn's opening shows its first words.
+// - Tools the kit calls: those of a server have a `-` in their name, which the
+//   kit gives them and none of its own have. What the server says of itself
+//   (that it does not reach outside) is not gone by.
+// - Tools the runtime has itself: read off its record of the turn. Known are
+//   those that only read and write here (`LOCAL`); every other one counts, so
+//   also the shell, which can fetch anything, and one nobody here knows. What
+//   it left running counts in the turn that is told how that ended.
+
+import type { Trace } from "@rien7/agent/context/core";
+import type { Member, Stream } from "@rien7/agent/inbox";
+import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
+import type { MemorySpace } from "@rien7/agent/memory";
+import { splitLines } from "@rien7/agent/memory/core";
+import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
+import type { OwnPlugin, TodoBy, TodoState } from "../../protocol/src/index.ts";
+import { theirsIn } from "./memory.ts";
+import { ownTool } from "./own-tools.ts";
+import { OWNER } from "./project-ids.ts";
+import type { Projects } from "./projects.ts";
+import { stateOf } from "./todos.ts";
+import { MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
+
+/** Who or what it is from. `background`: something the runtime left running. */
+export interface From {
+  kind: "person" | "agent" | "worker" | "tool" | "background";
+  name: string;
+}
+
+/** What the held call would do, for the words of the ask (`approval-text.ts`). */
+export type OwnersChange =
+  | { kind: "note"; key: string; added: string[]; removed: string[] }
+  | { kind: "todo_add" | "todo_remove"; text: string; by: TodoBy }
+  | { kind: "todo_change"; was: TodoState; now: TodoState }
+  | { kind: "mount"; plugin: OwnPlugin; on: boolean };
+export interface OutsideHold {
+  from: From[];
+  change: OwnersChange;
+}
+
+/** Of the runtimes' own tools, those that bring in nothing but what is on this machine, by name without case and marks. */
+const LOCAL = new Set(["read", "readfile", "notebookread", "viewimage", "glob", "grep", "ls", "edit", "multiedit", "write", "writefile", "notebookedit", "applypatch", "filechange", "todowrite", "updateplan", "enterplanmode", "exitplanmode", "toolsearch", "sleep"]);
+const isLocal = (tool: string) => LOCAL.has(tool.toLowerCase().replace(/[^a-z]/g, ""));
+
+/** Turns whose findings are kept: the one that runs, and those it may follow. */
+const KEEP = 8;
+
+/** The kit's tools that read a conversation, by the stream they name, else the turn's. */
+const READS = new Set(["inbox_read", "attachment_open"]);
+/** Those of recall, which name entries. */
+const RECALLS = new Set(["context_search", "context_read", "context_resolve"]);
+const STREAM = "inbox:stream/";
+const ENTRY = "inbox:entry/";
+
+const BACKGROUND: From = { kind: "background", name: "" };
+
+interface Seen {
+  from: Map<string, From>;
+  /** The agent's own tools that were called, by the names the kit has for them. */
+  own: Set<string>;
+  focus: readonly string[];
+  /** What the runtime did in it, once it is over. */
+  over?: Promise<unknown>;
+  parent?: string;
+}
+
+export interface OutsideOptions {
+  projects: Projects;
+  agent: string;
+  owner: string;
+  /** The conversation with the owner. */
+  chat: string;
+  /** What the runtime did, as it is now: what the kit gives a plugin of it (`PluginContext.trace`) is as it was last stored. */
+  trace(): Promise<Trace | null>;
+}
+
+export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOptions): AgentPlugin {
+  const turns = new Map<string, Seen>();
+  let running: Seen | null = null;
+  /** Something the runtime left running ended, and no turn was told yet. */
+  let owed = false;
+  const turnOf = (id: string): Seen => {
+    let t = turns.get(id);
+    if (!t) {
+      turns.set(id, (t = { from: new Map(), own: new Set(), focus: [] }));
+      for (const old of [...turns.keys()].slice(0, Math.max(0, turns.size - KEEP))) turns.delete(old);
+    }
+    return t;
+  };
+  const add = (t: Seen, from: From) => void t.from.set(`${from.kind}/${from.name}`, from);
+
+  const isOther = (m: Member) => m.id !== owner && m.id !== agent && m.kind !== "system";
+  /** In a task's conversation it is the worker, by what the task is called. */
+  const fromOf = (s: Stream | null, m: Member): From => (s?.kind === "task" ? { kind: "worker", name: s.title ?? "" } : { kind: m.kind === "agent" ? "agent" : "person", name: m.name ?? m.id });
+  const readStream = async (ctx: PluginContext, t: Seen, id: string) => {
+    if (id === chat) return;
+    const s = await ctx.inbox.stream(id);
+    for (const m of s?.members ?? []) if (isOther(m)) add(t, fromOf(s, m));
+  };
+  const readEntry = async (ctx: PluginContext, t: Seen, ref: string) => {
+    if (!ref.startsWith(ENTRY)) return;
+    const e = await ctx.inbox.get(ref.slice(ENTRY.length));
+    if (e && isOther(e.author)) add(t, fromOf(await ctx.inbox.stream(e.stream), e.author));
+  };
+
+  /** What the runtime called by itself in a turn. */
+  const ran = async (id: string, t: Seen) => {
+    const { turn } = (await trace()) ?? {};
+    // Not known is not nothing.
+    if (turn?.id !== id) return add(t, { kind: "tool", name: "" });
+    // A runtime names the agent's own tools as the kit does, or with the server's name before it.
+    for (const { tool } of turn.calls) if (!ownTool(tool) && !t.own.has(tool) && !isLocal(tool)) add(t, { kind: "tool", name: tool });
+    // Some are not listed: any of them may have been one.
+    if (turn.more || turn.partial) add(t, { kind: "tool", name: "" });
+  };
+
+  const judge = async (ctx: PluginContext, scope: TurnScope): Promise<From[]> => {
+    const all = new Map<string, From>();
+    const t = turnOf(scope.turn);
+    for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
+    await ran(scope.turn, t);
+    for (const i of await ctx.inbox.list(agent)) if (i.unread > 0) await readStream(ctx, t, i.stream);
+    const seen = new Set<string>();
+    for (let id: string | undefined = scope.turn; id !== undefined && !seen.has(id); id = turns.get(id)?.parent) {
+      seen.add(id);
+      // One that is not known, as from before a restart, may have had anything in it.
+      if (!turns.has(id)) all.set("tool/", { kind: "tool", name: "" });
+      await turns.get(id)?.over;
+      for (const [k, from] of turns.get(id)?.from ?? []) all.set(k, from);
+    }
+    return [...all.values()];
+  };
+
+  /** What a call writes there; a string: why it cannot; null: nothing there. */
+  const changeOf = async (tool: string, given: unknown): Promise<OwnersChange | string | null> => {
+    const input = (given ?? {}) as { space?: string; project?: string; plugin?: OwnPlugin; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; done?: boolean };
+    const own = tool.startsWith("memory_") ? input.space === OWNER : typeof input.project === "string" && projects.named(agent, input.project)?.id === OWNER;
+    if (!own) return null;
+    switch (tool) {
+      case "memory_write":
+      case "memory_edit":
+      case "memory_delete":
+        return projects.inTurn(OWNER, (space) => noteChange(space, tool, input));
+      case TODO_TOOLS.add:
+        return { kind: "todo_add", text: String(input.text).trim(), by: input.by! };
+      case TODO_TOOLS.change:
+      case TODO_TOOLS.remove: {
+        const t = (await projects.todos(OWNER, (x) => x.all()).catch(() => [])).find((x) => x.id === input.id);
+        if (!t) return `no item ${input.id}`;
+        const was = stateOf(t);
+        return tool === TODO_TOOLS.remove ? { kind: "todo_remove", text: was.text, by: was.by } : { kind: "todo_change", was, now: { text: input.text?.trim() ?? was.text, by: input.by ?? was.by, done: input.done ?? was.done } };
+      }
+      case MOUNT_TOOLS.on:
+      case MOUNT_TOOLS.off:
+        return { kind: "mount", plugin: input.plugin!, on: tool === MOUNT_TOOLS.on };
+      default:
+        return null;
+    }
+  };
+
+  return {
+    name: "outside",
+    setup(ctx) {
+      const guard: ToolPolicy<TurnScope> = {
+        id: "outside",
+        async before(call, tool, scope) {
+          if (tool.effect === "read") return allow;
+          const change = await changeOf(call.tool, call.input);
+          if (change === null) return allow;
+          const from = await judge(ctx, scope);
+          if (!from.length) return allow;
+          if (typeof change === "string") return { deny: change };
+          return { hold: { reason: "this turn has words of others than the owner in it, so they are asked before something is written about them", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
+        },
+        async after(call, _tool, scope, r) {
+          const t = turnOf(scope.turn);
+          if (call.tool.includes("-")) {
+            // One that was not let through brought nothing.
+            if (r.ok || (r.error.code !== "denied" && r.error.code !== "held")) add(t, { kind: "tool", name: call.tool });
+            return;
+          }
+          const { target, contact } = (call.input ?? {}) as { target?: string; contact?: string };
+          const at = target?.trim();
+          const stream = at ? (at.startsWith(STREAM) ? at.slice(STREAM.length) : at) : scope.stream;
+          // What someone else wrote meanwhile comes back with a message that is not sent.
+          const kept = !r.ok && r.error.code === "held";
+          if (stream !== undefined && (READS.has(call.tool) || (kept && call.tool === "message_post"))) return readStream(ctx, t, stream);
+          if (kept && call.tool === "contact_send") return add(t, { kind: "person", name: String(contact) });
+          if (call.tool === "task_list" && r.ok && (r.value as unknown[]).length) return add(t, { kind: "worker", name: "" });
+          if (RECALLS.has(call.tool)) {
+            for (const x of refsOf(r)) {
+              // What a server has to read is named so, and is the server's.
+              if (x.startsWith("mcp:")) add(t, { kind: "tool", name: x.split("/").slice(0, 2).join("/") });
+              else await readEntry(ctx, t, x);
+            }
+          }
+        },
+      };
+      return {
+        toolPolicies: [guard],
+        observe: {
+          tool: (e, turn) => void (turn && turnOf(turn.turn).own.add(e.tool)),
+          run(e) {
+            if (e.kind === "task" && e.state === "ended") {
+              // What it came to is told to the turn that runs, or to the next.
+              owed = true;
+              if (running) add(running, BACKGROUND);
+            } else if (e.kind === "turn_starting" || e.kind === "turn_started") {
+              const t = turnOf(e.turn.id);
+              running = t;
+              if (owed) add(t, BACKGROUND);
+              owed = false;
+              t.focus = e.turn.focus;
+              if (e.turn.parent !== undefined) t.parent = e.turn.parent;
+              if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
+            } else if (e.kind === "turn_ending") {
+              const t = turnOf(e.turn.id);
+              t.over = ran(e.turn.id, t).catch(() => undefined);
+              running = null;
+            }
+          },
+        },
+      };
+    },
+  };
+}
+
+/** What a result of recall is of, in full: messages that were found or read, or one record. */
+function refsOf(r: ToolResult): string[] {
+  if (!r.ok) return [];
+  const v = r.value as { ref?: unknown }[] | { ref?: unknown; messages?: { ref?: unknown }[] };
+  return (Array.isArray(v) ? v : (v.messages ?? [v])).flatMap((x) => (typeof x.ref === "string" ? [x.ref] : []));
+}
+
+/** What a call of the notes' tools does to the lines of one. */
+async function noteChange(space: MemorySpace, tool: string, input: { key?: string; content?: string; old?: string; new?: string; all?: boolean }): Promise<OwnersChange | string> {
+  const key = String(input.key);
+  const was = (await space.load()).snapshot.get(key);
+  let now = "";
+  if (tool === "memory_write") now = String(input.content);
+  else if (was === undefined) return `no document ${key}`;
+  else if (tool === "memory_edit") {
+    const n = was.split(input.old!).length - 1;
+    if (!n) return "the old text does not occur";
+    if (n > 1 && !input.all) return `the old text occurs ${n} times; make it unique or pass all`;
+    now = input.all ? was.split(input.old!).join(input.new) : was.replace(input.old!, () => input.new!);
+  }
+  const linesOf = (t: string) => splitLines(t).filter((l) => l.raw.trim());
+  const [before, after] = [linesOf(was ?? ""), linesOf(now)];
+  const left = (a: typeof before, b: typeof before) => {
+    const there = b.map((l) => l.raw.trim());
+    return a.filter((l) => {
+      const i = there.indexOf(l.raw.trim());
+      if (i >= 0) there.splice(i, 1);
+      return i < 0;
+    });
+  };
+  const removed = left(before, after);
+  const meta = await space.meta();
+  // Refused all the same once the owner agreed: there is another way to ask for that.
+  if (removed.some((l) => l.id && theirsIn(space, key, meta.get(l.id)))) return "the owner wrote a line this would change: ask them with memory_ask_owner";
+  return { kind: "note", key, added: left(after, before).map((l) => l.raw.trim()), removed: removed.map((l) => l.raw.trim()) };
+}

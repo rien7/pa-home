@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type MountView, type TodoBy, type TodoView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -78,7 +78,9 @@ function part(over: Partial<PartView>): PartView {
 }
 
 /** An agent's own project: its notes. */
-const home = (id: string, name: string): ProjectView => ({ id: `home:${id}`, kind: "home", name, agents: [id], open: true, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] });
+const home = (id: string, name: string, more: MountView[] = []): ProjectView => ({ id: `home:${id}`, kind: "home", name, agents: [id], open: true, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }, ...more] });
+const todo = (id: string, text: string, by: TodoBy, when: number, over: Partial<TodoView> = {}): TodoView => ({ id, text, by, at: when, version: 1, ...over });
+const todos = (...items: TodoView[]): MountView => ({ plugin: "todo", items, more: 0 });
 
 export const usual: Snapshot = {
   protocol: PROTOCOL,
@@ -123,10 +125,10 @@ export const usual: Snapshot = {
     },
   ],
   projects: [
-    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }] },
-    home("work", "工作 PA"),
-    home("life", "生活 PA"),
-    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
+    { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }, todos(todo("t-fee", "交物业费", "owner", at(9, 10)), todo("t-suit", "西装送去干洗，周五要穿", "owner", at(18, 40, 0, 28), { from: "life" }), todo("t-rail", "看看高铁会员怎么换", "agent", at(9, 12)), todo("t-cake", "给小林订生日蛋糕", "owner", at(10, 0, 0, 27), { doneAt: at(20, 5, 0, 28), version: 2 }))] },
+    home("work", "工作 PA", [{ plugin: "server", agent: "work", name: "notes" }, { plugin: "server", agent: "work", name: "tracker" }, { plugin: "package", agent: "work", name: "field-notes" }]),
+    home("life", "生活 PA", [{ plugin: "package", agent: "life", name: "field-notes" }, { plugin: "package", agent: "life", name: "reading-list" }, todos(todo("t-tidy", "把旧的行程笔记并成一份", "agent", at(21, 0, 0, 28), { from: "life" }))]),
+    { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }, todos(todo("t-tile", "定下瓷砖的颜色", "owner", at(12, 20), { from: "life" }), todo("t-visit", "约监理周四上午来验收", "agent", at(12, 21), { from: "life" }), todo("t-quote", "再问一家橱柜的报价", "agent", at(10, 30, 0, 28)), todo("t-size", "量厨房的尺寸", "agent", at(9, 0, 0, 26), { from: "work", doneAt: at(16, 0, 0, 27), version: 2 }))], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
     { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] },
     { id: "p-trip", kind: "project", name: "国庆去云南", agents: ["life"], open: false, archivedAt: at(20, 0, 0, 10), mounts: [{ plugin: "memory", notes: 2, lines: 6, updatedAt: at(19, 0, 0, 8), findings: 0 }], status: { text: "回来了，报销也交了", at: at(19, 0, 0, 8) } },
   ],
@@ -143,11 +145,11 @@ export const usual: Snapshot = {
   ],
   strangers: [{ agent: "work", bridge: "telegram", id: "telegram:100200302", name: "周予", text: "你好，我是供应商 B 的周予，报价单改了一版，发给你可以吗？", at: at(13, 41), times: 2 }],
   plugins: [
-    { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12 },
-    { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
+    { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12, mounts: ["home:work"] },
+    { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done", mounts: ["home:work"] },
   ],
   packages: [fieldNotes()],
-  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] }],
+  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: ["home:work"], values: ["FIELD_KEY"] }],
   parts: [
     part({ id: "skill:sorting", kind: "skill", name: "sorting" }),
     part({ id: "skill:summary", kind: "skill", name: "summary" }),
@@ -597,7 +599,7 @@ export const quotaShort: Snapshot = {
   ),
 };
 
-const plugin = (over: Partial<PluginView>): PluginView => ({ agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: [], ask: "writes", on: true, state: "ready", since: at(14, 2), ...over });
+const plugin = (over: Partial<PluginView>): PluginView => ({ agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: [], ask: "writes", on: true, state: "ready", since: at(14, 2), mounts: [`home:${over.agent ?? "work"}`], ...over });
 
 /** Every way a server can stand that asks something of the owner, or will not work. */
 export const pluginsWrong: Snapshot = {
@@ -617,10 +619,10 @@ export const pluginsWrong: Snapshot = {
     { id: "reading-list", name: "reading-list", at: at(20, 10, 0, 27), from: "/home/owner/plugins/reading-list", servers: [], skills: ["reading"], needs: [], problems: [] },
   ],
   uses: [
-    { agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] },
-    { agent: "life", package: "field-notes", on: true, ask: "always", values: [] },
-    { agent: "life", package: "lost-plugin", on: true, ask: "writes", values: [], problem: "gone" },
-    { agent: "life", package: "reading-list", on: false, ask: "writes", values: [] },
+    { agent: "work", package: "field-notes", on: true, ask: "writes", mounts: ["home:work"], values: ["FIELD_KEY"] },
+    { agent: "life", package: "field-notes", on: true, ask: "always", mounts: ["home:life"], values: [] },
+    { agent: "life", package: "lost-plugin", on: true, ask: "writes", mounts: ["home:life"], values: [], problem: "gone" },
+    { agent: "life", package: "reading-list", on: false, ask: "writes", mounts: ["home:life"], values: [] },
   ],
   parts: [
     part({ id: "skill:sorting", kind: "skill", name: "sorting" }),
@@ -862,6 +864,9 @@ export const diagnostics: DiagnosticsView = {
 
 /** What the owner did lately, newest first: one of each kind that reads differently. */
 export const actions: ActionView[] = [
+  { id: 26, at: at(14, 12), did: { kind: "todo_change", project: "老房翻新", was: { text: "约监理周四上午来验收", by: "owner", done: false }, now: { text: "约监理周四上午来验收", by: "agent", done: false } }, undo: true },
+  { id: 25, at: at(14, 10), agent: { id: "life", name: "生活 PA" }, did: { kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" }, undo: true },
+  { id: 24, at: at(14, 8), did: { kind: "todo_add", owner: true, text: "交物业费", by: "owner" }, undo: true },
   { id: 22, at: at(14, 5), did: { kind: "memory_edit", project: "老房翻新", lines: [{ was: null, text: "- 总预算二十万，超过要先问我" }] }, undo: true },
   { id: 23, at: at(14, 4), did: { kind: "project_status", project: "供应商年审", was: "", text: "还差两家的资质\n\n- 周五前催齐" }, undo: true },
   { id: 21, at: at(14, 2), agent: { id: "work", name: "工作 PA" }, did: { kind: "answer", title: "把周会挪到周三上午", choice: "以后都允许", lasting: true } },
@@ -895,7 +900,7 @@ export const mini: Snapshot = {
   settings: { ...usual.settings, approvals: "allow" },
   host: { ...usual.host, home: "/Users/owner/.pa-home", service: { kind: "launchd", on: true } },
   agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, projects: [] }],
-  projects: [{ ...fresh.projects[0]!, agents: ["work"] }, home("work", "家务 PA"), { id: "p-tank", kind: "project", name: "鱼缸换水", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 1, lines: 1, updatedAt: at(9, 0), findings: 0 }], status: { text: "滤芯到了，等周末", at: at(9, 0) } }],
+  projects: [{ ...fresh.projects[0]!, agents: ["work"] }, home("work", "家务 PA"), { id: "p-tank", kind: "project", name: "鱼缸换水", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 1, lines: 1, updatedAt: at(9, 0), findings: 0 }, todos(todo("t-filter", "周末换滤芯", "owner", at(9, 0), { from: "work" }))], status: { text: "滤芯到了，等周末", at: at(9, 0) } }],
   runtimes: usual.runtimes.filter((r) => r.id === "claude"),
   asks: [{ agent: "work", stream: "chat", seq: 4, id: "m1", kind: "agent", title: "滤芯到了，今天换吗？", options: [{ id: "a", label: "今天换" }, { id: "b", label: "周末再说" }], at: at(13, 20), decision: { state: "open" } }],
   streams: [{ agent: "work", id: "chat", kind: "chat", unread: 1, waiting: false, latest: { text: "滤芯到了，今天换吗？", at: at(13, 20), author: "work" } }],
@@ -903,7 +908,7 @@ export const mini: Snapshot = {
   bridges: [],
   usage: [],
   packages: [fieldNotes()],
-  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] }],
+  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: ["home:work"], values: ["FIELD_KEY"] }],
   parts: [part({ state: "needs_login", login: "none", name: "web" })],
 };
 /** Devices let in, and a code for another. */

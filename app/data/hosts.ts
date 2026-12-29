@@ -5,7 +5,7 @@
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
-import type { ActionView, Command, CommandResult, MemoryNote, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
@@ -143,6 +143,11 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   const of = <T extends { agent: string }>(all: T[]): T[] => all.map((x) => ({ ...x, agent: id(x.agent) }));
   const raw = new Set(s.agents.map((a) => a.id));
   const live = h.desk.link() === "live";
+  const mounted = (m: MountView): MountView =>
+    m.plugin === "todo" ? { ...m, items: m.items.map((t) => (t.from === undefined ? t : { ...t, from: id(t.from) })) }
+    : m.plugin === "server" ? { ...m, agent: id(m.agent) }
+    : m.plugin === "package" ? { ...m, agent: id(m.agent), name: id(m.name) }
+    : m;
   return {
     ...s,
     agents: s.agents.map((a): Away => ({
@@ -153,7 +158,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
       projects: live ? a.projects.map(id) : [],
       ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
     })),
-    projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), on: h.name, ...(live ? {} : { open: false }) })),
+    projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), mounts: p.mounts.map(mounted), on: h.name, ...(live ? {} : { open: false }) })),
     removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
     templates: s.templates.map((t) => ({ ...t, id: id(t.id), name: `${t.name} · ${h.name}`, spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
     runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
@@ -168,9 +173,9 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     bridges: of(s.bridges),
     contacts: of(s.contacts),
     strangers: of(s.strangers),
-    plugins: of(s.plugins),
+    plugins: of(s.plugins).map((p) => ({ ...p, mounts: p.mounts.map(id) })),
     packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
-    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package) })),
+    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(id) })),
     // The servers given by hand are no plugin of a host's.
     parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin) })),
     usage: of(s.usage),

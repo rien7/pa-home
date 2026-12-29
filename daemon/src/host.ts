@@ -11,14 +11,16 @@ import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
-import type { ActionLog } from "./actions.ts";
-import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
+import { type ActionLog, mountAct } from "./actions.ts";
+import { CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
+import { outsidePlugin } from "./outside.ts";
+import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
@@ -241,6 +243,15 @@ export function createHost(o: HostOptions): Host {
       plugins: (memory) => [
         projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
+        todoPlugin({
+          projects,
+          agent: row.id,
+          mounted(project, plugin, on) {
+            o.store.actions.add({ ...mountAct(project, plugin, on, projects.all(), row.id), at: now(), name: e.row.name });
+            changed();
+          },
+        }),
+        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, trace: () => traceOf(e) }),
         ...(use.extra?.plugins ?? []),
       ],
     });
@@ -299,6 +310,13 @@ export function createHost(o: HostOptions): Host {
     return r;
   };
 
+  /** What the runtime did in the turn there is. */
+  const traceOf = async (e: Entry) => {
+    const kit = e.hosted?.kit;
+    // What it did last may still be on its way in.
+    await kit?.engine.flush();
+    return kit ? kit.engine.trace(kit.conversation) : null;
+  };
   const entryOf = (row: AgentRow): Entry => ({ row, state: row.paused ? "paused" : "starting", hosted: null, live: false, startedAt: 0, db: null, using: new Set(), queue: Promise.resolve(), offs: [] });
   const add = (row: AgentRow): Entry => {
     const e = entryOf(row);
@@ -428,7 +446,7 @@ export function createHost(o: HostOptions): Host {
         await letGo(e);
         try {
           mkdirSync(e.row.dir, { recursive: true, mode: 0o700 });
-          const path = await exportAgent(e.row, exportsDir, now());
+          const path = await exportAgent(e.row, projects.home(e.row.id), exportsDir, now());
           o.store.setRemoved(id, { at: now(), purgeAt: now() + o.store.settings().keepRemoved * DAY_MS, export: path, ...(to ? { to } : {}) });
         } catch (x) {
           // Nothing is removed without its export: it goes on as it was.
@@ -454,7 +472,7 @@ export function createHost(o: HostOptions): Host {
     export(id, dir = exportsDir, name) {
       const e = entry(id);
       // Not while it is brought up or down.
-      return next(e, () => exportAgent(e.row, dir, now(), name));
+      return next(e, () => exportAgent(e.row, projects.home(id), dir, now(), name));
     },
 
     async load(path, paused = false) {
@@ -468,11 +486,13 @@ export function createHost(o: HostOptions): Host {
         const e = entries.get(id);
         if (!row || !e) {
           const to = row?.dir ?? join(o.home, "agents", id);
-          putInPlace(dir, to);
-          o.store.tx(() => {
-            if (!row) return o.store.add({ ...spec, id, dir: to, paused, createdAt });
-            o.store.setRemoved(id, null);
-            o.store.update(id, row.version, spec);
+          await projects.bringHome(id, of.home, async () => {
+            putInPlace(dir, to);
+            o.store.tx(() => {
+              if (!row) return o.store.add({ ...spec, id, dir: to, paused, createdAt });
+              o.store.setRemoved(id, null);
+              o.store.update(id, row.version, spec);
+            });
           });
           projects.reset(id);
           const made = add(o.store.agent(id)!);
@@ -483,8 +503,12 @@ export function createHost(o: HostOptions): Host {
         const was = await next(e, async () => {
           await letGo(e);
           try {
-            const kept = await exportAgent(e.row, exportsDir, now());
-            putInPlace(dir, e.row.dir);
+            // What it is to do is the owner's to write also while it is let go: not between the two.
+            const kept = await projects.bringHome(id, of.home, async () => {
+              const kept = await exportAgent(e.row, projects.home(id), exportsDir, now());
+              putInPlace(dir, e.row.dir);
+              return kept;
+            });
             // It goes on in another session than the one that had them open.
             projects.reset(id);
             o.store.update(id, e.row.version, spec);

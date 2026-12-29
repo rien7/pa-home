@@ -75,8 +75,20 @@ would be, and it is done only if you agree. In a project and in 我, each line
 says which agent wrote it. A project put away is closed for the agents and keeps
 its notes. One that is here is replaced when a backup is restored, and that can
 be undone. Projects are in `host.db`, and so are their notes; the notes an agent
-keeps for itself stay in its own data, under 记忆. The design, with what is
-still to come: [docs/projects.md](docs/projects.md).
+keeps for itself stay in its own data, under 记忆.
+
+待办 is what there is to do, by project, and each item says who does it: you or
+an agent. 我 has 我的待办: what is yours alone, and what you are to do in every
+project. You add, change, finish and remove any of them; an agent only marks one
+you wrote as done. Notes and todos are plugins that hang on a project: a new
+one has its notes, 我 has both, and you or an agent hang one up or take it off,
+which keeps what is in it. What an agent hung up or took off is in 日志, where you can undo it.
+
+When a turn has someone else's words in it, or what a tool brought in from
+outside (a web page, a server's answer, the shell), the agent writes nothing
+about you by itself: it asks you first, with what it would write and where that
+is from. How that is judged, and the design with what is still to come:
+[docs/projects.md](docs/projects.md).
 
 备份, another page of 设置, keeps copies of everything: when you press it, or
 every day or week with as many kept as you choose. Each is one file in

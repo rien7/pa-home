@@ -10,7 +10,8 @@ import { splitLines } from "@rien7/agent/memory/core";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, ToolFailure } from "@rien7/agent/tools";
 import { ASK_OWNER, lineBody } from "./approval-text.ts";
 import { editMemory, theirsIn } from "./memory.ts";
-import { OWNER, type Projects } from "./projects.ts";
+import { OWNER } from "./project-ids.ts";
+import { type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 
 /** Longest a line may become. */
@@ -47,7 +48,7 @@ export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions
   const on = async <T>(space: string | undefined, f: (space: MemorySpace) => Promise<T>): Promise<T | undefined> => {
     if (space === undefined) return f(home());
     const id = space === OWNER ? OWNER : (await projects.list(agent)).find((p) => p.name === space)?.id;
-    return id === undefined ? undefined : projects.inTurn(id, f);
+    return id === undefined || !projects.mounted(id, "memory") ? undefined : projects.inTurn(id, f);
   };
   const nowhere = (space: string | undefined) => `no space ${space}`;
 

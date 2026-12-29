@@ -14,6 +14,7 @@ import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore
 import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
 import type { AskMode, PartView, PluginSpec, PluginState, PluginView } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
+import { homesOf } from "./mounts.ts";
 import { Refused } from "./refused.ts";
 import { canonical, type SignIns } from "./sign-ins.ts";
 
@@ -292,7 +293,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     return servers.map((s): PluginView => {
       const p = now.get(s.name);
       const lost = missing(s);
-      const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, ...(s.client ? { client: s.client } : {}) };
+      const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, mounts: homesOf(agent), ...(s.client ? { client: s.client } : {}) };
       const login = p?.loginable || loggedIn(s) ? { login: loggedIn(s) ? ("done" as const) : ("none" as const) } : {};
       const is = (state: PluginState, more: Partial<PluginView> = {}): PluginView => ({ ...base, ...login, ...signIns.view(partOf(s.name)), state, ...more });
       if (!s.on) return is("off");

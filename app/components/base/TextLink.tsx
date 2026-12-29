@@ -7,12 +7,13 @@ import { type } from "../theme";
 
 export type TextLinkTone = "plain" | "strong" | "danger";
 
-export function TextLink(props: { label: string; tone?: TextLinkTone; onPress?: () => void }) {
+export function TextLink(props: { label: string; /** What a screen reader says, where several say the same. */ name?: string; tone?: TextLinkTone; onPress?: () => void }) {
   const t = () => props.tone ?? "plain";
   const color = () => (t() === "danger" ? token("destructive") : t() === "strong" ? token("foreground") : token("foreground-secondary"));
   return (
     <Text
       role="button"
+      accessibilityLabel={props.name}
       onPress={props.onPress}
       hitSlop={10}
       style={{ ...type.caption, color: color(), fontWeight: t() === "strong" ? "600" : "400", numberOfLines: 1, flexShrink: 1 }}

@@ -1,132 +1,18 @@
-import { scriptedRuntime } from "@botiverse/oar/testing";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import { createSqliteStore, openMemory } from "@rien7/agent/memory";
-import type { CallOutcome } from "@rien7/agent/tools";
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, type CommandResult, type ProjectView, type Snapshot, STATUS_MAX } from "../../protocol/src/index.ts";
+import { STATUS_MAX } from "../../protocol/src/index.ts";
 import { tar } from "../src/archive.ts";
-import { type Backups, createBackups } from "../src/backups.ts";
-import { createDesk, type Desk } from "../src/desk.ts";
-import type { Host } from "../src/host.ts";
 import { createProjects, firstLine, MOST_OPEN } from "../src/projects.ts";
-import { createRuntimes } from "../src/runtimes.ts";
 import { openStore } from "../src/store.ts";
-import { makePlace, type Place, until } from "./place.ts";
+import { makePlace, until } from "./place.ts";
+import { allDown, answer, asked, type Call, down, lines, type Up, up, write } from "./up.ts";
 
-type Call = (tool: string, input?: unknown) => Promise<{ ok: boolean; code?: string; text: string }>;
-
-/** A daemon whose agents do in a turn what the test says. */
-interface Up {
-  place: Place;
-  host: Host;
-  desk: Desk;
-  backups: Backups;
-  see(): Promise<Snapshot>;
-  shows<T>(f: (s: Snapshot) => T | false | null | undefined, what: string): Promise<T>;
-  send(c: Command): Promise<CommandResult>;
-  project(name: string): Promise<ProjectView>;
-  /** A new project; its id. */
-  make(name: string, agents?: string[]): Promise<string>;
-  /** One turn of the agent's: what it was given (the session's own context apart), and what `run` made of it. */
-  turn<T = void>(run?: (call: Call) => Promise<T>, agent?: string, /** Begins it. Absent: the owner says something. */ by?: () => Promise<unknown>): Promise<{ system: string; input: string; did: T }>;
-  /** In how many of all the agent's turns so far it was told this: the kit also begins some by itself. */
-  told(text: string, agent?: string): number;
-  /** The agent's context starts anew. */
-  anew(agent?: string): Promise<void>;
-  /** The runtime made its context shorter; the session is the same. */
-  compacted(agent?: string): Promise<void>;
-}
-const ups: Up[] = [];
-
-const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? JSON.stringify(r.value) } : { ok: false, code: r.error.code, text: r.error.message });
-
-async function up(place = makePlace()): Promise<Up> {
-  if (!place.store.agents().length) {
-    place.add({ id: "work", name: "Work" });
-    place.add({ id: "life", name: "Life" });
-  }
-  const jobs = new Map<string, (t: { system: string; input: string }, call: Call) => Promise<void>>();
-  const inputs: [agent: string, input: string][] = [];
-  const host = place.host({
-    runtime: (_id, agent) => ({
-      runtime: scriptedRuntime({
-        id: "demo",
-        turn: async (t) => {
-          const id = agent()!.id;
-          inputs.push([id, t.input]);
-          const job = jobs.get(id);
-          jobs.delete(id);
-          await job?.({ system: JSON.stringify(t.options), input: t.input }, async (tool, input = {}) => said((await agent()!.kit.call(tool, input)).result));
-          t.say("ok");
-        },
-      }),
-    }),
-  });
-  const backups = createBackups({ host });
-  const desk = createDesk({ host, backups, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
-  await host.idle();
-  const kit = (id: string) => host.agents().find((a) => a.row.id === id)!.hosted!.kit;
-  const u: Up = {
-    place,
-    host,
-    desk,
-    backups,
-    see: () => desk.snapshot(),
-    shows: (f, what) => until(async () => f(await desk.snapshot()), what, 3000),
-    send: (c) => desk.command(c),
-    project: async (name) => (await desk.snapshot()).projects.find((p) => p.name === name && p.kind === "project")!,
-    async make(name, agents = ["work"]) {
-      const r = await desk.command({ kind: "project_save", name, agents });
-      expect(r).toMatchObject({ ok: true });
-      return r.ok ? r.project! : "";
-    },
-    async turn(run, agent = "work", by) {
-      let out: { system: string; input: string; did: never } | null = null;
-      let failed: unknown;
-      jobs.set(agent, async (t, call) => {
-        try {
-          out = { ...t, did: (await run?.(call)) as never };
-        } catch (e) {
-          failed = e;
-        }
-      });
-      if (by) await by();
-      else await until(async () => (await desk.command({ kind: "text", agent, text: "go on" })).ok, "it takes a message");
-      await until(() => out || failed, "a turn ran", 3000);
-      if (failed) throw failed;
-      await until(async () => (await desk.snapshot()).agents.find((a) => a.id === agent)?.turn === null, "the turn is over");
-      return out!;
-    },
-    told: (text, agent = "work") => inputs.filter(([id, input]) => id === agent && input.includes(text)).length,
-    anew: async (agent = "work") => {
-      const k = kit(agent);
-      expect(await k.engine.recycle(k.conversation, "switch")).toMatchObject({ outcome: "done" });
-    },
-    compacted: async (agent = "work") => {
-      const k = kit(agent);
-      await k.engine.compacted(k.conversation);
-    },
-  };
-  ups.push(u);
-  return u;
-}
-const down = async (u: Up) => {
-  ups.splice(ups.indexOf(u), 1);
-  await u.desk.close();
-};
-
-afterEach(async () => {
-  for (const u of ups) await u.desk.close();
-  for (const p of new Set(ups.map((u) => u.place))) p.gone();
-  ups.length = 0;
-});
-
-const write = (u: Up, project: string, text: string, key = "MEMORY.md") => u.send({ kind: "memory_edit", project, edits: [{ key, index: 0, was: null, text }] });
-const lines = async (u: Up, project: string) => (await u.desk.memory(project)).notes.flatMap((n) => n.lines.filter((l) => l.text.trim()).map((l) => `${n.key} ${l.text}`));
+afterEach(allDown);
 
 test("there is a project about the owner, one of each agent's own, and those the owner makes", async () => {
   const u = await up();
@@ -484,7 +370,7 @@ test("the owner adds, changes and removes lines, which are marked as theirs, and
   const view = await u.desk.memory(id);
   expect(view.project).toBe(id);
   expect(view.notes[0]!.lines.filter((l) => l.text.trim()).map((l) => l.via?.kind)).toEqual(["owner", "owner"]);
-  await u.shows((s) => { const m = s.projects.at(-1)!.mounts[0]!; return m.notes === 1 && m.lines === 2; }, "its notes are counted");
+  await u.shows((s) => { const m = s.projects.at(-1)!.mounts[0]!; return m.plugin === "memory" && m.notes === 1 && m.lines === 2; }, "its notes are counted");
 
   const [mine, last] = await u.desk.actions();
   expect(mine).toMatchObject({ did: { kind: "memory_edit", owner: true, lines: [{ was: null, text: "- 住在杭州" }] }, undo: true });
@@ -845,14 +731,6 @@ test("no write takes much out of a project's notes at once, but for where it sta
   });
   expect(did.map((r) => r.code ?? r.ok)).toEqual([true, "held", "held", true, "held", "held", true, true]);
 });
-
-/** The one thing the owner is asked now. */
-const asked = (u: Up) => u.shows((s) => s.asks.find((a) => a.decision.state === "open"), "the owner is asked");
-const answer = async (u: Up, choice: string) => {
-  const a = await asked(u);
-  expect(await u.send({ kind: "answer", agent: a.agent, stream: a.stream, seq: a.seq, choice })).toEqual({ ok: true });
-  return a;
-};
 
 test("a line the owner wrote is changed only once they agree, and then in their name", async () => {
   const u = await up();

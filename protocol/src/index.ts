@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 20;
+export const PROTOCOL = 21;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -161,8 +161,36 @@ export interface AgentView extends AgentSpec {
  */
 export type ProjectKind = "owner" | "home" | "project";
 
-/** What a project holds. Only its notes so far. */
-export type MountView = { plugin: "memory" } & Omit<MemorySummary, "agent">;
+/** The plugins of pa-home's own that hang on projects. Every agent has them; a project has each or not. */
+export type OwnPlugin = "memory" | "todo";
+
+/**
+ * A plugin on a project. `memory`: its notes. `todo`: what there is to do, what
+ * is open first, oldest first, then what was done last; `more`: done before
+ * those. `server`, `package`: one of an agent's (`PluginView`, `PackageUse`),
+ * by name.
+ */
+export type MountView =
+  | ({ plugin: "memory" } & Omit<MemorySummary, "agent">)
+  | { plugin: "todo"; items: TodoView[]; more: number }
+  | { plugin: "server" | "package"; agent: string; name: string };
+
+/** Who does it: the owner, or an agent that takes part in the project. */
+export type TodoBy = "owner" | "agent";
+
+export interface TodoView {
+  id: string;
+  text: string;
+  by: TodoBy;
+  at: number;
+  /** The agent whose words it is in; absent: the owner's. No agent changes those, or removes it. */
+  from?: string;
+  doneAt?: number;
+  /** Raised with every change: an edit names the one it was made on. */
+  version: number;
+}
+/** Most characters of one, on one line. */
+export const TODO_MAX = 300;
 
 /** Something there are notes about: a name, who takes part, and what hangs on it. It has no text of its own. */
 export interface ProjectView {
@@ -172,6 +200,7 @@ export interface ProjectView {
   name: string;
   /** The agents that take part, by id. */
   agents: string[];
+  /** What hangs on it. Of a plugin that is not here (`plugin_mount`), it may still have what it had. */
   mounts: MountView[];
   /** An agent has it open now (which: `AgentView.projects`). `owner` and `home` always are. */
   open: boolean;
@@ -437,6 +466,8 @@ export interface PluginView {
   values: string[];
   ask: AskMode;
   on: boolean;
+  /** The projects it hangs on, by id. */
+  mounts: string[];
   client?: string;
   state: PluginState;
   since?: number;
@@ -527,6 +558,8 @@ export interface PackageUse {
   package: string;
   on: boolean;
   ask: AskMode;
+  /** The projects it hangs on, by id. */
+  mounts: string[];
   /** The names of the values kept; never what they are. */
   values: string[];
   /** Why the agent goes without it, though it is on. `gone`: it is not installed here. */
@@ -964,6 +997,19 @@ export interface DiagnosticsView {
   report: string;
 }
 
+/** Which project it was in, where a line of the log says one: by name, or the owner's. Neither: the agent's own. */
+export interface InProject {
+  project?: string;
+  owner?: true;
+}
+
+/** What of an item the owner changes. */
+export interface TodoState {
+  text: string;
+  by: TodoBy;
+  done: boolean;
+}
+
 /** Something the owner did, with what one needs to say it. */
 export type Did =
   /** In the app or a messenger. `choice` is the label they picked. */
@@ -977,6 +1023,10 @@ export type Did =
   | { kind: "project_status"; project: string; was: string; text: string }
   /** What changed of it: its name (`was`), or who takes part, by name. */
   | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
+  /** `self`: the agent the line is about did it, by itself. */
+  | ({ kind: "plugin_mount"; plugin: OwnPlugin; on: boolean; self?: true } & InProject)
+  | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy } & InProject)
+  | ({ kind: "todo_change"; was: TodoState; now: TodoState } & InProject)
   | { kind: "owner_update"; was?: string; name: string }
   /** One setting, before and after; absent: at its default. */
   | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
@@ -1007,7 +1057,7 @@ export type Did =
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
-/** A line of the owner's own log (GET /actions, newest first). */
+/** A line of the owner's own log (GET /actions, newest first): what they did, and what an agent changed of what they set up (`plugin_mount`). */
 export interface ActionView {
   id: number;
   at: number;
@@ -1079,6 +1129,13 @@ export type Command =
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
   | { kind: "project_archive"; project: string }
   | { kind: "project_restore"; project: string }
+  /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. Refused (`unsupported`) for the notes about the owner and an agent's own, which always are. */
+  | { kind: "plugin_mount"; project: string; plugin: OwnPlugin; on: boolean }
+  /** Something to do, where `todo` hangs on the project (else refused, `not_found`). */
+  | { kind: "todo_add"; project: string; text: string; by: TodoBy }
+  /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. */
+  | { kind: "todo_change"; project: string; todo: string; version: number; text?: string; by?: TodoBy; done?: boolean }
+  | { kind: "todo_remove"; project: string; todo: string; version: number }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }
   /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */
@@ -1206,7 +1263,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
  * being done to that runtime; `unsupported`: the daemon cannot do that to it;
  * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
+export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
 export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";
