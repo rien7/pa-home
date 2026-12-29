@@ -10,13 +10,15 @@
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
 //   GET  /diagnostics                    → DiagnosticsView
 //   GET  /models?runtime=&cwd=           → ModelsView
+//   GET  /trust?agent=&package=&name=    → TrustView
+//   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
 // One path takes no token: a browser is sent back to it from a sign-in the owner
 // began in the app, and only an address that names that sign-in does anything.
 //   GET  /signed-in?state=&code=         → a page that says how it went
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { type Command, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { type Command, type FetchAsk, type FetchRefused, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -32,6 +34,18 @@ const page = (say: string, status: number) =>
   });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Most a request for a plugin's server may be. */
+const MAX_ASKED = 8 * 1024 * 1024;
+const REFUSED: Record<FetchRefused["reason"], number> = { invalid: 400, elsewhere: 403, not_found: 404, not_running: 409, needs_login: 409, unsettled: 503, too_large: 413, unreachable: 502 };
+const refused = (r: FetchRefused) => json(r, REFUSED[r.reason]);
+const named = (t: string) => {
+  try {
+    return decodeURIComponent(t);
+  } catch {
+    return "";
+  }
+};
 
 const digest = (t: string) => createHash("sha256").update(t).digest();
 
@@ -87,6 +101,16 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
         if (!body || typeof body !== "object" || !("kind" in body)) return json({ ok: false, error: "bad command" }, 400);
         return json(await desk.command(body));
       }
+      const to = req.method === "POST" && /^\/plugins\/([^/]+)\/([^/]+)\/([^/]+)\/fetch$/.exec(url.pathname);
+      if (to) {
+        srv.timeout(req, 0);
+        const [agent, plugin, part] = to.slice(1).map(named) as [string, string, string];
+        if (Number(req.headers.get("content-length") ?? 0) > MAX_ASKED) return refused({ reason: "too_large", error: `more than ${MAX_ASKED >> 20} MB` });
+        const ask = (await req.json().catch(() => null)) as FetchAsk | null;
+        const r = ask ? await desk.fetch({ agent, plugin, part }, ask, req.signal) : { reason: "invalid" as const, error: "not a request" };
+        // As data, whatever it is: a server's page is never one of ours.
+        return "reason" in r ? refused(r) : new Response(r.body, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "x-plugin-status": String(r.status), "x-plugin-headers": encodeURIComponent(JSON.stringify(r.headers)) } });
+      }
       if (req.method === "GET") {
         const q = (name: string) => url.searchParams.get(name) ?? "";
         try {
@@ -103,6 +127,8 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.actions());
             case "/diagnostics":
               return json(await desk.diagnostics());
+            case "/trust":
+              return json(await desk.trust(q("agent"), q("package"), q("name")));
             case "/install-plan":
               return json(scrubDeep(await runtimes.plan(q("runtime"), q("line") || undefined)));
             case "/models":

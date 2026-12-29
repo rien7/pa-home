@@ -48,6 +48,11 @@ export function cleaner(s: Snapshot, more: { userHome?: string; user?: string } 
   s.strangers.forEach((c) => put(c.name, "a-stranger"));
   s.bridges.forEach((b) => (put(b.account?.username, "a-bot"), put(b.account?.name, "a-bot")));
   s.plugins.forEach((p, i) => (put(p.at, `address-${i + 1}`), put(p.name, `plugin-${i + 1}`), p.kind === "url" && put(URL.parse(p.at)?.host, `host-${i + 1}`)));
+  s.packages.forEach((p, i) => {
+    put(p.from, "a-directory");
+    put(p.name, `package-${i + 1}`);
+    for (const x of p.servers) if (x.kind === "url") put(URL.parse(x.at)?.host, `package-host-${i + 1}`);
+  });
   put(more.user ?? userInfo().username, "user");
   // The longest first: a name may be part of another.
   const known = [...names].sort((a, b) => b[0].length - a[0].length).map(([name, as]) => [new RegExp(/^[\w-]+$/.test(name) ? `(?<![A-Za-z0-9])${escaped(name)}(?![A-Za-z0-9])` : escaped(name), "gi"), as] as const);
@@ -99,6 +104,11 @@ export function report(s: Snapshot, log: LogLine[], clean = cleaner(s)): string 
         tasksUnderWay: s.tasks.filter((t) => t.agent === a.id && ["queued", "running", "waiting", "question"].includes(t.status)).length,
         messengers: s.bridges.filter((b) => b.agent === a.id && b.state !== "none").map((b) => ({ bridge: b.bridge, state: b.state, linked: b.linked, connection: b.connection && { state: b.connection.state, downSince: at(b.connection.downSince), failures: b.connection.failures, error: said(b.connection.error) }, unsent: b.unsent?.why })),
         plugins: s.plugins.flatMap((p, i) => (p.agent === a.id ? [{ plugin: `plugin-${i + 1}`, kind: p.kind, on: p.on, state: p.state, late: p.late, tools: p.tools, login: p.login, detail: said(p.detail) }] : [])),
+        packages: s.uses.flatMap((u) =>
+          u.agent === a.id
+            ? [{ package: said(u.package), on: u.on, problem: u.problem, detail: said(u.detail), parts: s.parts.filter((p) => p.agent === a.id && p.plugin === u.package).map((p) => ({ kind: p.kind, state: p.state, reason: p.reason, tools: p.tools, login: p.login, detail: said(p.detail) })) }]
+            : [],
+        ),
       };
     }),
     log: log.map((l) => `${at(l.at)} ${l.agent ? `[${clean(l.agent)}] ` : ""}${clean(l.text)}`),

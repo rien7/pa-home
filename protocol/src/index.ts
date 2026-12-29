@@ -11,6 +11,8 @@
 //   app ──GET /backups───────────────▶ daemon   (→ BackupView[])
 //   app ──GET /backup?path───────────▶ daemon   (→ BackupView)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
+//   app ──GET /trust?agent&package&name▶ daemon (→ TrustView)
+//   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
 //
 //   device ──POST /pair (Pair)───────▶ daemon   (→ Paired)
 //
@@ -23,7 +25,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 14;
+export const PROTOCOL = 15;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -397,8 +399,122 @@ export interface PluginView {
   retryAt?: number;
   /** One can sign in to it, and whether someone has. */
   login?: "none" | "done";
-  /** A sign-in under way (opened in the browser), or how the last one ended. */
-  signIn?: { url: string; expiresAt: number; problem?: SignInProblem };
+  signIn?: SignInView;
+}
+
+/** A sign-in under way (opened in the browser), or how the last one ended. */
+export interface SignInView {
+  url: string;
+  expiresAt: number;
+  problem?: SignInProblem;
+}
+
+/**
+ * How a part of a plugin stands (the kit's `PartState`, and `stopped`).
+ * `needs_approval`: what it would run was not looked at yet (`GET /trust`,
+ * `package_trust`). `unsupported`: the kit does not run it.
+ */
+export type PartState = PluginState | "needs_approval" | "unsupported";
+
+/**
+ * A part of a plugin an agent has: a server, a skill, its instructions. The
+ * servers the owner gave it by hand are here too, as the plugin `mcp`.
+ */
+export interface PartView {
+  agent: string;
+  plugin: string;
+  id: string;
+  /** `mcp`, `skill`, `instructions`, `manifest`, or the plugin's own word for it. */
+  kind: string;
+  /** The part's own: a server's, a skill's. */
+  name?: string;
+  state: PartState;
+  /** The kit's `PartReason`. */
+  reason?: string;
+  since?: number;
+  detail?: string;
+  late?: true;
+  missing?: string[];
+  tools?: number;
+  retryAt?: number;
+  /** One can sign in to it, and whether someone has. */
+  login?: "none" | "done";
+  signIn?: SignInView;
+  /** It runs something the owner approves, given or not. */
+  trustable?: true;
+  /** Requests can be sent to its server (`FetchAsk`). */
+  fetchable?: true;
+}
+
+/**
+ * A plugin installed on the daemon's machine: a directory with a `plugin.json`
+ * (skills, MCP servers, instructions), copied into the daemon's. Any agent
+ * there can have it.
+ */
+export interface PackageView {
+  id: string;
+  name: string;
+  description?: string;
+  version?: string;
+  /** When it was installed or last updated, and the directory it came from. */
+  at: number;
+  from: string;
+  /** `at`: the command line or the URL, with `${NAME}` where a value goes. */
+  servers: { name: string; kind: "command" | "url"; at: string }[];
+  skills: string[];
+  instructions?: true;
+  /** The names of the values it cannot do without. Each agent has its own. */
+  needs: string[];
+  /** Parts no agent will have, whatever it is given. */
+  problems: { id: string; kind: string; name?: string; state: "failed" | "unsupported"; reason?: string; detail?: string }[];
+}
+
+/** An agent has an installed plugin, or had it: `on` false keeps its values. */
+export interface PackageUse {
+  agent: string;
+  package: string;
+  on: boolean;
+  ask: AskMode;
+  /** The names of the values kept; never what they are. */
+  values: string[];
+  /** Why the agent goes without it, though it is on. `gone`: it is not installed here. */
+  problem?: "gone" | "failed";
+  detail?: string;
+}
+
+/** What a server of an installed plugin would run on this machine (GET /trust), for the owner to look at first. */
+export interface TrustView {
+  /** Names all of it: `package_trust` approves this, and nothing that changed since. */
+  hash: string;
+  /** The program as it was found. */
+  command: string;
+  args: string[];
+  cwd: string;
+  /** The names of what is set in its environment. */
+  env: string[];
+  /** What the command names inside the plugin's directory. */
+  files: string[];
+}
+
+/**
+ * A request for the server of a part (POST /plugins/<agent>/<plugin>/<part>/fetch):
+ * the daemon sends it with the server's own headers and sign-in, which stay
+ * there, and to the server's own origin only. The server's answer comes back
+ * with status 200, `x-plugin-status` its real one and `x-plugin-headers` its
+ * headers as URI-encoded JSON; redirects are not followed. Any other status is the daemon's
+ * own, with a `FetchRefused`.
+ */
+export interface FetchAsk {
+  /** A path of the server's URL, or a whole URL at its origin. */
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+/** `elsewhere`: another origin than the server's. `unsettled`: the sign-in cannot be used just now; it is kept. */
+export interface FetchRefused {
+  error: string;
+  reason: "not_found" | "not_running" | "elsewhere" | "needs_login" | "unsettled" | "too_large" | "unreachable" | "invalid";
 }
 
 /** Who somebody is on a messenger, as it names them (`telegram:12345`). */
@@ -661,7 +777,7 @@ export interface StartFrom {
   template?: string;
   /** The notes, as they are now. */
   memory?: boolean;
-  /** The MCP servers, without the values they were given and their sign-ins. */
+  /** The MCP servers and plugins, without the values they were given and their sign-ins. */
   plugins?: boolean;
 }
 
@@ -673,7 +789,7 @@ export interface TemplateView {
   spec: Omit<AgentSpec, "name" | "cwd">;
   /** How many lines its notes have. */
   lines: number;
-  /** The names of its MCP servers. */
+  /** The names of its MCP servers and plugins. */
   plugins: string[];
 }
 
@@ -764,6 +880,12 @@ export type Did =
   | { kind: "contact_add" | "contact_change" | "contact_remove"; contact: string }
   | { kind: "plugin_add" | "plugin_update" | "plugin_remove" | "plugin_login" | "plugin_logout"; plugin: string }
   | { kind: "plugin_set"; plugin: string; ask?: AskMode; on?: boolean }
+  /** `was`: it is an update, of that version. */
+  | { kind: "package_install"; package: string; version?: string; was?: string }
+  | { kind: "package_remove"; package: string }
+  | { kind: "package_set"; package: string; ask?: AskMode; on?: boolean; values?: true }
+  /** One server of it may run, or no longer. */
+  | { kind: "package_trust" | "package_untrust"; package: string; server: string }
   | { kind: "device_add" | "device_remove"; device: string }
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
@@ -805,6 +927,10 @@ export interface Snapshot {
   contacts: ContactView[];
   strangers: StrangerView[];
   plugins: PluginView[];
+  /** Installed on this machine, by name; which agents have them; and every part of what the agents have. */
+  packages: PackageView[];
+  uses: PackageUse[];
+  parts: PartView[];
   usage: UsageView[];
   /** Other devices that can reach this daemon, newest first. */
   devices: DeviceView[];
@@ -872,13 +998,22 @@ export type Command =
   | { kind: "plugin_set"; agent: string; name: string; ask?: AskMode; on?: boolean }
   /** Take it away, with its values and its sign-in. */
   | { kind: "plugin_remove"; agent: string; name: string }
-  /** Connect to it now. */
-  | { kind: "plugin_retry"; agent: string; name: string }
+  /** Connect to it now. Here and in the next three `package` names the plugin the server `name` is of; absent: the owner gave the agent that server by hand. */
+  | { kind: "plugin_retry"; agent: string; name: string; package?: string }
   /** Begin a sign-in: the answer's `open` is the page for the browser. `say`: what the browser shows at the end. */
-  | { kind: "plugin_login"; agent: string; name: string; say: { done: string; failed: string } }
+  | { kind: "plugin_login"; agent: string; name: string; package?: string; say: { done: string; failed: string } }
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
-  | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
-  | { kind: "plugin_logout"; agent: string; name: string }
+  | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; given: string }
+  | { kind: "plugin_logout"; agent: string; name: string; package?: string }
+  /** Copy a plugin directory of the daemon's machine into the daemon's own. One of the same name is replaced, and the agents that have it start again. The result names it. */
+  | { kind: "package_install"; path: string }
+  /** Take it away, from every agent too, with its values and sign-ins. What it kept in the agents' directories stays. */
+  | { kind: "package_remove"; package: string }
+  /** Give an agent an installed plugin, or change how it has it. `values`: whole; one without a `value` stays as kept. */
+  | { kind: "package_set"; agent: string; package: string; on?: boolean; ask?: AskMode; values?: { name: string; value?: string }[] }
+  /** Let a server of it run what `TrustView` showed. Refused (`changed`) when that is not what it would run any more. */
+  | { kind: "package_trust"; agent: string; package: string; name: string; hash: string }
+  | { kind: "package_untrust"; agent: string; package: string; name: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
   /** Make a code that lets another device in; the one before is no longer good. */
@@ -916,18 +1051,24 @@ export type Command =
   | { kind: "runtime_cancel"; runtime: string };
 
 /**
+ * Why a directory was not installed. `reserved`: the daemon has a part of that
+ * name itself; `leads_outside`: a link in it does.
+ */
+export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_outside" | "too_large";
+
+/**
  * Why a command was not done, where the app has words for it. `invalid` names
  * the setting (`field`); `changed`: made on a version that is no longer the
  * latest; `not_running`: the agent has to run for it; `busy`: something else is
  * being done to that runtime; `unsupported`: the daemon cannot do that to it;
  * `unreachable`: a service outside did not answer; `taken`: another agent has it.
  */
-export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
+export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
 export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code";
 
-export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
+export type CommandResult = { ok: true; agent?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

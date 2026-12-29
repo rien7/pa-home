@@ -131,6 +131,8 @@ test("a store from before the settings is taken over with its agents", () => {
   db.run("drop table actions");
   db.run("drop table devices");
   db.run("drop table templates");
+  db.run("drop table packages");
+  db.run("drop table trust");
   db.run("pragma user_version = 1");
   db.close();
   const store = openStore(path);

@@ -8,7 +8,7 @@ import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
-import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
+import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, partsOff, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -99,7 +99,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
-      { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length },
+      { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length + partsOff(snap, (a) => inScope(scope, a)).length },
       { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length },
       { id: "runtimes", label: "运行时", icon: "runtimes" },
       { id: "settings", label: "设置", icon: "settings" },
@@ -173,7 +173,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: 
               <JournalPage desk={props.desk} scope={nav().scope} mine={props.nav?.mine} open={nav().turn} onStream={(agent, id, seq) => go({ section: "streams", stream: { agent, id, seq } })} />
             </If>
             <If when={nav().section === "plugins"}>
-              <PluginsPage desk={props.desk} scope={nav().scope} form={props.nav?.plugin} />
+              <PluginsPage desk={props.desk} hosts={props.hosts} scope={nav().scope} form={props.nav?.plugin} />
             </If>
             <If when={nav().section === "usage"}>
               <UsagePage desk={props.desk} scope={nav().scope} />

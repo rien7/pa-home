@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PackageView, type PartView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -53,6 +53,29 @@ const spent = (own: number[], workers: number[]): UsageDay[] =>
   });
 
 const off = (agent: string, bridge: BridgeView["bridge"]): BridgeView => ({ agent, bridge, state: "none", linked: false });
+
+/** An installed plugin, with everything one can have. */
+function fieldNotes(): PackageView {
+  return {
+    id: "field-notes",
+    name: "field-notes",
+    version: "1.2.0",
+    description: "野外笔记：记一条、按地方找、周末归成一篇",
+    at: at(18, 22, 0, 26),
+    from: "/home/owner/plugins/field-notes",
+    servers: [
+      { name: "web", kind: "url", at: "https://mcp.example.com/field-notes" },
+      { name: "local", kind: "command", at: "node ./server.js --store ${PLUGIN_DATA}" },
+    ],
+    skills: ["sorting", "summary"],
+    instructions: true,
+    needs: ["FIELD_KEY"],
+    problems: [],
+  };
+}
+function part(over: Partial<PartView>): PartView {
+  return { agent: "work", plugin: "field-notes", id: "server:web", kind: "mcp", state: "ready", since: at(14, 2), ...over };
+}
 
 export const usual: Snapshot = {
   protocol: PROTOCOL,
@@ -109,6 +132,15 @@ export const usual: Snapshot = {
   plugins: [
     { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12 },
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
+  ],
+  packages: [fieldNotes()],
+  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] }],
+  parts: [
+    part({ id: "skill:sorting", kind: "skill", name: "sorting" }),
+    part({ id: "skill:summary", kind: "skill", name: "summary" }),
+    part({ id: "instructions", kind: "instructions" }),
+    part({ id: "server:web", name: "web", state: "idle", tools: 9, login: "done", fetchable: true }),
+    part({ id: "server:local", name: "local", tools: 3, trustable: true }),
   ],
   actions: 1,
   templates: [],
@@ -466,6 +498,9 @@ export const fresh: Snapshot = {
   contacts: [],
   strangers: [],
   plugins: [],
+  packages: [],
+  uses: [],
+  parts: [],
   usage: [],
   asks: [],
   tasks: [],
@@ -562,6 +597,25 @@ export const pluginsWrong: Snapshot = {
     plugin({ agent: "life", name: "photos", state: "starting", at: "npx -y @example/photos-server" }),
     plugin({ agent: "life", name: "music", state: "off", on: false, at: "npx -y @example/music-server" }),
     plugin({ agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", state: "disconnected", tools: 4, ask: "never" }),
+  ],
+  packages: [
+    { ...fieldNotes(), problems: [{ id: "hooks", kind: "hooks", state: "unsupported", reason: "unsupported" }, { id: "server:old", kind: "mcp", name: "old", state: "failed", reason: "transport_unsupported", detail: "mcp.json: old: transport sse is not supported" }] },
+    { id: "reading-list", name: "reading-list", at: at(20, 10, 0, 27), from: "/home/owner/plugins/reading-list", servers: [], skills: ["reading"], needs: [], problems: [] },
+  ],
+  uses: [
+    { agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] },
+    { agent: "life", package: "field-notes", on: true, ask: "always", values: [] },
+    { agent: "life", package: "lost-plugin", on: true, ask: "writes", values: [], problem: "gone" },
+    { agent: "life", package: "reading-list", on: false, ask: "writes", values: [] },
+  ],
+  parts: [
+    part({ id: "skill:sorting", kind: "skill", name: "sorting" }),
+    part({ id: "instructions", kind: "instructions" }),
+    part({ id: "server:web", name: "web", state: "needs_login", login: "none" }),
+    part({ id: "server:local", name: "local", state: "needs_approval", trustable: true }),
+    part({ agent: "life", id: "skill:sorting", kind: "skill", name: "sorting" }),
+    part({ agent: "life", id: "server:web", name: "web", state: "needs_setup", missing: ["FIELD_KEY"] }),
+    part({ agent: "life", id: "server:local", name: "local", state: "failed", trustable: true, retryAt: at(14, 25), detail: "MCP error -32000: Connection closed\nError: the ledger is in use" }),
   ],
 };
 
@@ -783,6 +837,9 @@ export const mini: Snapshot = {
   memory: [{ agent: "work", notes: 0, lines: 0, updatedAt: null, findings: 0 }],
   bridges: [],
   usage: [],
+  packages: [fieldNotes()],
+  uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", values: ["FIELD_KEY"] }],
+  parts: [part({ state: "needs_login", login: "none", name: "web" })],
 };
 /** Devices let in, and a code for another. */
 export const pairing: Snapshot = {

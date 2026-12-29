@@ -12,7 +12,8 @@ const line = (c: Command) =>
   c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` :
   c.kind === "contact_save" ? `contact_save ${c.agent} ${JSON.stringify(c.contact)}` :
   c.kind === "plugin_add" || c.kind === "plugin_update" ? `${c.kind} ${c.agent} ${JSON.stringify(c.plugin)}` :
-  c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.name}` :
+  c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.package ? `${c.package}/` : ""}${c.name}` :
+  c.kind === "package_set" && (c.values || c.ask) ? `package_set ${c.agent} ${c.package} ${JSON.stringify({ ask: c.ask, values: c.values })}` :
   c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.agent} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
 export function Recorded(props: { snapshot: Snapshot; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {

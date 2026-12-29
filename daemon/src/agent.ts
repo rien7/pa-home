@@ -8,20 +8,24 @@ import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { createInbox, createMemoryStore, createSqliteStore, type Inbox } from "@rien7/agent/inbox";
 import type { SqlDatabase } from "@rien7/agent/index";
-import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, memoryTrust, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
 import type { ToolPolicy } from "@rien7/agent/tools";
 import { agentPeers } from "@rien7/agent/kit/agent-peers";
 import { asks } from "@rien7/agent/kit/asks";
 import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
 import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
+import { mcpPool } from "@rien7/agent/kit/external";
 import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import type { ApprovalMode } from "../../protocol/src/index.ts";
 import { approvalText, peersText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
+import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
 import { createPlugins, type Plugins } from "./plugins.ts";
+import type { Packages } from "./packages.ts";
+import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
 
@@ -53,6 +57,10 @@ export interface HostedAgentOptions {
   reload?: () => void;
   /** How long a new MCP server is waited for. */
   tryMs?: number;
+  /** The plugins of this machine. Absent: there are none. */
+  installed?: Pick<Packages, "dir" | "trust">;
+  /** Where the agent's plugins may keep things. */
+  kept?: string;
   /** More plugins (tools of the host's own), and policies over every kit call. */
   plugins?: AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -73,6 +81,8 @@ export interface HostedAgent {
   channels: Channels;
   /** Its MCP servers. */
   servers: Plugins;
+  /** The installed plugins it has. */
+  packages: AgentPackages;
   usage: Usage;
   /** Hears what the messengers and the servers have to tell: an account, someone new, a message not sent, one that failed. */
   onChannels(listener: () => void): () => void;
@@ -131,19 +141,39 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   await approvals.ready;
   const own = passOwn(byMode(approvals.approve, o.mode ?? (() => "ask")), prefixKv(store, "desk/"));
 
-  const servers = await createPlugins({
-    kv: prefixKv(store, "desk/plugins/"),
+  const shared = {
     secrets,
+    pool: mcpPool(),
     onChange: () => {
       for (const l of heard) l();
     },
     reload: o.reload ?? (() => {}),
-    log: (line) => o.log?.(`[${o.id}] ${line}`),
+    log: (line: string) => o.log?.(`[${o.id}] ${line}`),
+  };
+  const signIns = createSignIns(shared);
+  const servers = await createPlugins({
+    ...shared,
+    signIns,
+    kv: prefixKv(store, "desk/plugins/"),
+    clash: (name) => packages.uses(o.id).some((u) => wouldClash(u.package, name)),
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
+  const packages: AgentPackages = await createAgentPackages({
+    ...shared,
+    signIns,
+    kv: prefixKv(store, "desk/packages/"),
+    installed: o.installed ?? { dir: () => null, trust: memoryTrust() },
+    dir: o.kept ?? join(work, "packages"),
+    clash: (name) => servers.shapes().some((s) => wouldClash(s.name, name)),
+    others: () => servers.shapes().flatMap((s) => (URL.canParse(s.at) ? [s.at] : [])),
+    ...(o.tryMs ? { startMs: o.tryMs } : {}),
+  });
+  // Only an agent that runs has them.
   const mcp = o.reload ? await servers.plugin() : null;
+  const more = o.reload ? await packages.plugins() : { own: [], workers: [] };
+  const given = [...(mcp ? [mcp] : []), ...more.workers];
 
-  const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), ...(mcp ? { worker: { plugins: [mcp] } } : {}) });
+  const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), ...(given.length ? { worker: { plugins: given } } : {}) });
   const turns = journal();
   const notes = memory(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {});
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
@@ -169,7 +199,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...(o.plugins ?? [])],
+    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
@@ -183,6 +213,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
 
   await channels.attach({ inbox, kit });
   servers.attach(kit);
+  packages.attach(kit);
 
   return {
     id: o.id,
@@ -198,6 +229,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     passed: own.passed,
     channels,
     servers,
+    packages,
     usage,
     onChannels(l) {
       heard.add(l);
@@ -214,6 +246,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     async close() {
       channels.close();
       servers.close();
+      packages.close();
       await kit.close();
       await usage.close();
       approvals.close();

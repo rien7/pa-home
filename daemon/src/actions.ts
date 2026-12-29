@@ -4,7 +4,7 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack } from "./memory.ts";
 import type { AgentRow, Owner } from "./store.ts";
 
@@ -83,7 +83,9 @@ export interface Before {
   /** Starts at login; null: it cannot be set here. */
   atLogin: boolean | null;
   row(agent: string): AgentRow | undefined;
-  snapshot: Pick<Snapshot, "contacts" | "plugins" | "tasks" | "grants">;
+  /** The plugins of this machine. */
+  packages: PackageView[];
+  snapshot: Pick<Snapshot, "contacts" | "plugins" | "uses" | "tasks" | "grants">;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -95,7 +97,7 @@ const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Objec
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; package?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -156,9 +158,29 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return [{ agent: c.agent, topic: `plugin:${c.agent}:${c.plugin.name}`, did: { kind: c.kind, plugin: c.plugin.name } }];
     case "plugin_remove":
     case "plugin_logout":
-      return [{ agent: c.agent, topic: `plugin:${c.agent}:${c.name}`, did: { kind: c.kind, plugin: c.name } }];
+      return [{ agent: c.agent, topic: `plugin:${c.agent}:${c.name}`, did: { kind: c.kind, plugin: ("package" in c && c.package) || c.name } }];
     case "plugin_login_finish":
-      return [{ agent: c.agent, did: { kind: "plugin_login", plugin: c.name } }];
+      return [{ agent: c.agent, did: { kind: "plugin_login", plugin: c.package || c.name } }];
+    case "package_install": {
+      const version = after.packages.find((p) => p.name === made.package)?.version;
+      return made.package ? [{ topic: `package:${made.package}`, did: { kind: c.kind, package: made.package, ...(version ? { version } : {}), ...(made.from === undefined ? {} : { was: made.from }) } }] : [];
+    }
+    case "package_remove":
+      return [{ topic: `package:${c.package}`, did: { kind: c.kind, package: c.package } }];
+    case "package_set": {
+      const u = s.uses.find((x) => x.agent === c.agent && x.package === c.package);
+      // Given for the first time, unless it was said not to be on.
+      const on = u ? (c.on === undefined || c.on === u.on ? undefined : c.on) : (c.on ?? true);
+      const ask = c.ask !== undefined && c.ask !== (u?.ask ?? "writes") ? c.ask : undefined;
+      const values = c.values !== undefined && (c.values.some((v) => v.value) || !same(c.values.map((v) => v.name).sort(), [...(u?.values ?? [])].sort()));
+      if (on === undefined && !ask && !values) return [];
+      const back = { ...(on === undefined ? {} : { on: u?.on ?? false }), ...(ask ? { ask: u?.ask ?? ("writes" as const) } : {}) };
+      // The values that were are not kept: what gave others is not taken back.
+      return [{ agent: c.agent, topic: `package:${c.agent}:${c.package}`, did: { kind: c.kind, package: c.package, ...(on === undefined ? {} : { on }), ...(ask ? { ask } : {}), ...(values ? { values: true } : {}) }, ...(values ? {} : { undo: { kind: c.kind, agent: c.agent, package: c.package, ...back } }) }];
+    }
+    case "package_trust":
+    case "package_untrust":
+      return [{ agent: c.agent, topic: `trust:${c.agent}:${c.package}:${c.name}`, did: { kind: c.kind, package: c.package, server: c.name } }];
     case "plugin_set": {
       const p = s.plugins.find((x) => x.agent === c.agent && x.name === c.name);
       const ask = c.ask !== undefined && c.ask !== p?.ask;

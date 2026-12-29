@@ -56,6 +56,9 @@ describe("what is taken out", () => {
     strangers: [{ name: "周予" }],
     bridges: [{ account: { username: "lin_example_bot" } }],
     plugins: [{ name: "notes", kind: "url", at: "https://mcp.example.com/lin?key=abc" }],
+    packages: [{ name: "field-notes", from: "/srv/plugins/field-notes", servers: [{ name: "web", kind: "url", at: "https://field.example.com/mcp" }] }],
+    uses: [],
+    parts: [],
   } as unknown as Snapshot;
   const clean = cleaner(s, { userHome: "/home/lin", user: "lin" });
   test.each([

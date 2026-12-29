@@ -1,0 +1,320 @@
+// The installed plugins one agent has (`packages.ts`), each on its own terms:
+// its values, when it is asked about, the directory it may keep things in. The
+// kit loads them when the agent is assembled, so a change starts the agent
+// again. Its workers have them too.
+//
+// A plugin's server is given the values the owner entered for this agent and
+// nothing else of the daemon's; those are sealed, as the hand-given servers'.
+
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, TrustError } from "@rien7/agent/kit";
+import { type LoadedPlugin, loadPlugin, type McpPool } from "@rien7/agent/kit/external";
+import type { AskMode, Command, PackageUse, PartView, TrustView } from "../../protocol/src/index.ts";
+import type { Packages } from "./packages.ts";
+import { Refused } from "./refused.ts";
+import { scrubText } from "./scrub.ts";
+import { canonical, type SignIns } from "./sign-ins.ts";
+
+/** How long the agent's start waits for a plugin's servers that were never reached before. */
+const START_MS = 10_000;
+/** How much of what a server said last is kept, to tell why it failed. */
+const SAID = 600;
+
+interface Kept {
+  name: string;
+  on: boolean;
+  ask: AskMode;
+  /** Names of the values, sealed apart. */
+  values: string[];
+}
+/** A plugin as another agent may have it: `values` are only names. */
+export type PackageShape = Kept;
+
+export interface AgentPackagesOptions {
+  kv: KeyValue;
+  secrets: SecretStore;
+  signIns: SignIns;
+  pool: McpPool;
+  installed: Pick<Packages, "dir" | "trust">;
+  /** Where each may keep what is its own. */
+  dir: string;
+  /** Whether the tools of something else the agent has would get the names of this one's. */
+  clash(name: string): boolean;
+  /** Addresses of the agent's other servers: a sign-in to one stays. */
+  others(): string[];
+  onChange(): void;
+  /** Start the agent again, to have the plugins as they are now. */
+  reload(): void;
+  log(line: string): void;
+  startMs?: number;
+}
+
+export interface AgentPackages {
+  /** The kit's plugins as they are now, for one assembly: of the agent, and of its workers. */
+  plugins(): Promise<{ own: AgentPlugin[]; workers: AgentPlugin[] }>;
+  attach(kit: Agent): void;
+  uses(agent: string): PackageUse[];
+  parts(agent: string, live: boolean): PartView[];
+  has(name: string): boolean;
+  set(name: string, to: Pick<Extract<Command, { kind: "package_set" }>, "on" | "ask" | "values">): Promise<void>;
+  /** It is no longer installed: its values and sign-ins go. */
+  drop(name: string): Promise<void>;
+  retry(name: string, server: string): Promise<void>;
+  login(name: string, server: string, redirectUrl: string): Promise<{ url: string; state: string }>;
+  finish(name: string, server: string, given: string): Promise<void>;
+  logout(name: string, server: string): Promise<void>;
+  subject(name: string, server: string): Promise<TrustView>;
+  trust(name: string, server: string, approval: { hash: string; by: string }): Promise<void>;
+  untrust(name: string, server: string): Promise<void>;
+  shapes(): PackageShape[];
+  begin(all: readonly PackageShape[]): Promise<void>;
+  close(): void;
+}
+
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const partOf = (name: string, server: string): PartRef => ({ plugin: name, id: `server:${server}` });
+const MODES: AskMode[] = ["never", "writes", "always"];
+
+/** Whether tools named `<a>-…` and `<b>-…` could be the same. */
+export const wouldClash = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((n) => `${n.replaceAll(".", "-")}-`) as [string, string];
+  return x.startsWith(y) || y.startsWith(x);
+};
+
+export async function createAgentPackages(o: AgentPackagesOptions): Promise<AgentPackages> {
+  const cache = prefixKv(o.kv, "tools/");
+  let list: Kept[] = ((await o.kv.get("used")) as Kept[] | undefined) ?? [];
+  let kit: Agent | null = null;
+  let closed = false;
+  /** The sealed values, opened. */
+  const opened = new Map<string, Record<string, string>>();
+  for (const u of list) opened.set(u.name, u.values.length ? (((await o.secrets.get(`package/${u.name}`).catch(() => undefined)) as Record<string, string> | undefined) ?? {}) : {});
+  /** The plugins of this assembly, by name; why one is not among them. */
+  const loaded = new Map<string, LoadedPlugin>();
+  const broken = new Map<string, string>();
+  const said = new Map<string, string>();
+
+  const keep = async (next: Kept[]) => {
+    list = next;
+    await o.kv.put("used", next);
+  };
+  const seal = async (name: string, values: Record<string, string> | undefined) => {
+    await o.secrets.set(`package/${name}`, values && Object.keys(values).length ? values : undefined);
+    if (values) opened.set(name, values);
+    else opened.delete(name);
+  };
+  const find = (name: string): Kept => {
+    const u = list.find((x) => x.name === name);
+    if (!u) throw new Refused("not_found", `it has no plugin ${name}`);
+    return u;
+  };
+  const masked = (name: string, t: string) => {
+    let out = t;
+    for (const v of Object.values(opened.get(name) ?? {})) if (v.length >= 4) out = out.replaceAll(v, "•••");
+    return out;
+  };
+  const load = (dir: string, u: Kept) =>
+    loadPlugin(dir, {
+      // Never the daemon's own environment: a plugin asks for a value by name, and the owner gives it.
+      env: opened.get(u.name) ?? {},
+      dataDir: join(o.dir, u.name),
+      cache,
+      pool: o.pool,
+      credentials: o.signIns.credentials,
+      login: { clientName: "pa-home" },
+      policy: { allServers: { ask: u.ask } },
+      trust: o.installed.trust,
+      onStderr: (server, t) => void said.set(`${u.name}/${server}`, ((said.get(`${u.name}/${server}`) ?? "") + t).slice(-SAID * 2)),
+    });
+  const urlOf = (name: string, server: string | undefined) => {
+    const s = loaded.get(name)?.servers.find((x) => x.name === server);
+    return s && "url" in s ? s.url : undefined;
+  };
+  const partsOf = (name: string): PartStatus[] => kit?.plugins().find((p) => p.plugin === name)?.parts ?? [];
+
+  /** How many servers of a plugin were reached in this run, when it was last too slow. */
+  const reached = new Map<string, number>();
+  /**
+   * The plugin, but for this: one server that does not answer does not hold the
+   * agent up, and one that cannot be set up does not keep it from starting. It
+   * then goes without; what the servers were found to have is known the next time.
+   */
+  const guarded = (p: LoadedPlugin, own: boolean): AgentPlugin => ({
+    name: p.name,
+    ...(p.about ? { about: p.about } : {}),
+    async setup(ctx) {
+      const making = Promise.resolve(p.setup(ctx));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), o.startMs ?? START_MS)));
+      try {
+        const made = await Promise.race([making, late]);
+        if (made) return made;
+      } catch (e) {
+        o.log(`plugin ${p.name}: ${masked(p.name, text(e))}`);
+        if (own) broken.set(p.name, text(e));
+        return {};
+      } finally {
+        clearTimeout(timer);
+      }
+      o.log(`plugin ${p.name}: its servers did not answer in time; the agent goes on without it`);
+      void making.then(
+        async (made) => {
+          const n = partsOf(p.name).filter((x) => x.state === "ready" || x.state === "idle" || x.state === "needs_login").length;
+          await made.close?.();
+          if (!own || closed || n <= (reached.get(p.name) ?? 0)) return;
+          reached.set(p.name, n);
+          o.reload();
+        },
+        () => undefined,
+      );
+      return {};
+    },
+  });
+
+  const view = (agent: string, name: string, p: PartStatus): PartView => {
+    const url = urlOf(name, p.name);
+    const inIt = url !== undefined && o.signIns.has(url);
+    const last = p.state === "failed" && p.name ? said.get(`${name}/${p.name}`)?.trim().split("\n").slice(-6).join("\n") : undefined;
+    const detail = masked(name, [p.message, last].filter(Boolean).join("\n")).slice(0, SAID);
+    return {
+      agent,
+      plugin: name,
+      id: p.id,
+      kind: p.kind,
+      ...(p.name ? { name: p.name } : {}),
+      state: p.state,
+      ...(p.reason ? { reason: p.reason } : {}),
+      since: p.since,
+      ...(detail ? { detail } : {}),
+      ...(p.missing ? { missing: [...p.missing] } : {}),
+      ...(p.tools === undefined ? {} : { tools: p.tools }),
+      ...(p.retryAt ? { retryAt: p.retryAt } : {}),
+      ...(p.loginable || inIt ? { login: inIt ? ("done" as const) : ("none" as const) } : {}),
+      ...o.signIns.view({ plugin: name, id: p.id }),
+      ...(p.trustable ? { trustable: true as const } : {}),
+      ...(p.fetchable ? { fetchable: true as const } : {}),
+    };
+  };
+
+  /** What a person approves, and what may be said to them of it. */
+  const trusting = async <T>(name: string, server: string, f: (k: Agent, part: PartRef) => Promise<T>): Promise<T> => {
+    find(name);
+    if (!kit || !partsOf(name).some((p) => p.name === server && p.trustable)) throw new Refused("not_found", `${server} runs nothing to approve now`);
+    try {
+      return await f(kit, partOf(name, server));
+    } catch (e) {
+      if (e instanceof TrustError && (e.reason === "changed" || e.reason === "not_found")) throw new Refused(e.reason, e.message);
+      throw e;
+    }
+  };
+
+  return {
+    async plugins() {
+      loaded.clear();
+      broken.clear();
+      const own: AgentPlugin[] = [];
+      const workers: AgentPlugin[] = [];
+      for (const u of list) {
+        const dir = u.on ? o.installed.dir(u.name) : null;
+        if (!dir) continue;
+        try {
+          await mkdir(join(o.dir, u.name), { recursive: true, mode: 0o700 });
+          const p = await load(dir, u);
+          loaded.set(u.name, p);
+          own.push(guarded(p, true));
+          workers.push(guarded(p, false));
+        } catch (e) {
+          broken.set(u.name, text(e));
+          o.log(`plugin ${u.name}: ${masked(u.name, text(e))}`);
+        }
+      }
+      await o.signIns.know([...loaded.values()].flatMap((p) => p.servers.flatMap((s) => ("url" in s && URL.canParse(s.url) ? [s.url] : []))));
+      return { own, workers };
+    },
+    attach(k) {
+      kit = k;
+    },
+    uses: (agent) =>
+      list.map((u): PackageUse => {
+        const problem = !o.installed.dir(u.name) ? "gone" : u.on && broken.has(u.name) ? "failed" : undefined;
+        return { agent, package: u.name, on: u.on, ask: u.ask, values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
+      }),
+    parts: (agent, live) => (live ? list.filter((u) => u.on).flatMap((u) => partsOf(u.name).map((p) => view(agent, u.name, p))) : []),
+    has: (name) => list.some((u) => u.name === name && u.on),
+    async set(name, to) {
+      const was = list.find((u) => u.name === name);
+      if (!was && !o.installed.dir(name)) throw new Refused("not_found", `no plugin ${name}`);
+      if (to.ask !== undefined && !MODES.includes(to.ask)) throw new Refused("invalid", "ask");
+      if (!was && (o.clash(name) || list.some((u) => wouldClash(u.name, name)))) throw new Refused("taken", `its tools would be called as those of another ${name}`, "name");
+      const before = opened.get(name) ?? {};
+      let values = before;
+      if (to.values) {
+        values = {};
+        for (const v of to.values) {
+          const value = v.value || before[v.name];
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(v.name)) || v.name in values || (value !== undefined && typeof value !== "string")) throw new Refused("invalid", `values: ${v.name}`, "values");
+          if (value !== undefined) values[v.name] = value;
+        }
+        await seal(name, values);
+      }
+      const now: Kept = { name, on: to.on ?? was?.on ?? true, ask: to.ask ?? was?.ask ?? "writes", values: Object.keys(values) };
+      await keep(was ? list.map((u) => (u.name === name ? now : u)) : [...list, now].sort((a, b) => (a.name < b.name ? -1 : 1)));
+      if (was?.on || now.on) o.reload();
+      o.onChange();
+    },
+    async drop(name) {
+      const u = list.find((x) => x.name === name);
+      if (!u) return;
+      const dir = o.installed.dir(name);
+      const p = loaded.get(name) ?? (dir ? await load(dir, u).catch(() => undefined) : undefined);
+      const mine = (p?.servers ?? []).flatMap((s) => ("url" in s ? [s] : []));
+      const elsewhere = new Set([...o.others(), ...[...loaded].flatMap(([n, p]) => (n === name ? [] : p.servers.flatMap((s) => ("url" in s ? [s.url] : []))))].map(canonical));
+      for (const s of mine) {
+        o.signIns.drop(partOf(name, s.name));
+        if (!elsewhere.has(canonical(s.url))) await o.signIns.credentials.delete(canonical(s.url));
+      }
+      await keep(list.filter((x) => x.name !== name));
+      await seal(name, undefined);
+      if (u.on) o.reload();
+      o.onChange();
+    },
+    async retry(name, server) {
+      find(name);
+      const p = partsOf(name).find((x) => x.name === server);
+      // One the agent goes without now is had by starting again.
+      if (broken.has(name) || !p?.reconnectable || p.state === "starting" || p.state === "needs_setup") return o.reload();
+      said.delete(`${name}/${server}`);
+      // How it went is its state's to say.
+      void kit?.reconnect(partOf(name, server)).then(o.onChange, o.onChange);
+    },
+    async login(name, server, redirectUrl) {
+      find(name);
+      if (!kit || !partsOf(name).some((p) => p.name === server && p.loginable)) throw new Refused("not_running", `${server} cannot be signed in to now`);
+      return o.signIns.begin(kit, partOf(name, server), redirectUrl);
+    },
+    finish: (name, server, given) => o.signIns.finish(kit, partOf(name, server), given),
+    async logout(name, server) {
+      find(name);
+      const url = urlOf(name, server);
+      o.signIns.drop(partOf(name, server));
+      if (kit && partsOf(name).some((p) => p.name === server && p.loginable)) await kit.logout(partOf(name, server));
+      else if (url) await o.signIns.credentials.delete(canonical(url));
+      else throw new Refused("not_found", `no server ${server}`);
+      o.onChange();
+    },
+    subject: (name, server) =>
+      trusting(name, server, async (k, part) => {
+        const s = await k.trustSubject(part);
+        // What the owner entered may be among the words of the command.
+        return { hash: s.hash, command: s.command, args: s.args.map((a) => scrubText(masked(name, a))), cwd: s.cwd, env: [...s.env], files: s.files.map((f) => f.path) };
+      }),
+    trust: (name, server, approval) => trusting(name, server, (k, part) => k.trust(part, approval)),
+    untrust: (name, server) => trusting(name, server, (k, part) => k.untrust(part)),
+    shapes: () => list.map((u) => ({ ...u })),
+    begin: (all) => keep(all.map((u) => ({ ...u }))),
+    close() {
+      closed = true;
+    },
+  };
+}

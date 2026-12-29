@@ -7,7 +7,7 @@ import { Button, Card, CardHead, type Choice, Choices, Face, Field, PageHead, Ro
 import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { hostOf } from "../data/ids";
-import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
+import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed } from "./parts";
 
@@ -98,7 +98,7 @@ export function AgentForm(props: Props) {
     const f = from();
     const t = s().templates.find((x) => x.id === f?.template);
     if (t) return { lines: t.lines, plugins: t.plugins };
-    return f?.agent ? { lines: s().memory.find((m) => m.agent === f.agent)?.lines ?? 0, plugins: s().plugins.filter((p) => p.agent === f.agent).map((p) => p.name) } : { lines: 0, plugins: [] };
+    return f?.agent ? { lines: s().memory.find((m) => m.agent === f.agent)?.lines ?? 0, plugins: [...s().plugins.filter((p) => p.agent === f.agent).map((p) => p.name), ...s().uses.filter((u) => u.agent === f.agent).map((u) => packageName(s(), u.package))] } : { lines: 0, plugins: [] };
   };
   const bring = (over: Pick<StartFrom, "memory" | "plugins">) => props.onDraft({ ...props.draft, from: { ...from(), ...over } });
   // Until one is picked, the first that surely works.

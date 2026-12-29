@@ -1,7 +1,7 @@
 // An agent's data as one archive: `agent.json` (its settings), `agent.db` (its
 // inbox, tasks, notes, journal, grants; its messengers' tokens are in there
-// sealed, and the key is not), `files/` (what it was sent) and `work/`, when it
-// worked in a directory of its own. A directory the owner chose is theirs: it
+// sealed, and the key is not), `files/` (what it was sent), `packages/` (what its
+// plugins keep) and `work/`, when it worked in a directory of its own. A directory the owner chose is theirs: it
 // is named in `agent.json`, not copied. The archive is for the owner alone (0600).
 
 import { Database } from "bun:sqlite";
@@ -48,7 +48,7 @@ export async function exportAgent(row: AgentRow, dir: string, now: number, name 
       const { dir: from, paused: _, removed: __, version: ___, ...agent } = row;
       writeFileSync(join(staging, "agent.json"), JSON.stringify({ format: EXPORT_FORMAT, exportedAt: now, agent } satisfies Exported, null, 2));
       if (existsSync(join(from, "agent.db"))) await copyDb(join(from, "agent.db"), join(staging, "agent.db"));
-      const own = [...(row.cwd ? [] : ["work"]), "files"].filter((d) => existsSync(join(from, d)));
+      const own = [...(row.cwd ? [] : ["work"]), "files", "packages"].filter((d) => existsSync(join(from, d)));
       const made = join(staging, "out.tar.gz");
       await tar(["-czf", made, "-C", staging, "agent.json", ...(existsSync(join(staging, "agent.db")) ? ["agent.db"] : []), ...(own.length ? ["-C", from, ...own] : [])], true);
       return made;
@@ -73,7 +73,7 @@ export async function unpack(path: string, under: string): Promise<{ dir: string
   const of = await exported(path);
   if (!of) throw new Refused("invalid", "not an agent's archive", "backup");
   const names = (await tar(["-tf", path])).split("\n").filter(Boolean);
-  if (!names.every((n) => /^(\.\/)?(agent\.json$|agent\.db$|(files|work)(\/|$))/.test(n) && !n.split("/").includes(".."))) throw new Refused("invalid", "it holds what no export has", "backup");
+  if (!names.every((n) => /^(\.\/)?(agent\.json$|agent\.db$|(files|packages|work)(\/|$))/.test(n) && !n.split("/").includes(".."))) throw new Refused("invalid", "it holds what no export has", "backup");
   mkdirSync(under, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(under, ".restoring-"));
   try {
@@ -101,14 +101,14 @@ export function putInPlace(from: string, to: string): void {
   const was: string[] = [];
   const now: string[] = [];
   // Its own work directory stays when the archive has none.
-  const over = ["agent.db", "agent.db-wal", "agent.db-shm", "agent.db-journal", "files", ...(existsSync(join(from, "work")) ? ["work"] : [])];
+  const over = ["agent.db", "agent.db-wal", "agent.db-shm", "agent.db-journal", "files", "packages", ...(existsSync(join(from, "work")) ? ["work"] : [])];
   try {
     for (const f of over)
       if (existsSync(join(to, f))) {
         renameSync(join(to, f), join(aside, f));
         was.push(f);
       }
-    for (const f of ["agent.db", "files", "work"])
+    for (const f of ["agent.db", "files", "packages", "work"])
       if (existsSync(join(from, f))) {
         renameSync(join(from, f), join(to, f));
         now.push(f);

@@ -11,7 +11,7 @@ const page = async (entry = "./Plugins.app.tsx") => {
 };
 
 test("each server says how it stands, how many tools it has and when it asks", async () => {
-  const app = await page("./Desk.app.tsx");
+  const app = await page("./Servers.app.tsx");
   for (const t of ["接着，12 个工具", "接好了，23 个工具，用到时会启动", "会改东西的先问你", "每次都先问你"]) expect(app.texts()).toContain(t);
   await app.press("停用 >> nth=0");
   await app.press("退出登录");
@@ -29,8 +29,8 @@ test("what went wrong is there as it was said, and can be tried again", async ()
 });
 
 test("a server is added by hand, its secret masked and sent once", async () => {
-  const app = await page("./Desk.app.tsx");
-  await app.press("添加 >> nth=1");
+  const app = await page("./Servers.app.tsx");
+  await app.press("接 MCP 服务器 >> nth=1");
   await app.press("接上");
   expect(app.texts()).toContain("用小写字母、数字和 -，以字母开头，最多 24 个");
   await app.type("名字", "home");
@@ -46,15 +46,15 @@ test("a server is added by hand, its secret masked and sent once", async () => {
 });
 
 test("the JSON other programs take fills the form in", async () => {
-  const app = await page("./Desk.app.tsx");
-  await app.press("添加 >> nth=0");
+  const app = await page("./Servers.app.tsx");
+  await app.press("接 MCP 服务器 >> nth=0");
   await app.type("命令或网址", '{"mcpServers":{"My Notes":{"command":"npx","args":["-y","@example/n","/a b"],"env":{"KEY":"synthetic"}}}}');
   await app.press("接上");
   expect(sent(app)).toBe(`sent: plugin_add work {"name":"my-notes","at":"npx -y @example/n '/a b'","values":[{"name":"KEY","value":"synthetic"}],"ask":"writes"}`);
 });
 
 test("changing one keeps the values that are not typed again", async () => {
-  const app = await page("./Desk.app.tsx");
+  const app = await page("./Servers.app.tsx");
   await app.press("修改 >> nth=0");
   await app.press("不用问你");
   await app.press("存下");
@@ -79,7 +79,7 @@ test("a server that registers no clients asks for one", async () => {
 });
 
 test("removing is held, and can be taken back", async () => {
-  const app = await page("./Desk.app.tsx");
+  const app = await page("./Servers.app.tsx");
   await app.press("移除 >> nth=0");
   await app.press("撤回");
   await app.wait(6000);

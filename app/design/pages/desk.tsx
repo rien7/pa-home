@@ -1,8 +1,11 @@
-import type { Snapshot } from "../../../protocol/src/index.ts";
+import { signal, token, View } from "nsh";
+import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
+import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
 import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
+import { Approve } from "../../screens/Packages";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -62,6 +65,18 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual) => {
   const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
+/** What the owner is shown before a plugin's server may run. */
+function Look(props: { desk: Desk }) {
+  const t = signal<TrustView | null>(null);
+  void props.desk.trust("work", "field-notes", "local").then((x) => t.set(x));
+  return (
+    <View class="flex-1" style={{ padding: 24, backgroundColor: token("background") }}>
+      <Card>
+        <If when={t()}>{(x) => <Approve t={x()} onRun={() => {}} onLater={() => {}} />}</If>
+      </Card>
+    </View>
+  );
+}
 const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
@@ -112,6 +127,8 @@ export default definePage({
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
     { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 1500], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
     { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1000], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", wantsClient: true } }, "fresh") },
+    { id: "plugins-none", title: "Plugins · none yet", titleZh: "插件 · 还没有", size: [1280, 800], category: "state", ...screen({ section: "plugins", scope: "all" }, "fresh") },
+    { id: "plugins-approve", title: "Plugins · what one runs", titleZh: "插件 · 它要运行什么", size: [760, 420], category: "state", ...which.frame((p) => <Look desk={deskOf(p.data)} />) },
     { id: "plugins-narrow", title: "Plugins · narrow", titleZh: "插件 · 窄窗口", size: [390, 1500], category: "usage", ...screen({ section: "plugins", scope: "work" }, "servers") },
     { id: "usage", title: "Usage", titleZh: "用量", size: [1280, 900], category: "usage", ...screen({ section: "usage", scope: "all" }) },
     { id: "usage-short", title: "Usage · running out", titleZh: "用量 · 快用完了", size: [1280, 900], category: "state", ...screen({ section: "usage", scope: "all" }, "short") },

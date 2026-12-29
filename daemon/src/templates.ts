@@ -1,5 +1,5 @@
-// What a new agent can start from: another agent's settings, notes and MCP
-// servers as they are now, or a template, which is those kept under a name. A
+// What a new agent can start from: another agent's settings, notes, MCP
+// servers and plugins as they are now, or a template, which is those kept under a name. A
 // copy is its own from then on. It has nothing that is about someone or lets
 // anyone in: no conversations, contacts or messengers, no values and sign-ins
 // of its servers, and not the directory the other works in.
@@ -8,6 +8,7 @@ import type { Database } from "bun:sqlite";
 import type { AgentSpec, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { HostedAgent } from "./agent.ts";
 import { putNotes } from "./memory.ts";
+import type { PackageShape } from "./agent-packages.ts";
 import type { PluginShape } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 
@@ -15,6 +16,8 @@ import { Refused } from "./refused.ts";
 export interface Start {
   notes: Record<string, string>;
   plugins: PluginShape[];
+  /** Absent in a template from before there were any. */
+  packages?: PackageShape[];
 }
 export type Template = Start & { name: string; at: number; spec: TemplateView["spec"] };
 
@@ -40,8 +43,8 @@ export function templateStore(db: Database): TemplateStore {
   return {
     list: () =>
       rows().map((r) => {
-        const { name, at, spec, notes, plugins } = open(r);
-        return { id: String(r.id), name, at, spec, lines: linesOf(notes), plugins: plugins.map((p) => p.name) };
+        const { name, at, spec, notes, plugins, packages = [] } = open(r);
+        return { id: String(r.id), name, at, spec, lines: linesOf(notes), plugins: [...plugins, ...packages].map((p) => p.name) };
       }),
     all: () => rows().map(open),
     get,
@@ -61,13 +64,14 @@ export function templateStore(db: Database): TemplateStore {
 export const specOf = ({ tone, host, runtime, model, maxWorkers, approvals }: AgentSpec): TemplateView["spec"] => ({ tone, host, runtime, ...(model ? { model } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) });
 
 export async function startOf(h: HostedAgent): Promise<Start> {
-  return { notes: Object.fromEntries((await h.memory.space().load()).snapshot), plugins: h.servers.shapes() };
+  return { notes: Object.fromEntries((await h.memory.space().load()).snapshot), plugins: h.servers.shapes(), packages: h.packages.shapes() };
 }
 
 /** Gives a new agent, not started yet, what it is to start with. */
 export async function begin(h: HostedAgent, s: Start, by: Pick<StartFrom, "memory" | "plugins">, now: number): Promise<void> {
   if (by.memory && Object.keys(s.notes).length) await putNotes(h.memory.space(), s.notes, now);
   if (by.plugins && s.plugins.length) await h.servers.begin(s.plugins);
+  if (by.plugins && s.packages?.length) await h.packages.begin(s.packages);
 }
 
 export function cleanName(given: unknown): string {
