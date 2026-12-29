@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type BridgeView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type PluginView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -58,6 +58,8 @@ export const usual: Snapshot = {
   protocol: PROTOCOL,
   now: NOW,
   owner: { id: "owner", name: "我" },
+  settings: { notify: true, approvals: "ask" },
+  host: { versions: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1" }, startedAt: at(8, 2), home: "/home/owner/.pa-home", timeZone: "Asia/Shanghai", service: { kind: "systemd", on: true } },
   agents: [
     {
       id: "work",
@@ -108,6 +110,7 @@ export const usual: Snapshot = {
     { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12 },
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done" },
   ],
+  actions: 1,
   usage: [
     { agent: "work", days: spent([120, 180, 95, 0, 12, 210, 160, 175, 240, 130, 0, 8, 260, 145], [300, 420, 80, 0, 0, 610, 380, 290, 720, 200, 0, 0, 540, 310]) },
     { agent: "life", days: spent([40, 25, 60, 80, 75, 20, 35, 44, 18, 52, 90, 66, 30, 41], [0, 0, 110, 0, 60, 0, 0, 0, 0, 0, 140, 0, 0, 25]) },
@@ -706,3 +709,39 @@ export const memory: Record<string, MemoryView> = {
     findings: [{ kind: "duplicate", key: "dup-window", lines: [{ id: lifeNotes[0]!.lines[4]!.id!, path: "MEMORY.md" }, { id: lifeNotes[0]!.lines[5]!.id!, path: "MEMORY.md" }], exact: false }],
   },
 };
+
+/** Everything set by the owner's own mind, within their quiet hours, on a daemon that is behind. */
+export const settingsOwn: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, approvals: "allow" } : a)),
+  settings: { timeZone: "Australia/Sydney", language: "en", notify: true, quiet: { from: 13 * 60, to: 15 * 60 + 30 }, approvals: "deny" },
+  quietUntil: at(15, 30),
+  host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, service: { kind: "systemd", on: false } },
+};
+
+/** The end of a daemon's log, and what it makes of it to hand on. */
+export const diagnostics: DiagnosticsView = {
+  path: "/home/owner/.pa-home/daemon.log",
+  log: [
+    { at: at(8, 2, 1), text: "pa-home daemon on http://127.0.0.1:4319: work, life" },
+    { at: at(8, 2, 4), agent: "work", text: "mcp ledger: did not answer" },
+    { at: at(11, 40, 9), agent: "life", text: "telegram: cannot be reached (connect ETIMEDOUT); trying again" },
+    { at: at(12, 6, 33), text: "limits: the account's page did not answer" },
+    { at: at(14, 5, 12), agent: "work", text: "mcp notes: did not start (MCP error -32000: Connection closed\nError: cannot open ~/Notes: no such directory)" },
+  ],
+  report: JSON.stringify({ made: "2026-12-29T06:20:00.000Z", daemon: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1", protocol: PROTOCOL }, machine: { platform: "linux", arch: "x64" }, agents: [{ agent: "agent-1", runtime: "claude", state: "running", failed: [] }], log: ["2026-12-29T06:05:12.000Z [agent-1] mcp plugin-1: did not start"] }, null, 2),
+};
+
+/** What the owner did lately, newest first: one of each kind that reads differently. */
+export const actions: ActionView[] = [
+  { id: 21, at: at(14, 2), agent: { id: "work", name: "工作 PA" }, did: { kind: "answer", title: "把周会挪到周三上午", choice: "以后都允许", lasting: true } },
+  { id: 20, at: at(13, 48), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 常去的干洗店：楼下「洁家」，周日不营业", text: "- 常去的干洗店：楼下「洁家」，周一不营业" }] }, undo: true },
+  { id: 19, at: at(13, 47), agent: { id: "life", name: "生活 PA" }, did: { kind: "memory_edit", lines: [{ was: "- 喜欢靠窗的座位", text: null }] }, undoneAt: at(13, 47, 20) },
+  { id: 18, at: at(11, 20), agent: { id: "work", name: "工作 PA" }, did: { kind: "revoke_grant", what: "send_mail" } },
+  { id: 17, at: at(11, 5), agent: { id: "work", name: "工作 PA" }, did: { kind: "agent_update", fields: ["model", "maxWorkers"], was: { model: "opus" }, now: { model: "sonnet", maxWorkers: 2 } }, undo: true },
+  { id: 16, at: at(9, 30), did: { kind: "settings_update", setting: "quiet", was: {}, now: { quiet: { from: 1380, to: 480 } } }, undo: true },
+  { id: 15, at: at(22, 10, 0, 28), agent: { id: "life", name: "生活 PA" }, did: { kind: "contact_add", contact: "小林" }, undo: true },
+  { id: 14, at: at(21, 50, 0, 28), agent: { id: "life", name: "生活 PA" }, did: { kind: "answer", title: "周六一起爬山，去吗？", text: "去，不过要下午才能出门" } },
+  { id: 13, at: at(18, 12, 0, 28), agent: { id: "life", name: "生活 PA" }, did: { kind: "bridge_connect", bridge: "wechat" } },
+  { id: 12, at: at(10, 0, 0, 20), agent: { id: "study", name: "读书 PA" }, did: { kind: "agent_remove" } },
+];

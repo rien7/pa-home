@@ -8,6 +8,7 @@
 //   GET  /history?agent=&stream=&limit=  → Message[]
 //   GET  /memory?agent=                  → MemoryView
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
+//   GET  /diagnostics                    → DiagnosticsView
 //   GET  /models?runtime=&cwd=           → ModelsView
 // One path takes no token: a browser is sent back to it from a sign-in the owner
 // began in the app, and only an address that names that sign-in does anything.
@@ -75,6 +76,10 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
             case "/memory":
               return json(await desk.memory(q("agent")));
+            case "/actions":
+              return json(await desk.actions());
+            case "/diagnostics":
+              return json(await desk.diagnostics());
             case "/install-plan":
               return json(scrubDeep(await runtimes.plan(q("runtime"), q("line") || undefined)));
             case "/models":

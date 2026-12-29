@@ -70,8 +70,8 @@ export function spawnDaemon(home: string, command = selfCommand()): void {
   spawn(command[0]!, [...command.slice(1), "--home", home], { detached: true, stdio: "ignore", cwd: home }).unref();
 }
 
-/** Asks the daemon of this directory to end, and waits until it has. */
-export async function stopDaemon(home: string, ms = 15_000): Promise<boolean> {
+/** Asks the daemon of this directory to end, and waits until it has. A runtime may take ten seconds to end its session. */
+export async function stopDaemon(home: string, ms = 25_000): Promise<boolean> {
   const on = await runningDaemon(home);
   if (!on) return false;
   process.kill(on.pid, "SIGTERM");

@@ -6,7 +6,9 @@
 //   app ──POST /command (Command)────▶ daemon   (→ CommandResult)
 //   app ──GET /history?agent&stream──▶ daemon   (→ Message[])
 //   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
+//   app ──GET /diagnostics───────────▶ daemon   (→ DiagnosticsView)
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
+//   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //
 // Every call carries the daemon's token (`Authorization: Bearer …`); without it
 // the answer is 401. The token is in the daemon's directory, which only the
@@ -16,7 +18,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 8;
+export const PROTOCOL = 11;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -30,6 +32,13 @@ export type TurnReason = "person" | "agent" | "auto" | "follow_up" | "retry" | "
 
 /** A rule that holds a stream back (`Held.by`). */
 export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard";
+
+/**
+ * What becomes of a runtime's own request to run a command or touch a file:
+ * `ask`: the owner is asked; `allow`: it goes on; `deny`: it does not. What the
+ * agent's own rules or an MCP server's setting hold is asked about all the same.
+ */
+export type ApprovalMode = "ask" | "allow" | "deny";
 
 /** What the owner decides about an agent. */
 export interface AgentSpec {
@@ -45,6 +54,8 @@ export interface AgentSpec {
   cwd?: string;
   /** How many workers may run at once; absent: the kit's default. */
   maxWorkers?: number;
+  /** Absent: as the owner set it for all (`Settings.approvals`). */
+  approvals?: ApprovalMode;
 }
 
 export type AgentField = keyof AgentSpec;
@@ -618,11 +629,92 @@ export interface RemovedAgent {
   export: string;
 }
 
+/** What the owner sets for all agents. */
+export interface Settings {
+  /** An IANA name; absent: the daemon's machine's. */
+  timeZone?: string;
+  /** What the agents write to the owner in (`zh-CN`); absent: as they are spoken to. */
+  language?: string;
+  /** The app may notify. */
+  notify: boolean;
+  /** Minutes after midnight in the owner's zone, `to` the next day when it is before `from`: the app notifies after them. */
+  quiet?: { from: number; to: number };
+  approvals: ApprovalMode;
+}
+
+/** The daemon and where it runs. */
+export interface HostView {
+  /** Of the daemon, and of the packages that run the agents. */
+  versions: { daemon: string; kit: string; oar: string };
+  startedAt: number;
+  /** Its directory: every agent's data is in there. */
+  home: string;
+  /** The machine's time zone. */
+  timeZone: string;
+  /** Whether it starts at login, and by what. Null: this machine has neither of the two. */
+  service: { kind: "launchd" | "systemd"; on: boolean } | null;
+}
+
+/** A line of the daemon's log; `agent`: the one it is about. */
+export interface LogLine {
+  at: number;
+  text: string;
+  agent?: string;
+}
+
+/** What helps to find out why something does not work (GET /diagnostics). */
+export interface DiagnosticsView {
+  /** Where the log is. */
+  path: string;
+  /** Its last lines, oldest first. */
+  log: LogLine[];
+  /** What the owner may hand to someone else: states and errors, with names, places and secrets taken out. JSON, to be read first. */
+  report: string;
+}
+
+/** Something the owner did, with what one needs to say it. */
+export type Did =
+  /** In the app or a messenger. `choice` is the label they picked. */
+  | { kind: "answer"; title: string; choice?: string; text?: string; lasting?: true }
+  | { kind: "revoke_grant"; what: string; worker?: string }
+  | { kind: "stop_task"; title: string }
+  /** `text` null: the line was removed. */
+  | { kind: "memory_edit"; lines: { was: string; text: string | null }[] }
+  | { kind: "owner_update"; was?: string; name: string }
+  /** One setting, before and after; absent: at its default. */
+  | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
+  | { kind: "service_set"; on: boolean }
+  | { kind: "agent_create" | "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
+  /** Only the fields that changed. */
+  | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
+  | { kind: "bridge_connect" | "bridge_disconnect"; bridge: BridgeKind }
+  | { kind: "contact_add" | "contact_change" | "contact_remove"; contact: string }
+  | { kind: "plugin_add" | "plugin_update" | "plugin_remove" | "plugin_login" | "plugin_logout"; plugin: string }
+  | { kind: "plugin_set"; plugin: string; ask?: AskMode; on?: boolean }
+  /** Begun; the runtime's job says how it went. */
+  | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
+
+/** A line of the owner's own log (GET /actions, newest first). */
+export interface ActionView {
+  id: number;
+  at: number;
+  /** The agent it was about, by the name it had then. */
+  agent?: { id: string; name: string };
+  did: Did;
+  /** `action_undo` takes it back: nothing done since was about the same thing. */
+  undo?: true;
+  undoneAt?: number;
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
   now: number;
   owner: { id: string; name?: string };
+  settings: Settings;
+  /** It is within the owner's quiet hours; they end then. */
+  quietUntil?: number;
+  host: HostView;
   agents: AgentView[];
   removed: RemovedAgent[];
   runtimes: RuntimeView[];
@@ -638,6 +730,8 @@ export interface Snapshot {
   strangers: StrangerView[];
   plugins: PluginView[];
   usage: UsageView[];
+  /** Another number with every change of the owner's log: read it again. */
+  actions: number;
 }
 
 export type Command =
@@ -651,6 +745,10 @@ export type Command =
   | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }
+  /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */
+  | { kind: "settings_update"; settings: { [K in keyof Settings]?: Settings[K] | null } }
+  /** Start the daemon at login, or no longer. The one that runs goes on either way. */
+  | { kind: "service_set"; on: boolean }
   /** A new agent, started at once. The result names it. */
   | { kind: "agent_create"; spec: AgentSpec }
   /** New settings, whole. Refused (`changed`) when the agent is past `version`. */
@@ -696,6 +794,10 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string }
+  /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
+  | { kind: "action_undo"; id: number }
+  /** Write the report of `/diagnostics` to a file; the result says where. */
+  | { kind: "diagnostics_save" }
   /** Read the limits of the accounts the agents run on now. */
   | { kind: "quota_check" }
   /** Look again at what is installed, signed in and newer: one runtime, or all. */
@@ -720,9 +822,9 @@ export type Command =
 export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | "token" | "contact" | "at" | "values";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values";
 
-export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
+export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

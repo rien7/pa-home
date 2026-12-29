@@ -5,8 +5,8 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
-import type { Where } from "./home";
+import { type ActionView, type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
 /**
@@ -27,6 +27,8 @@ export interface Desk {
   starting: () => "now" | NotStarted | null;
   /** Starts the daemon here; absent when it is not the app's to start. */
   start: () => (() => void) | null;
+  /** Puts the app's own daemon in the place of the one that runs; absent as above. */
+  replace: () => (() => void) | null;
   command(c: Command): Promise<CommandResult>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full; null when they cannot be read. */
@@ -35,6 +37,10 @@ export interface Desk {
   installPlan(runtime: string, line?: string): Promise<InstallPlanView | null>;
   /** The models a runtime takes; null when the daemon cannot be asked. */
   models(runtime: string, cwd?: string): Promise<ModelsView | null>;
+  /** The daemon's log and a report to hand on. With no daemon to ask, the log as it is on this machine, without a report; else null. */
+  diagnostics(): Promise<DiagnosticsView | null>;
+  /** What the owner did, newest first; null when it cannot be read. */
+  actions(): Promise<ActionView[] | null>;
   close(): void;
 }
 
@@ -48,7 +54,7 @@ const RETRY_MS = 1500;
  * elsewhere, or have made a new token. `launch` starts one on this machine: by
  * itself once, when none was ever reached, and then when the owner asks.
  */
-export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Started>): Desk {
+export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "restart") => Promise<Started>): Desk {
   const snapshot = signal<Snapshot | null>(null);
   const link = signal<Link>("connecting");
   const url = signal("");
@@ -95,11 +101,11 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     }
   };
 
-  const start = () => {
+  const run = (how: "start" | "restart") => {
     if (!launch || starting() === "now") return;
     tried = true;
     starting.set("now");
-    void launch().then(async (r) => {
+    void launch(how).then(async (r) => {
       if (r.ok && !closed && retry) {
         // It is there now: no need to wait out the pause.
         clearTimeout(retry);
@@ -115,7 +121,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     ws = null;
     if (closed) return;
     link.set(over);
-    if (over === "down" && !snapshot() && !tried && own()) start();
+    if (over === "down" && !snapshot() && !tried && own()) run("start");
     retry = setTimeout(() => void open(), RETRY_MS);
   };
   void open();
@@ -126,7 +132,8 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
     url,
     protocol,
     starting,
-    start: () => (launch && own() ? start : null),
+    start: () => (launch && own() ? () => run("start") : null),
+    replace: () => (launch && own() ? () => run("restart") : null),
     async command(c) {
       try {
         const res = await fetch(`${at.url}/command`, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(c) });
@@ -144,6 +151,23 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
       try {
         const res = await get(`/memory?agent=${encodeURIComponent(agent)}`);
         return res.ok ? ((await res.json()) as MemoryView) : null;
+      } catch {
+        return null;
+      }
+    },
+    async diagnostics() {
+      try {
+        const res = await get("/diagnostics");
+        if (res.ok) return (await res.json()) as DiagnosticsView;
+      } catch {
+        // No daemon to ask: its file says why, when it ran on this machine.
+      }
+      return own() ? logHere() : null;
+    },
+    async actions() {
+      try {
+        const res = await get("/actions");
+        return res.ok ? ((await res.json()) as ActionView[]) : null;
       } catch {
         return null;
       }
@@ -173,7 +197,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: () => Promise<Sta
 }
 
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
-export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}): Desk & { sent: Command[] } {
+export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}, diagnostics: DiagnosticsView | null = null, actions: ActionView[] | null = []): Desk & { sent: Command[] } {
   const sent: Command[] = [];
   return {
     snapshot: () => s,
@@ -182,6 +206,7 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     protocol: () => PROTOCOL,
     starting: () => null,
     start: () => null,
+    replace: () => null,
     sent,
     async command(c) {
       sent.push(c);
@@ -192,6 +217,12 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async memory(agent) {
       return memory[agent] ?? null;
+    },
+    async diagnostics() {
+      return diagnostics;
+    },
+    async actions() {
+      return actions;
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

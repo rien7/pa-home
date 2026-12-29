@@ -4,11 +4,12 @@ import { signal, Text, View } from "nsh";
 
 import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
 import { fixedDesk } from "../data/desk";
-import { memory, messages, models } from "../data/fixture";
+import { actions, diagnostics, memory, messages, models } from "../data/fixture";
 import { Root } from "../screens/Root";
 
 const line = (c: Command) =>
   c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${c.kind === "agent_update" ? `${c.agent} v${c.version} ` : ""}${JSON.stringify(c.spec)}` :
+  c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` :
   c.kind === "contact_save" ? `contact_save ${c.agent} ${JSON.stringify(c.contact)}` :
   c.kind === "plugin_add" || c.kind === "plugin_update" ? `${c.kind} ${c.agent} ${JSON.stringify(c.plugin)}` :
   c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.name}` :
@@ -18,7 +19,7 @@ export function Recorded(props: { snapshot: Snapshot; /** What the daemon would 
   const sent = signal<Command[]>([]);
   const now = signal(props.snapshot);
   const desk = {
-    ...fixedDesk(props.snapshot, messages, memory, models),
+    ...fixedDesk(props.snapshot, messages, memory, models, diagnostics, actions),
     snapshot: () => now(),
     async command(c: Command) {
       sent.set([...sent(), c]);

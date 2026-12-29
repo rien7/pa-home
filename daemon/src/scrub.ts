@@ -7,7 +7,7 @@
 // and code, the link to a bot.
 
 import { maskDeep, maskTokens } from "@rien7/agent/tools";
-import type { Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Snapshot } from "../../protocol/src/index.ts";
 
 /** `v` with only these fields masked. */
 const only = <T extends object>(v: T, ...fields: (keyof T)[]): T => {
@@ -27,6 +27,9 @@ export const scrub = (s: Snapshot): Snapshot => ({
   plugins: s.plugins.map((p) => only(p, "detail")),
   runtimes: s.runtimes.map((r) => ({ ...only(r, "install", "auth"), ...(r.job ? { job: only(r.job, "reason", "detail", "step") } : {}) })),
 });
+
+/** The owner's log: what they were asked may be a command as it was to be run. */
+export const scrubActions = (list: ActionView[]): ActionView[] => list.map((a) => (a.did.kind === "answer" ? { ...a, did: only(a.did, "title", "choice") } : a));
 
 /** An error, or a line for the log. */
 export const scrubText = (e: unknown): string => maskTokens(e instanceof Error ? e.message : String(e));

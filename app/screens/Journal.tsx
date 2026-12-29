@@ -2,13 +2,15 @@
 // steps, how long (a length bar, its paler part the wait before the first
 // word), how much. A day strip per agent on top for rhythm, then the failures
 // that came back; a selected turn opens what it read, its steps on a rail and
-// what it said, each the way to that conversation.
+// what it said, each the way to that conversation. The other half of the page
+// is the owner's own log (Actions.tsx).
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Back, Card, CardHead, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Back, Card, CardHead, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, Segmented, TextLink, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayMarks, dayShort, hm, money, reasonWord, repeated, seconds, streamName, turnResult, turnStatus } from "../data/words";
+import { ActionList } from "./Actions";
 import { inScope, Quiet, type Scope } from "./parts";
 
 const wan = (n: number) => (n >= 10_000 ? `${(n / 10_000).toFixed(1)} 万` : String(n));
@@ -22,7 +24,19 @@ const known = (s: Snapshot, agent: string, stream: string) => s.streams.some((x)
 
 type OnStream = (agent: string, id: string, seq: number) => void;
 
-export function JournalPage(props: { desk: Desk; scope: Scope; open?: { agent: string; id: string }; onStream?: OnStream }) {
+export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; open?: { agent: string; id: string }; onStream?: OnStream }) {
+  const mine = signal(!!props.mine);
+  const which = () => <Segmented items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
+  return (
+    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope} open={props.open} onStream={props.onStream}>{which()}</Turns>}>
+      <ActionList desk={props.desk} scope={props.scope}>
+        {which()}
+      </ActionList>
+    </If>
+  );
+}
+
+function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: string }; onStream?: OnStream; children?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const turns = () => s().turns.filter((t) => inScope(props.scope, t.agent));
   const picked = signal<string | null>(props.open ? keyOf(props.open) : null);
@@ -43,7 +57,9 @@ export function JournalPage(props: { desk: Desk; scope: Scope; open?: { agent: s
       else={
     <View class="flex-1 flex-row">
       <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}${cost() ? ` · 花了 ${money(cost())}` : ""}` : "agent 每醒来一次，这里记一轮"} />
+        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}${cost() ? ` · 花了 ${money(cost())}` : ""}` : "agent 每醒来一次，这里记一轮"}>
+          {props.children}
+        </PageHead>
         <Card gap={12}>
           <Each of={agents()} key={(a) => a.id}>
             {(a, i) => (

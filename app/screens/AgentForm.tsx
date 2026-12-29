@@ -4,9 +4,9 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, type Choice, Choices, Face, Field, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
-import type { AgentField, AgentSpec, ModelsView, RemovedAgent, Snapshot } from "../../protocol/src/index.ts";
+import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, fieldWord, modelNote, nameThen, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
+import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
 import { Failed } from "./parts";
 
 /** What is filled in. `agent` and `version`: the one being changed, as it was read. */
@@ -18,6 +18,7 @@ const TONES: { id: Tone; label: string }[] = [
   { id: "violet", label: "紫" },
 ];
 const WORKERS = [1, 2, 3, 4, 6, 8];
+const MODES: ApprovalMode[] = ["ask", "allow", "deny"];
 /** More models than this get a field to find one in. */
 const MANY = 8;
 /** The model that is not named. */
@@ -33,8 +34,8 @@ export function blankDraft(s: Snapshot): Draft {
 export function draftOf(s: Snapshot, id: string): Draft | null {
   const a = agentOf(s, id);
   if (!a) return null;
-  const { name, tone, host, runtime, model, cwd, maxWorkers } = a;
-  return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}) } };
+  const { name, tone, host, runtime, model, cwd, maxWorkers, approvals } = a;
+  return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 type Props = {
@@ -165,6 +166,14 @@ export function AgentForm(props: Props) {
         <View class="flex-row">
           <Segmented items={["默认", ...workers().map(String)]} on={spec().maxWorkers ? workers().indexOf(spec().maxWorkers!) + 1 : 0} onChange={(i) => set({ maxWorkers: i ? workers()[i - 1] : undefined })} />
         </View>
+      </Field>
+      <Field label="它要跑命令、改文件时" hint={modeWord[spec().approvals ?? s().settings.approvals].body}>
+        <Choices
+          label="它要跑命令、改文件时"
+          items={[{ id: "", label: "跟着设置", note: modeWord[s().settings.approvals].label }, ...MODES.map((id) => ({ id, label: modeWord[id].label }))]}
+          value={spec().approvals ?? ""}
+          onChange={(id) => set({ approvals: (id || undefined) as ApprovalMode | undefined })}
+        />
       </Field>
       <View class="gap-2">
         <View class="flex-row items-center gap-3">

@@ -31,6 +31,8 @@ export function askAlerts(desk: Desk, system: NotificationsModule = Notification
   const quietly = (p: Promise<unknown>) => void p.catch(() => {});
   heard(system.permission());
 
+  /** What came within the owner's quiet hours and is still open: told after them. */
+  const kept = new Set<string>();
   /** The asks open at the last snapshot. Null before the first: what already waits when the app opens is on its first screen. */
   let known: Set<string> | null = null;
   effect(() => {
@@ -42,9 +44,23 @@ export function askAlerts(desk: Desk, system: NotificationsModule = Notification
     known = keys;
     untracked(() => {
       if (before) {
-        const away = !looking();
-        for (const a of open) if (away && !before.has(keyOf(a))) quietly(system.show({ id: keyOf(a), ...askAlert(a, s) }));
-        for (const k of before) if (!keys.has(k)) quietly(system.close(k));
+        // Looking at the app, the owner sees all of them.
+        if (looking()) kept.clear();
+        else
+          for (const a of open) {
+            const k = keyOf(a);
+            if (before.has(k) && !kept.has(k)) continue;
+            if (s.settings.notify && s.quietUntil) kept.add(k);
+            else {
+              kept.delete(k);
+              if (s.settings.notify) quietly(system.show({ id: k, ...askAlert(a, s) }));
+            }
+          }
+        for (const k of before)
+          if (!keys.has(k)) {
+            kept.delete(k);
+            quietly(system.close(k));
+          }
       }
       if (before?.size !== keys.size) quietly(system.setBadge(keys.size));
     });
@@ -57,9 +73,11 @@ export function askAlerts(desk: Desk, system: NotificationsModule = Notification
     if (!s) return;
     const now = quotaWarnings(s);
     const before = warned;
+    // Not told in quiet hours: they are new after them.
+    if (before && s.quietUntil) return;
     warned = new Set([...(before ?? []), ...now.map((q) => q.key)]);
     untracked(() => {
-      if (before && !looking()) for (const q of now) if (!before.has(q.key)) quietly(system.show({ id: `${LIMIT}${q.key}`, ...quotaAlert(q, s.now) }));
+      if (before && s.settings.notify && !looking()) for (const q of now) if (!before.has(q.key)) quietly(system.show({ id: `${LIMIT}${q.key}`, ...quotaAlert(q, s.now) }));
     });
   });
 

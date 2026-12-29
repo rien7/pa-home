@@ -4,7 +4,7 @@ import type { AskOption as CardOption, DayMark, Mood, Status } from "../componen
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
-import type { AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, RuntimeJob, RuntimeView, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -25,8 +25,14 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
 }
 
 /** The link, with what came of starting the daemon while there is none. */
-export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting">): { title: string; body: string; detail?: string } {
+export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting" | "replace">): { title: string; body: string; detail?: string } {
   const st = desk.starting();
+  if (desk.link() === "daemon_old") {
+    if (st === "now") return { title: "正在换 daemon", body: "旧的停下，新的接着，最多半分钟。agent 正在做的事会接着做。" };
+    const word = linkWord("daemon_old", desk.protocol());
+    if (st) return { ...word, body: `没换成。${st.detail ? "它是这么说的：" : "可以再试一次。"}`, ...(st.detail ? { detail: st.detail } : {}) };
+    return desk.replace() ? { ...word, body: `它说的是协议 ${desk.protocol() ?? "?"}，这个应用要 ${PROTOCOL}。换成应用这边的那一版就行，agent 正在做的事会接着做。` } : word;
+  }
   if (desk.link() !== "down" || !st) return linkWord(desk.link(), desk.protocol());
   if (st === "now") return { title: "正在启动 daemon", body: "agent 都跑在它里面。通常几秒就好。" };
   if (st.why === "missing") return { title: "这台电脑上没找到 daemon", body: "从源码用的话，在终端里运行一次 bun run daemon，以后应用就能自己启动它。" };
@@ -746,3 +752,60 @@ export const quotaAlert = (q: QuotaWarning, now: number) => ({
   title: `${q.runtime.name} 的额度${q.pace.level === "out" ? "用完了" : "快用完了"}`,
   body: `${windowName(q.window)}用了 ${Math.round(q.window.used * 100)}%${q.pace.level === "soon" && q.pace.at !== undefined ? `，${warningWord(q.pace, q.window, q.runtime.quota, now)}` : ""}${q.window.resetsAt ? `，${resetWord(q.window, now)}` : ""}`,
 });
+
+/** 23:00 of a day's minutes, and back; null: no time of day. */
+export const clockWord = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+export function minutesOf(said: string): number | null {
+  const [, h, m] = /^\s*(\d{1,2})\s*[:：.]?\s*(\d{2})?\s*$/.exec(said) ?? [];
+  if (h === undefined || Number(h) > 23 || Number(m ?? 0) > 59) return null;
+  return Number(h) * 60 + Number(m ?? 0);
+}
+
+/** What an agent may do by itself with commands and files. */
+export const modeWord: Record<ApprovalMode, { label: string; body: string }> = {
+  ask: { label: "先问你", body: "运行时要跑命令、改文件，它自己觉得该问的，都停下来等你" },
+  allow: { label: "直接放行", body: "跑命令、改文件都不问，直接做。插件里设了要问的、会放宽它自己权限的，还是会问你" },
+  deny: { label: "一律不许", body: "运行时要问才能做的都不做。说话、记笔记、开任务和插件照常" },
+};
+
+/** The zones most owners are in; any other is typed. */
+export const zones: { id: string; label: string }[] = [
+  { id: "Asia/Shanghai", label: "上海" },
+  { id: "Asia/Tokyo", label: "东京" },
+  { id: "Asia/Singapore", label: "新加坡" },
+  { id: "Europe/London", label: "伦敦" },
+  { id: "Europe/Berlin", label: "柏林" },
+  { id: "America/New_York", label: "纽约" },
+  { id: "America/Los_Angeles", label: "洛杉矶" },
+];
+
+export const languages: { id: string; label: string }[] = [
+  { id: "zh-CN", label: "中文" },
+  { id: "en", label: "English" },
+  { id: "ja", label: "日本語" },
+];
+
+/** What is wrong with a setting the daemon did not take. */
+export const settingWord: Partial<Record<keyof Settings, string>> = {
+  timeZone: "没有这个时区。写成 Asia/Shanghai 这样",
+  language: "没有这种语言",
+  quiet: "写成 23:00 这样，开始和结束不能一样",
+};
+
+/** Starting at login, by what this machine has for it. */
+export const atLoginWord = (h: HostView) => (h.service === null ? "daemon 那台电脑上没有 launchd 或 systemd，要自己启动它" : h.service.on ? "每次登录那台电脑，它就跟着起来；出错退出了也会自己再起" : "现在要打开应用才会启动它。启动后关掉应用它也还在");
+
+/** Something that does not work, and since when, if that is known. `said`: what was said of it, as it was. */
+export type Trouble = { id: string; at?: number; status: Status; text: string; said?: string };
+
+/** What is wrong with an agent now, then its last turns that came to nothing, newest first. */
+export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
+  const a = agentOf(s, agent);
+  const now: Trouble[] = [];
+  if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
+  for (const p of s.plugins) if (p.agent === agent && ["failed", "needs_login", "needs_setup"].includes(p.state)) now.push({ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail });
+  for (const b of s.bridges)
+    if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.connection?.error });
+  const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);
+  return [...now, ...failed.map((t): Trouble => ({ id: `turn/${t.id}`, at: t.startedAt, status: "failed", text: `${reasonWord[t.reason]}的一轮${t.outcome === "stalled" ? "没有动静，被停下了" : t.outcome === "exited" ? "，运行时自己退出了" : "没做成"}`, said: t.failure }))];
+}

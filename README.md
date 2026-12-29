@@ -32,7 +32,7 @@ terminal:
 
 ```sh
 bun run daemon                    # in this terminal, until ctrl-c
-bun run daemon start              # in the background; also stop, status
+bun run daemon start              # in the background; also stop, restart, status
 bun run daemon service install    # at every login, and again when it crashes:
                                   #   launchd on macOS, systemd --user on Linux
 bun run daemon service uninstall
@@ -41,6 +41,24 @@ bun run daemon service uninstall
 When something waits for you and the app is not in front, it sends a system
 notification that opens the ask, and shows how many are open on its icon. That
 needs the app running, not the daemon alone.
+
+The 设置 page holds what is the same for all agents: your name, time zone and
+language (told to each agent, from its next turn on), when the app may notify,
+what the runtimes may do unasked, and whether the daemon starts at login. It
+also shows the versions that run; when the daemon is not the app's, one press
+puts the app's own in its place, and the agents go on with what they were at.
+
+The 日志 page has two sides: the turns the agents took, and what you did
+yourself: asks you answered (also in a messenger), grants taken back, notes,
+settings, contacts and agents changed. It is searched by the words on screen,
+and what can be taken back is, there, as long as nothing done since was about
+the same thing. It is in `host.db`, the last 5000 of them; what is about an
+agent goes with that agent's data.
+
+诊断, a page of 设置, shows what does not work, the end of the daemon's log, and a
+report to hand to someone who helps: states, versions and errors, with names,
+places and secrets taken out and nothing of what was said or noted. It is shown
+before it is copied or saved (`exports/diagnostics-….json`), and sent nowhere.
 
 One daemon runs per directory; a second one says so and leaves. It logs to
 `daemon.log` there.
