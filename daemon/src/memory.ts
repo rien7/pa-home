@@ -126,11 +126,17 @@ export async function memoryView(project: string, space: MemorySpace, who: Write
   return { project, notes, findings: findings.map(findingView) };
 }
 
-/** A summary that is read again only when a note changed or the day turned. */
-export function memorySummary(agent: string, space: () => MemorySpace, now: () => number) {
+/** What a glance at notes gives: a summary, and for how many days those that may be true no more were not changed, by note. */
+export interface NotesBrief {
+  summary: MemorySummary;
+  stale: ReadonlyMap<string, number>;
+}
+
+/** It is read again only when a note changed or the day turned. */
+export function notesBrief(agent: string, space: () => MemorySpace, now: () => number) {
   let key = "";
-  let last: MemorySummary = { agent, notes: 0, lines: 0, updatedAt: null, findings: 0 };
-  return async (): Promise<MemorySummary> => {
+  let last: NotesBrief = { summary: { agent, notes: 0, lines: 0, updatedAt: null, findings: 0 }, stale: new Map() };
+  return async (): Promise<NotesBrief> => {
     const s = space();
     const docs = (await s.store.list()).filter((d) => !d.deleted);
     const k = `${new Date(now()).toDateString()}|${docs.map((d) => `${d.key}@${d.version}`).join(",")}`;
@@ -139,7 +145,10 @@ export function memorySummary(agent: string, space: () => MemorySpace, now: () =
     let lines = 0;
     for (const text of snapshot.values()) lines += splitLines(text).filter((l) => l.id !== null && l.kind === "text").length;
     const updated = docs.map((d) => ms(d.updatedAt));
-    last = { agent, notes: docs.length, lines, updatedAt: updated.length ? Math.max(...updated) : null, findings: findings.length };
+    last = {
+      summary: { agent, notes: docs.length, lines, updatedAt: updated.length ? Math.max(...updated) : null, findings: findings.length },
+      stale: new Map(findings.flatMap((f) => (f.kind === "stale" ? [[f.path, f.days] as const] : []))),
+    };
     key = k;
     return last;
   };

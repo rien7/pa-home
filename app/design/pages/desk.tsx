@@ -3,7 +3,7 @@ import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
+import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
@@ -42,6 +42,7 @@ const which = defineParams({
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
       { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "short", label: "Limits running out", labelZh: "额度快用完" },
+      { value: "untouched", label: "Projects that may stand elsewhere by now", labelZh: "有项目的现状可能过时" },
       { value: "journal", label: "Turns that went wrong", labelZh: "有些轮没做成" },
       { value: "own", label: "Settings of the owner's own", labelZh: "自己改过的设置" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
@@ -52,9 +53,9 @@ const which = defineParams({
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old", renew: "daemon_old", stale: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, journal: journalWrong, templated };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, untouched: projectsUntouched, journal: journalWrong, templated };
 const deskOf = (d: string): Desk => {
-  const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { project: a, notes: [], findings: [] }])) : d === "down" ? { "home:work": memory["home:work"]! } : memory;
+  const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { project: a, notes: [], findings: [] }])) : d === "down" ? { "home:work": memory["home:work"]! } : d === "untouched" ? memoryUntouched : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, replacing: () => (d === "renew" ? "now" : d === "stale" ? { ok: false, why: "failed", detail: "the daemon (4242) did not end in 25 seconds" } : null), starting: () => (d === "never" ? "now" : unmet[d] === "daemon_old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   if (d === "own") return { ...desk, replace: () => () => {} };
@@ -161,7 +162,7 @@ function Look(props: { desk: Desk }) {
     </View>
   );
 }
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "untouched" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -188,11 +189,13 @@ export default definePage({
     { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
     { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },
     { id: "projects", title: "Projects", titleZh: "项目", size: [1280, 900], category: "usage", ...screen({ section: "projects", scope: "all" }) },
+    { id: "projects-untouched", title: "Projects · some may stand elsewhere by now", titleZh: "项目 · 有的现状可能过时", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all" }, "untouched") },
     { id: "projects-none", title: "Projects · none yet", titleZh: "项目 · 还没有", size: [1280, 600], category: "state", ...screen({ section: "projects", scope: "all" }, "fresh") },
     { id: "projects-new", title: "Projects · a new one", titleZh: "项目 · 新建", size: [1280, 1000], category: "usage", ...screen({ section: "projects", scope: "all", making: { name: "阳台改造", agents: ["life"] } }) },
     { id: "projects-narrow", title: "Projects · narrow", titleZh: "项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", making: { agents: ["life"] } }) },
     { id: "project", title: "A project", titleZh: "一个项目", size: [1280, 900], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
     { id: "project-writing", title: "A project · the owner writes where it stands", titleZh: "一个项目 · 你在改现状", size: [1280, 1000], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", writing: true }) },
+    { id: "project-untouched", title: "A project · nobody wrote for long where it stands", titleZh: "一个项目 · 现状很久没更新", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move" }, "untouched") },
     { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
     { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
     { id: "project-narrow", title: "A project · narrow", titleZh: "一个项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
@@ -250,6 +253,8 @@ export default definePage({
     { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "update", title: "The app's updates · every state", titleZh: "应用更新 · 各种情况", size: [820, 1150], category: "state", ...updating() },
     { id: "update-narrow", title: "The app's updates · narrow", titleZh: "应用更新 · 窄窗口", size: [390, 1400], category: "usage", ...updating() },
+    { id: "now-untouched", title: "Now · projects that may stand elsewhere by now", titleZh: "现在 · 有项目的现状可能过时", size: [1280, 1300], category: "state", ...screen({ section: "now", scope: "all" }, "untouched") },
+    { id: "now-untouched-narrow", title: "Now · the same, narrow", titleZh: "现在 · 有项目的现状可能过时，窄窗口", size: [390, 2200], category: "state", ...screen({ section: "now", scope: "all" }, "untouched") },
     { id: "now-update", title: "Now · a newer app", titleZh: "现在 · 应用有新的", size: [1280, 700], category: "state", ...withUpdate({ section: "now", scope: "all" }) },
     { id: "now-restart", title: "Now · the daemon is replaced after an update", titleZh: "现在 · 更新后在换 daemon", size: [1280, 900], category: "state", ...replaced("waits") },
     { id: "now-restart-older", title: "Now · one that cannot say what it is at", titleZh: "现在 · 旧 daemon 说不出在等什么", size: [1280, 500], category: "state", ...replaced("older") },

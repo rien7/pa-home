@@ -10,9 +10,9 @@
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
-import { defaultGuardPolicy, type LineMeta } from "@rien7/agent/memory/core";
+import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
 import { type MemorySummary, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
-import { memorySummary } from "./memory.ts";
+import { notesBrief, type NotesBrief } from "./memory.ts";
 import { isGiven, type KeptMounts, type MountStore, mountStore } from "./mounts.ts";
 import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
@@ -95,6 +95,10 @@ export interface ProjectStore {
 /** Where a project stands is anyone's to write, as a whole. The other notes, and all about the owner, are kept as the kit keeps an agent's own. */
 const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaultGuardPolicy, massDeleteExempt: [STATUS_NOTE], ownerLinesExempt: [STATUS_NOTE] });
 
+/** Where a project stands is written anew as it goes on: two weeks without that, and it may be true no more. Other notes keep for as long as the kit has it. */
+const STATUS_STALE_DAYS = 14;
+const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defaultHealthPolicy, staleDaysOf: { [STATUS_NOTE]: STATUS_STALE_DAYS } });
+
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
 interface Handed {
   space: MemorySpace;
@@ -146,7 +150,7 @@ export function projectStore(db: Database): ProjectStore {
   const there = new Map<string, MemorySpace>();
   const spaceOf = (id: string) => (db.query("select space from project_spaces where project = ?").get(id) as { space: string } | null)?.space ?? id;
   // In its turn: a store is not made while another's write is under way on this connection.
-  const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id) } }));
+  const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id), health: healthOf(id) } }));
   const handed = (id: string) => {
     let s = spaces.get(id);
     if (!s) {
@@ -443,18 +447,19 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     return p;
   };
   const known = (id: string) => (id === OWNER || need(id), store.space(id));
-  const summaries = new Map<string, () => Promise<MemorySummary>>();
+  const summaries = new Map<string, () => Promise<NotesBrief>>();
   const { mounts, todos } = store;
   /** What is there of pa-home's own, `notes` being its notes in brief. */
   const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, TODOS) ? [todoMount(todos.all(id))] : [])];
   const notesOf = async (id: string) => {
     const space = await store.space(id);
     let f = summaries.get(id);
-    if (!f) summaries.set(id, (f = memorySummary(id, () => space, o.now)));
-    const { agent: _, ...notes } = await f();
+    if (!f) summaries.set(id, (f = notesBrief(id, () => space, o.now)));
+    const { summary, stale } = await f();
+    const { agent: _, ...notes } = summary;
     const s = await statusOf(space);
     const text = firstLine(s.text, SHOWN_CHARS);
-    return { mounts: mountsOf(id, notes), ...(text ? { status: { text, at: s.at } } : {}) };
+    return { mounts: mountsOf(id, notes), ...(text ? { status: { text, at: s.at, ...(stale.has(STATUS_NOTE) ? { stale: stale.get(STATUS_NOTE)! } : {}) } } : {}) };
   };
   const queues = new Map<string, Promise<unknown>>();
   const after = async <T>(id: string, f: () => Promise<T>): Promise<T> => {

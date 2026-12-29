@@ -187,7 +187,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
               </Scroll>
             </If>
             <If when={section() === "now" && snap().agents.length > 0}>
-              <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} />
+              <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => nav.set({ ...nav(), section: "tasks", task: { agent, id } })} onProject={(project) => go({ section: "projects", project })} />
             </If>
             <If when={section() === "tasks"}>
               <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => nav.set({ ...nav(), task: { agent, id } })} />}>

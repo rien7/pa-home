@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-import { usual } from "../data/fixture";
-import { authorIn, forProject, inHand, openWord, projectLine, projectName } from "../data/words";
+import { projectsUntouched, usual } from "../data/fixture";
+import { authorIn, forProject, inHand, openWord, projectLine, projectName, untouched } from "../data/words";
 
 const entry = "./Projects.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
@@ -353,4 +353,39 @@ test("where one agent takes part, it is that one's", async () => {
   await app.press("工作 PA 做");
   await app.press("加上");
   expect(sent(app)).toContain("todo_add p-bids work 催两家");
+});
+
+test("现在 says of which projects nobody wrote for long where they stand, the longest first, and leads there", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  const at = (t: string) => app.texts().indexOf(t);
+  expect(app.texts()).toContain("有空看看");
+  expect(at("「供应商年审」的现状 24 天没更新")).toBeGreaterThan(at("刚才"));
+  expect(at("「老房翻新」的现状 16 天没更新")).toBeGreaterThan(at("「供应商年审」的现状 24 天没更新"));
+  expect(app.texts()).toContain("可能过时了，写的还是：水电改完，等周四验收");
+  // One that was put away is over.
+  expect(app.texts().filter((t) => t.includes("国庆去云南"))).toEqual([]);
+  await app.press("去看看 >> nth=1");
+  expect(app.texts()).toContain("可能过时");
+  expect(app.texts()).toContain("16 天没更新");
+  expect(app.texts()).toContain("生活 PA 写的 · 12 月 12 日 20:10");
+});
+
+test("an agent's page says it of the projects it takes part in; the list marks those under way", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("项目 >> nth=0");
+  expect(app.texts().filter((t) => t === "可能过时")).toHaveLength(2);
+  await app.press("国庆去云南");
+  expect(app.texts()).not.toContain("可能过时");
+  await app.press("生活 PA >> nth=0");
+  await app.press("现在 >> nth=0");
+  expect(app.texts()).toContain("「老房翻新」的现状 16 天没更新");
+  expect(app.texts()).not.toContain("「供应商年审」的现状 24 天没更新");
+  expect(untouched(projectsUntouched.projects.find((p) => p.id === "p-trip")!)).toBeUndefined();
+});
+
+test("while every project stands where it says, nothing is said of it", async () => {
+  const app = await open(entry, desktop);
+  expect(app.texts()).not.toContain("有空看看");
+  await app.press("项目 >> nth=0");
+  expect(app.texts()).not.toContain("可能过时");
 });

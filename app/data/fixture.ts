@@ -837,6 +837,26 @@ export const memory: Record<string, MemoryView> = {
   },
 };
 
+/** Projects nobody wrote for long where they stand. The one put away is as old, and is over. */
+const LONG_AGO = at(20, 10, 0, 12);
+export const projectsUntouched: Snapshot = {
+  ...usual,
+  projects: usual.projects.map((p) =>
+    p.id === "p-move"
+      ? { ...p, open: false, status: { text: "水电改完，等周四验收", at: LONG_AGO, stale: 16 } }
+      : p.id === "p-bids"
+        ? { ...p, mounts: p.mounts.map((m) => (m.plugin === "memory" ? { ...m, notes: 1, updatedAt: at(17, 0, 0, 4), lines: 1 } : m)), status: { text: "三家的材料齐了两家，还差乙的", at: at(17, 0, 0, 4), stale: 24 } }
+        : p.id === "p-trip"
+          ? { ...p, status: { ...p.status!, stale: 20 } }
+          : p,
+  ),
+};
+export const memoryUntouched: Record<string, MemoryView> = {
+  ...memory,
+  "p-move": { ...memory["p-move"]!, notes: memory["p-move"]!.notes.map((n) => (n.key === "notes/status.md" ? { ...n, updatedAt: LONG_AGO, lines: n.lines.map((l) => (l.via ? { ...l, via: { ...l.via, at: LONG_AGO } } : l)), revisions: n.revisions.map((r) => ({ ...r, at: LONG_AGO })) } : n)) },
+  "p-bids": { project: "p-bids", notes: [note("notes/status.md", "status", 1, [["三家的材料齐了两家，还差乙的", "turn", at(17, 0, 0, 4)]], [["turn", at(17, 0, 0, 4)]])], findings: [] },
+};
+
 /** Everything set by the owner's own mind, within their quiet hours, on a daemon that is behind. */
 export const settingsOwn: Snapshot = {
   ...usual,

@@ -1,4 +1,4 @@
-import { answerAsk, asksIn } from "@rien7/agent/kit";
+import { answerAsk, askAt } from "@rien7/agent/kit";
 import { createSqliteStore, openMemory } from "@rien7/agent/memory";
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
@@ -853,7 +853,7 @@ test("what the owner agreed to is done also while the host has the agent not at 
   // As while it is being set up, or let go.
   e.hosted = null;
   try {
-    const state = (await asksIn(h.inbox, ask.stream, 200)).find((s) => s.seq === ask.seq)!;
+    const state = (await askAt(h.inbox, ask.stream, ask.seq))!;
     await answerAsk(h.inbox, ask.stream, { ask: state.ask, seq: ask.seq, by: h.owner, choice: "allow" });
     await until(async () => (await h.memory.space().load()).snapshot.get("MEMORY.md")?.includes("- 报价不用给我看"), "it is changed");
   } finally {
@@ -986,4 +986,30 @@ test("what a daemon stopped in the middle left of a project's notes is erased by
   db.close();
   const b = await up(place);
   expect(await lines(b, id)).toEqual(["MEMORY.md - 在用的"]);
+});
+
+test("where a project stands is old after two weeks without a word on it; notes, and what is about the owner, are not told so", async () => {
+  const place = makePlace();
+  const a = await up(place);
+  const [old, fresh, none] = [await a.make("报价"), await a.make("装修"), await a.make("年审")];
+  for (const project of [old, fresh]) await a.send({ kind: "project_status", project, version: 0, text: "等报价\n- 下一步：催" });
+  for (const project of [old, fresh, none, "owner"]) await write(a, project, `- 记在 ${project} 里`);
+  const stale = async (u: Up) => Object.fromEntries((await u.see()).projects.flatMap((p) => (p.status ? [[p.id, p.status.stale]] : [])));
+  expect(await stale(a)).toEqual({ [old]: undefined, [fresh]: undefined });
+  await down(a);
+  // As if it was written then.
+  const db = new Database(join(place.dir, "host.db"));
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
+  db.query("update memory_doc set updated_at = ?").run(ago(15));
+  db.query("update memory_doc set updated_at = ? where space = ? and key = 'notes/status.md'").run(ago(13), fresh);
+  db.close();
+  const b = await up(place);
+  expect(await stale(b)).toEqual({ [old]: 15, [fresh]: undefined });
+  // The other notes keep for longer.
+  expect((await b.see()).projects.filter((p) => p.kind !== "home").map((p) => [p.id, p.mounts.find((m) => m.plugin === "memory")?.findings]).sort()).toEqual([[old, 1], [fresh, 0], [none, 0], ["owner", 0]].sort());
+  // Written anew it stands again.
+  const { version } = (await b.desk.memory(old)).notes.find((n) => n.key === "notes/status.md")!;
+  await b.send({ kind: "project_status", project: old, version, text: "定了甲" });
+  await b.shows((s) => s.projects.find((p) => p.id === old)?.status?.text === "定了甲", "it is there");
+  expect(await stale(b)).toEqual({ [old]: undefined, [fresh]: undefined });
 });

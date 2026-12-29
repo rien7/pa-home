@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 22;
+export const PROTOCOL = 23;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -217,8 +217,8 @@ export interface ProjectView {
   open: boolean;
   /** The owner put it away: no agent sees it. Only of a `project`. */
   archivedAt?: number;
-  /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. */
-  status?: { text: string; at: number };
+  /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. `stale`: nobody wrote it anew for so many days that it may be true no more; not there while it is not. */
+  status?: { text: string; at: number; stale?: number };
 }
 
 /** The note of a project that says where it stands. Whoever writes it, an agent or the owner, writes it anew. */

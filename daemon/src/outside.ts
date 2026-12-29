@@ -97,9 +97,7 @@ interface Seen {
   /** The agent's own tools that were called, by the names the kit has for them. */
   own: Set<string>;
   focus: readonly string[];
-  /** What the runtime did in it, as it was when it began to end: whether that is all. */
-  ending?: Promise<boolean>;
-  /** The same, once it is over. */
+  /** What the runtime did in it is being read, now that it ended. */
   over?: Promise<unknown>;
   parent?: string;
 }
@@ -192,7 +190,6 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
     if (turn.more || turn.partial) add(t, NOT_KNOWN);
     return turn.ended ? "ended" : "some";
   };
-  const whole = (ctx: PluginContext, id: string, t: Seen) => ran(ctx, id, t).then((r) => r === "ended", () => false);
 
   const judge = async (ctx: PluginContext, scope: TurnScope): Promise<From[]> => {
     const all = new Map<string, From>();
@@ -330,14 +327,10 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
               if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
             } else if (e.kind === "turn_ending") {
               running = false;
-              // There is a record of one turn only, and the next may begin before a later look has it.
-              const t = turnOf(e.turn.id);
-              t.ending = whole(ctx, e.turn.id, t);
-            } else if (e.kind === "turn_ended") {
-              // What it did last may not have been in it yet. One of the two has to have its end, else it is not known.
-              const { id } = e.end.turn;
+              // Asked for now: the record is of one turn only, and what the runtime told before this is in it. Without the turn's end it lacks something.
+              const { id } = e.turn;
               const t = turnOf(id);
-              t.over = Promise.all([t.ending, whole(ctx, id, t)]).then((all) => void (all.includes(true) || add(t, NOT_KNOWN)));
+              t.over = ran(ctx, id, t).catch(() => "none").then((r) => void (r === "ended" || add(t, NOT_KNOWN)));
             }
           },
         },

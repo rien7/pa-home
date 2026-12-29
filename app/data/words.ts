@@ -572,6 +572,9 @@ export function projectLine(p: ProjectView, s: Snapshot): string {
   return [...(p.status ? [p.status.text, `${dayWord(p.status.at, s.now)} ${hm(p.status.at)}`] : ["还没有现状", lines]), toDo].filter(Boolean).join(" · ");
 }
 
+/** For how many days nobody wrote anew where it stands, when that is long; not of one that was put away. */
+export const untouched = (p: ProjectView) => (p.archivedAt ? undefined : p.status?.stale);
+
 /** Which agents have it open now; empty: none. */
 export const inHand = (s: Snapshot, p: ProjectView) => {
   const names = s.agents.filter((a) => a.projects.includes(p.id)).map((a) => a.name);

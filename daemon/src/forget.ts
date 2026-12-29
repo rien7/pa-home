@@ -6,7 +6,7 @@
 import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Inbox } from "@rien7/agent/inbox";
-import { asksIn } from "@rien7/agent/kit";
+import { openAsks } from "@rien7/agent/kit";
 
 /** Wiped rows go for good after this: until then a message sent again is known for the same. */
 const ROWS_MS = 7 * 24 * 3_600_000;
@@ -31,7 +31,7 @@ export async function forgetMessages({ inbox, agent, tasks, before, now, files }
     if (!s) {
       const st = await inbox.stream(stream);
       // -1: all of it stays.
-      s = new Set(!st || st.parent || tasks.has(stream) || waiting.has(stream) ? [-1] : (await asksIn(inbox, stream, 200)).filter((a) => a.decision.state === "open").map((a) => a.seq));
+      s = new Set(!st || st.parent || tasks.has(stream) || waiting.has(stream) ? [-1] : (await openAsks(inbox, { stream })).map((a) => a.seq));
       open.set(stream, s);
     }
     return s;

@@ -5,7 +5,7 @@
 // differ.
 
 import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
-import { answerAsk, asksIn } from "@rien7/agent/kit";
+import { answerAsk, askAt } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
@@ -14,7 +14,7 @@ import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
-import { editMemory, type LineBack, memorySummary, memoryView, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
+import { editMemory, type LineBack, memoryView, notesBrief, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { isGiven, mountable } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
@@ -106,7 +106,8 @@ export function createDesk(o: DeskOptions): Desk {
   const summaryOf = (h: HostedAgent) => {
     let f = summaries.get(h);
     if (!f) {
-      f = memorySummary(h.id, h.memory.space, now);
+      const brief = notesBrief(h.id, h.memory.space, now);
+      f = async () => (await brief()).summary;
       summaries.set(h, f);
     }
     return f;
@@ -301,7 +302,7 @@ export function createDesk(o: DeskOptions): Desk {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
-          const state = (await asksIn(h.inbox, c.stream, 200)).find((s) => s.seq === c.seq);
+          const state = await askAt(h.inbox, c.stream, c.seq);
           if (!state) throw new Refused("not_found", "no such ask");
           if (state.decision.state !== "open") throw new Refused("settled", "already settled");
           await answerAsk(h.inbox, c.stream, { ask: state.ask, seq: c.seq, by: owner(), choice: c.choice });

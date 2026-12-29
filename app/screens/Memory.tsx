@@ -101,7 +101,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
  * of a project of the owner's making: there the owner writes lines too, and
  * where a project stands is apart.
  */
-export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** For how many days nobody wrote where it stands, when that is long. */ untouched?: number; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const name = () => props.name;
   const author = () => authorIn(s(), props.name);
@@ -199,7 +199,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
-                    <StatusCard note={status()} author={author()} now={s().now} writing={props.writing} onSave={setStatus} />
+                    <StatusCard note={status()} untouched={props.untouched} author={author()} now={s().now} writing={props.writing} onSave={setStatus} />
                   </If>
                   {props.children}
                   <If when={findings().length}>
@@ -302,7 +302,7 @@ function Without(props: { text?: string; children?: any; aside?: any }) {
  * Where a project stands, as it was written last. Whoever writes it writes all
  * of it: the owner here, an agent with a tool of its own.
  */
-function StatusCard(props: { note?: MemoryNote; author: Author; now: number; writing?: boolean; /** `done`: it is there now. */ onSave: (text: string, version: number, done: () => void) => void }) {
+function StatusCard(props: { note?: MemoryNote; untouched?: number; author: Author; now: number; writing?: boolean; /** `done`: it is there now. */ onSave: (text: string, version: number, done: () => void) => void }) {
   const lines = () => (props.note?.lines ?? []).filter((l) => l.kind !== "blank");
   const whole = () => (props.note?.lines ?? []).map((l) => l.text).join("\n").trim();
   const last = () => props.note?.revisions[0];
@@ -341,6 +341,13 @@ function StatusCard(props: { note?: MemoryNote; author: Author; now: number; wri
               </Each>
             </View>
             <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}`}</Text>
+            <If when={props.untouched}>
+              <View class="flex-row items-center gap-2">
+                <Glyph status="waiting" size={10} />
+                <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600" }}>可能过时</Text>
+                <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{`${props.untouched} 天没更新`}</Text>
+              </View>
+            </If>
           </If>
         }
       >

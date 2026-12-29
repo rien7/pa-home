@@ -10,7 +10,7 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, projectName, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
@@ -186,7 +186,30 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
+/** 有空看看: what is off and does not press: projects nobody wrote for long where they stand. */
+export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: string) => void }) {
+  return (
+    <Each of={staleIn(props.s, props.scope)} key={(p) => p.id}>
+      {(p, i) => (
+        <Entry
+          first={i() === 0}
+          lead={<Glyph status="waiting" />}
+          title={`「${projectName(p())}」的现状 ${untouched(p())} 天没更新`}
+          sub={`可能过时了，写的还是：${p().status!.text}`}
+          tail={
+            <View class="flex-row items-center gap-3">
+              <TextLink label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
+              <Source icon="projects" scope={props.scope} />
+            </View>
+          }
+        />
+      )}
+    </Each>
+  );
+}
+const staleIn = (s: Snapshot, scope: Scope) => s.projects.filter((p) => untouched(p) && (scope === "all" || p.agents.includes(scope))).sort((a, b) => untouched(b)! - untouched(a)!);
+
+export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -257,6 +280,12 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <Next s={s()} scope={props.scope} limit={5} />
           </Card>
           <Overviews extended={props.extended} scope={props.scope} onOpen={(id) => props.onSection?.(ofExtension(id))} />
+          <If when={staleIn(s(), props.scope).length}>
+            <Card gap={0}>
+              <CardHead title="有空看看" />
+              <Glance s={s()} scope={props.scope} onProject={props.onProject} />
+            </Card>
+          </If>
         </View>
       </View>
     </Scroll>
