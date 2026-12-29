@@ -10,6 +10,8 @@
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
 //   app ──GET /backups───────────────▶ daemon   (→ BackupView[])
 //   app ──GET /backup?path───────────▶ daemon   (→ BackupView)
+//   app ──GET /archive?path&from────▶ daemon   (→ a piece of one of its archives)
+//   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //   app ──GET /trust?agent&package&name▶ daemon (→ TrustView)
 //   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
@@ -25,7 +27,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 15;
+export const PROTOCOL = 16;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -768,6 +770,8 @@ export interface RemovedAgent {
   purgeAt: number;
   /** The archive of its data, on the daemon's machine. It stays when the data goes. */
   export: string;
+  /** The computer it was moved to, as the owner calls it: it runs there now. */
+  to?: string;
 }
 
 /** What a new agent gets of another here, or of a template, besides what its own spec says. */
@@ -826,6 +830,11 @@ export interface BackupView {
   agents: { id: string; name: string; tone: Tone; runtime: string; here?: true }[];
 }
 
+/** Most of an archive that goes in one piece, either way. */
+export const ARCHIVE_PIECE = 4 * 1024 * 1024;
+/** After a piece: `id` names it for the next ones, `path` is where it is once it is whole. */
+export type ArchiveTaken = { ok: true; id: string; path?: string } | { ok: false; error: string };
+
 /** The daemon and where it runs. */
 export interface HostView {
   /** Of the daemon, and of the packages that run the agents. */
@@ -873,7 +882,9 @@ export type Did =
   /** `from`: the agent or template it started from, by name. */
   | { kind: "agent_create"; from?: string }
   | { kind: "template_save" | "template_remove"; template: string }
-  | { kind: "agent_pause" | "agent_resume" | "agent_remove" | "agent_restore" }
+  | { kind: "agent_pause" | "agent_resume" | "agent_restore" }
+  /** `to`: the computer it was moved to. */
+  | { kind: "agent_remove"; to?: string }
   /** Only the fields that changed. */
   | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
   | { kind: "bridge_connect" | "bridge_disconnect"; bridge: BridgeKind }
@@ -968,8 +979,8 @@ export type Command =
   | { kind: "agent_pause"; agent: string }
   /** Start a paused agent, or try again with one in `error`. */
   | { kind: "agent_resume"; agent: string }
-  /** Stop it, export its data, and delete that after a grace period. */
-  | { kind: "agent_remove"; agent: string }
+  /** Stop it, export its data (the result says where), and delete that after a grace period. `to`: it goes on on that computer. */
+  | { kind: "agent_remove"; agent: string; to?: string }
   /** Take a removed agent back, before its data is gone. */
   | { kind: "agent_restore"; agent: string }
   /** Give the agent a Telegram bot, or another one. Refused (`invalid`, `token`) when Telegram does not take the token, `taken` when another agent here has the bot. */
@@ -1030,8 +1041,9 @@ export type Command =
    * exported and then replaced; one that is not comes as it was. `settings`: the
    * owner's name and the settings too. Refused (`taken`) when another agent has
    * its id, `invalid` (`backup`) when it is no archive or a damaged one.
+   * `paused`: one that was not here is not started.
    */
-  | { kind: "backup_restore"; path: string; agents?: string[]; settings?: boolean }
+  | { kind: "backup_restore"; path: string; agents?: string[]; settings?: boolean; paused?: boolean }
   /** Delete one of the archives of `/backups`. */
   | { kind: "backup_delete"; path: string }
   /** Write the report of `/diagnostics` to a file; the result says where. */

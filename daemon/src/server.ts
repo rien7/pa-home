@@ -10,6 +10,8 @@
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
 //   GET  /diagnostics                    → DiagnosticsView
 //   GET  /models?runtime=&cwd=           → ModelsView
+//   GET  /archive?path=&from=            → a piece of it, `x-size` all of it
+//   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
 //   GET  /trust?agent=&package=&name=    → TrustView
 //   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
 // One path takes no token: a browser is sent back to it from a sign-in the owner
@@ -18,7 +20,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { type Command, type FetchAsk, type FetchRefused, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { ARCHIVE_PIECE, type ArchiveTaken, type Command, type FetchAsk, type FetchRefused, type Hello, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -111,6 +113,17 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
         // As data, whatever it is: a server's page is never one of ours.
         return "reason" in r ? refused(r) : new Response(r.body, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "x-plugin-status": String(r.status), "x-plugin-headers": encodeURIComponent(JSON.stringify(r.headers)) } });
       }
+      if (url.pathname === "/archive" && req.method === "POST") {
+        srv.timeout(req, 0);
+        const q = (name: string) => url.searchParams.get(name);
+        if (Number(req.headers.get("content-length") ?? 0) > ARCHIVE_PIECE) return json({ ok: false, error: "too much at once" } satisfies ArchiveTaken, 413);
+        try {
+          const id = q("id");
+          return json({ ok: true, ...(await desk.take({ ...(id ? { id } : {}), from: Number(q("from") ?? 0), size: Number(q("size") ?? 0), bytes: new Uint8Array(await req.arrayBuffer()) })) } satisfies ArchiveTaken);
+        } catch (e) {
+          return json({ ok: false, error: scrubText(e) } satisfies ArchiveTaken, 400);
+        }
+      }
       if (req.method === "GET") {
         const q = (name: string) => url.searchParams.get(name) ?? "";
         try {
@@ -123,6 +136,10 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.backups());
             case "/backup":
               return json(await desk.backup(q("path")));
+            case "/archive": {
+              const { bytes, size } = await desk.piece(q("path"), Math.max(0, Number(q("from") || 0)));
+              return new Response(bytes, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "x-size": String(size) } });
+            }
             case "/actions":
               return json(await desk.actions());
             case "/diagnostics":

@@ -197,6 +197,14 @@ daemon keeps its hash, and 收回 on the same page shuts it out at once. The app
 keeps the tokens it was given in its own storage, unsealed. 设置, 备份 and 诊断 are
 about one machine at a time; everything else shows all of them.
 
+An agent can move between them (搬到别的电脑, in its settings). It stops, its
+archive goes through the app to the other daemon in pieces, and it starts there;
+until it has, it can go on where it was, and if the other daemon does not say
+whether it has it, it is left stopped rather than running twice. Its
+conversations, notes, tasks and files go along, not a work directory you chose.
+Messengers, plugin values and sign-ins are sealed with the first machine's `key`
+and are given again. What it had stays there for as long as a removed agent's.
+
 On connecting the app asks the daemon's protocol (`GET /hello`) and, when the
 two differ, says which side to upgrade. Raise `PROTOCOL` with every change an
 older app or daemon would misread.

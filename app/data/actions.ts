@@ -88,7 +88,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "agent_resume":
       return { text: "让它接着运行" };
     case "agent_remove":
-      return { text: "移除了它" };
+      return { text: d.to ? `把它搬到了${quoted(d.to)}` : "移除了它" };
     case "agent_restore":
       return { text: "把它拿了回来" };
     case "bridge_connect":

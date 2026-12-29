@@ -100,7 +100,7 @@ function Sidebar(props: Props) {
 }
 
 function TopBar(props: Props) {
-  const s = () => props.sections.find((x) => x.id === props.section) ?? { icon: "add" as const, label: "新 agent" };
+  const s = () => props.sections.find((x) => x.id === props.section) ?? (props.adding ? { icon: "add" as const, label: "新 agent" } : { icon: "settings" as const, label: "agent 的设置" });
   return (
     <View class="flex-row items-center gap-3 px-4" style={{ height: 52, marginTop: 44, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") }}>
       <Icon name={s().icon} color={token("sidebar-foreground")} />

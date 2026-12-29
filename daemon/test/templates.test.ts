@@ -105,6 +105,6 @@ test("one that cannot get what it starts with is not made", async () => {
   expect(await send({ kind: "agent_create", spec: { name: "Study", tone: "green", host: "", runtime: "demo" }, from: { template: broken.id, memory: true } })).toMatchObject({ ok: false });
   expect((await desk.snapshot()).agents.map((a) => a.id)).toEqual(["work"]);
   expect(readdirSync(join(place.dir, "agents"))).toEqual(["work"]);
-  // The name is free.
-  expect(await make("Study")).toBe("study");
+  // The next one is made.
+  expect(await make("Study")).toMatch(/^study-\d$/);
 });

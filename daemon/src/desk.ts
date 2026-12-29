@@ -6,7 +6,7 @@
 
 import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, Paired, Snapshot, TrustView } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
-import { actsOf, answerOf, type Before } from "./actions.ts";
+import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
 import { type Backups, createBackups } from "./backups.ts";
 import type { Devices } from "./devices.ts";
@@ -55,6 +55,10 @@ export interface Desk {
   pair(code: string, name: string): Promise<Paired>;
   /** The device whose token this is. */
   who(token: string): number | null;
+  /** A piece of an archive of this machine, and how long all of it is. */
+  piece(path: string, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
+  /** Takes a piece of one from another machine; `path` once it is whole. */
+  take(piece: { id?: string; from: number; size: number; bytes: Uint8Array }): Promise<{ id: string; path?: string }>;
   /** The archives there are, newest first. */
   backups(): Promise<BackupView[]>;
   /** One anywhere on this machine; rejects when it is none. */
@@ -360,7 +364,7 @@ export function createDesk(o: DeskOptions): Desk {
       case "agent_resume":
         return o.host.resume(c.agent);
       case "agent_remove":
-        return o.host.remove(c.agent);
+        return { path: await o.host.remove(c.agent, labelOf(c.to)) };
       case "agent_restore":
         return o.host.restore(c.agent);
       case "runtime_check":
@@ -388,7 +392,7 @@ export function createDesk(o: DeskOptions): Desk {
       case "backup_restore": {
         const whole = await backups.restore(String(c.path ?? ""), c.agents, ({ id, madeAt, was }) => {
           if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...(was ? { undo: { kind: "backup_restore", path: was } } : {}) });
-        });
+        }, c.paused === true);
         if (!whole || !c.settings) return;
         // One of that name that is here stays as it is.
         for (const t of whole.templates ?? []) o.host.templates.add(t);
@@ -477,6 +481,8 @@ export function createDesk(o: DeskOptions): Desk {
     who: (token) => devices?.who(token) ?? null,
     backups: () => backups.list(),
     backup: (path) => backups.look(path),
+    piece: (path, from) => backups.piece(path, from),
+    take: (p) => backups.take(p),
     actions: async () => scrubActions(o.host.actions.list()),
     trust: (agent, plugin, name) => live(agent, (h) => h.packages.subject(plugin, name)),
     async fetch({ agent, plugin, part }, ask, signal) {

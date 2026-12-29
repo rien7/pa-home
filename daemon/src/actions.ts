@@ -97,6 +97,9 @@ const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Objec
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
+/** A name somebody gave, on one line. */
+export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
+
 export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; package?: string; back?: LineBack[]; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
@@ -137,7 +140,7 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       if (was.row(c.agent)?.paused === after.row(c.agent)?.paused) return [];
       return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind }, undo: { kind: c.kind === "agent_pause" ? "agent_resume" : "agent_pause", agent: c.agent } }];
     case "agent_remove":
-      return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind }, undo: { kind: "agent_restore", agent: c.agent } }];
+      return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind, ...(labelOf(c.to) ? { to: labelOf(c.to) } : {}) }, undo: { kind: "agent_restore", agent: c.agent } }];
     case "agent_restore":
       return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind } }];
     case "telegram_connect":

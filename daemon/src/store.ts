@@ -25,7 +25,7 @@ export interface AgentRow extends AgentSpec {
   version: number;
   createdAt: number;
   /** Removed: when, when its data goes, and the export made before. */
-  removed?: { at: number; purgeAt: number; export: string };
+  removed?: { at: number; purgeAt: number; export: string; /** Where it was moved. */ to?: string };
 }
 
 const MIGRATIONS = [
@@ -83,6 +83,7 @@ const MIGRATIONS = [
      by text not null,
      at integer not null
    );`,
+  "alter table agents add column moved_to text;",
 ];
 
 type Raw = {
@@ -100,6 +101,7 @@ type Raw = {
   version: number;
   created_at: number;
   removed_at: number | null;
+  moved_to: string | null;
   purge_at: number | null;
   export: string | null;
 };
@@ -118,7 +120,7 @@ const rowOf = (r: Raw): AgentRow => ({
   paused: r.paused === 1,
   version: r.version,
   createdAt: r.created_at,
-  ...(r.removed_at ? { removed: { at: r.removed_at, purgeAt: r.purge_at ?? 0, export: r.export ?? "" } } : {}),
+  ...(r.removed_at ? { removed: { at: r.removed_at, purgeAt: r.purge_at ?? 0, export: r.export ?? "", ...(r.moved_to ? { to: r.moved_to } : {}) } } : {}),
 });
 
 export interface Store {
@@ -187,7 +189,7 @@ export function openStore(path: string): Store {
         .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
         .run(...spec(a), id, version).changes === 1,
     setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
-    setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, id),
+    setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ?, moved_to = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, r?.to ?? null, id),
     forget(id) {
       db.query("delete from agents where id = ?").run(id);
       actions.forget(id);
