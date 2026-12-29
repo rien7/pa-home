@@ -7,7 +7,8 @@ import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { createInbox, createMemoryStore, createSqliteStore, type Inbox } from "@rien7/agent/inbox";
 import type { SqlDatabase } from "@rien7/agent/index";
-import { type Agent, askActions, createAgent, inboxApprove, memoryKv, prefixKv, sqliteKv } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, prefixKv, sqliteKv, type TurnScope } from "@rien7/agent/kit";
+import type { ToolPolicy } from "@rien7/agent/tools";
 import { asks } from "@rien7/agent/kit/asks";
 import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
@@ -15,6 +16,7 @@ import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { createSqliteStore as sqliteNotes } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
+import { approvalText } from "./approval-text.ts";
 
 export const CHAT = "chat";
 
@@ -29,6 +31,9 @@ export interface HostedAgentOptions {
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
   maxWorkers?: number;
+  /** More plugins (tools of the host's own), and policies over every kit call. */
+  plugins?: AgentPlugin[];
+  policies?: ToolPolicy<TurnScope>[];
 }
 
 export interface HostedAgent {
@@ -41,6 +46,7 @@ export interface HostedAgent {
   journal: JournalPlugin;
   reminders: ReminderStore;
   memory: MemoryPlugin;
+  approvals: InboxApprover;
   start(): Promise<void>;
   /** The owner says something in the chat. */
   text(text: string, stream?: string): Promise<void>;
@@ -64,7 +70,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       bindings: [],
     });
 
-  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/") });
+  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name) });
   await approvals.ready;
 
   const team = crew(o.maxWorkers ? { max: o.maxWorkers } : {});
@@ -85,7 +91,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       sessionOptions: o.sessionOptions,
       ...(o.serve ? { serve: o.serve } : {}),
     }),
-    plugins: [notes, reminders({ store: due }), team, asks(), turns],
+    plugins: [notes, reminders({ store: due }), team, asks(), turns, ...(o.plugins ?? [])],
+    ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
   return {
@@ -98,6 +105,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     journal: turns,
     reminders: due,
     memory: notes,
+    approvals,
     start: () => kit.start(),
     async text(text, stream = CHAT) {
       await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });

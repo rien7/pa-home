@@ -57,6 +57,7 @@ export const usual: Snapshot = {
       recommended: "allow",
       tool: "publish_post",
       apply: true,
+      expiresAt: at(13, 50) + 86_400_000,
       at: at(13, 50),
       decision: { state: "open" },
     },
@@ -106,6 +107,38 @@ export const usual: Snapshot = {
       ],
       at: at(11, 2),
       decision: { state: "answered", choice: "1", by: "owner", at: at(12, 5) },
+    },
+    {
+      agent: "work",
+      stream: "chat",
+      seq: 33,
+      id: "k5",
+      kind: "tool",
+      title: "给供应商 C 发催促邮件",
+      options: [
+        { id: "allow", label: "允许一次" },
+        { id: "always", label: "以后都允许", lasting: true },
+        { id: "deny", label: "拒绝" },
+        { id: "stop", label: "拒绝并停下" },
+      ],
+      tool: "send_mail",
+      at: at(17, 12, 0, 28),
+      decision: { state: "answered", choice: "stop", by: "owner", at: at(17, 20, 0, 28) },
+    },
+    {
+      agent: "life",
+      stream: "chat",
+      seq: 9,
+      id: "k6",
+      kind: "tool",
+      title: "替你付物业费 380 元",
+      options: [
+        { id: "allow", label: "允许一次" },
+        { id: "deny", label: "拒绝" },
+      ],
+      tool: "pay_bill",
+      at: at(9, 30, 0, 26),
+      decision: { state: "answered", choice: "deny", by: "owner", at: at(9, 41, 0, 26) },
     },
   ],
   tasks: [
@@ -308,6 +341,12 @@ export const usual: Snapshot = {
     { agent: "life", id: "landlord", kind: "dm", title: "Telegram · 房东的助手", unread: 0, waiting: false, latest: { text: "热水器周四上午可以", at: at(12, 4), author: "landlord-bot" } },
     { agent: "life", id: "chat", kind: "chat", unread: 0, waiting: false, latest: { text: "周六晚饭订哪家？", at: at(12, 40, 10), author: "life" } },
   ],
+  grants: [
+    { agent: "work", principal: "work/crew/research", what: "tool:web_fetch", tool: "web_fetch", worker: "research", by: "owner", at: at(16, 2, 0, 26), ask: { stream: "t0", seq: 4, title: "读供应商 A 的官网报价页" } },
+    { agent: "work", principal: "work", what: "tool:calendar_write", tool: "calendar_write", by: "owner", at: at(9, 15, 0, 20), ask: { stream: "chat", seq: 3, title: "把周会挪到周三上午" } },
+    { agent: "work", principal: "work", what: "tool:send_message", tool: "send_message", by: "owner", at: at(10, 2, 0, 18), ask: { stream: "feishu-ann", seq: 12, title: "回 Ann：报价表下午给你" } },
+    { agent: "life", principal: "life", what: "runtime:Bash", runtime: "Bash" },
+  ],
   memory: [
     { agent: "work", notes: 3, lines: 11, updatedAt: at(14, 7), findings: 3 },
     { agent: "life", notes: 1, lines: 5, updatedAt: at(11, 30), findings: 1 },
@@ -333,6 +372,7 @@ export const fresh: Snapshot = {
   reminders: [],
   streams: usual.streams.filter((s) => s.id === "chat").map((s) => ({ ...s, latest: undefined })),
   memory: usual.memory.map((m) => ({ ...m, notes: 0, lines: 0, updatedAt: null, findings: 0 })),
+  grants: [],
 };
 
 /** The home host could not start its agent. */

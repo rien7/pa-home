@@ -6,6 +6,8 @@
 //   有「?」或「？」  → asks the owner to choose (`ask_person`)
 //   有「提醒」        → sets a reminder a minute out
 //   以「记住」开头    → adds a line to its notes (MEMORY.md)
+//   以「发」开头      → posts a notice (`post_notice`), which is held for the
+//                       owner's answer and runs on it; "always" grants it
 //   otherwise          → hands it to a worker as a task, and says so
 // A worker writes a plan, does its steps (a few seconds each, one tool call
 // per step), and reports done; the lead then tells the owner.
@@ -13,7 +15,8 @@
 import type { Runtime } from "@botiverse/oar";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { InboxTool } from "@rien7/agent/inbox";
-import { invoke } from "@rien7/agent/tools";
+import type { AgentPlugin, TurnScope } from "@rien7/agent/kit";
+import { defineTool, holdWhen, invoke, ok, s, type ToolPolicy } from "@rien7/agent/tools";
 import type { HostedAgent } from "./agent.ts";
 
 const STEP_MS = 2500;
@@ -32,6 +35,25 @@ const steps = (title: string) => [
   { step: "逐份读完，记下要点", tool: "read_file" },
   { step: "整理成一页", tool: "write_note" },
 ];
+
+/** What the demo agent may do only with the owner's say: post a notice. */
+export function demoTools(): { plugins: AgentPlugin[]; policies: ToolPolicy<TurnScope>[] } {
+  const posted: string[] = [];
+  const notice = defineTool({
+    name: "post_notice",
+    description: "Post a notice to the team.",
+    input: s.object({ text: s.string() }),
+    effect: "write",
+    run: async ({ text }) => {
+      posted.push(text);
+      return ok({ text }, `posted: ${text}`);
+    },
+  });
+  return {
+    plugins: [{ name: "demo", setup: () => ({ tools: [notice as never] }) }],
+    policies: [holdWhen({ match: (t) => t.name === "post_notice", reason: "会以你的名义发出去", apply: "on_answer" })],
+  };
+}
 
 export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): Runtime {
   // What the lead has dealt with: the owner's messages by seq, tasks it reported.
@@ -63,6 +85,11 @@ export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): 
           const line = `- ${said.replace(/^记住[：:，,\s]*/, "")}`;
           await a.kit.call("memory_write", { key, content: `${was.replace(/\n*$/, "\n")}${line}\n`, version: docs.get(key)?.version ?? 0 });
           await a.kit.call("message_post", { text: "记下了" });
+        } else if (said.startsWith("发")) {
+          const text = said.slice(1).replace(/^[：:\s]*/, "");
+          const r = await a.kit.call("post_notice", { text });
+          // Held: the owner was asked, and the call runs on the answer.
+          if (r.result.ok) await a.kit.call("message_post", { text: `发出去了：${text}` });
         } else if (said.includes("提醒")) {
           await a.kit.call("remind", { at: new Date(Date.now() + 60_000).toISOString(), text: said.replace(/提醒我?/, "").trim() || "该看看了" });
           await a.kit.call("message_post", { text: "好，一分钟后提醒你" });

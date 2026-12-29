@@ -3,12 +3,13 @@
 // settles it. The owner edits or removes a line; the change is held five
 // seconds with 撤回 before it goes, and fails as a whole if the note changed
 // meanwhile. Across all agents the page is a list to pick one.
-import { cleanup, effect, Scroll, signal, Text, token, View } from "nsh";
+import { effect, Scroll, signal, Text, token, View } from "nsh";
 
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
 import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemoryView, MemoryWriter, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, textLines, writerWord } from "../data/words";
+import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
 const HOLD = 5;
@@ -61,9 +62,6 @@ function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
   );
 }
 
-/** A change waiting out its hold. */
-type Pending = { what: string; edits: MemoryEdit[]; left: number; seconds: number };
-
 function AgentMemory(props: { desk: Desk; agent: string }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agent = () => agentOf(s(), props.agent);
@@ -74,8 +72,6 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
   const filter = signal(0);
   const editing = signal<string | null>(null);
   const draft = signal("");
-  const pending = signal<Pending | null>(null);
-  const note = signal<string | null>(null);
 
   const load = () => void props.desk.memory(props.agent).then((v) => view.set(v));
   // Read again when the agent or what the summary says changes.
@@ -87,38 +83,14 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
     load();
   });
 
-  let timer: number | undefined;
-  const stop = () => {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-  };
-  cleanup(stop);
+  const held = heldChange(HOLD);
   const hold = (what: string, edits: MemoryEdit[]) => {
-    stop();
-    note.set(null);
     editing.set(null);
-    const started = Date.now();
-    const tick = () => {
-      const gone = (Date.now() - started) / 1000;
-      if (gone >= HOLD) {
-        stop();
-        pending.set(null);
-        void props.desk.command({ kind: "memory_edit", agent: props.agent, edits }).then((r) => {
-          note.set(r.ok ? `${what}，已经改好` : r.error.startsWith("changed meanwhile") ? "没改成：这期间笔记又变了，已经换成最新的" : `没改成：${r.error}`);
-          load();
-        });
-        return;
-      }
-      pending.set({ what, edits, left: 1 - gone / HOLD, seconds: Math.ceil(HOLD - gone) });
-    };
-    tick();
-    timer = setInterval(tick, 100);
-  };
-  const undo = () => {
-    const p = pending();
-    stop();
-    pending.set(null);
-    if (p) note.set(`撤回了「${p.what}」，还没改`);
+    held.start(what, async () => {
+      const r = await props.desk.command({ kind: "memory_edit", agent: props.agent, edits });
+      load();
+      return r.ok ? `${what}，已经改好` : r.error.startsWith("changed meanwhile") ? "没改成：这期间笔记又变了，已经换成最新的" : `没改成：${r.error}`;
+    });
   };
 
   const notes = () => view()?.notes ?? [];
@@ -175,20 +147,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
             : `${name()} · 还没有记下什么`
         }
       />
-      <If when={pending()}>
-        {(p) => (
-          <View class="flex-row items-center gap-3" style={{ paddingHorizontal: 14, height: 44, borderRadius: token("radius-row"), backgroundColor: token("muted") }} accessibilityLiveRegion="polite">
-            <Meter value={p().left} width={40} tone="plain" track />
-            <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{`${p().seconds} 秒后${p().what}`}</Text>
-            <TextLink label="撤回" tone="strong" onPress={undo} />
-          </View>
-        )}
-      </If>
-      <If when={!pending() && note()}>
-        <Text style={{ ...type.caption, color: token("foreground-secondary") }} accessibilityLiveRegion="polite">
-          {note()}
-        </Text>
-      </If>
+      <HeldBar held={held} />
       <If when={view() !== undefined} else={<Quiet text="正在读…" />}>
         <If when={view()} else={<Quiet text={agent()?.online === false ? nameThen(name(), "没在运行，读不到它的记忆") : "读不到记忆，daemon 那边出了问题"} />}>
           <If when={all().length} else={<Quiet text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>

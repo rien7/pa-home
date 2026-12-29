@@ -112,3 +112,22 @@ test("memory, narrow: a line opens as its own screen, and back returns to the li
   await app.press("‹ 记忆");
   expect(app.texts()).toContain("要你看一眼");
 });
+
+test("grants: each lasting grant says how it came; 收回 is held, then sent", async () => {
+  const app = await open(entry, desktop);
+  await app.press("授权");
+  expect(app.texts()).toContain("calendar_write");
+  expect(app.texts().some((t) => t.includes("在「把周会挪到周三上午」时选了以后都允许"))).toBe(true);
+  // A call held to run on the answer, with its window.
+  expect(app.texts()).toContain("答应后才执行");
+  expect(app.texts().some((t) => t.endsWith("过期"))).toBe(true);
+  expect(app.texts()).toContain("给供应商 C 发催促邮件");
+  await app.press("收回 >> nth=1");
+  await app.press("撤回");
+  await app.wait(5500);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("收回 >> nth=1");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: revoke_grant work work tool:calendar_write");
+  expect(app.texts().some((t) => t.startsWith("收回了 calendar_write"))).toBe(true);
+});

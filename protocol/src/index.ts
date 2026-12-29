@@ -79,6 +79,8 @@ export interface AskView {
   tool?: string;
   /** An allowing answer runs the held call. */
   apply?: boolean;
+  /** A call held to run on its answer runs only until this; then the ask closes. */
+  expiresAt?: number;
   at: number;
   decision: AskDecision;
 }
@@ -258,6 +260,26 @@ export interface MemoryEdit {
   text: string | null;
 }
 
+/** A lasting grant: something an agent (or its workers) may do without asking again. */
+export interface GrantView {
+  agent: string;
+  /** Whom it is given to, as the approvals keep it (to take it back with). */
+  principal: string;
+  /** As the approvals keep it: `tool:<name>` or `runtime:<…>` (to take it back with). */
+  what: string;
+  /** The tool it allows, for `tool:` grants. */
+  tool?: string;
+  /** A runtime's own permission, for `runtime:` grants. */
+  runtime?: string;
+  /** Given to the agent's workers of this profile rather than to the agent. */
+  worker?: string;
+  /** Who answered "always", and when. Absent for one kept before grants were listed. */
+  by?: string;
+  at?: number;
+  /** The ask it answered, with its title when it is still there. */
+  ask?: { stream: string; seq: number; title?: string };
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
@@ -270,6 +292,7 @@ export interface Snapshot {
   reminders: ReminderView[];
   streams: StreamView[];
   memory: MemorySummary[];
+  grants: GrantView[];
 }
 
 export type Command =
@@ -277,6 +300,8 @@ export type Command =
   | { kind: "text"; agent: string; text: string; stream?: string }
   | { kind: "stop_task"; agent: string; task: string }
   | { kind: "note_task"; agent: string; task: string; text: string }
+  /** Take a lasting grant back: what it allowed is asked about again. */
+  | { kind: "revoke_grant"; agent: string; principal: string; what: string }
   /** The owner changes lines of the notes, all or none. */
   | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] };
 

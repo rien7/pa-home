@@ -1,0 +1,31 @@
+// What the approvals write into the record for people to read: an ask's title,
+// its options and its last line once settled. They are written when the call
+// is held, and read wherever the ask is (this app, a messenger, the agent's
+// own context), so they are given here, in the owner's language, through the
+// kit's own text option; so are the lines it writes into a conversation (a
+// held call run, expired, withdrawn), which the owner reads there too. What
+// only the model reads, as a call's result, keeps the kit's words.
+
+import type { ApprovalText } from "@rien7/agent/kit";
+
+/** A name followed by Chinese: a space after a Latin end. */
+const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
+
+export function approvalText(agentName: string): Partial<ApprovalText> {
+  const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
+  return {
+    tool: (r, input) => then(who(r.context), `想用 ${r.tool.name}${input ? ` ${input}` : ""}：${r.reason}`),
+    runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
+    question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
+    applied: (tool, outcome) => `你允许的 ${tool} 已经执行了，结果：${outcome}`,
+    expired: (tool) => `等你允许的 ${tool} 过期了，没有执行；还需要的话会再问你`,
+    withdrawn: (tool, began) => (began ? `${tool} 已经允许并在执行，这时那件事被停下了：它可能已经生效` : `${tool} 没有执行，也不会了：那件事被停下了`),
+    answered: (tool, d) => (d === "allow" ? `${tool} 被允许了，可以再调用一次` : `${tool} 被拒绝了`),
+    outcome: (label, by) => `${label} · ${by}`,
+    closed: "不再等这个回答了",
+    waiting: (t) => `在等你回答：${t}`,
+    replied: (l) => `已回答：${l}`,
+    stopped: (t) => `拒绝了，并停下：${t}`,
+    options: { once: "允许一次", always: "以后都允许", deny: "拒绝", stop: "拒绝并停下" },
+  };
+}

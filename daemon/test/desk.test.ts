@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import { type HostedAgent, hostAgent } from "../src/agent.ts";
 import { parseConfig } from "../src/config.ts";
-import { demoRuntime } from "../src/demo.ts";
+import { demoRuntime, demoTools } from "../src/demo.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { serveDesk } from "../src/server.ts";
 
@@ -33,6 +33,7 @@ async function demoAgent(db?: Database): Promise<HostedAgent> {
     installation: (await runtime.installation?.()) as never,
     sessionOptions: (conversation) => ({ cwd: process.cwd(), env: { CONVERSATION: conversation } }),
     ...(db ? { db } : {}),
+    ...demoTools(),
   });
   return hosted;
 }
@@ -183,6 +184,36 @@ describe("memory", () => {
     const again = await demoAgent(db);
     expect((await again.memory.space().load()).snapshot.get("MEMORY.md")).toContain("用公司邮箱");
     await again.close();
+  });
+});
+
+describe("grants", () => {
+  test("a held call answered 'always' is listed with its answer; taking it back asks again", async () => {
+    const d = await demoDesk();
+    await d.command({ kind: "text", agent: "work", text: "发：周会改到周三" });
+    const ask = await until(async () => (await d.snapshot()).asks.find((a) => a.tool === "post_notice" && a.decision.state === "open"), "the call is held");
+    expect(ask.apply).toBe(true);
+    // What people read is the host's: the title and the options.
+    expect(ask.title).toBe('Work 想用 post_notice {"text":"周会改到周三"}：会以你的名义发出去');
+    expect(ask.options.map((o) => o.label)).toEqual(["允许一次", "以后都允许", "拒绝", "拒绝并停下"]);
+    expect(ask.expiresAt).toBe(ask.at + 24 * 3_600_000);
+    expect((await d.snapshot()).grants).toEqual([]);
+
+    expect(await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: "always" })).toEqual({ ok: true });
+    const grant = await until(async () => (await d.snapshot()).grants[0], "the grant is listed");
+    expect(grant).toMatchObject({ agent: "work", principal: "work", what: "tool:post_notice", tool: "post_notice", by: "owner", ask: { stream: ask.stream, seq: ask.seq, title: ask.title } });
+
+    // Granted: the next one goes without asking.
+    await d.command({ kind: "text", agent: "work", text: "发：报价表已更新" });
+    await until(async () => (await d.history("work", "chat")).some((m) => m.text === "发出去了：报价表已更新"), "the second notice went without asking");
+    expect((await d.snapshot()).asks.filter((a) => a.tool === "post_notice" && a.decision.state === "open")).toEqual([]);
+
+    expect(await d.command({ kind: "revoke_grant", agent: "work", principal: grant.principal, what: grant.what })).toEqual({ ok: true });
+    await until(async () => (await d.snapshot()).grants.length === 0, "the grant is gone");
+    expect(await d.command({ kind: "revoke_grant", agent: "work", principal: grant.principal, what: grant.what })).toEqual({ ok: false, error: "no such grant" });
+
+    await d.command({ kind: "text", agent: "work", text: "发：第三条" });
+    await until(async () => (await d.snapshot()).asks.some((a) => a.tool === "post_notice" && a.decision.state === "open"), "asked again");
   });
 });
 

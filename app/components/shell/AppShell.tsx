@@ -2,7 +2,7 @@
 // one) and whose list picks a plugin. Below 720pt the sidebar folds into a top
 // bar: the plugin you are on, and scope as faces. What the agents are, the
 // counts and the footer come from the host; the shell knows no agent.
-import { Scroll, Text, token, View } from "nsh";
+import { effect, Scroll, type ScrollRef, Text, token, View } from "nsh";
 
 import { Face } from "../agent/Face";
 import { Icon, type IconName } from "../base/Icon";
@@ -126,10 +126,18 @@ function TopBar(props: Props) {
   );
 }
 
-/** Narrow: the sections as a row of tabs under the top bar, scrolling sideways when they do not fit. */
+/** Narrow: the sections as a row of tabs under the top bar, scrolling sideways when they do not fit; the open one is scrolled into view. */
 function SectionTabs(props: Props) {
+  let bar: ScrollRef | undefined;
+  // A tab's width from its words: padding, the label at caption size, the count.
+  const width = (x: ShellSection) => 24 + x.label.length * 12 + (x.count ? 8 + String(x.count).length * 7 : 0);
+  effect(() => {
+    const i = props.sections.findIndex((x) => x.id === props.section);
+    const x = props.sections.slice(0, Math.max(0, i)).reduce((n, t) => n + width(t) + 4, 0);
+    setTimeout(() => bar?.scrollTo({ x: Math.max(0, x - 48), animated: false }), 0);
+  });
   return (
-    <Scroll horizontal scrollbar={false} style={{ flexGrow: 0, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") }} contentClass="flex-row gap-1 px-3 py-2">
+    <Scroll ref={(r: ScrollRef) => (bar = r)} horizontal scrollbar={false} style={{ flexGrow: 0, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") }} contentClass="flex-row gap-1 px-3 py-2">
       <Each of={props.sections}>
         {(s) => (
           <View

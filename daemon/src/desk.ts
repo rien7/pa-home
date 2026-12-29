@@ -53,7 +53,7 @@ export function createDesk(o: DeskOptions): Desk {
       o.agents.map((a) =>
         a.hosted
           ? collectAgent(a.hosted, a.card, summaries.get(a.card.id))
-          : Promise.resolve({ agents: [agentView(a.card, null, a.error)], asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [] }),
+          : Promise.resolve({ agents: [agentView(a.card, null, a.error)], asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [] }),
       ),
     );
     return merge(o.owner, now(), parts);
@@ -115,6 +115,9 @@ export function createDesk(o: DeskOptions): Desk {
       case "note_task":
         if (!c.text.trim()) throw new Error("empty");
         await h.crew.crew().send(c.task, c.text, { by: o.owner.id });
+        return;
+      case "revoke_grant":
+        if (!(await h.approvals.revoke(c.principal, c.what, { by: o.owner.id }))) throw new Error("no such grant");
         return;
       case "memory_edit":
         await editMemory(h.memory.space(), c.edits, now());

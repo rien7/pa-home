@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import type { AgentView, AskView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { AgentView, AskView, GrantView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, Snapshot, StreamView, TaskStatus, TaskView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -280,4 +280,31 @@ export function lineById(notes: MemoryNote[], id: string, path?: string): { note
     if (line) return { note, line };
   }
   return null;
+}
+
+// Grants.
+
+/** Who a grant is for: the agent, or its workers of one profile. */
+export const grantWho = (g: GrantView, agent: string) => (g.worker ? nameThen(agent, `的 worker（${g.worker}）`) : agent);
+
+/** What a grant lets through, as the approvals name it: a tool, or a runtime's own permission. */
+export const grantWhat = (g: GrantView) => g.tool ?? (g.runtime ? `运行环境的 ${g.runtime}` : g.what);
+
+/** How it came to be: "12 月 20 日你在「把周会挪到周三上午」时选了以后都允许". */
+export function grantSource(g: GrantView, s: Snapshot): string {
+  if (!g.at) return "早先答应的，那时还不记谁、什么时候";
+  const who = g.by === s.owner.id ? "你" : (g.by ?? "有人");
+  const title = g.ask?.title ? (g.ask.title.length > 28 ? `${g.ask.title.slice(0, 27)}…` : g.ask.title) : undefined;
+  return title ? `${dayWord(g.at, s.now)}${who}在「${title}」时选了以后都允许` : `${dayWord(g.at, s.now)}${who}选了以后都允许`;
+}
+
+/** Asks for a call the owner turned down, newest first. */
+export const refusedAsks = (s: Snapshot) =>
+  s.asks.filter((a) => (a.kind === "tool" || a.kind === "approval") && a.decision.state === "answered" && !!a.decision.choice && REFUSE.has(a.decision.choice)).sort((a, b) => (b.decision.state === "answered" ? b.decision.at : 0) - (a.decision.state === "answered" ? a.decision.at : 0));
+
+/** "你拒绝了，并让它停下 · 昨天 17:20" */
+export function refusalLine(a: AskView, now: number): string {
+  const d = a.decision;
+  if (d.state !== "answered") return "";
+  return `${d.choice === "stop" ? "你拒绝了，并让它停下" : "你拒绝了"} · ${dayWord(d.at, now)} ${hm(d.at)}`;
 }

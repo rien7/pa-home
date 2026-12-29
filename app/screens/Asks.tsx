@@ -64,7 +64,8 @@ function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact
 }
 
 /** `items`: the asks to show (in scope); open ones and the ones answered here this run. */
-export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean; limit?: number; title?: string }) {
+/** `aside`: more about one ask, under its card (a running-down clock, say); `empty`: what to say when none is open. */
+export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean; limit?: number; title?: string; empty?: string; aside?: (a: AskView) => any }) {
   const shown = () => props.items.filter((a) => a.decision.state === "open" || answeredHere()[keyOf(a)]);
   const open = () => shown().filter((a) => a.decision.state === "open" && !answeredHere()[keyOf(a)]);
   const visible = () => shown().slice(0, props.limit ?? shown().length);
@@ -72,12 +73,15 @@ export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean
     <Card gap={0}>
       <CardHead title={props.title ?? "等你"} count={open().length} />
       <If when={!shown().length}>
-        <Text style={{ color: token("muted-foreground"), paddingTop: 8 }}>没有在等你的事</Text>
+        <Text style={{ color: token("muted-foreground"), paddingTop: 8 }}>{props.empty ?? "没有在等你的事"}</Text>
       </If>
       <Each of={visible()} key={keyOf}>
         {(a, i) => (
           <View style={{ borderTopWidth: i() ? 1 : 0, borderColor: token("border") }}>
             <LiveAsk desk={props.desk} ask={a} lead={!!open()[0] && keyOf(open()[0]!) === keyOf(a())} compact={props.compact} />
+            <If when={props.aside && a().decision.state === "open"}>
+              <View style={{ paddingBottom: 12 }}>{props.aside!(a())}</View>
+            </If>
           </View>
         )}
       </Each>

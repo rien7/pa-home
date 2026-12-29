@@ -17,7 +17,10 @@ The app keeps no agent state of its own; closing it changes nothing.
 
 ```sh
 bun install
-bun run demo                 # two agents on a scripted runtime, no model needed
+bun run demo                 # two agents on a scripted runtime, no model needed:
+                             #   a message becomes a task; one with ？ asks you back;
+                             #   提醒… sets a reminder, 记住… a note, 发… a notice
+                             #   that waits for your approval
 cd app && nsh run App.tsx    # the window; PA_DESK_URL overrides http://127.0.0.1:4319
 ```
 

@@ -3,13 +3,14 @@
 
 import { parsePlanCall } from "@rien7/agent/context/core";
 import type { AskState } from "@rien7/agent/kit";
-import { asksIn } from "@rien7/agent/kit";
+import { asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
 import type { Activity } from "@rien7/agent/kit";
 import type {
   AgentView,
   AskView,
+  GrantView,
   HeldBy,
   MemorySummary,
   Message,
@@ -64,7 +65,7 @@ export function askView(agent: string, stream: string, s: AskState, at: number):
     ...(s.ask.task ? { task: s.ask.task } : {}),
     ...(s.ask.text ? { text: true } : {}),
     ...(s.ask.tool ? { tool: s.ask.tool } : {}),
-    ...(s.ask.apply ? { apply: true } : {}),
+    ...(s.ask.apply ? { apply: true, expiresAt: at + kitDefaults.approvals.applyMs } : {}),
     at,
     decision:
       d.state === "answered"
@@ -72,6 +73,22 @@ export function askView(agent: string, stream: string, s: AskState, at: number):
         : d.state === "closed" || s.ask.done === "closed"
           ? { state: "closed" }
           : { state: "open" },
+  };
+}
+
+/** A lasting grant as the desk shows it; `title` is the ask's, when it is still read. */
+export function grantView(agent: string, g: LastingGrant, title?: string): GrantView {
+  const worker = g.principal.startsWith(`${agent}/crew/`) ? g.principal.slice(agent.length + 6) : undefined;
+  return {
+    agent,
+    principal: g.principal,
+    what: g.what,
+    ...(g.what.startsWith("tool:") ? { tool: g.what.slice(5) } : {}),
+    ...(g.what.startsWith("runtime:") ? { runtime: g.what.slice(8) } : {}),
+    ...(worker ? { worker } : {}),
+    ...(g.by ? { by: g.by } : {}),
+    ...(g.at ? { at: g.at } : {}),
+    ...(g.ask ? { ask: { stream: g.ask.stream, seq: g.ask.seq, ...(title ? { title } : {}) } } : {}),
   };
 }
 
@@ -185,8 +202,13 @@ export async function collectAgent(h: HostedAgent, card: AgentCard, notes?: () =
         ...(i?.latest ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
       };
     });
+  const grants: GrantView[] = [];
+  for (const g of await h.approvals.grants().catch(() => [] as LastingGrant[])) {
+    const title = g.ask ? asks.find((a) => a.stream === g.ask!.stream && a.seq === g.ask!.seq)?.title : undefined;
+    grants.push(grantView(id, g, title));
+  }
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
-  return { agents: [agentView(card, h.kit.activity())], asks, tasks, turns, reminders, streams: streamViews, memory };
+  return { agents: [agentView(card, h.kit.activity())], asks, tasks, turns, reminders, streams: streamViews, memory, grants };
 }
 
 export function merge(owner: Snapshot["owner"], now: number, parts: Omit<Snapshot, "protocol" | "now" | "owner">[]): Snapshot {
@@ -201,6 +223,7 @@ export function merge(owner: Snapshot["owner"], now: number, parts: Omit<Snapsho
     reminders: parts.flatMap((p) => p.reminders).sort((a, b) => a.at - b.at),
     streams: parts.flatMap((p) => p.streams),
     memory: parts.flatMap((p) => p.memory),
+    grants: parts.flatMap((p) => p.grants).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
   };
 }
 

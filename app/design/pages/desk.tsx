@@ -41,6 +41,7 @@ export default definePage({
     { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
     { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
     { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },
+    { id: "grants", title: "Grants", titleZh: "授权", size: [1280, 900], category: "usage", ...screen({ section: "grants", scope: "all" }) },
     { id: "reminders", title: "Reminders", titleZh: "提醒", size: [1280, 900], category: "usage", ...screen({ section: "reminders", scope: "all" }) },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },

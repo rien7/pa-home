@@ -12,7 +12,7 @@ import { defaultRuntimes, type Runtime } from "@botiverse/oar";
 import { serveMcpTools } from "@botiverse/oar/mcp";
 import { type HostedAgent, hostAgent } from "./agent.ts";
 import { type Config, readConfig } from "./config.ts";
-import { demoRuntime } from "./demo.ts";
+import { demoRuntime, demoTools } from "./demo.ts";
 import { createDesk, type DeskAgent } from "./desk.ts";
 import { serveDesk } from "./server.ts";
 
@@ -31,7 +31,8 @@ async function start(spec: Config["agents"][number]): Promise<DeskAgent> {
   const card = { id: spec.id, name: spec.name, host: spec.host ?? "这台电脑", tone: spec.tone ?? "blue" };
   try {
     let hosted: HostedAgent | null = null;
-    const runtime: Runtime = demo || spec.runtime === "demo" ? demoRuntime(() => hosted) : defaultRuntimes.require(spec.runtime);
+    const scripted = demo || spec.runtime === "demo";
+    const runtime: Runtime = scripted ? demoRuntime(() => hosted) : defaultRuntimes.require(spec.runtime);
     const installation = await runtime.installation?.();
     if (installation?.kind !== "available" && installation?.kind !== undefined) throw new Error(`${spec.runtime}: ${installation.kind}`);
     const dir = join(dataDir, spec.id);
@@ -48,6 +49,7 @@ async function start(spec: Config["agents"][number]): Promise<DeskAgent> {
       ...(db ? { db } : {}),
       ...(demo ? {} : { serve: serveMcpTools }),
       ...(spec.maxWorkers ? { maxWorkers: spec.maxWorkers } : {}),
+      ...(scripted ? demoTools() : {}),
     });
     await hosted.start();
     return { card, hosted };
