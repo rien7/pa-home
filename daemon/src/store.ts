@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
+import { type DeviceStore, deviceStore } from "./devices.ts";
 import { DEFAULTS } from "./settings.ts";
 
 export interface Owner {
@@ -58,6 +59,13 @@ const MIGRATIONS = [
      key text unique
    );
    create index actions_topic on actions (topic);`,
+  `create table devices (
+     id integer primary key autoincrement,
+     name text not null,
+     hash text not null unique,
+     at integer not null,
+     last_at integer
+   );`,
 ];
 
 type Raw = {
@@ -114,6 +122,8 @@ export interface Store {
   forget(id: string): void;
   /** What the owner did. */
   actions: ActionLog;
+  /** The other devices let in. */
+  devices: DeviceStore;
   /** All or nothing. */
   tx(f: () => void): void;
   close(): void;
@@ -162,6 +172,7 @@ export function openStore(path: string): Store {
       actions.forget(id);
     },
     actions,
+    devices: deviceStore(db),
     tx: (f) => db.transaction(f)(),
     close: () => db.close(),
   };

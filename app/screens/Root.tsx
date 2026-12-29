@@ -2,11 +2,13 @@
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { AppShell, Button, Glyph, num, padX, type ShellSection, type } from "../components";
-import type { Snapshot } from "../../protocol/src/index.ts";
+import { AppShell, Button, Choices, Glyph, num, padX, type ShellSection, type } from "../components";
+import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
-import { agentSub, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
+import type { Hosts } from "../data/hosts";
+import { awayOf, hostOf, mark } from "../data/ids";
+import { agentSub, farWord, linkSaid, linkWord, moodOf, openAsks, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -19,6 +21,7 @@ import { HeldBar, heldChange } from "./hold";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
+import { HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
 import { SettingsPage } from "./Settings";
@@ -27,11 +30,14 @@ import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
-/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics` and `backups` are pages of 设置. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups";
+/** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics`, `backups` and `hosts` are pages of 设置. */
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
-export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
+/** The pages of 设置, about one computer at a time. */
+const OF_ONE = ["settings", "diagnostics", "backups"];
+
+export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
   const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
@@ -52,6 +58,22 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
     go({ section: wasNew ? "streams" : "now", scope: id });
   };
   const toRuntime = (runtime?: string) => go({ section: "runtimes", runtime, back: true });
+  const several = () => (props.hosts?.all().length ?? 1) > 1;
+  /** Whose settings are open, by the host's key. */
+  const setting = signal("");
+  const picked = () => props.hosts?.all().find((h) => h.key === setting()) ?? props.hosts?.all()[0];
+  /** One computer's own desk, when there are several; else the one there is. */
+  const one = () => (several() ? picked()!.desk : props.desk);
+  /** Above the first agent of a computer, and that it is out of reach. */
+  const groupOf = (id: string) => {
+    if (!several()) return undefined;
+    const h = props.hosts!.all().find((x) => x.key === hostOf(id)[0]);
+    return h && `${h.name}${h.desk.link() === "live" || h.desk.link() === "connecting" ? "" : " · 连不上"}`;
+  };
+  /** What the heading above it says already is not said again. */
+  const subOf = (a: AgentView, snap: Snapshot) => (several() && (awayOf(a) || a.host === props.hosts!.all().find((x) => x.key === hostOf(a.id)[0])?.name) ? undefined : agentSub(a, snap));
+  const away = () => (props.hosts?.all() ?? []).filter((h) => h.desk.link() !== "live").length;
+  const footer = () => (several() ? (away() ? `${props.hosts!.all().length} 台电脑，${away()} 台连不上` : `连着 ${props.hosts!.all().length} 台电脑`) : linkWord(props.desk.link(), props.desk.protocol()).title);
   const held = heldChange();
   const remove = (id: string, name: string) =>
     held.start(`移除「${name}」`, async () => {
@@ -83,11 +105,11 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
         <View class="flex-1">
           <LinkBar desk={props.desk} />
           <AppShell
-            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: agentSub(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0 }))}
+            agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
             sections={sections(snap())}
             scope={nav().scope}
-            section={nav().section === "diagnostics" || nav().section === "backups" ? "settings" : nav().section}
-            footer={linkWord(props.desk.link(), props.desk.protocol()).title}
+            section={["diagnostics", "backups", "hosts"].includes(nav().section) ? "settings" : nav().section}
+            footer={footer()}
             onAdd={add}
             adding={nav().section === "agent" && !draft()?.agent}
             onScope={(id) => go({ scope: id, ...(nav().section === "agent" ? { section: "now" as const } : {}) })}
@@ -149,15 +171,28 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             <If when={nav().section === "usage"}>
               <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
-            <If when={nav().section === "settings"}>
-              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} />
+            <If when={several() && OF_ONE.includes(nav().section)}>
+              <View style={{ paddingHorizontal: padX(), paddingTop: 24 }}>
+                <Choices label="哪台电脑" items={props.hosts!.all().map((h) => ({ id: h.key || HERE, label: h.name }))} value={picked()!.key || HERE} onChange={(id) => setting.set(id === HERE ? "" : id)} />
+              </View>
             </If>
-            <If when={nav().section === "backups"}>
-              <BackupsPage desk={props.desk} onBack={() => go({ section: "settings" })} />
-            </If>
-            <If when={nav().section === "diagnostics"}>
-              <DiagnosticsPage desk={props.desk} scope={nav().scope} onBack={() => go({ section: "settings" })} />
-            </If>
+            {/* A page each: what is typed and read for one is not the other's. */}
+            <Each of={OF_ONE.includes(nav().section) ? [setting()] : []} key={(k) => k}>
+              {() => (
+              <If when={one().snapshot()} else={<Waiting desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
+                <If when={nav().section === "settings"}>
+                  <SettingsPage desk={one()} alerts={props.alerts} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
+                </If>
+                <If when={nav().section === "backups"}>
+                  <BackupsPage desk={one()} onBack={() => go({ section: "settings" })} />
+                </If>
+                <If when={nav().section === "diagnostics"}>
+                  <DiagnosticsPage desk={one()} scope={several() ? "all" : nav().scope} onBack={() => go({ section: "settings" })} />
+                </If>
+              </If>
+              )}
+            </Each>
+            <If when={nav().section === "hosts" ? props.hosts : undefined}>{(h) => <HostsPage hosts={h()} onBack={() => go({ section: "settings" })} />}</If>
             <If when={nav().section === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
             </If>
@@ -168,9 +203,12 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
   );
 }
 
-/** Before the first snapshot: what is being reached, and what to do when it cannot be. */
-function Waiting(props: { desk: Desk }) {
-  const word = () => linkSaid(props.desk);
+/** This machine, among the choices. */
+const HERE = "here";
+
+/** Before the first snapshot: what is being reached, and what to do when it cannot be. `far`: another computer, by name. */
+function Waiting(props: { desk: Desk; far?: string }) {
+  const word = (): ReturnType<typeof linkSaid> => (props.far ? { title: props.far, body: farWord[props.desk.link()] } : linkSaid(props.desk));
   const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now";
   return (
     <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }} accessibilityLiveRegion="polite">

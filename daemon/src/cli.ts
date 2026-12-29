@@ -2,6 +2,8 @@
 // leave, stop it, say how it is, and be a service or not. Each says what came
 // of it in one line, and the app reads the exit code.
 
+import type { Snapshot } from "../../protocol/src/index.ts";
+import { apiToken } from "./home.ts";
 import { runningDaemon, type Running, selfCommand, spawnDaemon, stopDaemon, waitFor } from "./instance.ts";
 import { logPath } from "./log.ts";
 import { type Service, service } from "./service.ts";
@@ -14,6 +16,7 @@ export const USAGE = `pa-home daemon
   stop                 stop it
   restart              stop it and start this one
   status               say whether it runs, and whether it is a service
+  pair                 make a code that lets the app on another machine in
   service install      start it at login, now and again after a crash
   service uninstall    stop it and no longer start it at login
 
@@ -64,6 +67,23 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
       say(on ? `running at ${on.url} (${on.pid}), protocol ${on.hello.protocol}` : "it does not run");
       say(manager?.installed() ? `a ${manager.kind} service: ${manager.path}` : "not a service");
       return on ? 0 : 1;
+    }
+    case "pair": {
+      const on = await runningDaemon(home);
+      if (!on) {
+        say("it does not run");
+        return 1;
+      }
+      const headers = { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" };
+      await fetch(`${on.url}/command`, { method: "POST", headers, body: JSON.stringify({ kind: "pair_begin" }) });
+      const { pairing } = (await (await fetch(`${on.url}/snapshot`, { headers })).json()) as Snapshot;
+      if (!pairing) {
+        say("it gave no code");
+        return 1;
+      }
+      say(`${pairing.code}, good for one device until ${new Date(pairing.expiresAt).toLocaleTimeString()}`);
+      say(`it listens on this machine only; from the other one, reach it with: ssh -N -L 4320:127.0.0.1:${new URL(on.url).port} <this machine>`);
+      return 0;
     }
     case "service install":
       if (!manager) {

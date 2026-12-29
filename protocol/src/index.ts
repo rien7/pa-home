@@ -12,19 +12,42 @@
 //   app ──GET /backup?path───────────▶ daemon   (→ BackupView)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //
-// Every call carries the daemon's token (`Authorization: Bearer …`); without it
-// the answer is 401. The token is in the daemon's directory, which only the
-// owner can read.
+//   device ──POST /pair (Pair)───────▶ daemon   (→ Paired)
+//
+// Every call carries a token (`Authorization: Bearer …`); without it the answer
+// is 401. The daemon's own is in its directory, which only the owner can read;
+// an app elsewhere gets one of its own from `/pair`, the one call without, for
+// a code the owner reads off this one (`pair_begin`).
 //
 // Times are epoch milliseconds. Words a person reads are the app's: the
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 12;
+export const PROTOCOL = 13;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
   protocol: number;
+}
+
+/** An app on another device asks for a token of its own. */
+export interface Pair {
+  /** As it is shown (`pairing`); case, spaces and hyphens do not matter. */
+  code: string;
+  /** What the owner will know the device by. */
+  name: string;
+}
+/** `expired`: no code is good now, also after too many wrong ones. */
+export type Paired = { ok: true; token: string } | { ok: false; code: "invalid" | "expired" };
+
+/** Another device that can reach this daemon. */
+export interface DeviceView {
+  id: number;
+  name: string;
+  /** When it was let in. */
+  at: number;
+  /** When it was last here, to a few minutes. */
+  lastAt?: number;
 }
 
 export type Tone = "green" | "blue" | "violet";
@@ -715,6 +738,7 @@ export type Did =
   | { kind: "contact_add" | "contact_change" | "contact_remove"; contact: string }
   | { kind: "plugin_add" | "plugin_update" | "plugin_remove" | "plugin_login" | "plugin_logout"; plugin: string }
   | { kind: "plugin_set"; plugin: string; ask?: AskMode; on?: boolean }
+  | { kind: "device_add" | "device_remove"; device: string }
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
@@ -754,6 +778,10 @@ export interface Snapshot {
   strangers: StrangerView[];
   plugins: PluginView[];
   usage: UsageView[];
+  /** Other devices that can reach this daemon, newest first. */
+  devices: DeviceView[];
+  /** A code is good now, for one device. */
+  pairing?: { code: string; expiresAt: number };
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */
@@ -822,6 +850,11 @@ export type Command =
   | { kind: "plugin_logout"; agent: string; name: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
+  /** Make a code that lets another device in; the one before is no longer good. */
+  | { kind: "pair_begin" }
+  | { kind: "pair_cancel" }
+  /** Shut a device out, at once. */
+  | { kind: "device_remove"; id: number }
   /** Back everything up now. It goes on after the answer (`Snapshot.backup`). */
   | { kind: "backup_make" }
   /** One agent as an archive, running or not; the result says where. */
@@ -861,7 +894,7 @@ export type Command =
 export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code";
 
 export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

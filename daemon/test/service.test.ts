@@ -37,6 +37,11 @@ describe("one daemon per directory", () => {
     expect(on?.pid).toBeGreaterThan(0);
     expect(await run("start")).toBe(0);
     expect((await runningDaemon(home))?.pid).toBe(on!.pid);
+    // A code for another machine's app, and how to reach this one.
+    expect(await run("pair")).toBe(0);
+    const [code, how] = said.splice(-2);
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}, good for one device until /);
+    expect(how).toContain(`-L 4320:127.0.0.1:${new URL(on!.url).port} `);
     // One run by hand meanwhile sees it and leaves.
     const second = Bun.spawnSync([process.execPath, main, "--home", home]);
     expect([second.exitCode, second.stdout.toString()]).toEqual([0, `another daemon runs on ${home}\n`]);
@@ -48,6 +53,8 @@ describe("one daemon per directory", () => {
     expect(other!.pid).not.toBe(on!.pid);
     expect(await run("stop")).toBe(0);
     expect(await runningDaemon(home)).toBe(null);
+    expect(await run("pair")).toBe(1);
+    expect(said.pop()).toBe("it does not run");
     expect(said).toEqual(["it does not run", "not a service", `running at ${on!.url} (${on!.pid})`, `running at ${on!.url} (${on!.pid})`, `running at ${other!.url} (${other!.pid})`, "stopped"]);
     expect(await run("dance")).toBe(null);
   }, 30_000);

@@ -41,6 +41,7 @@ export function cleaner(s: Snapshot, more: { userHome?: string; user?: string } 
   };
   s.agents.forEach((a, i) => (put(a.id, `agent-${i + 1}`), put(a.name, `agent-${i + 1}`), put(a.host, "a-computer"), put(a.cwd, "a-directory")));
   s.removed.forEach((a) => (put(a.id, "removed-agent"), put(a.name, "removed-agent")));
+  s.devices.forEach((d) => put(d.name, "a-device"));
   put(s.owner.name, "the-owner");
   s.contacts.forEach((c, i) => put(c.name, `contact-${i + 1}`));
   s.strangers.forEach((c) => put(c.name, "a-stranger"));

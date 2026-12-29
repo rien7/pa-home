@@ -45,6 +45,8 @@ export interface Desk {
   backup(path: string): Promise<BackupView | null>;
   /** What the owner did, newest first; null when it cannot be read. */
   actions(): Promise<ActionView[] | null>;
+  /** With several hosts: the desk of the one an agent or a runtime is on. */
+  of?(id: string): Desk;
   close(): void;
 }
 

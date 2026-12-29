@@ -1,0 +1,239 @@
+// The daemons this app follows: the one on this machine, and others the owner
+// added, each reached at an address on this machine (an SSH tunnel's end) with
+// a token of its own, given once for a code. Screens read one `Desk` of all of
+// them: what is another host's carries its key before the id (`h1~work`), and
+// a command goes to the host its id names.
+import { computed, signal, Storage, type StorageModule } from "nsh";
+
+import type { ActionView, Command, CommandResult, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import { type Desk, liveDesk } from "./desk";
+import { type Away, hostOf, mark } from "./ids";
+
+/** A host the owner added, as it is kept. `token`: the app's own there. */
+export type Kept = { key: string; name: string; url: string; token: string };
+/** `key` is empty for this machine. */
+export type HostState = { key: string; name: string; desk: Desk };
+
+/** `far`: an address that is not on this machine. `known`: one that is followed already. `old`: a daemon that knows no codes. */
+export type NotAdded = "far" | "known" | "unreachable" | "old" | "invalid" | "expired";
+
+export interface Hosts {
+  /** This machine first. */
+  all: () => HostState[];
+  add(o: { name: string; at: string; code: string; device: string }): Promise<{ ok: true; key: string } | { ok: false; why: NotAdded }>;
+  rename(key: string, name: string): void;
+  remove(key: string): void;
+}
+
+/** `4320`, `127.0.0.1:4320` or a URL, as one; null: it is not on this machine. */
+export function addressOf(said: string): string | null {
+  const m = /^\s*(?:http:\/\/)?(?:(?:127\.0\.0\.1|localhost):)?(\d{2,5})\/?\s*$/i.exec(said);
+  return m && Number(m[1]) < 65_536 ? `http://127.0.0.1:${Number(m[1])}` : null;
+}
+
+const KEPT = "hosts";
+
+export function hostsOf(here: Desk, o: { storage?: StorageModule; open?: (h: Kept) => Desk; device?: string } = {}): Hosts {
+  const storage = o.storage ?? Storage;
+  const open = o.open ?? ((h: Kept) => liveDesk(async () => ({ url: h.url, token: h.token, named: true })));
+  const kept = signal<(Kept & { desk: Desk })[]>([]);
+  const keep = (list: (Kept & { desk: Desk })[]) => {
+    kept.set(list);
+    void storage.setItem(KEPT, JSON.stringify(list.map(({ desk: _, ...h }) => h))).catch(() => {});
+  };
+  void storage
+    .getItem(KEPT)
+    .then((text) => {
+      const list = JSON.parse(text ?? "[]") as Kept[];
+      kept.set([...list.map((h) => ({ ...h, desk: open(h) })), ...kept()]);
+    })
+    .catch(() => {});
+  return {
+    all: () => [{ key: "", name: "这台电脑", desk: here }, ...kept()],
+    async add({ name, at, code, device }) {
+      const url = addressOf(at);
+      if (!url) return { ok: false, why: "far" };
+      const before = kept().find((h) => h.url === url);
+      if (here.url() === url || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
+      let r: Paired;
+      try {
+        const res = await fetch(`${url}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: device } satisfies Pair) });
+        // One from before the codes takes nothing without its token.
+        if (res.status === 401 || res.status === 404) return { ok: false, why: "old" };
+        r = (await res.json()) as Paired;
+        if (typeof r.ok !== "boolean") return { ok: false, why: "unreachable" };
+      } catch {
+        return { ok: false, why: "unreachable" };
+      }
+      if (!r.ok) return { ok: false, why: r.code };
+      // Shut out before and let in again: it is the same one.
+      const key = before?.key ?? `h${Math.max(0, ...kept().map((h) => Number(h.key.slice(1)) || 0)) + 1}`;
+      before?.desk.close();
+      const h: Kept = { key, name: name.trim().slice(0, 40) || before?.name || "另一台电脑", url, token: r.token };
+      keep([...kept().filter((x) => x.key !== key), { ...h, desk: open(h) }]);
+      return { ok: true, key };
+    },
+    rename: (key, name) => name.trim() && keep(kept().map((h) => (h.key === key ? { ...h, name: name.trim().slice(0, 40) } : h))),
+    remove(key) {
+      kept().find((h) => h.key === key)?.desk.close();
+      keep(kept().filter((h) => h.key !== key));
+    },
+  };
+}
+
+/** One host's share of the whole. */
+function shareOf(h: HostState, s: Snapshot): Snapshot {
+  if (!h.key) return s;
+  const id = (x: string) => mark(h.key, x);
+  const of = <T extends { agent: string }>(all: T[]): T[] => all.map((x) => ({ ...x, agent: id(x.agent) }));
+  const raw = new Set(s.agents.map((a) => a.id));
+  const live = h.desk.link() === "live";
+  return {
+    ...s,
+    agents: s.agents.map((a): Away => ({
+      ...a,
+      id: id(a.id),
+      runtime: id(a.runtime),
+      host: a.host || h.name,
+      ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
+    })),
+    removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
+    runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
+    asks: of(s.asks),
+    // Who said a line is an agent as well as who it is about.
+    tasks: of(s.tasks).map((t) => ({ ...t, ...(live ? {} : { actions: t.actions.map(({ running: _, ...x }) => x) }), lines: t.lines.map((l) => (raw.has(l.by) ? { ...l, by: id(l.by) } : l)) })),
+    turns: of(s.turns),
+    reminders: of(s.reminders),
+    streams: of(s.streams),
+    memory: of(s.memory),
+    grants: of(s.grants),
+    bridges: of(s.bridges),
+    contacts: of(s.contacts),
+    strangers: of(s.strangers),
+    plugins: of(s.plugins),
+    usage: of(s.usage),
+  };
+}
+
+/** The desk of all hosts. What is no agent's (the owner, settings, backups) is this machine's, or the first one's that answered. */
+export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
+  const all = () => hosts.all();
+  const base = () => (all().find((h) => h.desk.snapshot()) ?? all()[0]!).desk;
+  const deskOf = (key: string) => all().find((h) => h.key === key)?.desk;
+  const at = (id: string): [Desk | undefined, string, string] => {
+    const [key, there] = hostOf(id);
+    return [deskOf(key), there, key];
+  };
+  const snapshot = computed((): Snapshot | null => {
+    const parts = all().flatMap((h) => {
+      const s = h.desk.snapshot();
+      return s ? [shareOf(h, s)] : [];
+    });
+    const first = base().snapshot();
+    if (!first || (parts.length === 1 && parts[0] === first)) return first;
+    const of = <K extends keyof Snapshot>(k: K) => parts.flatMap((p) => p[k] as unknown[]) as unknown as Snapshot[K];
+    const by = <T,>(list: T[], f: (x: T) => number) => list.sort((a, b) => f(a) - f(b));
+    return {
+      ...first,
+      agents: of("agents"),
+      removed: of("removed"),
+      runtimes: of("runtimes"),
+      asks: of("asks"),
+      tasks: of("tasks"),
+      turns: by(of("turns"), (t) => -t.startedAt),
+      reminders: by(of("reminders"), (r) => r.at),
+      streams: of("streams"),
+      memory: of("memory"),
+      grants: by(of("grants"), (g) => -(g.at ?? 0)),
+      bridges: of("bridges"),
+      contacts: of("contacts"),
+      strangers: by(of("strangers"), (x) => -x.at),
+      plugins: of("plugins"),
+      usage: of("usage"),
+      actions: parts.reduce((n, p) => n + p.actions, 0),
+    };
+  });
+
+  /** Every host numbers its own log: another's lines get numbers of their own here. */
+  const numbers = new Map<string, number>();
+  const lines = new Map<number, [key: string, id: number]>();
+  const numbered = (key: string, id: number) => {
+    if (!key) return id;
+    const k = `${key}/${id}`;
+    let n = numbers.get(k);
+    if (n === undefined) {
+      n = 1_000_000_000 + numbers.size;
+      numbers.set(k, n);
+      lines.set(n, [key, id]);
+    }
+    return n;
+  };
+
+  const gone: CommandResult = { ok: false, error: "no such host", code: "not_found" };
+  const command = async (c: Command): Promise<CommandResult> => {
+    if (c.kind === "action_undo") {
+      const [key, id] = lines.get(c.id) ?? ["", c.id];
+      return deskOf(key)?.command({ ...c, id }) ?? gone;
+    }
+    if (c.kind === "quota_check" || (c.kind === "runtime_check" && !c.runtime)) {
+      const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
+      return first!;
+    }
+    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : "runtime" in c ? c.runtime : undefined;
+    if (named === undefined) return base().command(c);
+    const [desk, there, key] = at(named);
+    if (!desk) return gone;
+    if (!key) return desk.command(c);
+    const sent: Command =
+      c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
+      : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there } }
+      : "agent" in c ? ({ ...c, agent: there } as Command)
+      : ({ ...c, runtime: there } as Command);
+    const r = await desk.command(sent);
+    return r.ok && r.agent ? { ...r, agent: mark(key, r.agent) } : r;
+  };
+
+  return {
+    snapshot,
+    link: () => base().link(),
+    url: () => base().url(),
+    protocol: () => base().protocol(),
+    starting: () => base().starting(),
+    start: () => base().start(),
+    replace: () => base().replace(),
+    command,
+    history: async (agent, stream, limit) => {
+      const [desk, there, key] = at(agent);
+      const got = (await desk?.history(there, stream, limit)) ?? [];
+      if (!key) return got;
+      // The owner is one person, whatever id each host knows them by.
+      const [theirs, ours] = [desk?.snapshot()?.owner.id, base().snapshot()?.owner.id];
+      return got.map((m) => (m.author === there ? { ...m, author: agent } : m.author === theirs && ours ? { ...m, author: ours } : m));
+    },
+    memory: async (agent) => {
+      const [desk, there] = at(agent);
+      const got = (await desk?.memory(there)) ?? null;
+      return got && { ...got, agent };
+    },
+    installPlan: async (runtime, line) => {
+      const [desk, there] = at(runtime);
+      return desk?.installPlan(there, line) ?? null;
+    },
+    models: async (runtime, cwd) => {
+      const [desk, there] = at(runtime);
+      return desk?.models(there, cwd) ?? null;
+    },
+    diagnostics: () => base().diagnostics(),
+    backups: () => base().backups(),
+    backup: (path) => base().backup(path),
+    async actions() {
+      const got = await Promise.all(all().map(async (h) => (await h.desk.actions())?.map((a): ActionView => ({ ...a, id: numbered(h.key, a.id), ...(!h.key ? {} : { agent: a.agent ? { ...a.agent, id: mark(h.key, a.agent.id) } : { id: mark(h.key, ""), name: h.name } }) })) ?? null));
+      const read = got.filter((g) => g !== null);
+      return read.length ? read.flat().sort((a, b) => b.at - a.at) : null;
+    },
+    of: (id) => at(id)[0] ?? base(),
+    close() {
+      for (const h of all()) h.desk.close();
+    },
+  };
+}

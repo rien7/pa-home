@@ -8,7 +8,7 @@ import { Face } from "../agent/Face";
 import { Icon, type IconName } from "../base/Icon";
 import { narrow, num, toneFill, type, type Mood, type Tone } from "../theme";
 
-export type ShellAgent = { id: string; name: string; sub: string; tone: Tone; mood: Mood; badge?: boolean };
+export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
 export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
 type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
@@ -52,7 +52,14 @@ function Sidebar(props: Props) {
         <View class="gap-1">
           <ScopeRow label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark tones={props.agents.map((a) => a.tone)} />} onPress={() => props.onScope?.("all")} />
           <Each of={props.agents}>
-            {(a) => <ScopeRow label={a().name} sub={a().sub} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />}
+            {(a, i) => (
+              <>
+                <If when={a().group && a().group !== props.agents[i() - 1]?.group}>
+                  <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 12, paddingBottom: 2, numberOfLines: 1 }}>{a().group}</Text>
+                </If>
+                <ScopeRow label={a().name} sub={a().sub} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />
+              </>
+            )}
           </Each>
           <If when={props.onAdd}>
             <ScopeRow label="新 agent" selected={!!props.adding} lead={<View class="items-center justify-center" style={{ width: 24, height: 24 }}><Icon name="add" /></View>} onPress={() => props.onAdd?.()} />

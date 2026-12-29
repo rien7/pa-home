@@ -103,8 +103,8 @@ it was fixed in a terminal.
 The 用量 page shows how much of each account's limits is used, and the tokens
 every agent (and its workers) used by day. The limits are read from the runtimes
 every 15 minutes; one that is used up, or will not last until it starts again at
-the pace it is used, is said on 现在 and in a notification. The runtimes report
-tokens, not money, so no cost is shown. The days are in each agent's `agent.db`,
+the pace it is used, is said on 现在 and in a notification. Cost is shown
+where the runtime says it. The days are in each agent's `agent.db`,
 the last 100 of them.
 
 An agent can also be reached in Telegram (a bot you make with @BotFather) and in
@@ -123,6 +123,22 @@ daemon's token. The daemon makes it once, in `~/.pa-home/token` (mode 0600;
 `PA_HOME_DIR` moves the directory), and writes where it listens to
 `~/.pa-home/endpoint.json`; the app reads both. For a daemon on another port or
 directory, start the app with `PA_DESK_URL` and `PA_DESK_TOKEN`.
+
+One app can show the agents of several machines. A daemon still listens on
+127.0.0.1 only, so another machine's is brought over with a tunnel of yours, and
+let in with a code:
+
+```sh
+bun run daemon pair                                # there (or 设置 → 电脑 → 给一个码)
+ssh -N -L 4320:127.0.0.1:4319 you@that-machine     # here, for as long as you look at it
+```
+
+Then add it here with 设置 → 电脑 → 加一台电脑: the port and the code. A code is
+good for ten minutes and one device, and gone after five wrong tries. The device
+gets a token of its own that may do whatever the app on that machine may; the
+daemon keeps its hash, and 收回 on the same page shuts it out at once. The app
+keeps the tokens it was given in its own storage, unsealed. 设置, 备份 and 诊断 are
+about one machine at a time; everything else shows all of them.
 
 On connecting the app asks the daemon's protocol (`GET /hello`) and, when the
 two differ, says which side to upgrade. Raise `PROTOCOL` with every change an

@@ -1,0 +1,181 @@
+import { expect, open, test } from "nsh/test";
+
+import { usual } from "../data/fixture";
+import { fixedDesk } from "../data/desk";
+import { addressOf, mergedDesk } from "../data/hosts";
+
+const MINI = { key: "h1", name: "家里的 Mac mini", url: "http://127.0.0.1:4320", token: "t-mini" };
+const page = async (kept: object[] = [MINI], network: Record<string, object> = {}) => {
+  const app = await open("./Hosts.app.tsx", { clock: {}, width: 1280, height: 2000, platform: "macos", storage: { hosts: JSON.stringify(kept) }, network: network as never });
+  await app.wait(50);
+  return app;
+};
+type App = Awaited<ReturnType<typeof page>>;
+const sent = (app: App) => (app.texts().find((t) => t.startsWith("sent:")) ?? "").slice(6).split(" | ");
+const has = (app: App, part: string) => app.texts().some((t) => t.includes(part));
+const toHosts = async (app: App) => {
+  await app.press("设置");
+  await app.press("电脑");
+};
+
+test("only a port on this machine is an address", () => {
+  expect(["4320", " 127.0.0.1:4320 ", "http://localhost:4320/", "http://127.0.0.1:4320"].map(addressOf)).toEqual(Array(4).fill("http://127.0.0.1:4320"));
+  expect(["example.com:4320", "192.0.2.4", "https://127.0.0.1:4320", "http://127.0.0.1.example.com:4320", "99999", "http://127.0.0.1:4320@example.com", ""].map(addressOf)).toEqual(Array(7).fill(null));
+});
+
+test("one computer is as it was: no headings, and the same snapshot", async () => {
+  const here = fixedDesk(usual);
+  expect(mergedDesk({ all: () => [{ key: "", name: "这台电脑", desk: here }] }).snapshot()).toBe(usual);
+  const app = await page([]);
+  expect(app.texts()).not.toContain("这台电脑");
+});
+
+test("agents of both are in the sidebar under their computer, and what is said goes to the right one", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("这台电脑");
+  expect(app.texts()).toContain("家里的 Mac mini");
+  expect(app.texts()).toContain("连着 2 台电脑");
+  // Both have an agent `work`.
+  await app.press("家务 PA");
+  await app.press("今天换");
+  await app.wait(5500);
+  await app.press("暂停");
+  expect(sent(app)).toEqual(["h1: answer work chat 4 a", "h1: agent_pause work"]);
+  await app.press("对话");
+  await app.waitFor("text:chat of h1");
+  await app.press("工作 PA");
+  await app.waitFor("text:chat of here");
+  await app.press("现在");
+  await app.press("暂停");
+  expect(sent(app).at(-1)).toBe("here: agent_pause work");
+});
+
+test("a new agent is made where its runtime is", async () => {
+  const app = await page();
+  await app.press("新 agent");
+  await app.type("名字", "园艺");
+  await app.press("Claude Code · 家里的 Mac mini");
+  await app.press("建好它");
+  expect(sent(app).at(-1)).toBe("h1: agent_create - 园艺 on claude");
+});
+
+test("an agent stays on its computer: its settings offer the runtimes there", async () => {
+  const app = await page();
+  await app.press("家务 PA");
+  await app.press("它的设置");
+  expect(has(app, "Claude Code · 家里的 Mac mini")).toBe(true);
+  expect(app.texts()).not.toContain("Codex");
+});
+
+test("the owner's log is one, and an action is undone where it was done", async () => {
+  const app = await page();
+  await app.press("家务 PA");
+  await app.press("日志");
+  await app.press("你做的");
+  await app.waitFor("text:撤销");
+  await app.press("撤销 >> nth=0");
+  await app.wait(5500);
+  expect(sent(app).at(-1)).toMatch(/^h1: action_undo [0-9]{1,6}$/);
+});
+
+test("settings are one computer's at a time", async () => {
+  const app = await page();
+  await app.press("设置");
+  await app.press("东京");
+  await app.press("家里的 Mac mini");
+  await app.press("东京");
+  expect(sent(app)).toEqual(['here: settings_update {"timeZone":"Asia/Tokyo"}', 'h1: settings_update {"timeZone":"Asia/Tokyo"}']);
+});
+
+test("one that cannot be reached is said, and its agents stay without their buttons", async () => {
+  const app = await page([{ ...MINI, url: "http://127.0.0.1:4399" }]);
+  expect(app.texts()).toContain("家里的 Mac mini · 连不上");
+  expect(app.texts()).toContain("2 台电脑，1 台连不上");
+  await app.press("家务 PA");
+  expect(app.texts()).toContain("连不上家里的 Mac mini");
+  expect(app.texts()).not.toContain("暂停");
+  await app.press("工作 PA");
+  expect(app.texts()).toContain("暂停");
+});
+
+test("a computer is added with its code, and kept with a token of its own", async () => {
+  const app = await page([], { "POST http://127.0.0.1:4320/pair": { body: { ok: true, token: "t-new" } } });
+  await toHosts(app);
+  await app.press("加一台电脑");
+  await app.type("那台电脑给的码", "k7mw-q2xf");
+  await app.type("叫它什么", "书房");
+  await app.type("它叫这台什么", "笔记本");
+  await app.press("连上它");
+  await app.waitFor("text:连着 2 台电脑");
+  const asked = app.requests().at(-1)!;
+  expect(JSON.parse(String(asked.body))).toEqual({ code: "k7mw-q2xf", name: "笔记本" });
+  expect(asked.headers.authorization).toBeUndefined();
+  expect(app.texts()).toContain("书房");
+  const kept = app.texts().filter((t) => t.includes("t-new"));
+  expect(kept).toEqual([`kept: ${JSON.stringify([{ key: "h1", name: "书房", url: "http://127.0.0.1:4320", token: "t-new" }])}`]);
+});
+
+const wrongs: [string, object, string][] = [
+  ["a wrong code", { body: { ok: false, code: "invalid" } }, "码不对"],
+  ["a code that is over", { body: { ok: false, code: "expired" } }, "这个码过期了"],
+  ["a daemon from before the codes", { status: 401, body: { error: "unauthorized" } }, "那边的 daemon 太旧"],
+  ["nobody there", { error: "connection refused" }, "那里没有 daemon 应答"],
+];
+for (const [what, answer, said] of wrongs)
+  test(`${what} is said at its field, and nothing is added`, async () => {
+    const app = await page([], { "POST http://127.0.0.1:4320/pair": answer });
+    await toHosts(app);
+    await app.press("加一台电脑");
+    await app.type("那台电脑给的码", "AAAA-AAAA");
+    await app.press("连上它");
+    await app.wait(50);
+    expect(has(app, said)).toBe(true);
+    expect(has(app, "连着 2 台")).toBe(false);
+  });
+
+test("an address elsewhere, or one followed already, is not asked", async () => {
+  const app = await page();
+  await toHosts(app);
+  await app.press("再加一台");
+  await app.press("连上它");
+  expect(has(app, "这个地址已经连着了")).toBe(true);
+  await app.clear("通道在这台电脑上的端口");
+  await app.type("通道在这台电脑上的端口", "example.com:4320");
+  await app.press("连上它");
+  expect(has(app, "要写这台电脑上的端口")).toBe(true);
+  expect(app.requests().length).toBe(0);
+});
+
+test("renamed at once; removed after a while, unless taken back", async () => {
+  const app = await page();
+  await toHosts(app);
+  await app.press("改名");
+  await app.clear("这台叫什么");
+  await app.type("这台叫什么", "客厅");
+  await app.press("存下");
+  expect(app.texts()).toContain("客厅");
+  await app.press("移除");
+  await app.press("撤回");
+  await app.wait(5500);
+  expect(app.texts()).toContain("客厅");
+  await app.press("移除");
+  await app.wait(5500);
+  expect(app.texts()).not.toContain("家务 PA");
+  expect(has(app, "不看「客厅」了")).toBe(true);
+  // The daemon there is told nothing: it goes on.
+  expect(sent(app)).toEqual(["none"]);
+});
+
+test("a code for another device is shown until it is taken back, and a device is shut out after a while", async () => {
+  const app = await page([]);
+  await toHosts(app);
+  await app.press("给一个码");
+  expect(app.texts()).toContain("K7MW-Q2XF");
+  expect(has(app, "还能用 10 分钟")).toBe(true);
+  await app.press("不用了");
+  expect(app.texts()).not.toContain("K7MW-Q2XF");
+  await app.press("收回");
+  await app.wait(5500);
+  expect(app.texts()).not.toContain("旧笔记本");
+  expect(sent(app)).toEqual(["here: pair_begin", "here: pair_cancel", "here: device_remove 7"]);
+});
