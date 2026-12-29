@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import type { AgentProblem, AgentSpec, AgentState, Command, RemovedAgent, Settings } from "../../protocol/src/index.ts";
+import type { Activity } from "@rien7/agent/kit";
+import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import type { ActionLog } from "./actions.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
@@ -65,6 +66,8 @@ export interface HostOptions {
   tail?: () => string;
   /** How long a new MCP server is waited for. */
   tryMs?: number;
+  /** How long `prepare` is good for. */
+  keepMs?: number;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -116,6 +119,10 @@ export interface Host {
   waitingFor(): string[];
   /** Deletes the data of removed agents whose time is up. */
   purge(): void;
+  /** Begins nothing new until another daemon takes over, `by` then at the latest; for a while only, unless it is said again. */
+  prepare(by: number): void;
+  /** Since when, and which agents are at something still. */
+  restarting(): { since: number; by: number; agents: string[] } | null;
   /** Settles when no agent is being brought up or down. */
   idle(): Promise<void>;
   close(): Promise<void>;
@@ -134,6 +141,9 @@ interface Entry extends DeskAgent {
 const idleRuntime = () => scriptedRuntime({ id: "idle", model: "none", turn: (t) => t.say("") });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** It, or a worker of its, is in a turn, or something it began runs beside one. A worker that waits for its turn is taken up again after a restart. */
+export const atWork = (a: Activity): boolean => !!a.turn || a.calls.length > 0 || a.tasks.length > 0 || a.work.some((w) => w.plugin !== "crew") || a.workers.some(atWork);
 
 /** An id from the name's Latin letters, else `agent`; numbered when it is taken. */
 export function newId(name: string, taken: (id: string) => boolean, tail: () => string = randomTail): string {
@@ -161,6 +171,8 @@ export function createHost(o: HostOptions): Host {
   };
   const entries = new Map<string, Entry>();
   let closed = false;
+  let ending: { since: number; by: number } | null = null;
+  let lapse: ReturnType<typeof setTimeout> | undefined;
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
 
@@ -215,6 +227,7 @@ export function createHost(o: HostOptions): Host {
       // Only an agent that runs has its MCP servers.
       ...(serve ? { reload: () => void next(e, () => (entries.get(row.id) === e ? bring(e) : Promise.resolve())) } : {}),
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
+      resting: () => ending !== null,
       ...use.extra,
     });
     e.offs.push(hosted.onChannels(changed), hosted.kit.on(changed), hosted.crew.crew().on(changed), hosted.inbox.on(changed));
@@ -502,12 +515,28 @@ export function createHost(o: HostOptions): Host {
       }
     },
 
+    prepare(by) {
+      if (!ending) log("begins nothing new: another daemon is to take over");
+      ending = { since: ending?.since ?? now(), by: Math.min(ending?.by ?? Infinity, by) };
+      clearTimeout(lapse);
+      lapse = setTimeout(() => {
+        ending = null;
+        if (closed) return;
+        log("goes on as before: no other daemon took over");
+        for (const e of entries.values()) if (e.live) e.hosted?.wake();
+        changed();
+      }, o.keepMs ?? RESTART_KEEP_MS);
+      changed();
+    },
+    restarting: () => ending && { ...ending, agents: [...entries.values()].filter((e) => e.live && e.hosted && atWork(e.hosted.kit.activity())).map((e) => e.row.id) },
+
     async idle() {
       await Promise.all([...entries.values()].map((e) => e.queue));
     },
 
     async close() {
       closed = true;
+      clearTimeout(lapse);
       await Promise.all(
         [...entries.values()].map((e) => next(e, () => letGo(e))),
       );

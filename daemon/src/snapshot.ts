@@ -55,7 +55,7 @@ function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held
 }
 
 /** `lately`: what the last turn of this run says is wrong with its runtime. */
-export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null): AgentView {
+export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null, resting = false): AgentView {
   const card = cardOf(a);
   if (!now) return { ...card, turn: null, calls: [], next: null, held: [], background: null, workers: 0 };
   return {
@@ -65,7 +65,7 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
     turn: now.turn ? { id: now.turn.id, reason: now.turn.reason as TurnReason, focus: now.turn.focus, startedAt: now.turn.startedAt, ending: now.turn.state === "ending" } : null,
     calls: now.calls.map((c) => ({ id: c.id, tool: c.tool, ...(c.title ? { title: c.title } : {}), startedAt: c.startedAt, ...(c.stream ? { stream: c.stream } : {}), ...(c.askedAt ? { asked: true } : {}) })),
     next: now.next ? { reason: now.next.reason as TurnReason, at: now.next.at } : null,
-    held: now.held.map((h) => ({ stream: h.stream, by: h.by as HeldBy, ...(h.until ? { until: h.until } : {}) })),
+    held: now.held.map((h) => ({ stream: h.stream, by: resting && h.by === "parked" ? "restart" : (h.by as HeldBy), ...(h.until ? { until: h.until } : {}) })),
     background: now.background ? { name: now.background.name, startedAt: now.background.startedAt } : null,
     workers: now.workers.length,
   };
@@ -189,7 +189,7 @@ export function turnView(agent: string, j: Journaled, entryAt: EntryAt = () => n
 }
 
 /** Everything one agent shows, read now. A failing part leaves itself empty, not the whole. */
-export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>): Promise<Part> {
+export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>, resting = false): Promise<Part> {
   const id = h.id;
   const crew = h.crew.crew();
   const streams = await h.inbox.streams(id).catch(() => []);
@@ -248,7 +248,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
   const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
-  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
+  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null, resting)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
 }
 
 export function merge(whole: Whole, parts: Part[]): Snapshot {

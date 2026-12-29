@@ -48,8 +48,9 @@ needs the app running, not the daemon alone.
 The 设置 page holds what is the same for all agents: your name, time zone and
 language (told to each agent, from its next turn on), when the app may notify,
 what the runtimes may do unasked, and whether the daemon starts at login. It
-also shows the versions that run; when the daemon is not the app's, one press
-puts the app's own in its place, and the agents go on with what they were at.
+also shows the versions that run. A daemon older than the app is replaced by the
+app's own by itself, once its agents have finished what they are at; what was
+cut off goes on after ([docs/releases.md](docs/releases.md)).
 
 The 日志 page has two sides: the turns the agents took, and what you did
 yourself: asks you answered (also in a messenger), grants taken back, notes,
@@ -222,7 +223,9 @@ The program holds Bun and the daemon and is built for the machine it is built
 on; the runtimes themselves are not in it.
 
 A tag `v1.2.3` builds, signs and publishes a release that installed apps update
-to; [docs/releases.md](docs/releases.md) has what to set up for it.
+to; [docs/releases.md](docs/releases.md) has what to set up for it. macOS blocks
+the app after a download, as it is not signed with an Apple Developer ID;
+[how to let it through](docs/releases.md#macos-blocks-the-downloaded-app).
 
 ## Check
 

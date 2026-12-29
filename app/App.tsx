@@ -1,5 +1,5 @@
 // pa-home: the agents' desk. Follows the daemon on this machine.
-import { mount } from "nsh";
+import { appInfo, mount } from "nsh";
 import { Extensions } from "nsh/extensions";
 import * as updater from "nsh/updater";
 
@@ -14,7 +14,7 @@ import { updatesOf } from "./data/update";
 import { ui } from "./screens/Extensions";
 import { Root } from "./screens/Root";
 
-const hosts = hostsOf(liveDesk(whereDaemon, startDaemon));
+const hosts = hostsOf(liveDesk(whereDaemon, startDaemon, appInfo().version ?? undefined));
 const desk = mergedDesk(hosts);
 
 const alerts = askAlerts(desk);

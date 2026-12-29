@@ -261,7 +261,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     protocol: () => base().protocol(),
     starting: () => base().starting(),
     start: () => base().start(),
-    replace: () => base().replace(),
+    // This machine's, also while it is another that is read.
+    replace: () => base().replace() ?? (all()[0]!.desk.replacing() ? all()[0]!.desk.replace() : null),
+    replacing: () => all()[0]!.desk.replacing(),
     command,
     history: async (agent, stream, limit) => {
       const [desk, there, key] = at(agent);

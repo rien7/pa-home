@@ -53,14 +53,46 @@ offers the download instead.
 
 ## What to know
 
-- **macOS** packages are signed ad hoc, not with an Apple Developer ID. Updates
-  work, but macOS stops the first start of a downloaded one until you allow it in
-  its settings, and may ask for permissions again after an update. For a Developer
-  ID, sign and notarize in the build job (`--sign`, see nsh's packaging guide).
-- **The daemon** comes with the app but goes on running through an update, as
-  agents may be at work. The app says when the two differ, and 设置 replaces it.
+- **macOS** packages are signed ad hoc, not with an Apple Developer ID, so macOS
+  blocks one that was downloaded: see below. Updates work, but it may ask for
+  permissions again after one. For a Developer ID, sign and notarize in the build
+  job (`--sign`, see nsh's packaging guide).
+- **The daemon** comes with the app and runs on its own. When an updated app finds
+  one here that is older, it puts its own in its place, by itself and once: 现在
+  says so, and why if it did not work. First the old daemon begins nothing new:
+  messages are kept, and the new one answers them. When its agents' turns and
+  calls, a runtime's installer or sign-in and a backup are over, or after five
+  minutes, or when you press 现在就换, it ends; what was cut off goes on with the
+  new one. A daemon that is a service is started again by launchd or systemd, any
+  other by the app. If the app is closed while it waits, the old one goes on as
+  before. A daemon newer than the app is left alone, as are those of other
+  computers, which connect again by themselves. `pa-homed restart` does the same
+  in a terminal; `restart now` does not wait.
 - **Moving** to another address: apps look where their own package says. Keep
   the old address answering until every app has a version that names the new one.
+
+## macOS blocks the downloaded app
+
+Apple has not checked the app, so the first time macOS says that it could not
+verify it and does not open it. If you trust where you got it from, let it
+through once:
+
+1. Unpack it, move `pa-home.app` to where it is to stay, open it, and close what
+   macOS says.
+2. Open *System Settings → Privacy & Security*, scroll down to *Security* and
+   press *Open Anyway*. The button is there for about an hour after you tried.
+3. Confirm with your password. From then on it opens like any other app.
+
+Or take the mark of a download off in a terminal, from the app and the daemon in it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/pa-home.app
+```
+
+Apple describes the first way in
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+## By hand
 
 To build a package that updates by hand:
 

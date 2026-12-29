@@ -32,18 +32,18 @@ test("an older daemon is the one to upgrade; one from before the question too", 
   expect(ancient.texts().some((t) => t.includes("协议 1"))).toBe(true);
 });
 
-test("an older daemon is replaced by the app's own on a press", async () => {
+test("an older daemon is replaced by the app's own, by itself once and then on a press", async () => {
   const ran: string[] = [];
   const app = await open("../App.tsx", {
     clock: {}, width: 1280, height: 900, platform: "macos",
     network: { "GET http://127.0.0.1:*/hello": { body: { protocol: PROTOCOL - 1 } } },
     modules: { ...files({ token: "t-1\n" }), process: { platform: "macos", run: async (command: string, args: string[]) => (ran.push([command, ...args].join(" ")), { code: 1, signal: null, stdout: "it did not come up; see daemon.log\n", stderr: "" }) } },
   });
-  await app.waitFor("text:daemon 该升级了");
-  expect(ran).toEqual([]);
-  await app.press("换成新的");
   await app.waitFor("text:没换成。它是这么说的：");
   expect(ran).toEqual(["asset:/bin/macos/pa-homed restart"]);
+  await app.press("换成新的");
+  await app.waitFor("text:没换成。它是这么说的：");
+  expect(ran).toEqual(Array(2).fill("asset:/bin/macos/pa-homed restart"));
   expect(app.texts()).toContain("it did not come up; see daemon.log");
 });
 

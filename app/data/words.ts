@@ -46,18 +46,35 @@ export const troubleWord: Record<Missing, string> = { relay: "连不上中继，
 export const farWord: Record<Link, string> = { live: "连着", connecting: "正在连", down: "连不上。那台没开，或者通道断了，一直在重试", refused: "那边不让它进了。重新要一个码，在这里再加一次", daemon_old: "那边的 daemon 该升级了", app_old: "这个应用该升级了，那边的 daemon 更新" };
 
 /** The link, with what came of starting the daemon while there is none. */
-export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting" | "replace">): { title: string; body: string; detail?: string } {
+export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting" | "replace" | "replacing">): { title: string; body: string; detail?: string } {
   const st = desk.starting();
+  const other = desk.replacing();
+  if (other === "now" && desk.link() !== "live") return { title: "正在换 daemon", body: "旧的把手上的事做完就停，新的接着，最多几分钟。没做完的换好以后接着做。" };
   if (desk.link() === "daemon_old") {
-    if (st === "now") return { title: "正在换 daemon", body: "旧的停下，新的接着，最多半分钟。agent 正在做的事会接着做。" };
     const word = linkWord("daemon_old", desk.protocol());
-    if (st) return { ...word, body: `没换成。${st.detail ? "它是这么说的：" : "可以再试一次。"}`, ...(st.detail ? { detail: st.detail } : {}) };
+    // `missing`: there is none here to put in its place, so it is the owner's to do.
+    if (other && other !== "now" && other.why !== "missing") return { ...word, body: `没换成。${other.detail ? "它是这么说的：" : other.why === "same" ? "换过了，在运行的还是旧的那一版。" : "可以再试一次。"}`, ...(other.detail ? { detail: other.detail } : {}) };
     return desk.replace() ? { ...word, body: `它说的是协议 ${desk.protocol() ?? "?"}，这个应用要 ${PROTOCOL}。换成应用这边的那一版就行，agent 正在做的事会接着做。` } : word;
   }
   if (desk.link() !== "down" || !st) return linkWord(desk.link(), desk.protocol());
   if (st === "now") return { title: "正在启动 daemon", body: "agent 都跑在它里面。通常几秒就好。" };
   if (st.why === "missing") return { title: "这台电脑上没找到 daemon", body: "从源码用的话，在终端里运行一次 bun run daemon，以后应用就能自己启动它。" };
   return { title: "没能启动 daemon", body: st.detail ? "可以再试一次。它是这么说的：" : "可以再试一次。", ...(st.detail ? { detail: st.detail } : {}) };
+}
+
+/** Another daemon is taking the place of this machine's, or did not; null: neither. `hurry`: the wait can be cut short. */
+export function replacingSaid(desk: Pick<Desk, "link" | "replacing">, s: Snapshot): { text: string; failed?: true; hurry?: true } | null {
+  const st = desk.replacing();
+  const live = desk.link() === "live";
+  if (st && st !== "now") {
+    const why = st.detail ? `它是这么说的：${st.detail}` : st.why === "missing" ? "没找到应用自带的那一个" : st.why === "same" ? "换过了，在运行的还是旧的那一版" : "没说为什么";
+    return { failed: true, text: `daemon 没换成新的，${live ? "还是旧的在运行" : "现在没有在运行的"}。${why}` };
+  }
+  const r = live ? s.host.restarting : undefined;
+  if (!r) return st ? { text: live ? "正在换成新的 daemon，手上的事做完就换" : "正在换 daemon，几秒就好" } : null;
+  const waits = [...r.waits.agents.map((id) => s.agents.find((a) => a.id === id)?.name ?? id), ...r.waits.runtimes.map((id) => `${s.runtimes.find((x) => x.id === id)?.name ?? id} 的安装或登录`), ...(r.waits.backup ? ["备份"] : [])];
+  if (!waits.length || r.by <= s.now) return { text: "正在换 daemon，几秒就好" };
+  return { hurry: true, text: `要换成新的 daemon，在等${waits.slice(0, 3).join("、")}${waits.length > 3 ? `等 ${waits.length} 件事` : ""}做完，最晚 ${hm(r.by)} 换。新消息换好以后再处理` };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

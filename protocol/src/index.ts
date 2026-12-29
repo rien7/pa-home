@@ -75,8 +75,8 @@ export type Tone = "green" | "blue" | "violet";
 /** Why a turn began (`TurnReason` of @rien7/agent/run). */
 export type TurnReason = "person" | "agent" | "auto" | "follow_up" | "retry" | "recover" | "runtime";
 
-/** A rule that holds a stream back (`Held.by`). */
-export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard";
+/** A rule that holds a stream back (`Held.by`). `restart`: this daemon is about to be replaced (`HostView.restarting`), and the next one takes it up. */
+export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard" | "restart";
 
 /**
  * What becomes of a runtime's own request to run a command or touch a file:
@@ -891,7 +891,20 @@ export interface HostView {
   timeZone: string;
   /** Whether it starts at login, and by what. Null: this machine has neither of the two. */
   service: { kind: "launchd" | "systemd"; on: boolean } | null;
+  /** Another daemon is about to take its place (`restart_prepare`): nothing new is begun. Absent: none is. */
+  restarting?: RestartView;
 }
+
+export interface RestartView {
+  since: number;
+  /** It ends then at the latest; what still runs goes on after. */
+  by: number;
+  /** What it is waited for: agents that are at something, runtimes being installed or signed in to, a backup. */
+  waits: { agents: string[]; runtimes: string[]; backup?: true };
+}
+
+/** `restart_prepare` is good for so long. */
+export const RESTART_KEEP_MS = 10_000;
 
 /** A line of the daemon's log; `agent`: the one it is about. */
 export interface LogLine {
@@ -1017,6 +1030,13 @@ export type Command =
   | { kind: "settings_update"; settings: { [K in keyof Settings]?: Settings[K] | null } }
   /** Start the daemon at login, or no longer. The one that runs goes on either way. */
   | { kind: "service_set"; on: boolean }
+  /**
+   * Begin nothing new: whoever says this puts another daemon in the place of
+   * this one, once what is under way is over (`HostView.restarting`), at `by`
+   * whatever still runs. Not said again within `RESTART_KEEP_MS`, this one goes
+   * on as before. The earliest `by` holds, so a past one ends the wait.
+   */
+  | { kind: "restart_prepare"; by: number }
   /** A new agent, started at once. The result names it. */
   | { kind: "agent_create"; spec: AgentSpec; from?: StartFrom }
   /** Keep what an agent is now to make others from. Refused (`taken`) when there is one of that name. */

@@ -11,7 +11,7 @@ import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
 import { moveAgent } from "../data/move";
 import type { Updates } from "../data/update";
-import { agentSub, farWord, linkSaid, linkWord, moodOf, movedWord, openAsks, partsOff, refusalWord, underWay } from "../data/words";
+import { agentSub, farWord, linkSaid, moodOf, movedWord, openAsks, partsOff, refusalWord, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -87,7 +87,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   /** What the heading above it says already is not said again. */
   const subOf = (a: AgentView, snap: Snapshot) => (several() && (awayOf(a) || a.host === props.hosts!.all().find((x) => x.key === hostOf(a.id)[0])?.name) ? undefined : agentSub(a, snap));
   const away = () => (props.hosts?.all() ?? []).filter((h) => h.desk.link() !== "live").length;
-  const footer = () => (several() ? (away() ? `${props.hosts!.all().length} 台电脑，${away()} 台连不上` : `连着 ${props.hosts!.all().length} 台电脑`) : linkWord(props.desk.link(), props.desk.protocol()).title);
+  const footer = () => (several() ? (away() ? `${props.hosts!.all().length} 台电脑，${away()} 台连不上` : `连着 ${props.hosts!.all().length} 台电脑`) : linkSaid(props.desk).title);
   const held = heldChange();
   const remove = (id: string, name: string) =>
     held.start(`移除「${name}」`, async () => {
@@ -267,7 +267,7 @@ const HERE = "here";
 /** Before the first snapshot: what is being reached, and what to do when it cannot be. `far`: another computer, by name. */
 function Waiting(props: { desk: Desk; updates?: Updates; far?: string }) {
   const word = (): ReturnType<typeof linkSaid> => (props.far ? { title: props.far, body: farWord[props.desk.link()] } : linkSaid(props.desk));
-  const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now";
+  const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now" || props.desk.replacing() === "now";
   return (
     <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }} accessibilityLiveRegion="polite">
       <View class="flex-row items-center gap-2">

@@ -61,6 +61,8 @@ export interface HostedAgentOptions {
   installed?: Pick<Packages, "dir" | "trust">;
   /** Where the agent's plugins may keep things. */
   kept?: string;
+  /** Nothing new is begun now, by it or its workers: what comes in is kept for later. */
+  resting?: () => boolean;
   /** More plugins (tools of the host's own), and policies over every kit call. */
   plugins?: AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -91,6 +93,8 @@ export interface HostedAgent {
   start(): Promise<void>;
   /** The owner goes by another name now. */
   setOwnerName(name: string): Promise<void>;
+  /** `resting` says otherwise now. */
+  wake(): void;
   /** The owner says something in the chat. */
   text(text: string, stream?: string): Promise<void>;
   close(): Promise<void>;
@@ -171,9 +175,19 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   // Only an agent that runs has them.
   const mcp = o.reload ? await servers.plugin() : null;
   const more = o.reload ? await packages.plugins() : { own: [], workers: [] };
-  const given = [...(mcp ? [mcp] : []), ...more.workers];
+  // Before every other, for the agent and each worker: while it says so, no entry wakes them or is told in a turn.
+  const pokes = new Set<() => void>();
+  const rest: AgentPlugin = {
+    name: "rest",
+    setup(ctx) {
+      pokes.add(ctx.poke);
+      ctx.signal.addEventListener("abort", () => pokes.delete(ctx.poke));
+      return { classify: () => (o.resting?.() ? "parked" : undefined) };
+    },
+  };
+  const given = [rest, ...(mcp ? [mcp] : []), ...more.workers];
 
-  const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), ...(given.length ? { worker: { plugins: given } } : {}) });
+  const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });
   const turns = journal();
   const notes = memory(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {});
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
@@ -199,7 +213,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins ?? [])],
+    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins ?? [])],
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
@@ -238,6 +252,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     async start() {
       await kit.start();
       channels.start();
+    },
+    wake: () => {
+      for (const poke of pokes) poke();
     },
     setOwnerName: async (name) => void (await nameChat(name)),
     async text(text, stream = CHAT) {

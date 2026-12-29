@@ -28,6 +28,7 @@ const HELD: Record<string, string> = {
   screening: "在筛",
   parked: "停在这里",
   loop_guard: "像在兜圈子，先停下",
+  restart: "daemon 换好以后再看",
 };
 
 function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {

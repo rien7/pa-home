@@ -3,7 +3,7 @@ import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual } from "../../data/fixture";
+import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, messages, mini, models, oneRemoved, pairing, pluginsWrong, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
@@ -45,16 +45,18 @@ const which = defineParams({
       { value: "journal", label: "Turns that went wrong", labelZh: "有些轮没做成" },
       { value: "own", label: "Settings of the owner's own", labelZh: "自己改过的设置" },
       { value: "old", label: "Daemon too old", labelZh: "daemon 版本旧" },
+      { value: "renew", label: "Daemon being replaced", labelZh: "正在换 daemon" },
+      { value: "stale", label: "Daemon not replaced", labelZh: "daemon 没换成" },
     ],
   },
 });
 
-const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old" };
+const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old", renew: "daemon_old", stale: "daemon_old" };
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, journal: journalWrong, templated };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
-  if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, starting: () => (d === "never" ? "now" : d === "old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
+  if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, replacing: () => (d === "renew" ? "now" : d === "stale" ? { ok: false, why: "failed", detail: "the daemon (4242) did not end in 25 seconds" } : null), starting: () => (d === "never" ? "now" : unmet[d] === "daemon_old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   if (d === "own") return { ...desk, replace: () => () => {} };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319", start: () => () => {} } : desk;
 };
@@ -122,6 +124,14 @@ const withUpdate = (nav: Nav, old = false) =>
     const desk = fixedDesk(usual, messages, memory, models);
     return <Root desk={old ? { ...desk, snapshot: () => null, link: () => "app_old", protocol: () => 99, url: () => "http://127.0.0.1:4319" } : desk} updates={fixedUpdates(UPDATES[0]!)} nav={nav} />;
   });
+/** After an update: the daemon left running is replaced. `off`: it is down meanwhile, or did not come back. */
+const replaced = (how: "waits" | "older" | "ends" | "failed" | "lost") =>
+  which.frame(() => {
+    const desk = fixedDesk(how === "waits" ? restarting : { ...usual, host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" } } }, messages, memory, models);
+    const off = how === "ends" || how === "lost";
+    const bad = how === "failed" || how === "lost";
+    return <Root desk={{ ...desk, url: () => "http://127.0.0.1:4319", replace: () => () => {}, start: () => () => {}, link: () => (off ? "down" : "live"), replacing: () => (bad ? { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" } : "now") }} nav={{ section: "now", scope: "all" }} />;
+  });
 /** The app's extensions and where to get others, by themselves. */
 const shopped = (o: { given?: string[]; none?: boolean; more?: typeof troubled; open?: string; typed?: string; shop?: Parameters<typeof playedShop>[2] } = {}) =>
   which.frame(() => {
@@ -151,7 +161,7 @@ function Look(props: { desk: Desk }) {
     </View>
   );
 }
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -227,6 +237,14 @@ export default definePage({
     { id: "update", title: "The app's updates · every state", titleZh: "应用更新 · 各种情况", size: [820, 1150], category: "state", ...updating() },
     { id: "update-narrow", title: "The app's updates · narrow", titleZh: "应用更新 · 窄窗口", size: [390, 1400], category: "usage", ...updating() },
     { id: "now-update", title: "Now · a newer app", titleZh: "现在 · 应用有新的", size: [1280, 700], category: "state", ...withUpdate({ section: "now", scope: "all" }) },
+    { id: "now-restart", title: "Now · the daemon is replaced after an update", titleZh: "现在 · 更新后在换 daemon", size: [1280, 900], category: "state", ...replaced("waits") },
+    { id: "now-restart-older", title: "Now · one that cannot say what it is at", titleZh: "现在 · 旧 daemon 说不出在等什么", size: [1280, 500], category: "state", ...replaced("older") },
+    { id: "now-restart-ends", title: "Now · between the two", titleZh: "现在 · 旧的停了新的还没起", size: [1280, 500], category: "state", ...replaced("ends") },
+    { id: "now-restart-failed", title: "Now · it was not replaced", titleZh: "现在 · daemon 没换成", size: [1280, 500], category: "state", ...replaced("failed") },
+    { id: "now-restart-lost", title: "Now · not replaced, narrow", titleZh: "现在 · 没换成，也没在运行，窄窗口", size: [390, 844], category: "state", ...replaced("lost") },
+    { id: "now-restart-narrow", title: "Now · being replaced, narrow", titleZh: "现在 · 在换 daemon，窄窗口", size: [390, 844], category: "usage", ...replaced("waits") },
+    { id: "link-renew", title: "The daemon speaks an older protocol · replaced", titleZh: "daemon 协议旧 · 正在换", size: [820, 560], category: "state", ...screen({ section: "now", scope: "all" }, "renew") },
+    { id: "link-stale", title: "The daemon speaks an older protocol · not replaced", titleZh: "daemon 协议旧 · 没换成", size: [820, 560], category: "state", ...screen({ section: "now", scope: "all" }, "stale") },
     { id: "link-app-old", title: "The daemon is ahead of the app", titleZh: "应用比 daemon 旧", size: [820, 560], category: "state", ...withUpdate({ section: "now", scope: "all" }, true) },
     { id: "hosts", title: "Two computers", titleZh: "两台电脑", size: [1280, 1000], category: "usage", ...hosted({ section: "now", scope: "all" }) },
     { id: "hosts-down", title: "Two computers · one out of reach", titleZh: "两台电脑 · 一台连不上", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "h1~work" }, "down") },
