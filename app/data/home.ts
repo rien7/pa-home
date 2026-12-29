@@ -5,6 +5,8 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 
+import type { DiagnosticsView, LogLine } from "../../protocol/src/index.ts";
+
 /** `named`: the owner said which daemon, so it is not the app's to start. */
 export type Where = { url: string; token: string | null; named?: true };
 
@@ -27,4 +29,18 @@ export async function whereDaemon(): Promise<Where> {
       // Half written: the next try reads it whole.
     }
   return { url: DEFAULT_URL, token };
+}
+
+/** The end of the daemon's log from its file, for when there is no daemon to ask; null: none was ever written here. */
+export async function logHere(max = 60): Promise<DiagnosticsView | null> {
+  const path = `${homeDir()}/daemon.log`;
+  const text = await read(path);
+  if (text === null) return null;
+  const log: LogLine[] = [];
+  for (const raw of text.split("\n").slice(-4 * max)) {
+    const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (?:\[([\w-]+)\] )?(.*)$/.exec(raw);
+    if (m) log.push({ at: Date.parse(m[1]!), text: m[3]!, ...(m[2] ? { agent: m[2] } : {}) });
+    else if (raw.trim() && log.length) log[log.length - 1]!.text += `\n${raw}`;
+  }
+  return { path, log: log.slice(-max), report: "" };
 }

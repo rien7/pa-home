@@ -1,7 +1,7 @@
 import type { Snapshot } from "../../../protocol/src/index.ts";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { contactsLinking, contactsNone, contactsWrong, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
+import { contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, lifeDown, memory, messages, models, oneRemoved, pluginsWrong, quotaShort, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, usual } from "../../data/fixture";
 import { type Nav, Root } from "../../screens/Root";
 import { definePage, defineParams } from "../seji";
 
@@ -40,7 +40,7 @@ const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: 
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
-  const desk = fixedDesk(data[d] ?? usual, messages, notes, models);
+  const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics);
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, starting: () => (d === "never" ? "now" : d === "old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   if (d === "own") return { ...desk, replace: () => () => {} };
   return d === "link" ? { ...desk, link: () => "down", url: () => "http://127.0.0.1:4319", start: () => () => {} } : desk;
@@ -96,6 +96,10 @@ export default definePage({
     { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1500], category: "usage", ...screen({ section: "settings", scope: "all" }) },
     { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1700], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "diagnostics", title: "Diagnostics", titleZh: "诊断", size: [1280, 1100], category: "usage", ...screen({ section: "diagnostics", scope: "all" }, "servers") },
+    { id: "diagnostics-none", title: "Diagnostics · nothing wrong", titleZh: "诊断 · 都好好的", size: [1280, 900], category: "state", ...screen({ section: "diagnostics", scope: "all" }, "fresh") },
+    { id: "diagnostics-link", title: "Diagnostics · daemon unreachable", titleZh: "诊断 · daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "diagnostics", scope: "work" }, "link") },
+    { id: "diagnostics-narrow", title: "Diagnostics · narrow", titleZh: "诊断 · 窄窗口", size: [390, 1500], category: "usage", ...screen({ section: "diagnostics", scope: "work" }, "servers") },
     { id: "fresh", title: "Just started", titleZh: "刚启动", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "fresh") },
     { id: "down", title: "One agent down", titleZh: "一个 agent 没起来", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "down") },
     { id: "link", title: "Daemon unreachable", titleZh: "daemon 断了", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "link") },

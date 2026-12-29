@@ -4,9 +4,10 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { Command, CommandResult, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, DiagnosticsView, MemorySummary, MemoryView, Message, Snapshot } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
 import type { HostedAgent } from "./agent.ts";
+import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { editMemory, memorySummary, memoryView } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
@@ -39,6 +40,8 @@ export interface Desk {
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
   /** One agent's notes in full. */
   memory(agent: string): Promise<MemoryView>;
+  /** The log's end, and the report made of the state now. */
+  diagnostics(): Promise<DiagnosticsView>;
   close(): Promise<void>;
 }
 
@@ -146,7 +149,7 @@ export function createDesk(o: DeskOptions): Desk {
 
   const owner = () => o.host.owner().id;
 
-  const run = async (c: Command): Promise<{ agent?: string; open?: string } | void> => {
+  const run = async (c: Command): Promise<{ agent?: string; open?: string; path?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -238,6 +241,11 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.restore(c.agent);
       case "runtime_check":
         return o.runtimes.check(c.runtime, { updates: true });
+      case "diagnostics_save": {
+        const { home } = machine.view();
+        if (!home) throw new Refused("unsupported", "this daemon has no directory");
+        return { path: saveReport(diagnose(await snapshot(), home), home, now()) };
+      }
       case "quota_check":
         return o.runtimes.readQuota(o.host.runtimesInUse());
       case "runtime_install":
@@ -257,11 +265,13 @@ export function createDesk(o: DeskOptions): Desk {
     }
   };
 
+  const snapshot = async () => {
+    if (!current) await refresh();
+    return current as Snapshot;
+  };
   return {
-    async snapshot() {
-      if (!current) await refresh();
-      return current as Snapshot;
-    },
+    snapshot,
+    diagnostics: async () => diagnose(await snapshot(), machine.view().home),
     on(l) {
       listeners.add(l);
       return () => listeners.delete(l);

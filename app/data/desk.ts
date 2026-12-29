@@ -5,8 +5,8 @@
 import { signal } from "nsh";
 import { connect, type WebSocketConnection } from "websocket";
 
-import { type Command, type CommandResult, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
-import type { Where } from "./home";
+import { type Command, type CommandResult, type DiagnosticsView, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, PROTOCOL, type ServerEvent, type Snapshot } from "../../protocol/src/index.ts";
+import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 
 /**
@@ -37,6 +37,8 @@ export interface Desk {
   installPlan(runtime: string, line?: string): Promise<InstallPlanView | null>;
   /** The models a runtime takes; null when the daemon cannot be asked. */
   models(runtime: string, cwd?: string): Promise<ModelsView | null>;
+  /** The daemon's log and a report to hand on. With no daemon to ask, the log as it is on this machine, without a report; else null. */
+  diagnostics(): Promise<DiagnosticsView | null>;
   close(): void;
 }
 
@@ -151,6 +153,15 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
         return null;
       }
     },
+    async diagnostics() {
+      try {
+        const res = await get("/diagnostics");
+        if (res.ok) return (await res.json()) as DiagnosticsView;
+      } catch {
+        // No daemon to ask: its file says why, when it ran on this machine.
+      }
+      return own() ? logHere() : null;
+    },
     async installPlan(runtime, line) {
       try {
         const res = await get(`/install-plan?runtime=${encodeURIComponent(runtime)}${line ? `&line=${encodeURIComponent(line)}` : ""}`);
@@ -176,7 +187,7 @@ export function liveDesk(where: () => Promise<Where>, launch?: (how: "start" | "
 }
 
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
-export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}): Desk & { sent: Command[] } {
+export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}, diagnostics: DiagnosticsView | null = null): Desk & { sent: Command[] } {
   const sent: Command[] = [];
   return {
     snapshot: () => s,
@@ -196,6 +207,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async memory(agent) {
       return memory[agent] ?? null;
+    },
+    async diagnostics() {
+      return diagnostics;
     },
     async installPlan(runtime, line) {
       return line || !s.runtimes.find((r) => r.id === runtime)?.lines ? { ok: true, steps: [`curl -fsSL https://example.com/${runtime}/install.sh | sh`], source: "https://example.com/docs" } : { ok: false, reason: "line_required" };

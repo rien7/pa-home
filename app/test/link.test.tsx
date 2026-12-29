@@ -52,6 +52,13 @@ test("a newer daemon: the app is the one to upgrade", async () => {
   await app.waitFor("text:应用该升级了");
 });
 
+test("a daemon that does not come up: its log is read from its file", async () => {
+  const { app } = await alone({ "asset:/bin/macos/pa-homed": { code: 1, stdout: "it did not come up; see daemon.log" } }, { token: "t-1\n", "daemon.log": "2026-12-29T06:00:00.000Z stopped by an error: Error: disk I/O error\n    at open (a.ts:1:2)\n" });
+  await app.waitFor("text:没能启动 daemon");
+  await app.press("看它的日志");
+  expect(app.texts().some((t) => /^\d\d:\d\d stopped by an error: Error: disk I\/O error\n    at open/.test(t))).toBe(true);
+});
+
 type Run = { command: string; args: string[] };
 /** No daemon to reach; `programs` says what running one gives, by command. */
 const alone = async (programs: Record<string, { code: number; stdout?: string }>, dir: Record<string, string> = {}) => {

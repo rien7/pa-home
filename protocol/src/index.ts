@@ -6,6 +6,7 @@
 //   app ──POST /command (Command)────▶ daemon   (→ CommandResult)
 //   app ──GET /history?agent&stream──▶ daemon   (→ Message[])
 //   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
+//   app ──GET /diagnostics───────────▶ daemon   (→ DiagnosticsView)
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
 //
 // Every call carries the daemon's token (`Authorization: Bearer …`); without it
@@ -16,7 +17,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -626,6 +627,23 @@ export interface HostView {
   service: { kind: "launchd" | "systemd"; on: boolean } | null;
 }
 
+/** A line of the daemon's log; `agent`: the one it is about. */
+export interface LogLine {
+  at: number;
+  text: string;
+  agent?: string;
+}
+
+/** What helps to find out why something does not work (GET /diagnostics). */
+export interface DiagnosticsView {
+  /** Where the log is. */
+  path: string;
+  /** Its last lines, oldest first. */
+  log: LogLine[];
+  /** What the owner may hand to someone else: states and errors, with names, places and secrets taken out. JSON, to be read first. */
+  report: string;
+}
+
 export interface Snapshot {
   protocol: typeof PROTOCOL;
   /** The daemon's clock when it took this. */
@@ -712,6 +730,8 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string }
+  /** Write the report of `/diagnostics` to a file; the result says where. */
+  | { kind: "diagnostics_save" }
   /** Read the limits of the accounts the agents run on now. */
   | { kind: "quota_check" }
   /** Look again at what is installed, signed in and newer: one runtime, or all. */
@@ -738,7 +758,7 @@ export type RefusalCode = "not_found" | "not_running" | "changed" | "invalid" | 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
 export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values";
 
-export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
+export type CommandResult = { ok: true; agent?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };
