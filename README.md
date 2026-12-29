@@ -72,6 +72,13 @@ before it runs, and what a sign-in is given goes to the runtime and is kept
 nowhere. Agents that waited for a runtime start again once it works, also when
 it was fixed in a terminal.
 
+The 用量 page shows how much of each account's limits is used, and the tokens
+every agent (and its workers) used by day. The limits are read from the runtimes
+every 15 minutes; one that is used up, or will not last until it starts again at
+the pace it is used, is said on 现在 and in a notification. The runtimes report
+tokens, not money, so no cost is shown. The days are in each agent's `agent.db`,
+the last 100 of them.
+
 An agent can also be reached in Telegram (a bot you make with @BotFather) and in
 WeChat (a code you scan), both set up on the 联系人 page. Your own chat there is
 the same conversation as the one in the app; the first time, a link that works

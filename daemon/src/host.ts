@@ -83,6 +83,8 @@ export interface Host {
   restore(id: string): Promise<void>;
   /** A runtime was fixed: its agents that could not run, or whose last turn it failed, start again. */
   retry(runtime: string): Promise<void>;
+  /** The runtimes of the agents that are not paused. */
+  runtimesInUse(): string[];
   /** The runtimes some agent waits for. */
   waitingFor(): string[];
   /** Deletes the data of removed agents whose time is up. */
@@ -360,6 +362,7 @@ export function createHost(o: HostOptions): Host {
           ),
       );
     },
+    runtimesInUse: () => [...new Set([...entries.values()].filter((e) => !e.row.paused).map((e) => e.row.runtime))],
     waitingFor: () => [...new Set([...entries.values()].filter((e) => e.state === "error" && e.problem && e.problem.kind !== "failed").map((e) => e.row.runtime))],
 
     purge() {

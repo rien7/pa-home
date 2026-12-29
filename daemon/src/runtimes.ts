@@ -3,13 +3,14 @@
 // the runtime's own program through oar. One thing at a time per runtime.
 // What a sign-in is given goes to the runtime and nowhere else.
 
-import type { AvailableInstallation, ExecutableInstallation, InstallationSnapshot, Runtime, VersionUnsupportedInstallation } from "@botiverse/oar";
-import type { AgentProblem, InstallPlanView, ModelsView, RuntimeAuth, RuntimeInstall, RuntimeJob, RuntimeView } from "../../protocol/src/index.ts";
+import type { AccountUsageSnapshot, AvailableInstallation, ExecutableInstallation, InstallationSnapshot, Runtime, VersionUnsupportedInstallation } from "@botiverse/oar";
+import type { AgentProblem, InstallPlanView, ModelsView, QuotaView, RuntimeAuth, RuntimeInstall, RuntimeJob, RuntimeView } from "../../protocol/src/index.ts";
 import { Refused } from "./refused.ts";
 
 export type RuntimeCheck = { ok: true; installation: AvailableInstallation } | { ok: false; problem: AgentProblem };
 
 const PROBE_MS = 15_000;
+const QUOTA_MS = 40_000;
 
 const no = (kind: AgentProblem["kind"], detail?: string): RuntimeCheck => ({ ok: false, problem: { kind, ...(detail ? { detail } : {}) } });
 
@@ -54,6 +55,8 @@ export interface Runtimes {
   on(listener: () => void): () => void;
   /** Looks at one, or all; with `updates`, asks what is newer too (that goes over the network). */
   check(id?: string, o?: { updates?: boolean }): Promise<void>;
+  /** Asks the accounts of these how much of their limits is used, where they can say. Those not named are forgotten. */
+  readQuota(ids: readonly string[]): Promise<void>;
   install(id: string, line?: string): void;
   login(id: string): void;
   logout(id: string): void;
@@ -82,6 +85,8 @@ interface Entry {
   job?: RuntimeJob;
   stop?: AbortController;
   answer?: (text: string) => void;
+  quota?: QuotaView;
+  reading?: Promise<void>;
   models: Map<string, { at: number; got: Promise<ModelsView> }>;
 }
 
@@ -97,6 +102,21 @@ const tail = (output: string, max = 400): string => {
 function upgradable(f: InstallationSnapshot | null): ExecutableInstallation | VersionUnsupportedInstallation | null {
   if (f?.kind === "available" && f.via === "executable") return f;
   return f?.kind === "unsupported" && f.code === "version_unsupported" ? f : null;
+}
+
+/** What an account said of its limits; what it did not say now stays as it was. */
+export function quotaView(got: AccountUsageSnapshot | null, at: number, was?: QuotaView): QuotaView {
+  if (got?.kind !== "available") return { ...(was ?? { at, limited: false, windows: [] }), problem: got === null ? "failed" : got.kind === "unsupported" ? "unsupported" : "signed_out" };
+  const when = (t: string | undefined) => (t ? Date.parse(t) : undefined);
+  return {
+    at,
+    limited: got.rateLimited,
+    windows: got.windows.map((w) => {
+      const resetsAt = when(w.resetsAt);
+      return { ...(w.id ? { id: w.id } : {}), label: w.label, used: w.usedRatio, ...(resetsAt ? { resetsAt } : {}), ...(w.durationMs ? { ms: w.durationMs } : {}), ...(w.scope && w.scope.kind !== "account" ? { of: w.scope.name } : {}) };
+    }),
+    ...(got.credits ? { credits: { available: got.credits.available, ...(got.credits.unlimited ? { unlimited: true } : {}), ...(got.credits.balance ? { balance: got.credits.balance } : {}) } } : {}),
+  };
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -161,6 +181,8 @@ export function createRuntimes(o: RuntimesOptions): Runtimes {
       delete e.stop;
       delete e.answer;
       e.models.clear();
+      // It may be another account now.
+      if (kind === "login" || kind === "logout") delete e.quota;
       await look(e, kind === "upgrade").catch(() => undefined);
       e.job = { kind, state: "done", startedAt: job.startedAt, ...end, endedAt: now() };
       changed();
@@ -188,6 +210,7 @@ export function createRuntimes(o: RuntimesOptions): Runtimes {
           ...(r.installLines ? { lines: r.installLines.map((l) => ({ line: l.line, description: l.description })) } : {}),
           ...(e.update ? { update: e.update } : {}),
           ...(e.job ? { job: e.job } : {}),
+          ...(e.quota ? { quota: e.quota } : {}),
         };
       }),
     on(l) {
@@ -197,6 +220,27 @@ export function createRuntimes(o: RuntimesOptions): Runtimes {
     async check(id, { updates = false } = {}) {
       const which = id === undefined ? [...entries.values()] : [entry(id)];
       await Promise.all(which.filter((e) => e.job?.state !== "running").map((e) => look(e, updates)));
+    },
+
+    async readQuota(ids) {
+      const read = async (e: Entry) => {
+        const { runtime: r } = e;
+        const found = e.found ?? (await probe(r).catch(() => null));
+        if (found?.kind !== "available") return void delete e.quota;
+        const got = await r.accountUsage!(found, { timeoutMs: QUOTA_MS, limitResetDetails: false }).catch(() => null);
+        e.quota = quotaView(got, now(), e.quota);
+      };
+      await Promise.all(
+        [...entries.values()].map((e) => {
+          if (!e.runtime.accountUsage) return;
+          if (!ids.includes(e.runtime.id)) return void delete e.quota;
+          e.reading ??= read(e).finally(() => {
+            delete e.reading;
+            changed();
+          });
+          return e.reading;
+        }),
+      );
     },
 
     install(id, line) {

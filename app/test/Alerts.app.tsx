@@ -6,7 +6,7 @@ import { mount, type NotificationsModule, signal, Text, View } from "nsh";
 import type { AskView, Snapshot } from "../../protocol/src/index.ts";
 import { askAlerts } from "../data/alerts";
 import { fixedDesk } from "../data/desk";
-import { usual } from "../data/fixture";
+import { quotaShort, usual } from "../data/fixture";
 import { Root } from "../screens/Root";
 
 const now = signal<Snapshot>(usual);
@@ -50,6 +50,9 @@ mount(() => (
       <Act label="look" act={() => away.set(false)} />
       <Act label="second comes" act={() => come("n2")} />
       <Act label="answered elsewhere" act={() => answered("n1")} />
+      <Act label="limits run short" act={() => now.set({ ...now(), agents: quotaShort.agents, runtimes: quotaShort.runtimes })} />
+      <Act label="read again" act={() => now.set({ ...now(), now: now().now + 60_000 })} />
+      <Act label="press limit" act={() => press({ id: "limit:codex/x/1" })} />
       <Act label="press it" act={() => press({ id: `${last.agent}/n1` })} />
     </View>
     <Root desk={desk} alerts={alerts} />

@@ -227,6 +227,8 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.restore(c.agent);
       case "runtime_check":
         return o.runtimes.check(c.runtime, { updates: true });
+      case "quota_check":
+        return o.runtimes.readQuota(o.host.runtimesInUse());
       case "runtime_install":
         return o.runtimes.install(c.runtime, c.line);
       case "runtime_login":
