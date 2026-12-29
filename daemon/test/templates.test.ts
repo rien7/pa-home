@@ -27,7 +27,7 @@ const ok = async (c: Command) => {
   return r as { agent?: string };
 };
 const see = <T>(f: (s: Snapshot) => T | false | null | undefined, what: string) => until(async () => f(await desk.snapshot()), what);
-const texts = async (agent: string) => (await desk.memory(agent)).notes.flatMap((n) => n.lines.filter((l) => l.kind === "text").map((l) => l.text));
+const texts = async (agent: string) => (await desk.memory(`home:${agent}`)).notes.flatMap((n) => n.lines.filter((l) => l.kind === "text").map((l) => l.text));
 const make = async (name: string, from?: StartFrom) => {
   const { agent } = await ok({ kind: "agent_create", spec: { name, tone: "green", host: "", runtime: "demo" }, from });
   await see((s) => s.agents.find((a) => a.id === agent)?.state === "running", `${name} runs`);
@@ -63,10 +63,10 @@ test("a new agent has another's notes and servers, and nothing of who it talks t
   expect((await desk.history(id, "chat")).length).toBe(0);
   expect((await desk.actions())[0]).toMatchObject({ agent: { id, name: "Study" }, did: { kind: "agent_create", from: "Work" } });
   // Each its own from here on.
-  const note = (await desk.memory(id)).notes.find((n) => n.lines.some((l) => l.text.includes("公司邮箱")))!;
+  const note = (await desk.memory(`home:${id}`)).notes.find((n) => n.lines.some((l) => l.text.includes("公司邮箱")))!;
   const line = note.lines.find((l) => l.text.includes("公司邮箱"))!;
   expect(line.via?.kind).toBe("owner");
-  await ok({ kind: "memory_edit", agent: id, edits: [{ key: note.key, index: line.index, was: line.text, text: null }] });
+  await ok({ kind: "memory_edit", project: `home:${id}`, edits: [{ key: note.key, index: line.index, was: line.text, text: null }] });
   expect((await texts("work")).join()).toContain("公司邮箱");
 });
 

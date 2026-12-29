@@ -23,7 +23,7 @@ test("everything or one agent goes back, five seconds later; taken back before, 
   const app = await page();
   await app.press("打开 >> nth=0");
   await app.press("全部恢复");
-  await app.waitFor("text:5 秒后恢复全部，连你的名字和设置到昨天 03:10 的样子");
+  await app.waitFor("text:5 秒后恢复全部，连项目、你的名字和设置到昨天 03:10 的样子");
   await app.press("撤回");
   await app.wait(6000);
   expect(sent(app)).toBe("sent: none");
@@ -33,9 +33,19 @@ test("everything or one agent goes back, five seconds later; taken back before, 
   expect(sent(app)).toBe("sent: backup_restore /home/owner/.pa-home/backups/pa-home-20261227-191000-auto.tar life");
 });
 
+test("a project that was replaced goes back like an agent", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("项目「国庆去云南」");
+  await app.press("打开 >> nth=3");
+  await app.press("恢复它");
+  await app.waitFor("text:5 秒后恢复项目「国庆去云南」到12 月 20 日 21:00 的样子");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: backup_restore /home/owner/.pa-home/exports/p-trip-20261220-130000.tar.gz");
+});
+
 test("a place that is taken is said; a file from elsewhere is looked into first", async () => {
   const app = await page();
-  await app.press("打开 >> nth=3");
+  await app.press("打开 >> nth=4");
   await app.press("恢复它");
   await app.wait(5200);
   await app.waitFor("text:没恢复成：这里另有一个 agent 占着它的位置，先移除那个");

@@ -72,7 +72,7 @@ describe("the local API", () => {
         ["/hello", {}],
         ["/snapshot", {}],
         ["/history?agent=a&stream=chat", {}],
-        ["/memory?agent=a", {}],
+        ["/memory?project=home:a", {}],
         ["/nothing", {}],
         ["/command", { method: "POST", body: JSON.stringify({ kind: "text", agent: "a", text: "x" }) }],
       ];

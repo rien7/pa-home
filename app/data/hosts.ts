@@ -5,11 +5,11 @@
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
-import type { ActionView, Command, CommandResult, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, MemoryNote, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
-import { type Away, hostOf, mark } from "./ids";
+import { type Away, type Elsewhere, hostOf, mark } from "./ids";
 import { type Answer, type Dialed, relayWire, type Wire } from "./wire";
 
 /** A host the owner added, as it is kept. `token`: the app's own there. `peer`: its daemon's public key; `url` is then the relay's. */
@@ -127,6 +127,12 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key:
   };
 }
 
+/** A note of another host's, with the agents who wrote in it by the ids they have here. */
+const noteOf = (n: MemoryNote, key: string): MemoryNote => {
+  const own = <T extends { agent?: string }>(x: T): T => (x.agent === undefined ? x : { ...x, agent: mark(key, x.agent) });
+  return { ...n, revisions: n.revisions.map(own), lines: n.lines.map((l) => ({ ...l, ...(l.via ? { via: own(l.via) } : {}), was: l.was.map(own) })) };
+};
+
 /** What the daemon calls the servers the owner gave an agent by hand, as one plugin. */
 const BY_HAND = "mcp";
 
@@ -144,8 +150,10 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
       id: id(a.id),
       runtime: id(a.runtime),
       host: a.host || h.name,
+      projects: live ? a.projects.map(id) : [],
       ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
     })),
+    projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), on: h.name, ...(live ? {} : { open: false }) })),
     removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
     templates: s.templates.map((t) => ({ ...t, id: id(t.id), name: `${t.name} · ${h.name}`, spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
     runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
@@ -190,6 +198,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     return {
       ...first,
       agents: of("agents"),
+      projects: of("projects"),
       removed: of("removed"),
       runtimes: of("runtimes"),
       templates: of("templates"),
@@ -237,7 +246,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
       return first!;
     }
-    const named = "agent" in c ? c.agent : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
+    const named = "agent" in c ? c.agent : "project" in c && c.project ? c.project : c.kind === "project_save" ? c.agents[0] : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
     if (named === undefined) return base().command(c);
     const [desk, there, key] = at(named);
     if (!desk) return gone;
@@ -245,13 +254,15 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     const sent: Command =
       c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
+      : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
+      : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }
       : "agent" in c && "package" in c && c.package ? ({ ...c, agent: there, package: hostOf(c.package)[1] } as Command)
       : "agent" in c ? ({ ...c, agent: there } as Command)
       : ({ ...c, runtime: there } as Command);
     const r = await desk.command(sent);
-    return r.ok && r.agent ? { ...r, agent: mark(key, r.agent) } : r;
+    return r.ok ? { ...r, ...(r.agent ? { agent: mark(key, r.agent) } : {}), ...(r.project ? { project: mark(key, r.project) } : {}) } : r;
   };
 
   return {
@@ -273,10 +284,10 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [theirs, ours] = [desk?.snapshot()?.owner.id, base().snapshot()?.owner.id];
       return got.map((m) => (m.author === there ? { ...m, author: agent } : m.author === theirs && ours ? { ...m, author: ours } : m));
     },
-    memory: async (agent) => {
-      const [desk, there] = at(agent);
+    memory: async (project) => {
+      const [desk, there] = at(project);
       const got = (await desk?.memory(there)) ?? null;
-      return got && { ...got, agent };
+      return got && { ...got, project, notes: got.notes.map((n) => noteOf(n, hostOf(project)[0])) };
     },
     installPlan: async (runtime, line) => {
       const [desk, there] = at(runtime);

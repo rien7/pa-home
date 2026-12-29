@@ -25,6 +25,14 @@ test("what a turn came to is told in the app's words, not in what a tool answers
   expect(turnResult(turn({ tool: "remind", outcome: "error", summary: "bad time" }))).toBe("做了 1 步");
 });
 
+test("what a turn did with projects is told in the app's words", () => {
+  const did = (...tools: string[]) => turnResult(turn(...tools.map((tool) => ({ tool, summary: "报价 is open." }))));
+  expect(did("project_open")).toBe("打开了项目");
+  expect(did("mcp__agent__project_open", "mcp__agent__project_open")).toBe("打开了 2 个项目");
+  expect(did("project_open", "project_status", "project_close")).toBe("写了现状");
+  expect(did("project_close")).toBe("做了 1 步");
+});
+
 test("a turn its process left is neither running nor done", () => {
   const { outcome: _, endedAt: __, ...open } = turn({ tool: "read_file", summary: "读了合同" });
   expect([turnStatus(open), turnResult(open)]).toEqual(["live", "进行中"]);

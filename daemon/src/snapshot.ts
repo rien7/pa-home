@@ -35,7 +35,7 @@ import { scrub } from "./scrub.ts";
 const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 
 /** An agent's settings and state, without its activity. */
-function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held" | "background" | "workers"> {
+function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held" | "background" | "workers" | "projects"> {
   const { row } = a;
   return {
     id: row.id,
@@ -54,8 +54,11 @@ function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held
   };
 }
 
+/** An agent without what it has open: that is not kept with it. */
+type Shown = Omit<AgentView, "projects">;
+
 /** `lately`: what the last turn of this run says is wrong with its runtime. */
-export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null, resting = false): AgentView {
+export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null, resting = false): Shown {
   const card = cardOf(a);
   if (!now) return { ...card, turn: null, calls: [], next: null, held: [], background: null, workers: 0 };
   return {
@@ -72,10 +75,10 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
 }
 
 /** One agent's share of the snapshot. */
-export type Part = Omit<Snapshot, "protocol" | keyof Whole>;
+export type Part = Omit<Snapshot, "protocol" | "agents" | keyof Whole> & { agents: Shown[] };
 
 /** What is not any agent's. */
-export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "templates" | "packages" | "devices" | "pairing" | "relay" | "backup" | "actions">;
+export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "templates" | "packages" | "devices" | "pairing" | "relay" | "backup" | "actions" | "projects">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
@@ -251,11 +254,12 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null, resting)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
 }
 
-export function merge(whole: Whole, parts: Part[]): Snapshot {
+/** `opened`: the projects an agent has open. */
+export function merge(whole: Whole, parts: Part[], opened: (agent: string) => string[]): Snapshot {
   return scrub({
     protocol: PROTOCOL,
     ...whole,
-    agents: parts.flatMap((p) => p.agents),
+    agents: parts.flatMap((p) => p.agents.map((a) => ({ ...a, projects: opened(a.id) }))),
     asks: parts.flatMap((p) => p.asks),
     tasks: parts.flatMap((p) => p.tasks),
     turns: parts.flatMap((p) => p.turns).sort((a, b) => b.startedAt - a.startedAt),

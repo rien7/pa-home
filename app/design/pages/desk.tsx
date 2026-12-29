@@ -54,7 +54,7 @@ const which = defineParams({
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old", renew: "daemon_old", stale: "daemon_old" };
 const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, journal: journalWrong, templated };
 const deskOf = (d: string): Desk => {
-  const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { agent: a, notes: [], findings: [] }])) : d === "down" ? { work: memory.work! } : memory;
+  const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { project: a, notes: [], findings: [] }])) : d === "down" ? { "home:work": memory["home:work"]! } : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
   if (unmet[d]) return { ...desk, snapshot: () => null, link: () => unmet[d]!, url: () => "http://127.0.0.1:4319", protocol: () => 1, start: () => () => {}, replace: () => () => {}, replacing: () => (d === "renew" ? "now" : d === "stale" ? { ok: false, why: "failed", detail: "the daemon (4242) did not end in 25 seconds" } : null), starting: () => (d === "never" ? "now" : unmet[d] === "daemon_old" ? null : { ok: false, why: "failed", detail: "it did not come up; see /home/owner/.pa-home/daemon.log" }) };
   if (d === "own") return { ...desk, replace: () => () => {} };
@@ -187,6 +187,17 @@ export default definePage({
     { id: "streams", title: "Conversations", titleZh: "对话", size: [1280, 900], category: "usage", ...screen({ section: "streams", scope: "work" }) },
     { id: "memory", title: "Memory", titleZh: "记忆", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "work" }) },
     { id: "memory-all", title: "Memory · all agents", titleZh: "记忆 · 所有 agent", size: [1280, 900], category: "usage", ...screen({ section: "memory", scope: "all" }) },
+    { id: "projects", title: "Projects", titleZh: "项目", size: [1280, 900], category: "usage", ...screen({ section: "projects", scope: "all" }) },
+    { id: "projects-none", title: "Projects · none yet", titleZh: "项目 · 还没有", size: [1280, 600], category: "state", ...screen({ section: "projects", scope: "all" }, "fresh") },
+    { id: "projects-new", title: "Projects · a new one", titleZh: "项目 · 新建", size: [1280, 1000], category: "usage", ...screen({ section: "projects", scope: "all", making: { name: "阳台改造", agents: ["life"] } }) },
+    { id: "projects-narrow", title: "Projects · narrow", titleZh: "项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", making: { agents: ["life"] } }) },
+    { id: "project", title: "A project", titleZh: "一个项目", size: [1280, 900], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
+    { id: "project-writing", title: "A project · the owner writes where it stands", titleZh: "一个项目 · 你在改现状", size: [1280, 1000], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", writing: true }) },
+    { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
+    { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
+    { id: "project-narrow", title: "A project · narrow", titleZh: "一个项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
+    { id: "owner", title: "What is about the owner", titleZh: "我", size: [1280, 700], category: "usage", ...screen({ section: "projects", scope: "all", project: "owner" }) },
+    { id: "projects-hosts", title: "Projects · two computers", titleZh: "项目 · 两台电脑", size: [1280, 1100], category: "usage", ...hosted({ section: "projects", scope: "all", making: { host: "h1", name: "鱼缸" } }) },
     { id: "grants", title: "Grants", titleZh: "授权", size: [1280, 900], category: "usage", ...screen({ section: "grants", scope: "all" }) },
     { id: "reminders", title: "Reminders", titleZh: "提醒", size: [1280, 900], category: "usage", ...screen({ section: "reminders", scope: "all" }) },
     { id: "runtimes", title: "Runtimes", titleZh: "运行时", size: [1280, 900], category: "usage", ...screen({ section: "runtimes", scope: "all" }) },

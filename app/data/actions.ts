@@ -18,7 +18,7 @@ function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string 
   return of[f] === undefined ? "默认" : String(of[f]);
 }
 
-const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时", backup: "自动备份", keepMessages: "对话留多久", keepRemoved: "移除的 agent 留多久", keepExports: "单个 agent 的存档留多久", sources: "扩展的来源" };
+const settingName: Record<keyof Settings, string> = { timeZone: "时区", language: "agent 用什么话跟你说", notify: "通知", quiet: "安静时段", approvals: "agent 要跑命令、改文件时", backup: "自动备份", keepMessages: "对话留多久", keepRemoved: "移除的 agent 留多久", keepExports: "单个 agent 和项目的存档留多久", sources: "扩展的来源" };
 
 /** How long something is kept, by days; absent: always. */
 export const keepWord = (days?: number) => (days === undefined ? "一直留着" : days % 365 === 0 ? `${days / 365} 年` : days === 180 ? "半年" : `${days} 天`);
@@ -58,11 +58,12 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "stop_task":
       return { text: `停下了任务${quoted(d.title)}` };
     case "memory_edit": {
-      const gone = d.lines.every((l) => l.text === null);
+      const did = d.lines.every((l) => l.text === null) ? "删了" : d.lines.every((l) => l.was === null) ? "写了" : "改了";
       const n = d.lines.length;
+      const where = d.owner ? "在「我」里" : d.project ? `在${quoted(d.project)}里` : "";
       return {
-        text: gone ? (n > 1 ? `删了 ${n} 条记忆` : "删了一条记忆") : n > 1 ? `改了 ${n} 条记忆` : "改了一条记忆",
-        detail: d.lines.map((l) => (l.text === null ? bare(l.was) : `${bare(l.was)}\n→ ${bare(l.text)}`)).join("\n"),
+        text: `${where}${did}${n > 1 ? ` ${n} ` : "一"}条${where ? "" : "记忆"}`,
+        detail: d.lines.map((l) => [l.was, l.text].flatMap((t) => (t === null ? [] : [bare(t)])).join("\n→ ")).join("\n"),
       };
     }
     case "owner_update":
@@ -80,7 +81,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "relay_off":
       return { text: `不再用中继${quoted(d.relay)}` };
     case "backup_restore":
-      return { text: `把它恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
+      return { text: `把${d.owner ? "「我」" : d.project ? quoted(d.project) : "它"}恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":
       return { text: d.from ? `照着${quoted(d.from)}建了它` : "建了它" };
     case "template_save":
@@ -129,6 +130,19 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让插件 ${d.package} 的 ${d.server} 运行` };
     case "package_untrust":
       return { text: `不让插件 ${d.package} 的 ${d.server} 运行了` };
+    case "project_add":
+      return { text: `建了项目${quoted(d.project)}` };
+    case "project_change":
+      return {
+        text: `改了项目${quoted(d.project)}`,
+        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : ""].filter(Boolean).join("\n"),
+      };
+    case "project_status":
+      return { text: `${d.text ? "改了" : "清空了"}${quoted(d.project)}的现状`, detail: d.text || d.was };
+    case "project_archive":
+      return { text: `收起了项目${quoted(d.project)}` };
+    case "project_restore":
+      return { text: `拿回了项目${quoted(d.project)}` };
     case "runtime":
       return { text: `${jobWord[d.job]} ${runtimeName(s, d.runtime)}` };
   }

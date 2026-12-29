@@ -23,6 +23,7 @@ export const scrub = (s: Snapshot): Snapshot => ({
   tasks: maskDeep(s.tasks),
   turns: maskDeep(s.turns),
   reminders: s.reminders.map((r) => only(r, "text")),
+  projects: s.projects.map((p) => only(p, "status")),
   bridges: s.bridges.map((b) => only(b, "connection")),
   plugins: s.plugins.map((p) => only(p, "detail")),
   packages: s.packages.map((p) => only(p, "servers", "problems")),

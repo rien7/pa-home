@@ -10,6 +10,13 @@ test("a line says what was done, and what it was before", () => {
   expect(didWord({ kind: "memory_edit", lines: [{ was: "- a", text: null }, { was: "- b", text: null }] }, usual)).toEqual({ text: "删了 2 条记忆", detail: "a\nb" });
 });
 
+test("a project's status and one that is back from a backup are told by its name", () => {
+  expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "新的" }, usual)).toEqual({ text: "改了「报价」的现状", detail: "新的" });
+  expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "" }, usual)).toEqual({ text: "清空了「报价」的现状", detail: "旧的" });
+  const at = { kind: "backup_restore" as const, madeAt: usual.now };
+  expect([didWord({ ...at, project: "报价" }, usual), didWord({ ...at, owner: true }, usual), didWord(at, usual)].map((w) => w.text.split("恢复到")[0])).toEqual(["把「报价」", "把「我」", "把它"]);
+});
+
 test("found by any word on screen, all of them", () => {
   const ids = (q: string) => findActions(actions, q, usual).map((a) => a.id);
   expect(ids("洁家")).toEqual([20]);
@@ -28,11 +35,15 @@ const page = async () => {
 
 test("undone where it can be; what moved on says so at its line", async () => {
   const app = await page();
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(4);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(6);
   await app.press("撤销 >> nth=0");
   await app.wait(50);
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(3);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(5);
   expect(app.texts().filter((t) => t === "撤销了")).toHaveLength(2);
+  await app.press("撤销 >> nth=0");
+  await app.wait(50);
+  await app.press("撤销 >> nth=0");
+  await app.wait(50);
   await app.press("撤销 >> nth=0");
   await app.waitFor("text:没撤销：那之后又变过了，撤不回去");
 });

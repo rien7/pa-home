@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { Command, Did } from "../../protocol/src/index.ts";
 import { KEEP } from "../src/actions.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
@@ -123,9 +125,9 @@ test("a line of the notes goes back where it was, though the agent wrote around 
     expect(r.ok).toBe(true);
   };
   await write("- one\n- two\n- three\n- four\n");
-  const line = async (was: string, text: string | null): Promise<Command> => ({ kind: "memory_edit", agent: "work", edits: [{ key, index: (await read()).indexOf(was), was, text }] });
+  const line = async (was: string, text: string | null): Promise<Command> => ({ kind: "memory_edit", project: "home:work", edits: [{ key, index: (await read()).indexOf(was), was, text }] });
 
-  const both = await does(d, { kind: "memory_edit", agent: "work", edits: [{ key, index: 1, was: "- two", text: null }, { key, index: 2, was: "- three", text: "- 3" }] });
+  const both = await does(d, { kind: "memory_edit", project: "home:work", edits: [{ key, index: 1, was: "- two", text: null }, { key, index: 2, was: "- three", text: "- 3" }] });
   expect(both).toMatchObject({ did: { kind: "memory_edit", lines: [{ was: "- two", text: null }, { was: "- three", text: "- 3" }] }, undo: true });
   expect(await read()).toEqual(["- one", "- 3", "- four"]);
   await write("- zero\n- one\n- 3\n- four\n- five\n");
@@ -136,6 +138,25 @@ test("a line of the notes goes back where it was, though the agent wrote around 
   await write("- zero\n- one\n");
   expect(await undo(d, changed.id)).toMatchObject({ ok: false, code: "changed" });
   expect(await read()).toEqual(["- zero", "- one"]);
+});
+
+test("an edit of the notes noted before there were projects is undone in the notes of its agent", async () => {
+  const d = await open();
+  const space = host!.agents()[0]!.hosted!.memory.space();
+  const key = space.policy.layout.entry;
+  const read = async () => (await space.load()).snapshot.get(key);
+  const now = { kind: "turn", id: "t1", author: "agent", at: new Date().toISOString() } as const;
+  expect((await space.apply(new Map([[key, "- one\n- 2\n"]]), now)).ok).toBe(true);
+  // As the daemon before this one left it.
+  const db = new Database(join(place!.dir, "host.db"));
+  const lines = [{ was: "- two", text: "- 2" }];
+  db.query("insert into actions (at, agent, name, kind, did, undo) values (?, 'work', 'Work', 'memory_edit', ?, ?)").run(Date.now(), JSON.stringify({ kind: "memory_edit", lines }), JSON.stringify({ kind: "lines", agent: "work", back: [{ key, index: 1, was: "- two", now: "- 2", after: "- one" }] }));
+  db.close();
+  const [noted] = await d.actions();
+  expect(noted).toMatchObject({ agent: { id: "work" }, did: { kind: "memory_edit", lines }, undo: true });
+  expect(await undo(d, noted!.id)).toEqual({ ok: true });
+  expect(await read()).toBe("- one\n- two\n");
+  expect((await d.actions())[0]).toMatchObject({ id: noted!.id, undoneAt: expect.any(Number) });
 });
 
 test("contacts: a new one goes, a changed one is as before, a removed one is back", async () => {

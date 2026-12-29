@@ -6,6 +6,7 @@
 
 import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
 import { answerAsk, asksIn } from "@rien7/agent/kit";
+import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
 import { type Backups, createBackups } from "./backups.ts";
@@ -13,8 +14,9 @@ import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
-import { editMemory, type LineBack, memorySummary, memoryView, putBack } from "./memory.ts";
+import { editMemory, type LineBack, memorySummary, memoryView, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
+import { agentOfHome, OWNER } from "./projects.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, Unread } from "./sources.ts";
@@ -51,8 +53,8 @@ export interface Desk {
   /** The browser came back from a sign-in; what to show there. Null: from none begun here. */
   signedIn(url: string): Promise<{ ok: boolean; say: string } | null>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
-  /** One agent's notes in full. */
-  memory(agent: string): Promise<MemoryView>;
+  /** One project's notes in full. */
+  memory(project: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
   diagnostics(): Promise<DiagnosticsView>;
   /** A device gives the code it was shown. */
@@ -157,7 +159,11 @@ export function createDesk(o: DeskOptions): Desk {
     const making = backups.view();
     const runtimes = o.runtimes.views();
     const restarting = ending && { since: ending.since, by: ending.by, waits: { agents: ending.agents, runtimes: runtimes.filter((r) => r.job?.state === "running").map((r) => r.id), ...(making.making ? { backup: true as const } : {}) } };
-    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts);
+    const projects = await o.host.projects.views(
+      agents.map(({ row: { id, name } }) => ({ id, name, notes: parts.flatMap((p) => p.memory).find((m) => m.agent === id) })),
+      o.host.owner().name ?? "",
+    );
+    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -219,6 +225,12 @@ export function createDesk(o: DeskOptions): Desk {
       return f(h);
     });
 
+  /** Changes the notes of a project: an agent's own, in its data, or another. */
+  const onNotes = <T>(project: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => {
+    const agent = agentOfHome(String(project));
+    return agent === null ? o.host.projects.inTurn(String(project), f) : data(agent, (h) => f(h.memory.space()));
+  };
+
   /** Sign-ins under way, by what names them in the address the browser comes back to. */
   const signIns = new Map<string, { agent: string; name: string; package?: string; say: { done: string; failed: string } }>();
 
@@ -237,7 +249,7 @@ export function createDesk(o: DeskOptions): Desk {
   /** What an action needs to know of how things stand. */
   const standing = (): Omit<Before, "snapshot"> => {
     const rows = new Map(o.host.agents().map((a) => [a.row.id, { ...a.row }]));
-    return { settings: o.host.settings(), owner: o.host.owner(), atLogin: machine.view().service?.on ?? null, packages: o.host.packages.list(), row: (id) => rows.get(id) };
+    return { settings: o.host.settings(), owner: o.host.owner(), atLogin: machine.view().service?.on ?? null, packages: o.host.packages.list(), projects: o.host.projects.all(), row: (id) => rows.get(id) };
   };
 
   /** The last snapshot, with what the owner may just have changed read anew. */
@@ -249,7 +261,8 @@ export function createDesk(o: DeskOptions): Desk {
   const undo = async (id: number) => {
     const u = o.host.actions.undo(id);
     if (!u) throw new Refused("changed", `action ${id} cannot be undone`);
-    if (u.kind === "lines") await data(u.agent, (h) => putBack(h.memory.space(), u.back, now()));
+    if (u.kind === "lines") await onNotes(u.project, (space) => putBack(space, u.back, now()));
+    else if (u.kind === "status") await onNotes(u.project, (space) => putStatusBack(space, u, now()));
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
     else await run(u, true);
@@ -269,7 +282,7 @@ export function createDesk(o: DeskOptions): Desk {
   const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
 
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; package?: string; open?: string; path?: string; back?: LineBack[]; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -293,7 +306,17 @@ export function createDesk(o: DeskOptions): Desk {
           if (!(await h.approvals.revoke(c.principal, c.what, { by: owner() }))) throw new Refused("not_found", "no such grant");
         });
       case "memory_edit":
-        return data(c.agent, async (h) => ({ back: await editMemory(h.memory.space(), c.edits, now()) }));
+        return onNotes(c.project, async (space) => ({ back: await editMemory(space, c.edits, now()) }));
+      case "project_status":
+        // Of one of the owner's making: the others do not stand anywhere.
+        if (!o.host.projects.all().some((p) => p.id === c.project)) throw new Refused("not_found", `no project ${c.project}`);
+        return onNotes(c.project, async (space) => ({ status: await writeStatus(space, String(c.text ?? ""), Number(c.version), now()) }));
+      case "project_save":
+        return { project: o.host.projects.save(c) };
+      case "project_archive":
+        return o.host.projects.archive(c.project);
+      case "project_restore":
+        return o.host.projects.restore(c.project);
       case "telegram_connect":
         return data(c.agent, async (h) => {
           const account = await h.channels.checkTelegram(String(c.token ?? ""));
@@ -432,10 +455,19 @@ export function createDesk(o: DeskOptions): Desk {
       case "agent_export":
         return { path: await o.host.export(c.agent) };
       case "backup_restore": {
-        const whole = await backups.restore(String(c.path ?? ""), c.agents, ({ id, madeAt, was }) => {
-          if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...(was ? { undo: { kind: "backup_restore", path: was } } : {}) });
-        }, c.paused === true);
-        if (!whole || !c.settings) return;
+        const undoBy = (was?: string) => (was ? { undo: { kind: "backup_restore" as const, path: was } } : {});
+        const whole = await backups.restore(String(c.path ?? ""), {
+          ...(c.agents ? { agents: c.agents } : {}),
+          paused: c.paused === true,
+          rest: c.settings === true,
+          agent({ id, madeAt, was }) {
+            if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...undoBy(was) });
+          },
+          project({ id, name, madeAt, was }) {
+            if (!undoing) note({ at: now(), topic: `project:${id}`, did: { kind: "backup_restore", madeAt, ...(id === OWNER ? { owner: true as const } : { project: name }) }, ...undoBy(was) });
+          },
+        });
+        if (!whole) return;
         // One of that name that is here stays as it is.
         for (const t of whole.templates ?? []) o.host.templates.add(t);
         const was = o.host.settings();
@@ -471,10 +503,10 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, status, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
@@ -508,7 +540,10 @@ export function createDesk(o: DeskOptions): Desk {
       return { ok, say: ok ? of.say.done : of.say.failed };
     },
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
-    memory: async (agent) => data(agent, (h) => memoryView(agent, h.memory.space())),
+    async memory(project) {
+      const agent = agentOfHome(project);
+      return agent === null ? memoryView(project, await o.host.projects.space(project), o.host.projects.writer(project)) : data(agent, (h) => memoryView(project, h.memory.space()));
+    },
     async pair(code, name, key) {
       try {
         const made = mayPair().pair(code, name, key);

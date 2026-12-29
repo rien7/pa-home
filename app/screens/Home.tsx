@@ -10,7 +10,7 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, openWord, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
@@ -35,6 +35,7 @@ function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
   return [
     ...(a.workers ? [{ text: `${a.workers} 个 worker`, tone: "live" as const }] : []),
     ...(a.background ? [{ text: `后台：${a.background.name}`, tone: "live" as const }] : []),
+    ...(a.projects.length ? [{ text: openWord(a, s) }] : []),
     ...(a.next ? [{ text: `${hm(a.next.at)} ${reasonWord[a.next.reason]}` }] : []),
     ...a.held.slice(0, 2).map((h) => ({ text: `${h.stream === "chat" ? "你的消息" : h.stream}：${HELD[h.by] ?? h.by}` })),
   ].map((t) => (well(a) ? t : { text: t.text }));
@@ -230,7 +231,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
       >
         <AgentRoster
           now={hm(s().now)}
-          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: statusOf(a, s()), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: [statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
         />
       </If>
       <View style={cols()}>

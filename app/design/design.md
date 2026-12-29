@@ -14,7 +14,7 @@
 ## Scales
 
 - The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center).
-- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center).
+- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center). A field of several lines is a panel: `radius-row` (agent facts, 2026-12-29).
 - Shadows come only from `cardShadow` (in-flow cards) and `floatShadow` (things floating over content); there is no third (round center).
 - Dark mode keeps every hue and lifts the lightness, so each `*-face` still reads at 3:1 or better on its `agent-*` fill (round center).
 

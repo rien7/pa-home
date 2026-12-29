@@ -1,12 +1,12 @@
-// An agent's notes for the desk: a summary for every snapshot (read again only
+// A project's notes for the desk (an agent's own among them): a summary for every snapshot (read again only
 // when a note changed or the day turned, since findings age), the notes in full
 // on request, and the owner's edits, which go through the memory's own guard
 // and are attributed to the owner.
 
-import type { MemorySpace, Revision } from "@rien7/agent/memory";
+import { inLayout, type MemorySpace, type Revision } from "@rien7/agent/memory";
 import { type Finding, type LineMeta, noteTitle, splitLines } from "@rien7/agent/memory/core";
 import { Refused } from "./refused.ts";
-import type { MemoryEdit, MemoryFinding, MemoryLine, MemoryNote, MemorySummary, MemoryView } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemorySummary, type MemoryView, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 
 const ms = (iso: string) => Date.parse(iso);
 
@@ -29,15 +29,24 @@ export function findingView(f: Finding): MemoryFinding {
   }
 }
 
+/** The agent whose turn it was, by the turn's id; undefined: not known, or no turn. */
+export type Writer = (turn: string) => string | undefined;
+const nobody: Writer = () => undefined;
+/** For what a write of this kind made. */
+const credit = (who: Writer, a: { kind: string; id: string }) => {
+  const agent = a.kind === "turn" ? who(a.id) : undefined;
+  return agent === undefined ? {} : { agent };
+};
+
 type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
 
-export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => []): MemoryLine {
+export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody): MemoryLine {
   return {
     index: raw.index,
     text: raw.raw,
     kind: raw.kind,
     id: raw.id,
-    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at) } } : {}),
+    ...(meta ? { via: { kind: meta.origin.kind, id: meta.origin.id, at: ms(meta.origin.at), ...credit(who, meta.origin) } } : {}),
     heard: (meta?.anchors ?? []).map((a) => ms(a.at)),
     was: earlier(meta),
     ...(meta?.confirmedAt ? { confirmedAt: ms(meta.confirmedAt) } : {}),
@@ -45,7 +54,8 @@ export function lineView(raw: { index: number; raw: string; kind: MemoryLine["ki
   };
 }
 
-export async function memoryView(agent: string, space: MemorySpace): Promise<MemoryView> {
+/** `who`: of notes that agents share. */
+export async function memoryView(project: string, space: MemorySpace, who: Writer = nobody): Promise<MemoryView> {
   const entry = space.policy.layout.entry;
   const [{ snapshot, docs }, meta, findings, all] = await Promise.all([space.load(), space.meta(), space.findings(), space.store.meta?.load() ?? Promise.resolve([])]);
   const history = new Map<string, Revision[]>();
@@ -66,7 +76,7 @@ export async function memoryView(agent: string, space: MemorySpace): Promise<Mem
         seen.add(id);
         const old = metaOf.get(id);
         const text = textOf.get(id);
-        if (old && text !== undefined) out.push({ text, by: old.origin.kind, at: ms(old.origin.at) });
+        if (old && text !== undefined) out.push({ text, by: old.origin.kind, at: ms(old.origin.at), ...credit(who, old.origin) });
         next.push(...(old?.derivedFrom ?? []));
       }
       from = next;
@@ -84,12 +94,12 @@ export async function memoryView(agent: string, space: MemorySpace): Promise<Mem
       title: noteTitle(key, text),
       version: info.version,
       updatedAt: ms(info.updatedAt),
-      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier)),
-      revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, deleted: r.content === null })),
+      lines: splitLines(text).map((l) => lineView(l, l.id ? meta.get(l.id) : undefined, earlier, who)),
+      revisions: revisions.map((r) => ({ version: r.version, at: ms(r.at), by: r.attribution.kind, ...credit(who, r.attribution), deleted: r.content === null })),
     });
   }
   notes.sort((a, b) => Number(b.entry) - Number(a.entry) || b.updatedAt - a.updatedAt);
-  return { agent, notes, findings: findings.map(findingView) };
+  return { project, notes, findings: findings.map(findingView) };
 }
 
 /** A summary that is read again only when a note changed or the day turned. */
@@ -114,16 +124,20 @@ export function memorySummary(agent: string, space: () => MemorySpace, now: () =
 const violation = (r: { reason: string; violations?: { kind: string }[]; detail?: string; key?: string }) =>
   r.reason === "guard" ? `refused: ${(r.violations ?? []).map((v) => v.kind).join(", ")}` : r.reason === "conflict" ? `changed meanwhile: ${r.key}` : `refused: ${r.detail ?? r.reason}`;
 
-/** A line as it was: put back in the place of `now`, or, when it was removed (`now` null), below `after`. */
+/** A line as it was: put back in the place of `now`, or, when it was removed (`now` null), below `after`. `was` null: it was new, and goes. */
 export interface LineBack {
   key: string;
   index: number;
-  was: string;
+  was: string | null;
   now: string | null;
   after: string | null;
 }
 
-/** Writes notes as the owner, on the versions they were read at. */
+/**
+ * Writes notes as the owner, on the versions they were read at. The one way to
+ * change a line the owner wrote: what they agree to when an agent asks goes
+ * through here too, as the kit's next version refuses it from an agent.
+ */
 async function write(space: MemorySpace, changes: Map<string, string | null>, docs: Map<string, { version: number }>, now: number): Promise<void> {
   const bases = new Map([...changes.keys()].map((key) => [key, docs.get(key)?.version ?? 0]));
   const r = await space.apply(changes, { kind: "owner", id: `owner-${now}`, author: "owner", at: new Date(now).toISOString() }, { bases });
@@ -135,6 +149,36 @@ export async function putNotes(space: MemorySpace, notes: Readonly<Record<string
   await write(space, new Map(Object.entries(notes)), (await space.load()).docs, now);
 }
 
+/** Where a project stands, as it was before the owner wrote it and as they left it. */
+export interface StatusBack {
+  was: string;
+  now: string;
+}
+
+/**
+ * The owner writes where a project stands, as a whole like an agent does, on
+ * the version they read. Nothing keeps an agent from writing over it later.
+ * The kit's next version would: it keeps the owner's lines from an agent
+ * wherever they are, so this note has to be let off before it is used.
+ */
+export async function writeStatus(space: MemorySpace, given: string, version: number, now: number): Promise<StatusBack> {
+  const text = given.trim();
+  if ([...text].length > STATUS_MAX) throw new Refused("invalid", `longer than ${STATUS_MAX} characters`);
+  const { snapshot, docs } = await space.load();
+  const was = snapshot.get(STATUS_NOTE) ?? "";
+  if (version !== (snapshot.has(STATUS_NOTE) ? docs.get(STATUS_NOTE)!.version : 0)) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+  const to = text && `${text}\n`;
+  if (to !== was) await write(space, new Map([[STATUS_NOTE, to || null]]), docs, now);
+  return { was, now: to };
+}
+
+/** Puts it back, unless it was written again since. */
+export async function putStatusBack(space: MemorySpace, back: StatusBack, now: number): Promise<void> {
+  const { snapshot, docs } = await space.load();
+  if ((snapshot.get(STATUS_NOTE) ?? "") !== back.now) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+  await write(space, new Map([[STATUS_NOTE, back.was || null]]), docs, now);
+}
+
 const byNote = <T extends { key: string }>(all: readonly T[]) => {
   const m = new Map<string, T[]>();
   for (const x of all) m.set(x.key, [...(m.get(x.key) ?? []), x]);
@@ -142,8 +186,8 @@ const byNote = <T extends { key: string }>(all: readonly T[]) => {
 };
 
 /**
- * The owner changes lines; every line must still read as the edit says it did,
- * or nothing changes. Returns what puts them back.
+ * The owner changes lines, or adds some at the end of a note; every line that
+ * was there must still read as the edit says it did, or nothing changes. Returns what puts them back.
  */
 export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[], now: number): Promise<LineBack[]> {
   if (!edits.length) throw new Error("nothing to change");
@@ -151,18 +195,29 @@ export async function editMemory(space: MemorySpace, edits: readonly MemoryEdit[
   const changes = new Map<string, string | null>();
   const back: LineBack[] = [];
   for (const [key, es] of byNote(edits)) {
-    const text = snapshot.get(key);
-    if (text === undefined) throw new Error(`no note ${key}`);
+    const added = es.filter((e) => e.was === null);
+    const text = snapshot.get(key) ?? (added.length === es.length && inLayout(key, space.policy.layout) ? "" : undefined);
+    if (text === undefined) throw new Refused("invalid", `no note ${key}`);
     const lines = text.split(/\r?\n/);
-    for (const e of es) {
+    const old = es.filter((e): e is MemoryEdit & { was: string } => e.was !== null);
+    if (added.some((e) => !e.text?.trim())) throw new Refused("invalid", "nothing to add");
+    if (es.some((e) => e.text !== null && /[\r\n]/.test(e.text))) throw new Refused("invalid", "one line only");
+    for (const e of old) {
       if (lines[e.index] !== e.was) throw new Refused("changed", `changed meanwhile: ${key}`);
-      if (e.text !== null && /[\r\n]/.test(e.text)) throw new Error("one line only");
       back.push({ key, index: e.index, was: e.was, now: e.text, after: lines[e.index - 1] ?? null });
     }
     // Remove from the bottom up so the indexes hold.
-    for (const e of [...es].sort((a, b) => b.index - a.index)) {
+    for (const e of old.sort((a, b) => b.index - a.index)) {
       if (e.text === null) lines.splice(e.index, 1);
       else lines[e.index] = e.text;
+    }
+    if (added.length) {
+      while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+      for (const e of added) {
+        back.push({ key, index: lines.length, was: null, now: e.text, after: lines.at(-1) ?? null });
+        lines.push(e.text!);
+      }
+      lines.push("");
     }
     changes.set(key, lines.join("\n"));
   }
@@ -183,18 +238,22 @@ export async function putBack(space: MemorySpace, back: readonly LineBack[], now
     const text = snapshot.get(key);
     if (text === undefined) throw new Refused("changed", `no note ${key} any more`);
     const lines = text.split(/\r?\n/);
+    const gone: number[] = [];
     // From the top down: each index then counts the lines above that are back.
     for (const b of all) {
       if (b.now !== null) {
         const at = lines[b.index] === b.now ? b.index : lines.indexOf(b.now);
         if (at < 0) throw new Refused("changed", `changed meanwhile: ${key}`);
-        lines[at] = b.was;
+        if (b.was === null) gone.push(at);
+        else lines[at] = b.was;
         continue;
       }
       const under = b.after === null || lines[b.index - 1] === b.after || !b.after.trim() ? -1 : lines.indexOf(b.after);
-      lines.splice(under >= 0 ? under + 1 : Math.min(b.index, lines.length), 0, b.was);
+      lines.splice(under >= 0 ? under + 1 : Math.min(b.index, lines.length), 0, b.was ?? "");
     }
-    changes.set(key, lines.join("\n"));
+    for (const at of gone.sort((a, b) => b - a)) lines.splice(at, 1);
+    // A note that was begun with the line goes with it.
+    changes.set(key, gone.length && !lines.some((l) => l.trim()) ? null : lines.join("\n"));
   }
   await write(space, changes, docs, now);
 }

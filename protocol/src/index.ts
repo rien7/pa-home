@@ -5,6 +5,7 @@
 //   app ──GET /snapshot, WS /events──▶ daemon   (a whole Snapshot on every change)
 //   app ──POST /command (Command)────▶ daemon   (→ CommandResult)
 //   app ──GET /history?agent&stream──▶ daemon   (→ Message[])
+//   app ──GET /memory?project────────▶ daemon   (→ MemoryView)
 //   app ──GET /install-plan?runtime──▶ daemon   (→ InstallPlanView)
 //   app ──GET /diagnostics───────────▶ daemon   (→ DiagnosticsView)
 //   app ──GET /models?runtime&cwd────▶ daemon   (→ ModelsView)
@@ -28,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 18;
+export const PROTOCOL = 19;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -150,7 +151,40 @@ export interface AgentView extends AgentSpec {
   background: { name: string; startedAt: number } | null;
   /** Workers running now. */
   workers: number;
+  /** The projects it has open now, by id, the one opened first first. The owner's and its own always are, and are not here. */
+  projects: string[];
 }
+
+/**
+ * `owner`: about the owner; one on a daemon, every agent takes part. `home`: an
+ * agent's own, one each: how it does things. `project`: something they work on.
+ */
+export type ProjectKind = "owner" | "home" | "project";
+
+/** What a project holds. Only its notes so far. */
+export type MountView = { plugin: "memory" } & Omit<MemorySummary, "agent">;
+
+/** Something there are notes about: a name, who takes part, and what hangs on it. It has no text of its own. */
+export interface ProjectView {
+  id: string;
+  kind: ProjectKind;
+  /** Of `owner` the owner's, of `home` the agent's; of a `project` no other has it. */
+  name: string;
+  /** The agents that take part, by id. */
+  agents: string[];
+  mounts: MountView[];
+  /** An agent has it open now (which: `AgentView.projects`). `owner` and `home` always are. */
+  open: boolean;
+  /** The owner put it away: no agent sees it. Only of a `project`. */
+  archivedAt?: number;
+  /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. */
+  status?: { text: string; at: number };
+}
+
+/** The note of a project that says where it stands. Whoever writes it, an agent or the owner, writes it anew. */
+export const STATUS_NOTE = "notes/status.md";
+/** Most characters of it. */
+export const STATUS_MAX = 4000;
 
 export interface AskOption {
   id: string;
@@ -620,12 +654,12 @@ export interface MemoryLine {
   kind: "blank" | "heading" | "text";
   /** Identity of its content; null for a line that says nothing. */
   id: string | null;
-  /** The write that brought it in. Absent: written before lines were tracked. */
-  via?: { kind: MemoryWriter; id: string; at: number };
+  /** The write that brought it in. Absent: written before lines were tracked. `agent`: whose turn it was, in notes that agents share, where that is known. */
+  via?: { kind: MemoryWriter; id: string; at: number; agent?: string };
   /** When the messages behind it were sent. */
   heard: number[];
   /** What it said before, newest first: the lines it replaced, as far back as the kept revisions reach. */
-  was: { text: string; by: MemoryWriter; at: number }[];
+  was: { text: string; by: MemoryWriter; at: number; /** As in `via`. */ agent?: string }[];
   /** Last time an upkeep job confirmed it. */
   confirmedAt?: number;
   verdict?: "verified" | "unsourced";
@@ -635,6 +669,8 @@ export interface MemoryRevision {
   version: number;
   at: number;
   by: MemoryWriter;
+  /** As in `MemoryLine.via`. */
+  agent?: string;
   deleted: boolean;
 }
 
@@ -664,9 +700,9 @@ export interface MemoryFinding {
   budget?: number;
 }
 
-/** One agent's notes in full (GET /memory). */
+/** One project's notes in full (GET /memory). */
 export interface MemoryView {
-  agent: string;
+  project: string;
   /** The entry note first, then newest change first. */
   notes: MemoryNote[];
   findings: MemoryFinding[];
@@ -675,9 +711,10 @@ export interface MemoryView {
 /** One line changed: new text, or null to remove it. */
 export interface MemoryEdit {
   key: string;
+  /** Of a new line it says nothing. */
   index: number;
-  /** What the line read when the edit was made; the edit fails if it reads otherwise now. */
-  was: string;
+  /** What the line read when the edit was made; the edit fails if it reads otherwise now. Null: a new line, at the end of the note, which is begun when there is none. */
+  was: string | null;
   text: string | null;
 }
 
@@ -866,7 +903,9 @@ export interface PackageRefused {
 /** An archive on the daemon's machine: of everything, or of one agent (one that was removed, or replaced, or exported by the owner). */
 export interface BackupView {
   path: string;
-  of: "all" | "agent";
+  of: "all" | "agent" | "project";
+  /** Of a project, as it was before it was replaced: `owner` is the one about the owner. */
+  project?: { kind: "owner" | "project"; name: string };
   at: number;
   bytes: number;
   /** Made by itself: it goes when there are newer ones enough. */
@@ -929,14 +968,19 @@ export type Did =
   | { kind: "answer"; title: string; choice?: string; text?: string; lasting?: true }
   | { kind: "revoke_grant"; what: string; worker?: string }
   | { kind: "stop_task"; title: string }
-  /** `text` null: the line was removed. */
-  | { kind: "memory_edit"; lines: { was: string; text: string | null }[] }
+  /** `text` null: the line was removed; `was` null: it is new. `project`: whose notes, by name, when they are not an agent's own; `owner`: the owner's. */
+  | { kind: "memory_edit"; lines: { was: string | null; text: string | null }[]; project?: string; owner?: true }
+  | { kind: "project_add" | "project_archive" | "project_restore"; project: string }
+  /** Where a project stands, in full, before and after; empty: nothing was written. */
+  | { kind: "project_status"; project: string; was: string; text: string }
+  /** What changed of it: its name (`was`), or who takes part, by name. */
+  | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
   | { kind: "owner_update"; was?: string; name: string }
   /** One setting, before and after; absent: at its default. */
   | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
   | { kind: "service_set"; on: boolean }
-  /** An agent as it was in an archive made then. */
-  | { kind: "backup_restore"; madeAt: number }
+  /** An agent, or a project (`project`, by name; `owner`: what is about the owner), as it was in an archive made then. */
+  | { kind: "backup_restore"; madeAt: number; project?: string; owner?: true }
   /** `from`: the agent or template it started from, by name. */
   | { kind: "agent_create"; from?: string }
   | { kind: "template_save" | "template_remove"; template: string }
@@ -993,6 +1037,8 @@ export interface Snapshot {
   reminders: ReminderView[];
   streams: StreamView[];
   memory: MemorySummary[];
+  /** The owner's first, then each agent's own, then the others by name. */
+  projects: ProjectView[];
   grants: GrantView[];
   bridges: BridgeView[];
   contacts: ContactView[];
@@ -1022,8 +1068,15 @@ export type Command =
   | { kind: "note_task"; agent: string; task: string; text: string }
   /** Take a lasting grant back: what it allowed is asked about again. */
   | { kind: "revoke_grant"; agent: string; principal: string; what: string }
-  /** The owner changes lines of the notes, all or none. */
-  | { kind: "memory_edit"; agent: string; edits: MemoryEdit[] }
+  /** The owner changes lines of a project's notes, all or none. */
+  | { kind: "memory_edit"; project: string; edits: MemoryEdit[] }
+  /** The owner writes where a project stands, in place of all that was there; empty: nothing is. Refused (`changed`) when it is not at `version` any more (0: nobody wrote it yet), `invalid` past `STATUS_MAX`. An agent may write over it again. */
+  | { kind: "project_status"; project: string; text: string; version: number }
+  /** A new project (the result names it), or another name and other agents for the one named. Refused (`taken`) when another has the name. An agent that no longer takes part has it closed. */
+  | { kind: "project_save"; project?: string; name: string; agents: string[] }
+  /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
+  | { kind: "project_archive"; project: string }
+  | { kind: "project_restore"; project: string }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }
   /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */
@@ -1112,8 +1165,11 @@ export type Command =
   /**
    * Bring agents back from an archive: these, or all in it. One that is here is
    * exported and then replaced; one that is not comes as it was. `settings`: the
-   * owner's name and the settings too. Refused (`taken`) when another agent has
-   * its id, `invalid` (`backup`) when it is no archive or a damaged one.
+   * owner's name, the settings, the templates and the projects too, with what
+   * is about the owner; a project that is here is exported and replaced like
+   * an agent, and closed for the agents that have it open. The archive may be
+   * of one project, too. Refused (`taken`) when another agent has its id,
+   * `invalid` (`backup`) when it is no archive or a damaged one.
    * `paused`: one that was not here is not started.
    */
   | { kind: "backup_restore"; path: string; agents?: string[]; settings?: boolean; paused?: boolean }
@@ -1151,9 +1207,9 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";
 
-export type CommandResult = { ok: true; agent?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
+export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 
 /** What arrives on `/events`. */
 export type ServerEvent = { kind: "snapshot"; snapshot: Snapshot };

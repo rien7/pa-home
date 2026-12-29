@@ -24,6 +24,7 @@ import { counted, ExtensionPage } from "./Extensions";
 import { HeldBar, heldChange } from "./hold";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, ofExtension, type Scope, type Section } from "./parts";
+import { ProjectsPage } from "./Projects";
 import { RemindersPage } from "./Reminders";
 import { HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
@@ -36,7 +37,7 @@ import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 export type { Section };
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
@@ -44,7 +45,7 @@ const OF_ONE = ["settings", "diagnostics", "backups"];
 export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extended?: Extended; updates?: Updates; nav?: Nav }) {
   const nav = signal<Nav>(props.nav ?? { section: "now", scope: "all" });
   const s = () => props.desk.snapshot();
-  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, edit: undefined, back: undefined, ...n });
+  const go = (n: Partial<Nav>) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, project: undefined, edit: undefined, back: undefined, ...n });
   /** The page of an extension that is open. One that is gone, or not there yet, leaves 现在. */
   const theirs = () => props.extended?.sections().find((x) => ofExtension(x.id) === nav().section);
   const section = (): Section => (nav().section.startsWith("x:") && !theirs() ? "now" : nav().section);
@@ -124,6 +125,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       { id: "reminders", label: "提醒", icon: "reminders", count: snap.reminders.filter((r) => inScope(scope, r.agent) && r.at > snap.now).length },
       { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
       { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length + snap.bridges.filter((b) => inScope(scope, b.agent) && b.state === "expired").length },
+      { id: "projects", label: "项目", icon: "projects" },
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
       { id: "grants", label: "授权", icon: "grants" },
       { id: "journal", label: "日志", icon: "journal" },
@@ -203,6 +205,9 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
             </If>
             <If when={section() === "memory"}>
               <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => go({ scope: id })} />
+            </If>
+            <If when={section() === "projects"}>
+              <ProjectsPage desk={props.desk} hosts={several() ? props.hosts : undefined} scope={nav().scope} open={nav().project} form={props.nav?.making} writing={props.nav?.writing} onOpen={(project) => go({ project })} />
             </If>
             <If when={section() === "grants"}>
               <GrantsPage desk={props.desk} scope={nav().scope} />

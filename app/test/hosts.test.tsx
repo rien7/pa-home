@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { usual } from "../data/fixture";
+import { memory, mini, usual } from "../data/fixture";
 import { fixedDesk } from "../data/desk";
 import { addressOf, mergedDesk } from "../data/hosts";
 
@@ -84,6 +84,37 @@ test("a new agent is made where its runtime is", async () => {
   await app.press("Claude Code · 家里的 Mac mini");
   await app.press("建好它");
   expect(sent(app).at(-1)).toBe("h1: agent_create - 园艺 on claude");
+});
+
+test("who wrote in another computer's notes is an agent of that one", async () => {
+  const hosts = [{ key: "", name: "这台电脑", desk: fixedDesk(usual, {}, memory) }, { key: "h1", name: "家里的 Mac mini", desk: fixedDesk(mini, {}, { "p-tank": { ...memory["p-move"]!, project: "p-tank" } }) }];
+  const desk = mergedDesk({ all: () => hosts });
+  const writers = async (project: string) => (await desk.memory(project))!.notes.find((n) => n.key === "notes/people.md")!;
+  const [ours, theirs] = [await writers("p-move"), await writers("h1~p-tank")];
+  expect([ours.lines[1]!.via!.agent, ours.revisions[0]!.agent]).toEqual(["work", "work"]);
+  expect([theirs.lines[1]!.via!.agent, theirs.revisions[0]!.agent]).toEqual(["h1~work", "h1~work"]);
+});
+
+test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {
+  const app = await page();
+  await app.press("项目 >> nth=0");
+  expect(app.texts()).toContain("我 · 家里的 Mac mini");
+  await app.press("鱼缸换水 · 家里的 Mac mini");
+  await app.press("改名字和 agent");
+  expect(app.texts().filter((t) => t === "生活 PA")).toHaveLength(1);
+  await app.type("名字", "二");
+  await app.press("存下");
+  expect(sent(app).at(-1)).toBe("h1: project_save p-tank 鱼缸换水二 work");
+  await app.press("收起来");
+  await app.wait(5200);
+  expect(sent(app).at(-1)).toBe("h1: project_archive p-tank");
+  await app.press("‹ 项目");
+  await app.press("新项目");
+  await app.press("家里的 Mac mini");
+  await app.type("名字", "花园");
+  await app.press("谁参与：家务 PA");
+  await app.press("建好");
+  expect(sent(app).at(-1)).toBe("h1: project_save 花园 work");
 });
 
 test("an agent stays on its computer: its settings offer the runtimes there", async () => {

@@ -1,12 +1,13 @@
 // Backups of everything the daemon hosts, and what becomes of old data.
 //
 // `backups/pa-home-<time>.tar` holds `backup.json` (who the owner is, the
-// settings, the templates, which agents) and each agent's archive as `export.ts` makes it.
+// settings, the templates, which agents), `projects.json` (the projects, with their notes
+// and those about the owner) and each agent's archive as `export.ts` makes it.
 // The key that seals the messengers' and servers' secrets is not in there: on
 // another machine they are connected again, unless the owner brings the key.
 // Once an hour what is due is made, and what is past its time goes.
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_PIECE, type BackupView, type Settings, type Snapshot, type Tone } from "../../protocol/src/index.ts";
 import pkg from "../package.json";
@@ -15,10 +16,13 @@ import { exported } from "./export.ts";
 import { expand } from "./home.ts";
 import type { Host } from "./host.ts";
 import { forgetMessages } from "./forget.ts";
+import { exportedProject, exportProject, projectsIn, readProject } from "./project-export.ts";
+import { type Brought, type KeptProject, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import type { Template } from "./templates.ts";
 
 const FORMAT = 1;
+const PROJECTS = "projects.json";
 const DAY = 24 * 3_600_000;
 
 /** `backup.json`. */
@@ -31,6 +35,23 @@ interface Manifest {
   agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
   /** Absent in one from before there were any. */
   templates?: Template[];
+  /** There is a `projects.json`: not in one from before there were any. */
+  projects?: true;
+}
+
+/** What a backup has that is no agent's and no project's. */
+type Rest = Pick<Manifest, "owner" | "settings" | "templates">;
+
+/** What of an archive comes back, and who hears of each once it is there. */
+export interface Restoring {
+  /** Absent: all in it. */
+  agents?: string[];
+  /** An agent that was not here is not started. */
+  paused?: boolean;
+  /** What is no agent's, too: its projects, and what `restore` returns. */
+  rest?: boolean;
+  agent(r: Awaited<ReturnType<Host["load"]>>): void;
+  project(r: Brought & { madeAt: number }): void;
 }
 
 export interface Backups {
@@ -42,8 +63,8 @@ export interface Backups {
   /** Any archive on this machine. */
   look(path: string): Promise<BackupView>;
   make(auto?: boolean): Promise<string>;
-  /** Brings agents back, one after another; stops at the first that does not come. */
-  restore(path: string, agents: string[] | undefined, each: (r: Awaited<ReturnType<Host["load"]>>) => void, paused?: boolean): Promise<Pick<Manifest, "owner" | "settings" | "templates"> | null>;
+  /** Brings back what is in an archive, one after another; stops at the first that does not come. What is left of the rest is the caller's to set. */
+  restore(path: string, o: Restoring): Promise<Rest | null>;
   remove(path: string): Promise<void>;
   /** A piece of one of the archives of `list`. */
   piece(path: string, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
@@ -100,13 +121,16 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
       const m = await manifest(path);
       const x = m ? null : await exported(path);
       const agent = x?.agent;
+      const p = m || x ? null : await exportedProject(path);
       seen.set(
         key,
         m
           ? { path, of: "all", at: m.madeAt, bytes: size, ...(AUTO.test(path) ? { auto: true } : {}), agents: m.agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime })) }
           : agent
             ? { path, of: "agent", at: x.exportedAt, bytes: size, agents: [{ id: agent.id, name: agent.name, tone: agent.tone, runtime: agent.runtime }] }
-            : null,
+            : p
+              ? { path, of: "project", project: { kind: p.id === OWNERS.id ? "owner" : "project", name: p.name }, at: p.exportedAt, bytes: size, agents: [] }
+              : null,
       );
     }
     return seen.get(key)!;
@@ -131,11 +155,13 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
             settings: o.host.settings(),
             agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
             templates: o.host.templates.all(),
+            projects: true,
           };
           writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));
+          writeFileSync(join(staging, PROJECTS), JSON.stringify(await o.host.projects.keep()));
           for (const a of agents) await o.host.export(a.id, staging, a.id);
           const made = join(staging, "out.tar");
-          await tar(["-cf", made, "-C", staging, "backup.json", ...agents.map((a) => `${a.id}.tar.gz`)]);
+          await tar(["-cf", made, "-C", staging, "backup.json", PROJECTS, ...agents.map((a) => `${a.id}.tar.gz`)]);
           return made;
         });
         problem = undefined;
@@ -200,8 +226,15 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
     },
     look,
     make,
-    async restore(given, agents, each, paused) {
-      const { path, of, agents: inside } = await look(given);
+    async restore(given, { agents, paused, rest: all, agent: each, project }) {
+      const { path, of, at: madeAt, agents: inside } = await look(given);
+      const under = join(home, "agents");
+      const bring = (kept: KeptProject[]) => o.host.projects.bring(kept, (p) => exportProject(p, dirs.agent, now()), (b) => project({ ...b, madeAt }));
+      if (of === "project") {
+        await bring([await readProject(path, under)]);
+        changed();
+        return null;
+      }
       const wanted = agents ?? inside.map((a) => a.id);
       const lost = wanted.find((id) => !inside.some((a) => a.id === id));
       if (lost !== undefined) throw new Refused("not_found", `${lost} is not in it`, "backup");
@@ -210,19 +243,29 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
         return null;
       }
       const m = (await manifest(path))!;
-      const under = join(home, "agents");
       mkdirSync(under, { recursive: true, mode: 0o700 });
       const staging = mkdtempSync(join(under, ".restoring-"));
       try {
+        // Read before anything is brought back: with projects that are not as they should be, nothing is.
+        let projects: KeptProject[] | null = null;
+        if (all && m.projects) {
+          await tar(["-xf", path, "-C", staging, PROJECTS]);
+          projects = projectsIn(readFileSync(join(staging, PROJECTS), "utf8"));
+        }
         for (const id of wanted) {
           await tar(["-xf", path, "-C", staging, `${id}.tar.gz`]);
           each(await o.host.load(join(staging, `${id}.tar.gz`), paused || m.agents.find((a) => a.id === id)?.paused));
           rmSync(join(staging, `${id}.tar.gz`), { force: true });
         }
+        if (!all) return null;
+        if (projects) {
+          await bring(projects);
+          changed();
+        }
+        return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
       } finally {
         rmSync(staging, { recursive: true, force: true });
       }
-      return { settings: m.settings, ...(m.owner ? { owner: m.owner } : {}), ...(m.templates ? { templates: m.templates } : {}) };
     },
     async remove(path) {
       mine(path);

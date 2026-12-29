@@ -1,9 +1,10 @@
 // 备份 (a page of 设置): copies of everything, by themselves or now; how long
-// old things are kept; what there is to go back to; and one agent as a file.
+// old things are kept; what there is to go back to, everything or one agent or
+// project; and one agent as a file.
 // Going back is held five seconds, and what it replaces is kept.
 import { Clipboard, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, num, PageHead, padX, Row, Segmented, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, Icon, num, PageHead, padX, Row, Segmented, TextField, TextLink, type } from "../components";
 import type { BackupView, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import { bytesWord, keepWord } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -66,7 +67,7 @@ function Auto(props: { s: Snapshot; change: (c: Change) => Promise<unknown>; onM
   return (
     <Card pad={20} gap={20}>
       <CardHead title="全部备份" />
-      <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上你的设置。存在 daemon 那台电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
+      <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上项目和你的设置。存在 daemon 那台电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
         <View class="flex-row">
           <Segmented items={["不备份", "每天", "每周"]} on={EVERY.indexOf(set()?.every)} onChange={(i) => void props.change({ backup: EVERY[i] ? { every: EVERY[i]!, keep: set()?.keep ?? 7 } : null })} />
         </View>
@@ -119,14 +120,17 @@ function Keep(props: { s: Snapshot; change: (c: Change) => ReturnType<Desk["comm
       <Field label="移除的 agent" hint="这段时间里能原样拿回来。从下一次移除算起">
         <Choices label="移除的 agent 留多久" items={items(REMOVED, now("keepRemoved"))} value={String(now("keepRemoved"))} onChange={(id) => void props.change({ keepRemoved: Number(id) })} />
       </Field>
-      <Field label="单个 agent 的存档" hint="移除时、恢复前和你导出时留下的。还能拿回来的 agent，它的那份不会清">
-        <Choices label="单个 agent 的存档留多久" items={items(EXPORTS, now("keepExports"))} value={String(now("keepExports"))} onChange={pick("keepExports", "存档")} />
+      <Field label="单个 agent 和项目的存档" hint="移除时、恢复前和你导出时留下的。还能拿回来的 agent，它的那份不会清">
+        <Choices label="单个 agent 和项目的存档留多久" items={items(EXPORTS, now("keepExports"))} value={String(now("keepExports"))} onChange={pick("keepExports", "存档")} />
       </Field>
     </Card>
   );
 }
 
 const SHOWN = 8;
+
+/** What one is of, when it is not everything. */
+const ofWord = (b: BackupView) => (b.project ? (b.project.kind === "owner" ? "项目「我」" : `项目「${b.project.name}」`) : (b.agents[0]?.name ?? ""));
 
 function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | undefined; onChanged: () => void }) {
   const open = signal<string | null>(null);
@@ -144,7 +148,7 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
     else wrong.set("那里没有备份，或者不是这里做的。要写 daemon 那台电脑上的完整路径");
   };
   const back = (b: BackupView, only?: BackupView["agents"][number]) => {
-    const what = only ? `「${only.name}」` : b.of === "all" ? "全部，连你的名字和设置" : `「${b.agents[0]?.name ?? ""}」`;
+    const what = only ? `「${only.name}」` : b.of === "all" ? "全部，连项目、你的名字和设置" : b.project ? ofWord(b) : `「${ofWord(b)}」`;
     held.start(`恢复${what}到${when(b.at, props.s.now)} 的样子`, async () => {
       const r = await props.desk.command({ kind: "backup_restore", path: b.path, ...(only ? { agents: [only.id] } : b.of === "all" ? { settings: true } : {}) });
       props.onChanged();
@@ -188,11 +192,11 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
 function Archive(props: { b: BackupView; now: number; first: boolean; open: boolean; onOpen: () => void; onBack: (only?: BackupView["agents"][number]) => void; onRemove?: () => void }) {
   const b = () => props.b;
   const all = () => b().of === "all";
-  const title = () => (all() ? `全部 · ${b().agents.length} 个 agent` : (b().agents[0]?.name ?? ""));
+  const title = () => (all() ? `全部 · ${b().agents.length} 个 agent` : ofWord(b()));
   return (
     <View>
       <Row first={props.first} onPress={props.onOpen}>
-        <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><Glyph status="done" size={10} /></View>}>{(a) => <Face tone={a().tone} mood="idle" size={20} />}</If>
+        <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><If when={b().project} else={<Glyph status="done" size={10} />}><Icon name="projects" /></If></View>}>{(a) => <Face tone={a().tone} mood="idle" size={20} />}</If>
         <View class="flex-1" style={{ minWidth: 0 }}>
           <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
           <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[when(b().at, props.now), bytesWord(b().bytes), b().auto ? "自动的" : ""].filter(Boolean).join(" · ")}</Text>

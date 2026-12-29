@@ -72,6 +72,7 @@ test("what looks like a secret stays in the daemon, whoever said it; what is onl
     tasks: [{ id: "t", last: said, lines: [{ text: said }], actions: [{ tool: "bash", detail: said }] }],
     turns: [{ id: "t1", failure: said, steps: [{ kind: "tool", tool: "bash", summary: said }], posted: [{ stream: "chat", seq: 1, text: said }] }],
     reminders: [{ text: said }],
+    projects: [{ id: "p-1", name: "报价", status: { text: said, at: 0 } }],
     bridges: [{ bridge: "telegram", state: "open", linked: false, connection: { state: "down", since: 0, error: said }, link }],
     plugins: [{ name: "p", detail: said, signIn: { url: "https://example.com/authorize?state=synthetic-1", expiresAt: 0 } }],
     packages: [{ name: "p", servers: [{ name: "s", kind: "command", at: `run --key ${KEY}` }], problems: [{ id: "x", detail: said }] }],
@@ -88,6 +89,7 @@ test("what looks like a secret stays in the daemon, whoever said it; what is onl
   } as unknown as Snapshot;
   const out = scrub(s);
   expect(JSON.stringify(out)).not.toContain(KEY);
+  expect(out.projects[0]).toMatchObject({ name: "报价", status: { text: "401 for •••" } });
   expect(out.turns[0]?.failure).toBe("401 for •••");
   expect(JSON.stringify(out)).toContain(link);
   expect(out.runtimes[0]?.job).toMatchObject({ url: "https://example.com/device", code: "ABCD-1234" });
