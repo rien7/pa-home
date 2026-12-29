@@ -8,5 +8,5 @@ export const agentOfHome = (project: string): string | null => (project.startsWi
 
 /** What an agent calls its own project, where a tool takes one by name. */
 export const HOME = "home";
-/** What an agent calls one of the owner's making: `owner` and `home` are the other two kinds. */
-export const calledBy = (name: string) => (name === OWNER || name === HOME ? `${name} (project)` : name);
+/** What an agent calls one of the owner's making: `owner` and `home` are the other two kinds. No two are called the same: one the owner named as this names another gets it once more. */
+export const calledBy = (name: string) => (/^(owner|home)( \(project\))*$/.test(name) ? `${name} (project)` : name);

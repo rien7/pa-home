@@ -8,7 +8,7 @@ import type { AgentView, AskMode, Command, PackageUse, PackageView, PartView, Sn
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { hostOf, mark } from "../data/ids";
-import { askModeWord, dayWord, hm, installWord, packageHolds, partLine, partProblem, pluginStatus, refusalWord, signInWord, useLine, useStatus } from "../data/words";
+import { askModeWord, dayWord, hangsLine, hangsOn, hm, installWord, packageHolds, partLine, partProblem, pluginStatus, refusalWord, signInWord, unusableLine, useLine, useStatus } from "../data/words";
 import { Quiet } from "./parts";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 
@@ -107,21 +107,25 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
   const p = () => props.s.packages.find((x) => x.id === u().package);
   const parts = () => props.s.parts.filter((x) => x.agent === u().agent && x.plugin === u().package);
   const servers = () => (u().on ? parts().filter((x) => x.kind === "mcp" && x.name) : []);
+  const hung = () => !p()?.servers.length || hangsOn(props.s, u().mounts).length > 0;
   const editing = signal(props.open ?? false);
   const wants = () => u().on && !u().problem && servers().some((x) => x.state === "needs_setup");
   const name = () => p()?.name ?? hostOf(u().package)[1];
   return (
     <Row first={props.first} top>
       <View style={{ paddingTop: 4 }}>
-        <Glyph status={useStatus(u(), parts(), props.agent)} />
+        <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
       </View>
       <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
         <View class="flex-row flex-wrap items-center gap-3">
           <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
             <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("foreground-secondary") }}>
-              {useLine(u(), parts(), props.agent)}
+              {useLine(u(), parts(), props.agent, hung())}
             </Text>
+            <If when={p()?.servers.length}>
+              <Notes lines={[hangsLine(props.s, props.agent, u().mounts)]} />
+            </If>
           </View>
           <If when={!u().on && !u().problem}>
             <Button small label="启用" onPress={() => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on: true }, "没启用")} />
@@ -149,6 +153,11 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
       </View>
     </Row>
   );
+}
+
+/** What else there is to know of one, under how it stands. */
+export function Notes(props: { lines: (string | undefined)[] }) {
+  return <Each of={props.lines.filter((t): t is string => !!t)}>{(t) => <Text style={{ ...type.caption, color: token("muted-foreground") }}>{t()}</Text>}</Each>;
 }
 
 function Said(props: { text: string }) {
@@ -192,6 +201,7 @@ function ServerPart(props: { x: PartView; desk: Desk; send: Send }) {
         <Glyph status={pluginStatus(x())} size={10} />
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 }}>
           <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{`${x().name}：${partLine(x())}`}</Text>
+          <Notes lines={[unusableLine(x())]} />
         </View>
         <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         <If when={x().login === "done"}>

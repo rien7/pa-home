@@ -37,8 +37,6 @@ test("a new project has its notes; there are todos about the owner; what else an
     expect(s.plugins[0]!.mounts).toEqual(["home:work"]);
     const of = (id: string): MountView[] => s.projects.find((p) => p.id === id)!.mounts.filter((m) => m.plugin === "server");
     expect([of("home:work"), of("home:life"), of("owner"), of(id)]).toEqual([[{ plugin: "server", agent: "work", name: "notes" }], [], [], []]);
-    // It cannot be hung elsewhere: that is the kit's to give.
-    expect(await u.send({ kind: "plugin_mount", project: id, plugin: "notes" as never, on: true })).toMatchObject({ ok: false, code: "unsupported" });
     // Its tools would be listed as the todos'.
     expect(await u.send({ kind: "plugin_add", agent: "work", plugin: { name: "todo", at: mcp.url, values: [], ask: "writes" } })).toMatchObject({ ok: false });
   } finally {
@@ -78,7 +76,7 @@ test("a project always has its notes: neither the owner nor an agent takes them 
     await call("plugin_unmount", { project: "home", plugin: "memory" }),
     await call("project_open", { project: "老房翻新" }),
   ]);
-  expect(codes(did)).toEqual(["invalid_input", "invalid_input", true]);
+  expect(codes(did)).toEqual(["not_found", "not_found", true]);
   expect(did[2]!.text).toContain("预算二十万");
   expect(await names(u, id)).toEqual(["memory"]);
   expect((await u.desk.actions()).some((a) => a.did.kind === "plugin_mount")).toBe(false);
@@ -98,7 +96,7 @@ test("an agent hangs a plugin on a project itself: the owner sees it, and undoes
     await call("plugin_mount", { project: "别人的", plugin: "todo" }),
     await call("plugin_mount", { project: "老房翻新", plugin: "notes" }),
   ]);
-  expect(codes(did)).toEqual(["denied", true, true, true, true, "not_found", "invalid_input"]);
+  expect(codes(did)).toEqual(["denied", true, true, true, true, "not_found", "not_found"]);
   expect(did[0]!.text).toContain("plugin_mount");
   await soon(() => names(u, id), ["memory", "todo"]);
   const [b, a, ...rest] = await u.desk.actions();

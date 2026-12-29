@@ -141,6 +141,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   if (!h.key) return s;
   const id = (x: string) => mark(h.key, x);
   const of = <T extends { agent: string }>(all: T[]): T[] => all.map((x) => ({ ...x, agent: id(x.agent) }));
+  const at = (project: string | undefined) => (project === undefined ? {} : { project: id(project) });
   const raw = new Set(s.agents.map((a) => a.id));
   const live = h.desk.link() === "live";
   const mounted = (m: MountView): MountView =>
@@ -164,9 +165,9 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
     asks: of(s.asks),
     // Who said a line is an agent as well as who it is about.
-    tasks: of(s.tasks).map((t) => ({ ...t, ...(live ? {} : { actions: t.actions.map(({ running: _, ...x }) => x) }), lines: t.lines.map((l) => (raw.has(l.by) ? { ...l, by: id(l.by) } : l)) })),
+    tasks: of(s.tasks).map((t) => ({ ...t, ...at(t.project), ...(live ? {} : { actions: t.actions.map(({ running: _, ...x }) => x) }), lines: t.lines.map((l) => (raw.has(l.by) ? { ...l, by: id(l.by) } : l)) })),
     turns: of(s.turns),
-    reminders: of(s.reminders),
+    reminders: of(s.reminders).map((r) => ({ ...r, ...at(r.project) })),
     streams: of(s.streams),
     memory: of(s.memory),
     grants: of(s.grants),
@@ -263,6 +264,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
       : todo ? { ...c, project: there, ...(c.agent === undefined ? {} : { agent: hostOf(c.agent)[1] }) }
+      : c.kind === "plugin_mount" && c.plugin !== "todo" ? { ...c, project: hostOf(c.project)[1], agent: there, ...(c.plugin === "package" ? { name: hostOf(c.name)[1] } : {}) }
       : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }

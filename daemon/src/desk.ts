@@ -16,7 +16,9 @@ import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
+import { isGiven, mountable } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
+import { PLUGIN } from "./plugins.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, Unread } from "./sources.ts";
@@ -330,8 +332,16 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.projects.archive(c.project);
       case "project_restore":
         return o.host.projects.restore(c.project);
-      case "plugin_mount":
-        return { mounted: await o.host.projects.mount(String(c.project), c.plugin, c.on === true) };
+      case "plugin_mount": {
+        const m = mountable(c);
+        if (!m) throw new Refused("unsupported", `${c.plugin} cannot be hung on a project, or taken off`);
+        const mount = async () => ({ mounted: await o.host.projects.mount(String(c.project), m, c.on === true) });
+        if (!isGiven(m)) return mount();
+        return data(m.agent, async (h) => {
+          if (!h.given().some((x) => x.plugin === m.plugin && x.name === m.name)) throw new Refused("not_found", `the agent has no ${m.plugin} ${m.name}`);
+          return mount();
+        });
+      }
       case "todo_add":
         return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.add(c)));
       case "todo_change":
@@ -597,7 +607,7 @@ export function createDesk(o: DeskOptions): Desk {
     async fetch({ agent, plugin, part }, ask, signal) {
       try {
         // Read to its end while the agent stays open: its sign-in may be renewed on the way.
-        return await live(agent, (h) => pluginFetch(h.kit.serverFetch({ plugin, id: part }), ask, signal));
+        return await live(agent, (h) => pluginFetch(h.kit.serverFetch(plugin === PLUGIN ? h.servers.ref(part) : { plugin, id: part }), ask, signal));
       } catch (e) {
         return refusedFetch(e instanceof Refused && e.code === "not_running" ? "not_running" : "not_found", scrubText(e));
       }

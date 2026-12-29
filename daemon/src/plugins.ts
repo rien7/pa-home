@@ -1,7 +1,9 @@
-// The MCP servers the owner gave an agent. They are one plugin of the kit
-// (`mcp`), which serves their tools itself, so what asks before a call, the
-// journal and the grants hold for them as for the agent's own tools. The
-// workers have them too, over the same connections.
+// The MCP servers the owner gave an agent. Each is a plugin of the kit's, as
+// each hangs on projects of its own (`mounts.ts`); the app has them as the
+// parts of one (`mcp`). The kit serves their tools itself, so what asks before
+// a call, the journal and the grants hold for them as for the agent's own
+// tools. The workers have them too, over the same connections, wherever they
+// hang.
 //
 // What a server is given to know (its environment, its headers, sign-ins) is
 // sealed, and never sent to the app; the rest is plain in the agent's data.
@@ -10,16 +12,17 @@
 // are then known, and the agent is not held up by one that is slow to start.
 // One that never answered is left out until it is tried again and does.
 
-import { type Agent, type AgentPlugin, type KeyValue, prefixKv, type SecretStore, type ToolSet } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, type ToolSet } from "@rien7/agent/kit";
 import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
-import type { AskMode, PartView, PluginSpec, PluginState, PluginView } from "../../protocol/src/index.ts";
+import { type AskMode, type PartView, type PluginSpec, type PluginState, type PluginView, PROJECT_FIELD } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
-import { homesOf } from "./mounts.ts";
 import { Refused } from "./refused.ts";
 import { canonical, type SignIns } from "./sign-ins.ts";
 
-/** What the kit knows these by, as one plugin. */
+/** What the app knows these by, as one plugin. */
 export const PLUGIN = "mcp";
+/** What the kit knows one by. No installed plugin can have such a name. */
+export const pluginOf = (server: string) => `${PLUGIN}:${server}`;
 /** How long a server may take to answer the first time (a command may be downloaded first). */
 const TRY_MS = 45_000;
 /** How much of what a command said last is kept, to tell why it failed. */
@@ -54,6 +57,10 @@ export interface PluginsOptions {
   pool: McpPool;
   /** Whether a plugin of the agent's has tools that could be called as this server's. */
   clash(name: string): boolean;
+  /** The projects one hangs on, by id, and whether the agent can work in any of those that are not put away. */
+  hangsOn(name: string): { mounts: string[]; used: boolean };
+  /** It is there newly, or no more: it hangs where it does by default. */
+  unhang(name: string): void;
   onChange(): void;
   /** Start the agent again, to have the servers as they are now. */
   reload(): void;
@@ -63,12 +70,14 @@ export interface PluginsOptions {
 }
 
 export interface Plugins {
-  /** The kit's plugin with the servers as they are now, for one assembly of the agent; null: none. */
-  plugin(): Promise<AgentPlugin | null>;
+  /** The kit's plugins with the servers as they are now, for one assembly of the agent. */
+  plugins(): { name: string; plugin: AgentPlugin }[];
   attach(kit: Agent): void;
   view(agent: string, live: boolean): PluginView[];
   /** The same as the parts of a plugin. */
   parts(agent: string, live: boolean): PartView[];
+  /** What the kit calls a part of that. */
+  ref(part: string): PartRef;
   add(spec: PluginSpec): Promise<void>;
   update(spec: PluginSpec): Promise<void>;
   set(name: string, to: { ask?: AskMode; on?: boolean }): Promise<void>;
@@ -88,7 +97,8 @@ export interface Plugins {
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isUrl = (at: string) => /^https?:\/\//i.test(at);
-const partOf = (name: string) => ({ plugin: PLUGIN, id: `server:${name}` });
+const SERVER = "server:";
+const partOf = (name: string) => ({ plugin: pluginOf(name), id: `${SERVER}${name}` });
 
 /** A command line as its words: quotes and backslashes as in a shell, `~/` at a word's start, and nothing else of one. */
 export function commandWords(line: string): string[] {
@@ -115,20 +125,24 @@ export function commandWords(line: string): string[] {
   return words;
 }
 
-/** The kit's plugin with each server's tools under a domain of the server's name, with what it says of itself. The kit says whose a set is: `<plugin>/<server>`, and nothing where there is one server. */
-function byServer(servers: readonly Pick<Kept, "name" | "about">[], p: AgentPlugin): AgentPlugin {
+/** The kit's plugin with its server's tools under a domain of the server's name, with what it says of itself. */
+function named(s: Pick<Kept, "name" | "about">, p: AgentPlugin): AgentPlugin {
   return {
     ...p,
     async setup(ctx) {
       const parts = await p.setup(ctx);
-      for (const set of (parts.tools ?? []) as ToolSet[]) {
-        const s = set.domain ? servers.find((s) => set.domain!.name === `${p.name}/${s.name}`) : servers[0];
-        // In place: its exposure is read anew each time.
-        if (s) set.domain = { name: s.name, ...(s.about ? { about: s.about } : {}) };
-      }
+      // In place: its exposure is read anew each time.
+      for (const set of (parts.tools ?? []) as ToolSet[]) set.domain = { name: s.name, ...(s.about ? { about: s.about } : {}) };
       return parts;
     },
   };
+}
+
+/** The tools of a server that the kit leaves out, for a field of theirs is called as the one for the project. It says which only in words. */
+export function unusableOf(p: PartStatus): { unusable?: string[] } {
+  if (p.reason !== "field_clash") return {};
+  const [, names = ""] = (p.message ?? "").match(new RegExp(`a field named ${PROJECT_FIELD}, [^:]*: ([^;]+)`)) ?? [];
+  return { unusable: names.split(", ").filter(Boolean) };
 }
 
 export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
@@ -142,6 +156,8 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
   /** Being tried on the side; the token tells a try from a later one of the same server. */
   const trying = new Map<string, object>();
   const said = new Map<string, string>();
+  /** Those the agent was last assembled with. */
+  let assembled = new Set<string>();
   /** The sealed values, opened: null when they cannot be. */
   const opened = new Map<string, Sealed | null>();
 
@@ -230,7 +246,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     }
     if (!current()) return;
     if (out) o.log(`mcp ${name}: ${out.why === undefined ? "did not answer" : `did not start (${masked(name, out.why)})`}`);
-    const had = parts().some((p) => p.name === name);
+    const had = assembled.has(name);
     await patch(name, { out, known: out ? undefined : true, ...(out ? {} : { about }) });
     if (!out || out.why !== undefined) trying.delete(name);
     // One the agent does not have, and still cannot, changes nothing for it.
@@ -286,14 +302,19 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
 
   const tryIt = (name: string) => void attempt(name).catch((e) => o.log(`mcp ${name}: ${text(e)}`));
 
-  const parts = () => kit?.plugins().find((p) => p.plugin === PLUGIN)?.parts ?? [];
+  /** How each stands. One that hangs on nothing the agent can work in has no part. */
+  const parts = () => {
+    const mine = new Set(servers.map((s) => pluginOf(s.name)));
+    return (kit?.plugins() ?? []).flatMap((p) => (mine.has(p.plugin) ? p.parts : []));
+  };
 
   const view = (agent: string, live: boolean): PluginView[] => {
     const now = new Map(parts().map((p) => [p.name, p]));
     return servers.map((s): PluginView => {
       const p = now.get(s.name);
       const lost = missing(s);
-      const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, mounts: homesOf(agent), ...(s.client ? { client: s.client } : {}) };
+      const { mounts, used } = o.hangsOn(s.name);
+      const base = { agent, name: s.name, kind: isUrl(s.at) ? ("url" as const) : ("command" as const), at: s.at, values: s.values, ask: s.ask, on: s.on, mounts, ...(s.client ? { client: s.client } : {}) };
       const login = p?.loginable || loggedIn(s) ? { login: loggedIn(s) ? ("done" as const) : ("none" as const) } : {};
       const is = (state: PluginState, more: Partial<PluginView> = {}): PluginView => ({ ...base, ...login, ...signIns.view(partOf(s.name)), state, ...more });
       if (!s.on) return is("off");
@@ -304,11 +325,11 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       }
       if (trying.has(s.name)) return is("starting");
       if (!live) return is("stopped");
-      // Not in this run of the agent yet: it is being started with it.
-      if (!p) return is("starting");
+      // Not in this run of the agent yet: it is being started with it. Or it is not connected to, as it hangs nowhere.
+      if (!p) return is(used ? "starting" : "idle");
       const state = p.state === "needs_approval" || p.state === "unsupported" ? "failed" : p.state;
       const detail = state === "failed" ? detailOf(s.name, p.message) : p.message;
-      return is(state, { since: p.since, ...(detail ? { detail } : {}), ...(p.tools === undefined ? {} : { tools: p.tools }), ...(p.retryAt ? { retryAt: p.retryAt } : {}) });
+      return is(state, { since: p.since, ...(detail ? { detail } : {}), ...(p.tools === undefined ? {} : { tools: p.tools }), ...(p.retryAt ? { retryAt: p.retryAt } : {}), ...unusableOf(p) });
     });
   };
 
@@ -316,22 +337,26 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     view,
     parts(agent, live) {
       const can = new Map(parts().map((p) => [p.name, p]));
-      return view(agent, live).map(({ name, state, since, detail, late, missing, tools, retryAt, login, signIn }): PartView => {
+      return view(agent, live).map(({ name, state, since, detail, late, missing, tools, unusable, retryAt, login, signIn }): PartView => {
         const { fetchable } = can.get(name) ?? {};
-        return { agent, plugin: PLUGIN, id: partOf(name).id, kind: "mcp", name, state, ...(since ? { since } : {}), ...(detail ? { detail } : {}), ...(late ? { late } : {}), ...(missing ? { missing } : {}), ...(tools === undefined ? {} : { tools }), ...(retryAt ? { retryAt } : {}), ...(login ? { login } : {}), ...(signIn ? { signIn } : {}), ...(fetchable && live ? { fetchable } : {}) };
+        return { agent, plugin: PLUGIN, id: partOf(name).id, kind: "mcp", name, state, ...(since ? { since } : {}), ...(detail ? { detail } : {}), ...(late ? { late } : {}), ...(missing ? { missing } : {}), ...(tools === undefined ? {} : { tools }), ...(unusable ? { unusable } : {}), ...(retryAt ? { retryAt } : {}), ...(login ? { login } : {}), ...(signIn ? { signIn } : {}), ...(fetchable && live ? { fetchable } : {}) };
       });
     },
-    async plugin() {
+    ref: (part) => partOf(part.slice(SERVER.length)),
+    plugins() {
       const use = servers.filter((s) => s.on && s.known && !missing(s).length);
-      if (!use.length) return null;
-      return byServer(use, mcpPlugin(PLUGIN, use.map(kitSpec), {
-        cache,
-        pool,
-        credentials,
-        login: { clientName: "pa-home" },
-        onStderr: heard,
-        // Found by domain, however few there are: no session carries them.
-        policy: { servers: Object.fromEntries(use.map((s) => [s.name, { ask: s.ask, exposure: "discover" as const }])) },
+      assembled = new Set(use.map((s) => s.name));
+      return use.map((s) => ({
+        name: s.name,
+        plugin: named(s, mcpPlugin(pluginOf(s.name), [kitSpec(s)], {
+          cache,
+          pool,
+          credentials,
+          login: { clientName: "pa-home" },
+          onStderr: heard,
+          // Found by domain, however few there are: no session carries them.
+          policy: { allServers: { ask: s.ask, exposure: "discover" } },
+        })),
       }));
     },
     attach(k) {
@@ -344,6 +369,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       if (servers.some((s) => s.name === kept.name)) throw new Refused("taken", `there is a server ${kept.name}`, "name");
       if (o.clash(kept.name)) throw new Refused("taken", `there is a plugin whose tools begin as ${kept.name}'s`, "name");
       await seal(kept.name, sealed);
+      o.unhang(kept.name);
       await keep([...servers, kept]);
       tryIt(kept.name);
     },
@@ -370,6 +396,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       await forgetLogin(s);
       await keep(servers.filter((x) => x.name !== name));
       await seal(name, undefined);
+      o.unhang(name);
       said.delete(name);
       o.reload();
       o.onChange();
@@ -377,7 +404,9 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     async retry(name) {
       const s = find(name);
       if (s.out) await patch(name, { out: undefined });
-      if (!s.known || !parts().some((p) => p.name === name)) return tryIt(name);
+      if (!s.known || !assembled.has(name)) return tryIt(name);
+      // One that hangs nowhere is not connected to.
+      if (!parts().some((p) => p.name === name)) return;
       said.delete(name);
       // How it went is its state's to say.
       void kit?.reconnect(partOf(name)).then(o.onChange, o.onChange);

@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import { PROTOCOL } from "../../protocol/src/index.ts";
+import { PROJECT_FIELD, PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -517,7 +517,44 @@ export function todosFor(s: Snapshot, p: ProjectView): TodoItem[] {
 /** Who does it, as the owner reads it; `agent`: which one, by name. */
 export const doesWord = (by: TodoBy, agent = "agent") => (by === "owner" ? "你做" : nameThen(agent, "做"));
 /** pa-home's own plugins, by what is in them. */
-export const mountWord: Record<OwnPlugin, string> = { todo: "待办" };
+const ownMount: Record<OwnPlugin, string> = { todo: "待办" };
+/** What hangs on a project, by name, after a verb: "挂上待办", "挂上 notes". */
+export const mountThen = (verb: string, m: { plugin: OwnPlugin } | { plugin: GivenPlugin["plugin"]; name: string }) => (m.plugin === "todo" ? `${verb}${ownMount[m.plugin]}` : /^[A-Za-z0-9]/.test(m.name) ? `${verb} ${m.name}` : `${verb}${m.name}`);
+
+/** What of an agent's can hang on a project: its servers, and the installed plugins that have some. What else a plugin has is had everywhere. */
+export interface Hangable {
+  m: GivenPlugin;
+  /** On a page of one computer's: not also which computer. */
+  name: string;
+  on: boolean;
+  /** Whose it is, and what. */
+  line: string;
+}
+export function hangable(s: Snapshot, p: ProjectView): Hangable[] {
+  const on = (m: GivenPlugin) => p.mounts.some((x) => x.plugin === m.plugin && x.agent === m.agent && x.name === m.name);
+  return s.agents
+    .filter((a) => p.agents.includes(a.id))
+    .flatMap((a) => [
+      ...s.uses.filter((u) => u.agent === a.id && s.packages.find((x) => x.id === u.package)?.servers.length).map((u) => ({ m: { plugin: "package" as const, agent: a.id, name: u.package }, name: hostOf(u.package)[1], use: u.on, what: "的插件" })),
+      ...s.plugins.filter((x) => x.agent === a.id).map((x) => ({ m: { plugin: "server" as const, agent: a.id, name: x.name }, name: x.name, use: x.on, what: "的 MCP 服务器" })),
+    ].map(({ m, name, use, what }) => ({ m, name, on: on(m), line: `${nameThen(a.name, what)}${use ? "" : "，停用了"}` })));
+}
+
+/** Of the projects something hangs on, those where it is of use: not the ones put away. */
+export const hangsOn = (s: Snapshot, mounts: string[]) => s.projects.filter((p) => mounts.includes(p.id) && !p.archivedAt);
+/** Where it hangs, unless it is where everything new does: with the agent itself, and nowhere else. On projects the agent has not open it is there, and waits. */
+export function hangsLine(s: Snapshot, a: AgentView, mounts: string[]): string | undefined {
+  const on = hangsOn(s, mounts);
+  if (!on.length) return "没挂在任何项目上，它的工具现在用不了。在项目页里挂上";
+  if (on.every((p) => p.kind === "home")) return undefined;
+  return `挂在${on.map((p) => (p.kind === "home" ? "它自己" : `「${p.kind === "owner" ? "我" : p.name}」`)).join("、")}${on.some((p) => p.kind !== "project" || a.projects.includes(p.id)) ? "" : "，agent 打开项目后才能用"}`;
+}
+
+/** Which project something is for; nothing for what is the agent's own. */
+export function forProject(s: Snapshot, id: string | undefined): string | undefined {
+  const p = s.projects.find((x) => x.id === id);
+  return !p || p.kind === "home" ? undefined : `「${p.kind === "owner" ? "我" : p.name}」`;
+}
 
 /** Under an item: who does it, whose words it is, and since when: "你做 · 生活 PA 记下的 · 今天 12:20". */
 export function todoLine(t: TodoView, author: Author, now: number): string {
@@ -765,11 +802,12 @@ export const budgetWord = (b: NonNullable<ContactView["budget"]>) => (b.parked ?
 
 export const askModeWord: Record<AskMode, string> = { never: "不用问你", writes: "会改东西的先问你", always: "每次都先问你" };
 
-export function pluginStatus(p: { state: PartState }): Status {
+export function pluginStatus(p: { state: PartState }, hung = true): Status {
   switch (p.state) {
     case "ready":
-    case "idle":
       return "done";
+    case "idle":
+      return hung ? "done" : "planned";
     case "starting":
       return "live";
     case "needs_login":
@@ -787,14 +825,14 @@ export function pluginStatus(p: { state: PartState }): Status {
   }
 }
 
-/** How a server stands, in a line. */
-export function pluginLine(p: Pick<PluginView, "state" | "tools" | "late" | "retryAt" | "login" | "missing">): string {
+/** How a server stands, in a line. `hung`: it hangs on a project where it is of use. */
+export function pluginLine(p: Pick<PluginView, "state" | "tools" | "late" | "retryAt" | "login" | "missing">, hung = true): string {
   const tools = p.tools === undefined ? "" : `，${p.tools} 个工具`;
   switch (p.state) {
     case "ready":
       return `接着${tools}`;
     case "idle":
-      return `接好了${tools}，用到时会启动`;
+      return `接好了${tools}${hung ? "，用到时会启动" : ""}`;
     case "starting":
       return "正在接，第一次可能要下载，慢一点";
     case "disconnected":
@@ -810,6 +848,13 @@ export function pluginLine(p: Pick<PluginView, "state" | "tools" | "late" | "ret
     case "off":
       return "停用了，agent 看不到它的工具";
   }
+}
+
+/** The tools of a server that cannot be used, and why. */
+export function unusableLine(p: Pick<PluginView, "unusable">): string | undefined {
+  if (!p.unusable) return undefined;
+  const n = p.unusable.length;
+  return `${n ? `${n} 个工具用不了` : "有的工具用不了"}：它们自己有一个字段叫 ${PROJECT_FIELD}，和用来说「给哪个项目用」的那个重名${n ? `（${p.unusable.join("、")}）` : ""}`;
 }
 
 /** How a server of an installed plugin stands. */
@@ -877,20 +922,21 @@ export function notInWord(why: NotIn["why"]): string {
 }
 
 /** An installed plugin in an agent, in a glyph and a line. */
-export function useStatus(u: PackageUse, parts: PartView[], a: AgentView): Status {
+export function useStatus(u: PackageUse, parts: PartView[], a: AgentView, hung = true): Status {
   if (!u.on) return "planned";
   if (u.problem) return "failed";
   if (!a.up) return "held";
-  if (!parts.length) return "live";
-  const all = parts.filter((p) => p.state !== "unsupported").map(pluginStatus);
+  if (!parts.length) return hung ? "live" : "planned";
+  const all = parts.filter((p) => p.state !== "unsupported").map((p) => pluginStatus(p));
   return (["failed", "waiting", "live", "held"] as const).find((x) => all.includes(x)) ?? "done";
 }
-export function useLine(u: PackageUse, parts: PartView[], a: AgentView): string {
+export function useLine(u: PackageUse, parts: PartView[], a: AgentView, hung = true): string {
   if (u.problem === "gone") return "这台电脑上没装它，在上面装好就能接着用";
   if (!u.on) return "停用了，agent 看不到它的东西";
   if (u.problem) return "没能装进去";
   if (!a.up) return "agent 停着，没在用";
-  if (!parts.length) return "正在装进去";
+  // Its servers are only there where it hangs.
+  if (!parts.length) return hung ? "正在装进去" : "装好了";
   const n = (kind: string) => parts.filter((p) => p.kind === kind && p.state === "ready").length;
   const tools = parts.reduce((x, p) => x + (p.tools ?? 0), 0);
   const has = [n("skill") ? `${n("skill")} 个技能` : "", tools ? `${tools} 个工具` : "", n("instructions") ? "说明" : ""].filter(Boolean);

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 import { usual } from "../data/fixture";
-import { authorIn, inHand, openWord, projectLine, projectName } from "../data/words";
+import { authorIn, forProject, inHand, openWord, projectLine, projectName } from "../data/words";
 
 const entry = "./Projects.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
@@ -247,11 +247,50 @@ test("the owner hangs todos on a project, and takes them off, after a hold; its 
   expect(app.texts()).not.toContain("卸下笔记");
 });
 
+test("what the agents of a project were given hangs there or could, each told whose it is, and is hung and taken off after a hold", async () => {
+  const app = await start();
+  await app.press("供应商年审");
+  for (const t of ["tracker", "工作 PA 的 MCP 服务器", "没挂 · 工作 PA 的 MCP 服务器", "没挂 · 工作 PA 的插件", "挂上 notes", "挂上 field-notes", "卸下 tracker"]) expect(app.texts()).toContain(t);
+  // It is of an agent that takes no part.
+  expect(app.texts()).not.toContain("挂上 maps");
+  await app.press("挂上 field-notes");
+  await app.wait(5200);
+  expect(app.texts()).toContain("挂上了 field-notes");
+  expect(app.texts()).toContain("卸下 field-notes");
+  await app.press("卸下 tracker");
+  await app.wait(5200);
+  expect(app.texts()).toContain("卸下了 tracker，在这个项目里用不了它了");
+  expect(app.texts()).toContain("挂上 tracker");
+  expect(sent(app)).toBe("sent: plugin_mount p-bids package work/field-notes on | plugin_mount p-bids server work/tracker off");
+});
+
+test("nothing is hung on a project that is put away, or taken off it", async () => {
+  const app = await start();
+  await app.press("国庆去云南");
+  expect(app.texts()).toContain("没挂 · 生活 PA 的 MCP 服务器");
+  expect(app.texts()).not.toContain("挂上 maps");
+});
+
+test("a task and a reminder say which project they are for; one of the agent's own says nothing", async () => {
+  expect(["p-bids", "owner", "home:work", "p-gone", undefined].map((id) => forProject(usual, id))).toEqual(["「供应商年审」", "「我」", undefined, undefined, undefined]);
+  const app = await open(entry, desktop);
+  expect(app.texts().some((t) => t.startsWith("「供应商年审」 · "))).toBe(true);
+  expect(app.texts()).toContain("提醒 · 「供应商年审」");
+  expect(app.texts()).toContain("提醒");
+  await app.press("提醒 >> nth=0");
+  expect(app.texts().filter((t) => t === "「供应商年审」" || t === "「我」")).toEqual(["「供应商年审」", "「我」"]);
+  await app.press("任务 >> nth=0");
+  expect(app.texts().filter((t) => t === "「供应商年审」")).toHaveLength(1);
+  await app.press("整理三家供应商的报价对比 >> nth=1");
+  expect(app.texts()).toContain("「供应商年审」");
+  expect(app.texts()).toContain("‹ 任务");
+});
+
 test("what hangs on an agent's own project is with its notes, which stay", async () => {
   const app = await open(entry, desktop);
   await app.press("生活 PA >> nth=0");
   await app.press("记忆 >> nth=0");
-  for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "reading-list", "卸下待办"]) expect(app.texts()).toContain(t);
+  for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "生活 PA 的 MCP 服务器", "卸下 maps", "卸下待办"]) expect(app.texts()).toContain(t);
   expect(app.texts()).not.toContain("卸下笔记");
 });
 

@@ -10,7 +10,7 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { brief, day, dayMarks, dayShort, fixWord, hm, moodOf, openAsks, openWord, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
 import { AskList } from "./Asks";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
@@ -81,7 +81,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
       </If>
       <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
         {(t, i) => (
-          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={`${taskLine(t())} · ${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t()), `${hm(t().startedAt)} 起`].filter(Boolean).join(" · ")} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
             <If when={stepsOf(t())}>
               {(st) => (
                 <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
@@ -110,7 +110,7 @@ export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
       ...props.s.agents.filter((a) => inScope(props.scope, a.id) && a.next).map((a) => ({ agent: a, at: a.next!.at, title: reasonWord[a.next!.reason], sub: `${a.name}自己约的下一轮`, icon: "now" as IconName })),
       ...props.s.reminders
         .filter((r) => inScope(props.scope, r.agent) && r.at >= props.s.now)
-        .map((r) => ({ agent: props.s.agents.find((a) => a.id === r.agent)!, at: r.at, title: r.text, sub: "提醒", icon: "reminders" as IconName })),
+        .map((r) => ({ agent: props.s.agents.find((a) => a.id === r.agent)!, at: r.at, title: r.text, sub: ["提醒", forProject(props.s, r.project)].filter(Boolean).join(" · "), icon: "reminders" as IconName })),
     ]
       .filter((r) => r.agent)
       .sort((a, b) => a.at - b.at)

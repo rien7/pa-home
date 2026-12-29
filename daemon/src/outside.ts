@@ -3,9 +3,10 @@
 // agent, a worker), or what a tool brought in from outside (the web, a
 // server that is not pa-home's), it writes nothing into what is about the
 // owner, which every agent takes for theirs, and hangs no plugin on any
-// project, nor takes one off. The call is held and the owner asked, with what
-// would be done and where the turn got its words; once they agree it is run as
-// it was made.
+// project, nor takes one off. Nothing is hung on what is about the owner
+// without asking them either, whatever the turn has in it. The call is held and
+// the owner asked, with what would be done and where the turn got its words;
+// once they agree it is run as it was made.
 //
 // It is judged at the call, of the turn it is in and of the one that turn
 // follows up. What earlier turns left in the context does not count.
@@ -29,14 +30,14 @@
 //   also the shell, which can fetch anything, and one nobody here knows. What
 //   it left running counts in the turn that is told how that ended.
 
-import type { Trace } from "@rien7/agent/context/core";
 import type { InboxItem, Member, Stream } from "@rien7/agent/inbox";
 import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
-import { type OwnPlugin, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
+import { type GivenPlugin, type Mountable, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
 import { theirsIn } from "./memory.ts";
+import { pluginNamed } from "./mounts.ts";
 import { ownTool } from "./own-tools.ts";
 import { OWNER } from "./project-ids.ts";
 import { noteOf, type Projects } from "./projects.ts";
@@ -55,8 +56,9 @@ export type HeldChange =
   | ({ kind: "todo_add" | "todo_remove" } & Omit<TodoState, "done">)
   | { kind: "todo_change"; was: TodoState; now: TodoState }
   /** On any project: `project` by id, `name` as the agent calls it. */
-  | { kind: "mount"; project: string; name: string; plugin: OwnPlugin; on: boolean };
+  | { kind: "mount"; project: string; name: string; plugin: Mountable; on: boolean };
 export interface OutsideHold {
+  /** Empty: it is asked about whatever the turn had in it. */
   from: From[];
   change: HeldChange;
 }
@@ -85,6 +87,8 @@ const ABOUT_OWNER = `memory:${OWNER}/`;
 
 const BACKGROUND: From = { kind: "background", name: "" };
 const UNKNOWN: From = { kind: "unknown", name: "" };
+/** A tool, and not known which. */
+const NOT_KNOWN: From = { kind: "tool", name: "" };
 
 interface Seen {
   /** Its beginning was heard, so all it had is here. Not of one from before a restart, or that was dropped and came up again. */
@@ -93,7 +97,9 @@ interface Seen {
   /** The agent's own tools that were called, by the names the kit has for them. */
   own: Set<string>;
   focus: readonly string[];
-  /** What the runtime did in it, once it is over. */
+  /** What the runtime did in it, as it was when it began to end: whether that is all. */
+  ending?: Promise<boolean>;
+  /** The same, once it is over. */
   over?: Promise<unknown>;
   parent?: string;
 }
@@ -104,11 +110,11 @@ export interface OutsideOptions {
   owner: string;
   /** The conversation with the owner. */
   chat: string;
-  /** What the runtime did, as it is now: what the kit gives a plugin of it (`PluginContext.trace`) is as it was last stored. */
-  trace(): Promise<Trace | null>;
+  /** What the agent was given that can hang on projects. */
+  given(): GivenPlugin[];
 }
 
-export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOptions): AgentPlugin {
+export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: OutsideOptions): AgentPlugin {
   const turns = new Map<string, Seen>();
   /** The last that began; `running`: it is not over. */
   let last: string | undefined;
@@ -176,22 +182,24 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
     if (space) await readNotes(t, name, (await noteOf(space, key)).text);
   };
 
-  /** What the runtime called by itself in a turn. */
-  const ran = async (id: string, t: Seen) => {
-    const { turn } = (await trace()) ?? {};
-    // Not known is not nothing.
-    if (turn?.id !== id) return add(t, { kind: "tool", name: "" });
+  /** What the runtime called by itself in a turn, as far as its record has it. `none`: the record is of another turn, or there is none; `ended`: it has the turn's end, and so all it did. */
+  const ran = async (ctx: PluginContext, id: string, t: Seen): Promise<"none" | "some" | "ended"> => {
+    const { turn } = (await ctx.trace(ctx.conversation)) ?? {};
+    if (turn?.id !== id) return "none";
     // A runtime names the agent's own tools as the kit does, or with the server's name before it.
     for (const { tool } of turn.calls) if (!ownTool(tool) && !t.own.has(tool) && !isLocal(tool)) add(t, { kind: "tool", name: tool });
     // Some are not listed: any of them may have been one.
-    if (turn.more || turn.partial) add(t, { kind: "tool", name: "" });
+    if (turn.more || turn.partial) add(t, NOT_KNOWN);
+    return turn.ended ? "ended" : "some";
   };
+  const whole = (ctx: PluginContext, id: string, t: Seen) => ran(ctx, id, t).then((r) => r === "ended", () => false);
 
   const judge = async (ctx: PluginContext, scope: TurnScope): Promise<From[]> => {
     const all = new Map<string, From>();
     const t = turnOf(scope.turn);
     for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
-    await ran(scope.turn, t);
+    // Not known is not nothing.
+    if ((await ran(ctx, scope.turn, t)) === "none") add(t, NOT_KNOWN);
     for (const i of await ctx.inbox.list(agent)) if (i.unread > 0) await readStream(ctx, t, i.stream);
     for (const id of chain(scope.turn)) {
       const x = turns.get(id);
@@ -205,13 +213,14 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
 
   /** What a call does that is asked about; a string: why it cannot; null: nothing of that. */
   const changeOf = async (tool: string, given: unknown): Promise<HeldChange | string | null> => {
-    const input = (given ?? {}) as { space?: string; project?: string; plugin?: OwnPlugin; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
+    const input = (given ?? {}) as { space?: string; project?: string; plugin?: string; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
     if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
       const p = projects.named(agent, String(input.project));
-      if (!p) return null;
+      const plugin = pluginNamed(String(input.plugin), plugins());
+      if (!p || !plugin) return null;
       const on = tool === MOUNT_TOOLS.on;
-      const would = projects.wouldMount(p.id, input.plugin!, on, agent);
-      return would === true ? { kind: "mount", project: p.id, name: p.name, plugin: input.plugin!, on } : would || null;
+      const would = projects.wouldMount(p.id, plugin, on, agent);
+      return would === true ? { kind: "mount", project: p.id, name: p.name, plugin, on } : would || null;
     }
     const own = tool.startsWith("memory_") ? input.space === OWNER : typeof input.project === "string" && projects.named(agent, input.project)?.id === OWNER;
     if (!own) return null;
@@ -253,9 +262,10 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
           const change = await changeOf(call.tool, call.input);
           if (change === null) return allow;
           const from = await judge(ctx, scope);
-          if (!from.length) return allow;
+          const always = typeof change !== "string" && change.kind === "mount" && change.on && change.project === OWNER;
+          if (!from.length && !always) return allow;
           if (typeof change === "string") return { deny: change };
-          return { hold: { reason: "this turn has words of others than the owner in it, so they are asked before this is done", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
+          return { hold: { reason: from.length ? "this turn has words of others than the owner in it, so they are asked before this is done" : "the owner is asked before anything is hung on what is about them", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
         },
         async after(call, _tool, scope, r) {
           const t = turnOf(scope.turn);
@@ -293,7 +303,7 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
           if (RECALLS.has(call.tool)) {
             for (const x of refsOf(r)) {
               // What a server has to read is named so, and is the server's.
-              if (x.startsWith("mcp:")) add(t, { kind: "tool", name: x.split("/").slice(0, 2).join("/") });
+              if (x.startsWith("mcp:")) add(t, { kind: "tool", name: serverIn(x) });
               else if (x.startsWith(ABOUT_OWNER)) await readNote(t, OWNER, x.slice(ABOUT_OWNER.length));
               else await readEntry(ctx, t, x);
             }
@@ -319,9 +329,15 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
               t.focus = e.turn.focus;
               if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
             } else if (e.kind === "turn_ending") {
-              const t = turnOf(e.turn.id);
-              t.over = ran(e.turn.id, t).catch(() => undefined);
               running = false;
+              // There is a record of one turn only, and the next may begin before a later look has it.
+              const t = turnOf(e.turn.id);
+              t.ending = whole(ctx, e.turn.id, t);
+            } else if (e.kind === "turn_ended") {
+              // What it did last may not have been in it yet. One of the two has to have its end, else it is not known.
+              const { id } = e.end.turn;
+              const t = turnOf(id);
+              t.over = Promise.all([t.ending, whole(ctx, id, t)]).then((all) => void (all.includes(true) || add(t, NOT_KNOWN)));
             }
           },
         },
@@ -329,6 +345,9 @@ export function outsidePlugin({ projects, agent, owner, chat, trace }: OutsideOp
     },
   };
 }
+
+/** Whose a server's resource is: `mcp:<plugin>/<server>@<project>/…`, where a mark is written as `_` and two digits. */
+const serverIn = (ref: string) => ref.split("/")[1]?.split("_40")[0] ?? ref;
 
 /** The items a result has in it, by project: of those listed, or of the one the call named (`project`), all or the one that was changed. */
 function todosOf(r: ToolResult, project: string): { project: string; todos: Todo[] }[] {

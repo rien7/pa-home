@@ -19,6 +19,10 @@ mount(() => (
       }
       if (c.kind === "project_archive") return change(c.project, (p) => ({ ...p, open: false, archivedAt: s.now }));
       if (c.kind === "project_restore") return change(c.project, ({ archivedAt: _, ...p }) => p);
+      if (c.kind === "plugin_mount" && c.plugin !== "todo") {
+        const { plugin, agent, name } = c;
+        return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
+      }
       if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
       const items = (project: string, f: (all: TodoView[]) => TodoView[]) => change(project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin === "todo" ? { ...m, items: f(m.items) } : m)) }));
       // There is no room for more.

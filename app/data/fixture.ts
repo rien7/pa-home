@@ -128,9 +128,9 @@ export const usual: Snapshot = {
   projects: [
     { id: "owner", kind: "owner", name: "我", agents: ["work", "life"], open: true, mounts: [{ plugin: "memory", notes: 1, lines: 3, updatedAt: at(9, 40), findings: 0 }, todos(todo("t-fee", "交物业费", "owner", at(9, 10)), todo("t-suit", "西装送去干洗，周五要穿", "owner", at(18, 40, 0, 28), { from: "life" }), todo("t-rail", "看看高铁会员怎么换", "life", at(9, 12)), todo("t-cake", "给小林订生日蛋糕", "owner", at(10, 0, 0, 27), { doneAt: at(20, 5, 0, 28), version: 2 }))] },
     home("work", "工作 PA", [{ plugin: "server", agent: "work", name: "notes" }, { plugin: "server", agent: "work", name: "tracker" }, { plugin: "package", agent: "work", name: "field-notes" }]),
-    home("life", "生活 PA", [{ plugin: "package", agent: "life", name: "field-notes" }, { plugin: "package", agent: "life", name: "reading-list" }, todos(todo("t-tidy", "把旧的行程笔记并成一份", "life", at(21, 0, 0, 28), { from: "life" }))]),
+    home("life", "生活 PA", [{ plugin: "server", agent: "life", name: "maps" }, todos(todo("t-tidy", "把旧的行程笔记并成一份", "life", at(21, 0, 0, 28), { from: "life" }))]),
     { id: "p-move", kind: "project", name: "老房翻新", agents: ["life", "work"], open: true, mounts: [{ plugin: "memory", notes: 3, lines: 9, updatedAt: at(12, 20), findings: 0 }, todos(todo("t-tile", "定下瓷砖的颜色", "owner", at(12, 20), { from: "life" }), todo("t-visit", "约监理周四上午来验收", "life", at(12, 21), { from: "life" }), todo("t-quote", "再问一家橱柜的报价", "work", at(10, 30, 0, 28)), todo("t-size", "量厨房的尺寸", "work", at(9, 0, 0, 26), { from: "work", doneAt: at(16, 0, 0, 27), version: 2 }))], status: { text: "水电改完，等周四验收", at: at(12, 20) } },
-    { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] },
+    { id: "p-bids", kind: "project", name: "供应商年审", agents: ["work"], open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }, { plugin: "server", agent: "work", name: "tracker" }] },
     { id: "p-trip", kind: "project", name: "国庆去云南", agents: ["life"], open: false, archivedAt: at(20, 0, 0, 10), mounts: [{ plugin: "memory", notes: 2, lines: 6, updatedAt: at(19, 0, 0, 8), findings: 0 }], status: { text: "回来了，报销也交了", at: at(19, 0, 0, 8) } },
   ],
   removed: [],
@@ -147,7 +147,8 @@ export const usual: Snapshot = {
   strangers: [{ agent: "work", bridge: "telegram", id: "telegram:100200302", name: "周予", text: "你好，我是供应商 B 的周予，报价单改了一版，发给你可以吗？", at: at(13, 41), times: 2 }],
   plugins: [
     { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12, mounts: ["home:work"] },
-    { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done", mounts: ["home:work"] },
+    { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done", mounts: ["home:work", "p-bids"] },
+    { agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", values: [], ask: "never", on: true, state: "ready", since: at(13, 50), tools: 4, mounts: ["home:life"] },
   ],
   packages: [fieldNotes()],
   uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: ["home:work"], values: ["FIELD_KEY"] }],
@@ -281,6 +282,7 @@ export const usual: Snapshot = {
       last: "A 的条款已提取，正在读 B",
       profile: "研究",
       origin: "飞书 · Ann",
+      project: "p-bids",
       plan: [
         { text: "找出「项目往来」里三家的报价邮件", state: "done" },
         { text: "提取供应商 A 的报价和条款", state: "done" },
@@ -469,10 +471,10 @@ export const usual: Snapshot = {
     { agent: "life", id: "l2", reason: "person", focus: ["landlord"], startedAt: at(8, 10), endedAt: at(8, 10, 2), outcome: "failed", failure: "额度用完", errorShape: "failed: 额度用完", ms: 2000, read: [{ stream: "landlord", from: 3, to: 3 }], posted: [], steps: [] },
   ],
   reminders: [
-    { agent: "work", id: "r1", at: at(15, 0), text: "跟进供应商 C 的回信", stream: "chat" },
+    { agent: "work", id: "r1", at: at(15, 0), text: "跟进供应商 C 的回信", stream: "chat", project: "p-bids" },
     { agent: "life", id: "r2", at: at(18, 30), text: "取干洗的衣服", stream: "chat" },
     { agent: "work", id: "r3", at: later(1, 9, 0), text: "周会：带上报价对比", stream: "chat" },
-    { agent: "life", id: "r4", at: later(4, 20, 0), text: "给妈妈打电话", stream: "chat" },
+    { agent: "life", id: "r4", at: later(4, 20, 0), text: "给妈妈打电话", stream: "chat", project: "owner" },
   ],
   streams: [
     { agent: "work", id: "chat", kind: "chat", unread: 0, waiting: false, latest: { text: "好，今天下班前给你", at: at(14, 8, 13), author: "work" } },
@@ -613,7 +615,9 @@ export const pluginsWrong: Snapshot = {
     plugin({ agent: "life", name: "home", state: "needs_setup", values: ["HOME_TOKEN"], missing: ["HOME_TOKEN"], at: "npx -y @example/home-server" }),
     plugin({ agent: "life", name: "photos", state: "starting", at: "npx -y @example/photos-server" }),
     plugin({ agent: "life", name: "music", state: "off", on: false, at: "npx -y @example/music-server" }),
-    plugin({ agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", state: "disconnected", tools: 4, ask: "never" }),
+    plugin({ agent: "life", name: "maps", kind: "url", at: "https://mcp.example.com/maps", state: "disconnected", tools: 4, ask: "never", unusable: ["save_place", "list_places"] }),
+    plugin({ agent: "life", name: "recipes", state: "idle", tools: 6, at: "npx -y @example/recipes-server", mounts: ["p-trip"] }),
+    plugin({ agent: "work", name: "ledger-old", state: "idle", tools: 3, at: "uvx old-ledger-server", mounts: ["p-bids"] }),
   ],
   packages: [
     { ...fieldNotes(), problems: [{ id: "hooks", kind: "hooks", state: "unsupported", reason: "unsupported" }, { id: "server:old", kind: "mcp", name: "old", state: "failed", reason: "transport_unsupported", detail: "mcp.json: old: transport sse is not supported" }] },
@@ -865,6 +869,7 @@ export const diagnostics: DiagnosticsView = {
 
 /** What the owner did lately, newest first: one of each kind that reads differently. */
 export const actions: ActionView[] = [
+  { id: 27, at: at(14, 14), agent: { id: "work", name: "工作 PA" }, did: { kind: "plugin_mount", plugin: "server", name: "tracker", on: true, project: "供应商年审" }, undo: true },
   { id: 26, at: at(14, 12), did: { kind: "todo_change", project: "老房翻新", was: { text: "约监理周四上午来验收", by: "owner", done: false }, now: { text: "约监理周四上午来验收", by: "agent", agent: "生活 PA", done: false } }, undo: true },
   { id: 25, at: at(14, 10), agent: { id: "life", name: "生活 PA" }, did: { kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" }, undo: true },
   { id: 24, at: at(14, 8), did: { kind: "todo_add", owner: true, text: "交物业费", by: "owner" }, undo: true },

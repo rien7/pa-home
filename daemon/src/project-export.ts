@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
 import { OWNER } from "./project-ids.ts";
-import { OWN_PLUGINS } from "./mounts.ts";
+import { type KeptMounts, mountable } from "./mounts.ts";
 import { type KeptProject, type KeptProjects, type KeptRest, madeId, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { keptTodos } from "./todos.ts";
@@ -46,8 +46,12 @@ export async function exportedProject(path: string): Promise<ExportedProject | n
 
 /** What a project of an archive has beside its notes, looked through. Throws when that is not all there. */
 export function keptRest(x: KeptRest): KeptRest {
-  if (!x?.mounts || typeof x.mounts !== "object") throw new Error("it does not say what hangs on it");
-  return { mounts: Object.fromEntries(OWN_PLUGINS.flatMap((p) => (typeof x.mounts[p] === "boolean" ? [[p, x.mounts[p]]] : []))), todos: keptTodos(x.todos) };
+  if (!Array.isArray(x?.mounts)) throw new Error("it does not say what hangs on it");
+  const mounts = x.mounts.flatMap((given): KeptMounts => {
+    const m = mountable(given);
+    return m && typeof given.on === "boolean" ? [{ ...m, on: given.on }] : [];
+  });
+  return { mounts, todos: keptTodos(x.todos) };
 }
 
 /** Those in `projects.json` of a backup of everything, with what is about the owner first. None is taken when one is not what it should be. */

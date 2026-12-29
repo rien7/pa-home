@@ -8,7 +8,7 @@ import { Scroll, signal, Text, token, View } from "nsh";
 import { Button, Card, CardHead, col, cols, Face, Glyph, Lanes, narrow, num, PageHead, padX, Row, Steps, Tag, TextField, TextLink, type } from "../components";
 import type { Snapshot, TaskView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, brief, hm, originOf, refusalWord, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
+import { agentOf, brief, forProject, hm, originOf, refusalWord, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
 import { AskList } from "./Asks";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
@@ -76,7 +76,10 @@ function TaskRow(props: { s: Snapshot; t: TaskView; first: boolean; onOpen: () =
     <Row pressable first={props.first} onPress={props.onOpen}>
       <Glyph status={taskStatus(t().status)} />
       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-        <Text style={{ ...type.body, color: token("foreground") }}>{t().title}</Text>
+        <View class="flex-row items-center gap-2">
+          <Text style={{ ...type.body, color: token("foreground"), flexShrink: 1 }}>{t().title}</Text>
+          <If when={forProject(props.s, t().project)}>{(name) => <Tag text={name()} />}</If>
+        </View>
         <Text style={{ ...type.caption, color: t().status === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 2 }}>{taskLine(t())}</Text>
       </View>
       <If when={!narrow(900)}>
@@ -175,6 +178,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
               <Tag text={taskWord[task().status]} tone={task().status === "running" ? "live" : task().status === "waiting" || task().status === "question" ? "wait" : "plain"} />
+              <If when={forProject(s(), task().project)}>{(name) => <Tag text={name()} />}</If>
               <If when={task().profile}>
                 <Tag text={`档案：${task().profile}`} />
               </If>

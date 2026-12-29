@@ -149,7 +149,8 @@ describe("a server", () => {
     expect(await call("task_start", { title: "a", brief: "b" })).toBe(true);
     await until(() => given.some((t) => t.includes("task_report") && t.includes("domain_open")), "a worker's tools");
     expect(given.flat()).not.toContain("notes-look");
-    expect(told.some((t) => t.includes("task_report") || t.includes("- notes (2 tools)"))).toBe(true);
+    // By no project: a worker's tools are not used for one.
+    await until(() => told.some((t) => t.includes("- notes (2 tools)")), "it is told of it");
   });
 
   test("is told of by its name and what it says of itself; its tools are read, and called, only through its domain", async () => {
@@ -165,9 +166,9 @@ describe("a server", () => {
     start();
     await is("plain", "idle");
     const open = await calling("domain_open", { name: "notes" });
-    expect(told[0]).toContain("- notes (2 tools): Keeps the synthetic notes.");
-    expect(told[0]).toContain("- plain (2 tools)");
-    expect(told[0]).not.toContain("- plain (2 tools):");
+    expect(told[0]).toContain("- notes (2 tools; project: home): Keeps the synthetic notes.");
+    expect(told[0]).toContain("- plain (2 tools; project: home)");
+    expect(told[0]).not.toContain("- plain (2 tools; project: home):");
     // How to use one comes with its tools, and is in no opening.
     expect([told[0]!.includes("Look before you add."), JSON.parse(open.text).instructions]).toEqual([false, "Keeps the synthetic notes. Look before you add."]);
     // Two servers with two tools each: still none is carried by the session.
