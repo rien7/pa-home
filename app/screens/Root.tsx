@@ -19,13 +19,14 @@ import { inScope, LinkBar, type Scope } from "./parts";
 import { RemindersPage } from "./Reminders";
 import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
+import { SettingsPage } from "./Settings";
 import { TaskPage, TasksPage } from "./Tasks";
 import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes";
+export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings";
 export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `agent`: whose settings. */ edit?: string; /** With `runtimes`: the form led here. */ back?: boolean };
 
 export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
@@ -71,6 +72,7 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
       { id: "plugins", label: "插件", icon: "plugins", count: snap.plugins.filter((p) => inScope(scope, p.agent) && ["needs_login", "needs_setup", "failed"].includes(p.state)).length },
       { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length },
       { id: "runtimes", label: "运行时", icon: "runtimes" },
+      { id: "settings", label: "设置", icon: "settings" },
     ];
   };
   return (
@@ -145,6 +147,9 @@ export function Root(props: { desk: Desk; alerts?: Alerts; nav?: Nav }) {
             <If when={nav().section === "usage"}>
               <UsagePage desk={props.desk} scope={nav().scope} />
             </If>
+            <If when={nav().section === "settings"}>
+              <SettingsPage desk={props.desk} alerts={props.alerts} onEdit={edit} />
+            </If>
             <If when={nav().section === "runtimes"}>
               <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
             </If>
@@ -172,6 +177,7 @@ function Waiting(props: { desk: Desk }) {
         </View>
       </If>
       <If when={props.desk.link() === "down" && !busy() ? props.desk.start() : null}>{(start) => <Button kind="primary" label="启动 daemon" onPress={() => start()()} />}</If>
+      <If when={props.desk.link() === "daemon_old" && !busy() ? props.desk.replace() : null}>{(replace) => <Button kind="primary" label="换成新的" onPress={() => replace()()} />}</If>
       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
     </View>
   );

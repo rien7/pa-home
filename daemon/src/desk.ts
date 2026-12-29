@@ -9,13 +9,17 @@ import { answerAsk, asksIn } from "@rien7/agent/kit";
 import type { HostedAgent } from "./agent.ts";
 import type { Host } from "./host.ts";
 import { editMemory, memorySummary, memoryView } from "./memory.ts";
+import { type Machine, thisMachine } from "./machine.ts";
 import { Refused } from "./refused.ts";
 import type { Runtimes } from "./runtimes.ts";
+import { quietUntil } from "./settings.ts";
 import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
   host: Host;
   runtimes: Runtimes;
+  /** Absent: a daemon that is nobody's to start. */
+  machine?: Machine;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -40,6 +44,7 @@ export interface Desk {
 
 export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
+  const machine = o.machine ?? thisMachine({ home: "", service: null, now });
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -72,7 +77,9 @@ export function createDesk(o: DeskOptions): Desk {
       }),
     );
     for (const id of shown.keys()) if (!agents.some((a) => a.row.id === id)) shown.delete(id);
-    return merge({ owner: o.host.owner(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views() }, parts);
+    const settings = o.host.settings();
+    const quiet = quietUntil(settings, now());
+    return merge({ owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: machine.view(), now: now(), removed: o.host.removed(), runtimes: o.runtimes.views() }, parts);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -213,6 +220,10 @@ export function createDesk(o: DeskOptions): Desk {
         return data(c.agent, (h) => h.servers.logout(c.name));
       case "owner_update":
         return o.host.setOwnerName(String(c.name ?? ""));
+      case "settings_update":
+        return o.host.setSettings(c.settings);
+      case "service_set":
+        return machine.atLogin(c.on === true);
       case "agent_create":
         return { agent: await o.host.create(c.spec) };
       case "agent_update":
@@ -259,7 +270,7 @@ export function createDesk(o: DeskOptions): Desk {
       try {
         const made = await run(c);
         // What agents there are is shown by the time the command is answered.
-        if (c.kind.startsWith("agent_") || c.kind === "owner_update") await afresh();
+        if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set") await afresh();
         else soon();
         return { ok: true, ...made };
       } catch (e) {

@@ -1,4 +1,5 @@
-// Starts the daemon when there is none to reach: the one the app ships (a
+// Starts the daemon when there is none to reach, or puts another in the place
+// of the one that runs: the one the app ships (a
 // packaged app), else the one that ran here from its source and said where it
 // is (`launch.json`). It goes on after the app is closed.
 import { readFile } from "fs/promises";
@@ -10,15 +11,16 @@ import { homeDir } from "./home";
 export type NotStarted = { ok: false; why: "missing" | "failed"; detail?: string };
 export type Started = { ok: true } | NotStarted;
 
-/** The daemon answers within 15 seconds or says it could not. */
-const TIMEOUT_MS = 30_000;
+/** The daemon answers within 15 seconds or says it could not; one that runs has 25 to end. */
+const TIMEOUT_MS = 45_000;
 
-export async function startDaemon(): Promise<Started> {
-  const shipped = await run(`asset:/bin/${process.platform}/pa-homed`, ["start"]);
+/** `restart`: the one that runs ends first. What its agents were at goes on after. */
+export async function startDaemon(how: "start" | "restart" = "start"): Promise<Started> {
+  const shipped = await run(`asset:/bin/${process.platform}/pa-homed`, [how]);
   if (shipped) return shipped;
   try {
     const { script } = JSON.parse(await readFile(`${homeDir()}/launch.json`, "utf8")) as { script?: unknown };
-    if (typeof script === "string") return (await run("bun", [script, "start"])) ?? { ok: false, why: "missing" };
+    if (typeof script === "string") return (await run("bun", [script, how])) ?? { ok: false, why: "missing" };
   } catch {
     // It never ran here.
   }

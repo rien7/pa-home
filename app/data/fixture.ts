@@ -58,6 +58,8 @@ export const usual: Snapshot = {
   protocol: PROTOCOL,
   now: NOW,
   owner: { id: "owner", name: "我" },
+  settings: { notify: true, approvals: "ask" },
+  host: { versions: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1" }, startedAt: at(8, 2), home: "/home/owner/.pa-home", timeZone: "Asia/Shanghai", service: { kind: "systemd", on: true } },
   agents: [
     {
       id: "work",
@@ -666,4 +668,13 @@ export const memory: Record<string, MemoryView> = {
     notes: lifeNotes,
     findings: [{ kind: "duplicate", key: "dup-window", lines: [{ id: lifeNotes[0]!.lines[4]!.id!, path: "MEMORY.md" }, { id: lifeNotes[0]!.lines[5]!.id!, path: "MEMORY.md" }], exact: false }],
   },
+};
+
+/** Everything set by the owner's own mind, within their quiet hours, on a daemon that is behind. */
+export const settingsOwn: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, approvals: "allow" } : a)),
+  settings: { timeZone: "Australia/Sydney", language: "en", notify: true, quiet: { from: 13 * 60, to: 15 * 60 + 30 }, approvals: "deny" },
+  quietUntil: at(15, 30),
+  host: { ...usual.host, versions: { ...usual.host.versions, daemon: "0.9.0" }, service: { kind: "systemd", on: false } },
 };

@@ -196,7 +196,7 @@ export function Home(props: { desk: Desk; scope: Scope; alerts?: Alerts; ask?: A
         <If when={props.scope === "all" ? undefined : agents()[0]}>
           {(a) => (
             <View class="flex-row items-center gap-4">
-              <TextLink label="设置" onPress={() => props.onEdit?.(a().id)} />
+              <TextLink label="它的设置" onPress={() => props.onEdit?.(a().id)} />
               <TextLink label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
               <TextLink label="移除" tone="danger" onPress={() => props.onRemove?.(a().id, a().name)} />
             </View>

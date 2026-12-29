@@ -9,6 +9,7 @@ import { Root } from "../screens/Root";
 
 const line = (c: Command) =>
   c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${c.kind === "agent_update" ? `${c.agent} v${c.version} ` : ""}${JSON.stringify(c.spec)}` :
+  c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` :
   c.kind === "contact_save" ? `contact_save ${c.agent} ${JSON.stringify(c.contact)}` :
   c.kind === "plugin_add" || c.kind === "plugin_update" ? `${c.kind} ${c.agent} ${JSON.stringify(c.plugin)}` :
   c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.name}` :

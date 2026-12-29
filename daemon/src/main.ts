@@ -22,6 +22,7 @@ import { apiToken, homeDir, sealingKey, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
 import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
+import { thisMachine } from "./machine.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
 import { serveDesk, SIGNED_IN } from "./server.ts";
 import { openStore } from "./store.ts";
@@ -98,7 +99,7 @@ const readQuota = () => demo ? undefined : void runtimes.readQuota(host.runtimes
 const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
 if (!demo) readQuota();
 
-const desk = createDesk({ host, runtimes, callback: () => `${served.url}${SIGNED_IN}` });
+const desk = createDesk({ host, runtimes, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {

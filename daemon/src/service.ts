@@ -30,6 +30,8 @@ export interface Service {
   /** Writes the file and starts the daemon by it; again: replaces what was there. */
   install(command: string[]): Promise<void>;
   start(): Promise<void>;
+  /** From the next login on it is started, or not; a daemon that runs is left alone. */
+  atLogin(command: string[] | null): Promise<void>;
   /** Stops it and takes the file away; false: there was none. */
   uninstall(): Promise<boolean>;
 }
@@ -111,6 +113,11 @@ export function service(o: ServiceOptions = {}): Service | null {
         await must("launchctl", ["bootstrap", domain, path]);
       },
       start: () => must("launchctl", ["kickstart", `${domain}/${LABEL}`]),
+      // launchd reads the directory at login.
+      async atLogin(command) {
+        if (command) write(path, launchdPlist(command));
+        else rmSync(path, { force: true });
+      },
       async uninstall() {
         if (!existsSync(path)) return false;
         await run("launchctl", ["bootout", `${domain}/${LABEL}`]);
@@ -138,6 +145,19 @@ export function service(o: ServiceOptions = {}): Service | null {
         await ctl("restart", UNIT);
       },
       start: () => ctl("start", UNIT),
+      async atLogin(command) {
+        if (command) {
+          await ctl("show-environment");
+          write(path, systemdUnit(command));
+          await ctl("daemon-reload");
+          return ctl("enable", UNIT);
+        }
+        if (!existsSync(path)) return;
+        // Without `--now`: the one it runs may be this very process.
+        await ctl("disable", UNIT);
+        rmSync(path);
+        await ctl("daemon-reload");
+      },
       async uninstall() {
         if (!existsSync(path)) return false;
         await run("systemctl", ["--user", "disable", "--now", UNIT], bus);

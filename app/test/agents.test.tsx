@@ -49,7 +49,7 @@ test("the first run: what to call you, a runtime, the first agent, then its chat
 test("settings: what is there is filled in; changed elsewhere meanwhile, a second save goes through", async () => {
   const app = await first();
   await app.press("现在");
-  await app.press("设置");
+  await app.press("它的设置");
   expect(app.texts()).toContain("工作 PA 的设置");
   await app.clear("名字");
   await app.type("名字", "办公 PA");

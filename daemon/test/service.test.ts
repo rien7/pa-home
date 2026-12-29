@@ -42,9 +42,13 @@ describe("one daemon per directory", () => {
     expect([second.exitCode, second.stdout.toString()]).toEqual([0, `another daemon runs on ${home}\n`]);
     // The app can start the same program again.
     expect(JSON.parse(readFileSync(join(home, "launch.json"), "utf8"))).toEqual({ script: main });
+    // The app may bring a newer program: that one takes the place of the one that runs.
+    expect(await run("restart")).toBe(0);
+    const other = await runningDaemon(home);
+    expect(other!.pid).not.toBe(on!.pid);
     expect(await run("stop")).toBe(0);
     expect(await runningDaemon(home)).toBe(null);
-    expect(said).toEqual(["it does not run", "not a service", `running at ${on!.url} (${on!.pid})`, `running at ${on!.url} (${on!.pid})`, "stopped"]);
+    expect(said).toEqual(["it does not run", "not a service", `running at ${on!.url} (${on!.pid})`, `running at ${on!.url} (${on!.pid})`, `running at ${other!.url} (${other!.pid})`, "stopped"]);
     expect(await run("dance")).toBe(null);
   }, 30_000);
 
@@ -124,6 +128,26 @@ describe("as a service", () => {
     expect(s.installed()).toBe(false);
   });
 
+  test("from the next login on, without touching the one that runs", async () => {
+    const linux = record();
+    const s = service({ platform: "linux", userHome: home, uid: 501, env: {}, run: linux.run })!;
+    await s.atLogin(null);
+    await s.atLogin(command);
+    expect([s.installed(), s.current(command)]).toEqual([true, true]);
+    await s.atLogin(null);
+    expect(s.installed()).toBe(false);
+    expect(linux.ran).toEqual(["show-environment", "daemon-reload", "enable pa-home.service", "disable pa-home.service", "daemon-reload"].map((x) => `systemctl --user ${x}`));
+    const mac = record();
+    const l = service({ platform: "darwin", userHome: home, uid: 501, run: mac.run })!;
+    await l.atLogin(command);
+    expect(l.current(command)).toBe(true);
+    await l.atLogin(null);
+    expect([l.installed(), mac.ran]).toEqual([false, []]);
+    const none = service({ platform: "linux", userHome: home, uid: 501, env: {}, run: record(/show-environment/).run })!;
+    await expect(none.atLogin(command)).rejects.toThrow("no bus");
+    expect(none.installed()).toBe(false);
+  });
+
   test("elsewhere there is none", () => expect(service({ platform: "win32", userHome: home, uid: 0 })).toBe(null));
 
   test("start goes by the service where there is one, and writes it again when the program moved", async () => {
@@ -133,6 +157,7 @@ describe("as a service", () => {
       path: "/unit",
       installed: () => true,
       current: () => current,
+      atLogin: async () => {},
       start: async () => void (ok ? did.push("start") : (() => { throw new Error("masked"); })()),
       install: async (c) => void did.push(`install ${c.join(" ")}`),
       uninstall: async () => true,

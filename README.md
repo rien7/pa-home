@@ -32,7 +32,7 @@ terminal:
 
 ```sh
 bun run daemon                    # in this terminal, until ctrl-c
-bun run daemon start              # in the background; also stop, status
+bun run daemon start              # in the background; also stop, restart, status
 bun run daemon service install    # at every login, and again when it crashes:
                                   #   launchd on macOS, systemd --user on Linux
 bun run daemon service uninstall
@@ -41,6 +41,12 @@ bun run daemon service uninstall
 When something waits for you and the app is not in front, it sends a system
 notification that opens the ask, and shows how many are open on its icon. That
 needs the app running, not the daemon alone.
+
+The 设置 page holds what is the same for all agents: your name, time zone and
+language (told to each agent, from its next turn on), when the app may notify,
+what the runtimes may do unasked, and whether the daemon starts at login. It
+also shows the versions that run; when the daemon is not the app's, one press
+puts the app's own in its place, and the agents go on with what they were at.
 
 One daemon runs per directory; a second one says so and leaves. It logs to
 `daemon.log` there.

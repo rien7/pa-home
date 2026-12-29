@@ -9,15 +9,18 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import type { AgentProblem, AgentSpec, AgentState, RemovedAgent } from "../../protocol/src/index.ts";
+import type { AgentProblem, AgentSpec, AgentState, Command, RemovedAgent, Settings } from "../../protocol/src/index.ts";
 import { type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent } from "./export.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
+import { changed as changedSettings, ownerNote } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, Store } from "./store.ts";
+
+type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
 /** How long a removed agent's data is kept. */
 export const GRACE_MS = 7 * 24 * 3_600_000;
@@ -75,6 +78,8 @@ export interface Host {
   /** Hears that something may have changed: an agent's state, or anything in it. */
   on(listener: () => void): () => void;
   setOwnerName(name: string): Promise<void>;
+  settings(): Settings;
+  setSettings(by: SettingsChange): void;
   create(spec: AgentSpec): Promise<string>;
   update(id: string, version: number, spec: AgentSpec): Promise<void>;
   pause(id: string): Promise<void>;
@@ -170,6 +175,8 @@ export function createHost(o: HostOptions): Host {
       sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), env: { CONVERSATION: conversation } }),
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
+      about: () => ownerNote(o.store.settings()),
+      mode: () => e.row.approvals ?? o.store.settings().approvals,
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
       ...(o.key ? { key: o.key } : {}),
       files: join(row.dir, "files"),
@@ -279,6 +286,12 @@ export function createHost(o: HostOptions): Host {
       if (!name || name.length > 40) throw new Refused("invalid", "name: empty or too long", "name");
       o.store.setOwner({ ...o.store.owner(), name });
       await Promise.all([...entries.values()].map((e) => next(e, async () => e.hosted?.setOwnerName(name))));
+      changed();
+    },
+
+    settings: () => o.store.settings(),
+    setSettings(by) {
+      o.store.setSettings(changedSettings(o.store.settings(), by ?? {}));
       changed();
     },
 
