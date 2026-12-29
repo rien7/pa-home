@@ -50,6 +50,9 @@ function List(props: { days: WeekDay[] }) {
                     <Text class="flex-1" style={{ ...type.body, color: x().done ? token("muted-foreground") : token("foreground") }}>
                       {x().title}
                     </Text>
+                    <If when={x().project}>
+                      <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1, maxWidth: "35%" }}>{x().project}</Text>
+                    </If>
                     <If when={x().repeat}>
                       <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1, maxWidth: "35%" }}>{x().repeat}</Text>
                     </If>

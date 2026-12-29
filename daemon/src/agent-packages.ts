@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, TrustError } from "@rien7/agent/kit";
 import { type LoadedPlugin, loadPlugin, type McpPool } from "@rien7/agent/kit/external";
 import type { AskMode, Command, PackageUse, PartView, TrustView } from "../../protocol/src/index.ts";
-import { homesOf } from "./mounts.ts";
 import type { Packages } from "./packages.ts";
+import { unusableOf } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 import { scrubText } from "./scrub.ts";
 import { canonical, type SignIns } from "./sign-ins.ts";
@@ -44,6 +44,10 @@ export interface AgentPackagesOptions {
   clash(name: string): boolean;
   /** Addresses of the agent's other servers: a sign-in to one stays. */
   others(): string[];
+  /** The projects one hangs on, by id. */
+  hangsOn(name: string): string[];
+  /** It has it newly, or no more: it hangs where it does by default. */
+  unhang(name: string): void;
   onChange(): void;
   /** Start the agent again, to have the plugins as they are now. */
   reload(): void;
@@ -191,6 +195,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       ...(detail ? { detail } : {}),
       ...(p.missing ? { missing: [...p.missing] } : {}),
       ...(p.tools === undefined ? {} : { tools: p.tools }),
+      ...unusableOf(p),
       ...(p.retryAt ? { retryAt: p.retryAt } : {}),
       ...(p.loginable || inIt ? { login: inIt ? ("done" as const) : ("none" as const) } : {}),
       ...o.signIns.view({ plugin: name, id: p.id }),
@@ -240,7 +245,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     uses: (agent) =>
       list.map((u): PackageUse => {
         const problem = !o.installed.dir(u.name) ? "gone" : u.on && broken.has(u.name) ? "failed" : undefined;
-        return { agent, package: u.name, on: u.on, ask: u.ask, mounts: homesOf(agent), values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
+        return { agent, package: u.name, on: u.on, ask: u.ask, mounts: o.hangsOn(u.name), values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
       }),
     parts: (agent, live) => (live ? list.filter((u) => u.on).flatMap((u) => partsOf(u.name).map((p) => view(agent, u.name, p))) : []),
     has: (name) => list.some((u) => u.name === name && u.on),
@@ -261,6 +266,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
         await seal(name, values);
       }
       const now: Kept = { name, on: to.on ?? was?.on ?? true, ask: to.ask ?? was?.ask ?? "writes", values: Object.keys(values) };
+      if (!was) o.unhang(name);
       await keep(was ? list.map((u) => (u.name === name ? now : u)) : [...list, now].sort((a, b) => (a.name < b.name ? -1 : 1)));
       if (was?.on || now.on) o.reload();
       o.onChange();
@@ -278,6 +284,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       }
       await keep(list.filter((x) => x.name !== name));
       await seal(name, undefined);
+      o.unhang(name);
       if (u.on) o.reload();
       o.onChange();
     },

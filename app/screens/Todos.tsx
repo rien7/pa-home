@@ -6,9 +6,9 @@ import { signal, Text, token, View } from "nsh";
 import { Toggle } from "nsh/base";
 
 import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, TextField, TextLink, type } from "../components";
-import { type Command, type CommandResult, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
+import { type Command, type CommandResult, type GivenPlugin, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, authorIn, doesWord, mountWord, packageName, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
+import { agentOf, authorIn, doesWord, hangable, mountThen, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
 import type { Held } from "./hold";
 import { Failed, Quiet } from "./parts";
 
@@ -180,23 +180,40 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
 
 const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "todos" }];
 
-/** What hangs on a project: pa-home's own plugins, on or off, and those an agent brought. Its notes are none of them: they are always there. */
+/** One plugin, hung or not. `still`: the project is put away, and nothing changes there. */
+function Hung(props: { icon: IconName; name: string; line: string; on: boolean; first?: boolean; still: boolean; label: string; onPress: () => void }) {
+  return (
+    <Row first={props.first}>
+      <Icon name={props.icon} />
+      <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+        <Text style={{ ...type.body, color: props.on ? token("foreground") : token("muted-foreground") }}>{props.name}</Text>
+        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
+      </View>
+      <If when={!props.still}>
+        <TextLink label={props.label} onPress={props.onPress} />
+      </If>
+    </Row>
+  );
+}
+
+/** What hangs on a project and what could: pa-home's own plugins, and those of the agents that take part. Its notes are none of them: they are always there. */
 export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const on = (plugin: OwnPlugin) => props.p.mounts.some((m) => m.plugin === plugin);
-  const others = () => props.p.mounts.flatMap((m) => (m.plugin === "server" ? [m.name] : m.plugin === "package" ? [packageName(s(), m.name)] : []));
   const under = () => {
     const m = todoMount(props.p);
     if (!m) return "没挂。挂上就能在这里记要做的事";
     const n = m.items.filter((t) => !t.doneAt).length;
     return n ? `${n} 件没做完` : "没有要做的";
   };
-  const set = (plugin: OwnPlugin, to: boolean) => {
+  /** `name`: what one that an agent was given is called. */
+  const set = (m: { plugin: OwnPlugin } | GivenPlugin, to: boolean, name = "") => {
     const { id } = props.p;
-    const what = `${to ? "挂上" : "卸下"}${mountWord[plugin]}`;
+    const say = (verb: string) => mountThen(verb, m.plugin === "todo" ? m : { plugin: m.plugin, name });
+    const what = say(to ? "挂上" : "卸下");
     props.held.start(what, async () => {
-      const r = await props.desk.command({ kind: "plugin_mount", project: id, plugin, on: to });
-      return r.ok ? (to ? `挂上了${mountWord[plugin]}` : `卸下了${mountWord[plugin]}，里面的都留着`) : `没${what}：${refusalWord(r)}`;
+      const r = await props.desk.command({ kind: "plugin_mount", project: id, ...m, on: to });
+      return r.ok ? (to ? say("挂上了") : `${say("卸下了")}${m.plugin === "todo" ? "，里面的都留着" : "，在这个项目里用不了它了"}`) : `没${what}：${refusalWord(r)}`;
     });
   };
   return (
@@ -205,24 +222,12 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
       <View style={{ paddingTop: 4 }}>
         <Each of={OWN} key={(x) => x.plugin}>
           {(x, i) => (
-            <Row first={i() === 0}>
-              <Icon name={x().icon} />
-              <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                <Text style={{ ...type.body, color: on(x().plugin) ? token("foreground") : token("muted-foreground") }}>{mountWord[x().plugin]}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{under()}</Text>
-              </View>
-              <If when={!props.p.archivedAt}>
-                <TextLink label={`${on(x().plugin) ? "卸下" : "挂上"}${mountWord[x().plugin]}`} onPress={() => set(x().plugin, !on(x().plugin))} />
-              </If>
-            </Row>
+            <Hung icon={x().icon} name={mountThen("", x())} line={under()} on={on(x().plugin)} first={i() === 0} still={!!props.p.archivedAt} label={mountThen(on(x().plugin) ? "卸下" : "挂上", x())} onPress={() => set({ plugin: x().plugin }, !on(x().plugin))} />
           )}
         </Each>
-        <Each of={others()} key={(name) => name}>
-          {(name) => (
-            <Row>
-              <Icon name="plugins" />
-              <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
-            </Row>
+        <Each of={hangable(s(), props.p)} key={(x) => `${x.m.plugin}/${x.m.agent}/${x.m.name}`}>
+          {(x) => (
+            <Hung icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
           )}
         </Each>
       </View>

@@ -147,6 +147,7 @@ export function taskView(agent: string, t: Task, act: TaskActivity | null, lines
     ...(t.last ? { last: t.last } : {}),
     ...(t.profile ? { profile: t.profile } : {}),
     ...(t.origin ? { origin: t.origin } : {}),
+    ...(t.mount ? { project: t.mount } : {}),
     plan: act?.plan ? act.plan.steps.map((s) => ({ text: s.text, state: s.state })) : null,
     actions: [...running, ...done].slice(0, 40),
     lines: lines.map((l): TaskLine => ({ seq: l.seq, at: ms(l.at), kind: l.kind, text: l.text, by: l.by })),
@@ -255,7 +256,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   }
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
-  const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream }));
+  const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream, ...(r.mount ? { project: r.mount } : {}) }));
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
   const itemOf = new Map(items.map((i) => [i.stream, i]));
   /** The last one there, but for what only the agent is told (`HostedAgent.happened`). */

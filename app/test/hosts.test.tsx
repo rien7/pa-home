@@ -97,12 +97,14 @@ test("who wrote in another computer's notes is an agent of that one", async () =
 });
 
 test("what is to do, and what hangs where, is told by the ids of its computer, and 我的待办 has only what is there", async () => {
-  const life = usual.projects.find((p) => p.id === "home:life")!;
-  const other = { ...mini, projects: mini.projects.map((p) => (p.kind === "home" ? { ...life, id: p.id } : p)), plugins: usual.plugins.slice(0, 1) };
+  const work = usual.projects.find((p) => p.id === "home:work")!;
+  const other = { ...mini, projects: mini.projects.map((p) => (p.kind === "home" ? { ...work, id: p.id } : p)), plugins: usual.plugins.slice(0, 1), tasks: [{ ...usual.tasks[0]!, project: "p-tank" }], reminders: [{ ...usual.reminders[0]!, project: "owner" }, usual.reminders[1]!] };
   const s = mergedDesk({ all: () => [{ key: "", name: "这台电脑", desk: fixedDesk(usual, {}, memory) }, { key: "h1", name: "家里的 Mac mini", desk: fixedDesk(other, {}, {}) }] }).snapshot()!;
   const project = (id: string) => s.projects.find((p) => p.id === id)!;
   expect(todosFor(s, project("h1~p-tank")).map((x) => x.t.from)).toEqual(["h1~work"]);
-  expect(project("h1~home:work").mounts.filter((m) => m.plugin === "package")[0]).toEqual({ plugin: "package", agent: "h1~life", name: "h1~field-notes" });
+  expect(project("h1~home:work").mounts.filter((m) => m.plugin === "package")[0]).toEqual({ plugin: "package", agent: "h1~work", name: "h1~field-notes" });
+  expect(s.tasks.map((t) => t.project)).toContain("h1~p-tank");
+  expect(s.reminders.filter((r) => r.agent.startsWith("h1~")).map((r) => r.project)).toEqual(["h1~owner", undefined]);
   expect(s.plugins.map((p) => p.mounts)).toContainEqual(["h1~home:work"]);
   expect(todosFor(s, project("owner")).map((x) => x.t.text)).not.toContain("周末换滤芯");
   expect(todosFor(s, project("h1~owner")).map((x) => x.t.text)).toContain("周末换滤芯");
@@ -116,6 +118,10 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   await app.press("家务 PA 做");
   await app.press("保存");
   expect(sent(app).at(-1)).toBe("h1: todo_change p-tank t-filter 1 周末换滤芯 agent work");
+  // So is whose plugin is hung there, and which.
+  await app.press("挂上 field-notes");
+  await app.wait(5200);
+  expect(sent(app).at(-1)).toBe("h1: plugin_mount p-tank package work field-notes true");
 });
 
 test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {

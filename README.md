@@ -147,7 +147,9 @@ sign-in when the server wants one. The daemon talks to all of them itself, so it
 approvals, grants and journal hold for their tools too, and the agent's workers
 have them as well. A session carries one line for each server or plugin, not its
 tools: the agent opens the one it needs, and each tool in it is still asked
-about and allowed by itself. The values they are given and the sign-ins are sealed with
+about and allowed by itself. Each hangs on projects: on the agent's own at first,
+and on others from a project's page or by the agent itself; its tools are used
+for one project at a time, one that is open. The values they are given and the sign-ins are sealed with
 the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
 path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon

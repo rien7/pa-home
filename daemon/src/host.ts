@@ -185,7 +185,10 @@ export function createHost(o: HostOptions): Host {
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
 
-  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, changed });
+  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, changed() {
+    for (const e of entries.values()) e.hosted?.projectsChanged();
+    changed();
+  } });
 
   const exportsDir = join(o.home, "exports");
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
@@ -242,19 +245,21 @@ export function createHost(o: HostOptions): Host {
       resting: () => ending !== null,
       ...use.extra,
       spaces: () => projects.spaces(row.id),
+      projects,
       // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
-      plugins: (memory) => [
-        projectPlugin({ projects, agent: row.id, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+      plugins: (memory, given) => [
+        projectPlugin({ projects, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
         todoPlugin({
           projects,
           agent: row.id,
+          given,
           mounted(project, plugin, on) {
             o.store.actions.add({ ...mountAct(project, plugin, on, projects.all(), row.id), at: now(), name: e.row.name });
             changed();
           },
         }),
-        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, trace: () => traceOf(e) }),
+        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, given }),
         ...(use.extra?.plugins ?? []),
       ],
     });
@@ -313,13 +318,6 @@ export function createHost(o: HostOptions): Host {
     return r;
   };
 
-  /** What the runtime did in the turn there is. */
-  const traceOf = async (e: Entry) => {
-    const kit = e.hosted?.kit;
-    // What it did last may still be on its way in.
-    await kit?.engine.flush();
-    return kit ? kit.engine.trace(kit.conversation) : null;
-  };
   const entryOf = (row: AgentRow): Entry => ({ row, state: row.paused ? "paused" : "starting", hosted: null, live: false, startedAt: 0, db: null, using: new Set(), queue: Promise.resolve(), offs: [] });
   const add = (row: AgentRow): Entry => {
     const e = entryOf(row);

@@ -40,6 +40,8 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   expect(word({ kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" })).toEqual(["它自己动手，给「老房翻新」挂上了待办", undefined]);
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, project: "老房翻新" })).toEqual(["从「老房翻新」卸下了待办", undefined]);
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, owner: true })[0]).toBe("从「我」卸下了待办");
+  expect(word({ kind: "plugin_mount", plugin: "server", name: "tracker", on: true, self: true, project: "老房翻新" })[0]).toBe("它自己动手，给「老房翻新」挂上了 tracker");
+  expect(word({ kind: "plugin_mount", plugin: "package", name: "field-notes", on: false })[0]).toBe("从它自己卸下了 field-notes");
   expect(word({ kind: "todo_add", text: "交物业费", by: "agent", agent: "生活 PA" })).toEqual(["在它自己的待办里加了一件", "交物业费（生活 PA 做）"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, done: true } })).toEqual(["把「我」的一件待办标成做完了", "交物业费"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, text: "交水费", by: "agent", agent: "生活 PA" } })).toEqual(["改了「我」的一件待办", "交物业费\n→ 交水费（你做 → 生活 PA 做）"]);
@@ -51,12 +53,12 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
 
 test("undone where it can be; what moved on says so at its line", async () => {
   const app = await page();
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(9);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(10);
   await app.press("撤销 >> nth=0");
   await app.wait(50);
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(8);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(9);
   expect(app.texts().filter((t) => t === "撤销了")).toHaveLength(2);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     await app.press("撤销 >> nth=0");
     await app.wait(50);
   }

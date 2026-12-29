@@ -1,14 +1,19 @@
 // What an agent has of the todos: tools of one domain, `todo`, which take the
 // project by name. It reaches those about the owner, its own, and those of the
 // projects it has open, each where todos hang on it (`mounts.ts`). And the two
-// tools by which it hangs one of pa-home's own plugins on a project itself, or
-// takes it off: that is noted in the owner's log, where they can undo it.
+// tools by which it hangs a plugin on a project itself, the todos or one it was
+// given, or takes it off: that is noted in the owner's log, where they can undo it.
+//
+// They take the project by a field of their own and not by the kit's mount
+// points, as the servers' tools do: the kit lets a call name none where there is
+// one only, which here is the owner's, and says of a project that is not open
+// no more than which are; here it is told to open it first.
 // All here is read by the model only, so it is in the kit's own language.
 
 import type { AgentPlugin, ToolSet, TurnScope } from "@rien7/agent/kit";
 import { defineTool, fail, ok, s, type ToolResult } from "@rien7/agent/tools";
-import { type OwnPlugin, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
-import { OWN_PLUGINS } from "./mounts.ts";
+import { type GivenPlugin, type Mountable, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
+import { nameOfPlugin, OWN_PLUGINS, pluginNamed } from "./mounts.ts";
 import type { Projects } from "./projects.ts";
 import { OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
@@ -16,6 +21,7 @@ import { isOwners, type Todo, type Todos } from "./todos.ts";
 
 /** The domain the tools are listed under; no server of the owner's gets this name. */
 export const TODO = "todo";
+const TODOS: Mountable = { plugin: TODO };
 export const TODO_TOOLS = { list: "todo_list", add: "todo_add", change: "todo_change", remove: "todo_remove" } as const;
 export const MOUNT_TOOLS = { on: "plugin_mount", off: "plugin_unmount" } as const;
 
@@ -48,19 +54,21 @@ const refused = (e: unknown): ToolResult<never> => {
 export interface TodoPluginOptions {
   projects: Projects;
   agent: string;
+  /** What it was given that can hang on projects. */
+  given(): GivenPlugin[];
   /** It hung a plugin on a project, or took it off. */
-  mounted(project: string, plugin: OwnPlugin, on: boolean): void;
+  mounted(project: string, plugin: Mountable, on: boolean): void;
 }
 
-export function todoPlugin({ projects, agent, mounted }: TodoPluginOptions): AgentPlugin {
+export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPluginOptions): AgentPlugin {
   /** What it can work in now, with todos. */
-  const those = () => projects.reach(agent).filter((p) => p.open && projects.mounted(p.id, TODO));
+  const those = () => projects.reach(agent).filter((p) => p.open && projects.mounted(p.id, TODOS));
   const there = () => `They are in: ${those().map((p) => p.name).join(", ") || "none"}`;
   const on = async (name: string, f: (todos: Todos) => ToolResult): Promise<ToolResult> => {
     const p = projects.named(agent, name);
     if (!p) return fail("not_found", `no project ${name}. ${there()}`, { retry: "fix_input" });
     if (!p.open) return fail("denied", `${p.name} is not open: project_open it first`, { retry: "fix_input" });
-    if (!projects.mounted(p.id, TODO)) return fail("denied", `${TODO} does not hang on ${p.name}: plugin_mount it first. ${there()}`, { retry: "fix_input" });
+    if (!projects.mounted(p.id, TODOS)) return fail("denied", `${TODO} does not hang on ${p.name}: plugin_mount it first. ${there()}`, { retry: "fix_input" });
     return projects.todos(p.id, f).catch(refused);
   };
   const project = s.string({ min: 1 }).describe(`\`${OWNER}\`, \`home\`, or the name of a project you have open.`);
@@ -144,18 +152,21 @@ export function todoPlugin({ projects, agent, mounted }: TodoPluginOptions): Age
     defineTool({
       name: to ? MOUNT_TOOLS.on : MOUNT_TOOLS.off,
       description: to
-        ? "Hang a plugin on a project, so that it has data of its own there: `todo` for things to do. The owner sees it, and may undo it."
-        : "Take a plugin off a project. What it has there is kept, and is back when it is hung there again. Not while it holds something of the owner's. The owner sees it, and may undo it.",
-      input: s.object({ plugin: s.enum(OWN_PLUGINS), project: s.string({ min: 1 }).describe("`owner`, `home`, or the name of a project in your list.") }),
+        ? "Hang a plugin on a project: `todo`, for things to do there, or an MCP server or plugin of yours, whose tools can then be used for that project while it is open. The owner sees it, and may undo it."
+        : "Take a plugin off a project. What it has there is kept, and is back when it is hung there again. Not the todos while they hold something of the owner's. The owner sees it, and may undo it.",
+      input: s.object({ plugin: s.string({ min: 1 }).describe("`todo`, or one of your MCP servers or plugins, by name."), project: s.string({ min: 1 }).describe("`owner`, `home`, or the name of a project in your list.") }),
       effect: "write",
       idempotent: true,
       run: async (input): Promise<ToolResult> => {
         const p = projects.named(agent, input.project);
         if (!p) return fail("not_found", `no project ${input.project}. There are: ${projects.reach(agent).map((x) => x.name).join(", ")}`, { retry: "fix_input" });
+        const plugin = pluginNamed(input.plugin, plugins());
+        if (!plugin) return fail("not_found", `no plugin ${input.plugin} that can hang on a project. There are: ${[...OWN_PLUGINS, ...plugins().map((x) => x.name)].join(", ")}`, { retry: "fix_input" });
+        const name = nameOfPlugin(plugin);
         try {
-          const did = await projects.mount(p.id, input.plugin, to, agent);
-          if (did) mounted(p.id, input.plugin, to);
-          return ok({ project: p.name, plugin: input.plugin, mounted: to }, `${input.plugin} ${did ? (to ? "hangs on" : "is off") : to ? "hung already on" : "was not on"} ${p.name}${did ? " now" : ""}.`);
+          const did = await projects.mount(p.id, plugin, to, agent);
+          if (did) mounted(p.id, plugin, to);
+          return ok({ project: p.name, plugin: name, mounted: to }, `${name} ${did ? (to ? "hangs on" : "is off") : to ? "hung already on" : "was not on"} ${p.name}${did ? " now" : ""}.`);
         } catch (e) {
           return refused(e);
         }

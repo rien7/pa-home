@@ -8,7 +8,7 @@ import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { createInbox, createMemoryStore, createSqliteStore, defaultAwaits, type Inbox, type Member } from "@rien7/agent/inbox";
 import type { SqlDatabase } from "@rien7/agent/index";
-import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, memoryTrust, postAs, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, type MountPoint, memoryTrust, postAs, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
 import type { ToolPolicy } from "@rien7/agent/tools";
 import { agentPeers } from "@rien7/agent/kit/agent-peers";
 import { asks } from "@rien7/agent/kit/asks";
@@ -19,12 +19,13 @@ import { mcpPool } from "@rien7/agent/kit/external";
 import { createSqliteStore as sqliteNotes, type NamedSpace } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
-import type { ApprovalMode } from "../../protocol/src/index.ts";
-import { approvalText, peersText } from "./approval-text.ts";
+import { type ApprovalMode, type GivenPlugin, PROJECT_FIELD } from "../../protocol/src/index.ts";
+import { approvalText, peersText, reminderText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
-import { createPlugins, type Plugins } from "./plugins.ts";
+import { createPlugins, pluginOf, type Plugins } from "./plugins.ts";
 import type { Packages } from "./packages.ts";
+import type { Projects } from "./projects.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
@@ -34,6 +35,11 @@ export const CHAT = "chat";
 
 /** Who writes into the chat that the owner did something the agent is to know of (`HostedAgent.happened`). */
 export const APP: Member = { id: "app", kind: "system", name: "app" };
+
+/** The kit's plugins that file what they begin under a project, wherever that is. */
+const LABELLED = ["reminders", "crew"];
+/** What the field that names a project says of itself; read by the model. */
+const ABOUT_FIELD = "The project it is for, by name: `owner` (what is about the owner), `home` (your own), or one you have open.";
 
 export interface HostedAgentOptions {
   id: string;
@@ -69,8 +75,10 @@ export interface HostedAgentOptions {
   resting?: () => boolean;
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
-  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up; and policies over every kit call. */
-  plugins?: (memory: MemoryPlugin) => AgentPlugin[];
+  /** What it works in, and what of its plugins hangs on each. */
+  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "hangsOn" | "unhang">;
+  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, and what it was given that can hang on projects; and policies over every kit call. */
+  plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[]) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
 }
 
@@ -101,6 +109,10 @@ export interface HostedAgent {
   setOwnerName(name: string): Promise<void>;
   /** Writes into the chat what the owner did: that wakes it, or is there when it runs again. Several soon after one another are one turn. */
   happened(text: string, data: Record<string, unknown>): Promise<void>;
+  /** What it works in may have changed, or what hangs there: the kit is told when it did. */
+  projectsChanged(): void;
+  /** What it was given that can hang on projects. */
+  given(): GivenPlugin[];
   /** `resting` says otherwise now. */
   wake(): void;
   /** The owner says something in the chat. */
@@ -151,7 +163,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   };
   await nameChat(o.owner.name);
 
-  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name) });
+  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name, o.projects.called) });
   await approvals.ready;
   const own = passOwn(byMode(approvals.approve, o.mode ?? (() => "ask")), prefixKv(store, "desk/"));
 
@@ -165,12 +177,21 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     log: (line: string) => o.log?.(`[${o.id}] ${line}`),
   };
   const signIns = createSignIns(shared);
+  const hangs = (plugin: GivenPlugin["plugin"]) => {
+    const of = (name: string): GivenPlugin => ({ plugin, agent: o.id, name });
+    return { on: (name: string) => o.projects.hangsOn(of(name)), unhang: (name: string) => o.projects.unhang(of(name)) };
+  };
   const servers = await createPlugins({
     ...shared,
     signIns,
     kv: prefixKv(store, "desk/plugins/"),
     // Its tools are listed under its name, as the todos' are under theirs.
     clash: (name) => name === TODO || packages.uses(o.id).some((u) => wouldClash(u.package, name)),
+    hangsOn(name) {
+      const mounts = hangs("server").on(name);
+      return { mounts, used: o.projects.reach(o.id).some((p) => mounts.includes(p.id)) };
+    },
+    unhang: hangs("server").unhang,
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
   const packages: AgentPackages = await createAgentPackages({
@@ -180,11 +201,13 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     installed: o.installed ?? { dir: () => null, trust: memoryTrust() },
     dir: o.kept ?? join(work, "packages"),
     clash: (name) => servers.shapes().some((s) => wouldClash(s.name, name)),
+    hangsOn: hangs("package").on,
+    unhang: hangs("package").unhang,
     others: () => servers.shapes().flatMap((s) => (URL.canParse(s.at) ? [s.at] : [])),
     ...(o.tryMs ? { startMs: o.tryMs } : {}),
   });
   // Only an agent that runs has them.
-  const mcp = o.reload ? await servers.plugin() : null;
+  const mcp = o.reload ? servers.plugins() : [];
   const more = o.reload ? await packages.plugins() : { own: [], workers: [] };
   // Before every other, for the agent and each worker: while it says so, no entry wakes them or is told in a turn.
   const pokes = new Set<() => void>();
@@ -196,12 +219,30 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       return { classify: () => (o.resting?.() ? "parked" : undefined) };
     },
   };
-  const given = [rest, ...(mcp ? [mcp] : []), ...more.workers];
+  const given = [rest, ...mcp.map((s) => s.plugin), ...more.workers];
+  /** What of these hangs on projects, by the kit's names for them. */
+  const hanging: { kit: string; m: GivenPlugin }[] = [
+    ...mcp.map((s) => ({ kit: pluginOf(s.name), m: { plugin: "server" as const, agent: o.id, name: s.name } })),
+    ...more.own.map((p) => ({ kit: p.name, m: { plugin: "package" as const, agent: o.id, name: p.name } })),
+  ];
+  /** Every project there is: what the agent set or began for one keeps its name, whether or not it can still work there. */
+  const points = (): MountPoint[] => {
+    const mine = o.projects.reach(o.id);
+    return [
+      ...mine.map((p) => ({ ...p, plugins: [...LABELLED, ...hanging.filter((x) => o.projects.mounted(p.id, x.m)).map((x) => x.kit)] })),
+      ...o.projects.all().flatMap((p) => (mine.some((x) => x.id === p.id) ? [] : [{ id: p.id, name: o.projects.called(p.id)!, open: false, plugins: [] }])),
+    ];
+  };
+  let told = JSON.stringify(points());
 
   const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });
   const turns = journal();
   // The host tells of the spaces itself, with what they are (`project-plugin.ts`).
   const notes = memory({ ...(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {}), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}) });
+  const all = (): GivenPlugin[] => [
+    ...servers.shapes().map(({ name }) => ({ plugin: "server" as const, agent: o.id, name })),
+    ...packages.shapes().map(({ name }) => ({ plugin: "package" as const, agent: o.id, name })),
+  ];
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
   const kit = await createAgent({
     id: o.id,
@@ -225,7 +266,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [rest, notes, reminders({ store: due }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(mcp ? [mcp] : []), ...more.own, ...(o.plugins?.(notes) ?? [])],
+    plugins: [rest, notes, reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...mcp.map((s) => s.plugin), ...more.own, ...(o.plugins?.(notes, all) ?? [])],
+    mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
@@ -240,6 +282,14 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   await channels.attach({ inbox, kit });
   servers.attach(kit);
   packages.attach(kit);
+  const projectsChanged = () => {
+    const now = JSON.stringify(points());
+    if (now === told) return;
+    told = now;
+    void kit.mountsChanged().catch((e) => o.log?.(`[${o.id}] what hangs on its projects was not taken: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  // While it was put together.
+  projectsChanged();
 
   return {
     id: o.id,
@@ -265,6 +315,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       await kit.start();
       channels.start();
     },
+    projectsChanged,
+    given: all,
     wake: () => {
       for (const poke of pokes) poke();
     },

@@ -10,8 +10,8 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { pasted } from "../data/mcp";
-import { askModeWord, pluginLine, pluginStatus, refusalWord, signInWord } from "../data/words";
-import { PackageRow, Packages } from "./Packages";
+import { askModeWord, hangsLine, hangsOn, pluginLine, pluginStatus, refusalWord, signInWord, unusableLine } from "../data/words";
+import { Notes, PackageRow, Packages } from "./Packages";
 import { Extensions } from "./Shop";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 import { HeldBar, heldChange } from "./hold";
@@ -49,7 +49,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
     });
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <PageHead title="插件" sub="给 agent 接上别的本事：装一个插件，或者直接接一个 MCP 服务器。每个 agent 各用各的，它派出去的 worker 也能用" />
+      <PageHead title="插件" sub="给 agent 接上别的本事：装一个插件，或者直接接一个 MCP 服务器。每个 agent 各用各的，它派出去的 worker 也能用；用在哪些项目里，在项目页里挂" />
       <HeldBar held={held} />
       <Failed text={failed()} />
       <View class="gap-6" style={{ width: "100%", maxWidth: 760 }}>
@@ -100,7 +100,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
       </Each>
       <Each of={mine()} key={(p) => p.name}>
         {(p, i) => (
-          <If when={props.form?.was === p().name} else={<ServerRow p={p()} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
+          <If when={props.form?.was === p().name} else={<ServerRow p={p()} s={props.s} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
             <View style={{ paddingVertical: 10 }}>
               <ServerForm desk={props.desk} form={props.form!} onForm={props.onForm} />
             </View>
@@ -111,8 +111,9 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
   );
 }
 
-function ServerRow(props: { p: PluginView; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
+function ServerRow(props: { p: PluginView; s: Snapshot; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
   const p = () => props.p;
+  const hung = () => hangsOn(props.s, p().mounts).length > 0;
   const at = () => ({ agent: p().agent, name: p().name });
   const signIn = signingIn(props.desk, (code) => code === "no_client" && props.onEdit(true));
   const act = (): { label: string; press: () => void } | null => {
@@ -135,16 +136,17 @@ function ServerRow(props: { p: PluginView; first: boolean; desk: Desk; send: Sen
   return (
     <Row first={props.first} top>
       <View style={{ paddingTop: 4 }}>
-        <Glyph status={pluginStatus(p())} />
+        <Glyph status={pluginStatus(p(), hung())} />
       </View>
       <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
         <View class="flex-row flex-wrap items-center gap-3">
           <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{p().name}</Text>
             <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: p().state === "failed" ? token("destructive") : token("foreground-secondary") }}>
-              {pluginLine(p())}
+              {pluginLine(p(), hung())}
             </Text>
             <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
+            <Notes lines={[hangsLine(props.s, p().mounts), unusableLine(p())]} />
           </View>
           <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         </View>

@@ -4,8 +4,9 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, OwnPlugin, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, StatusBack } from "./memory.ts";
+import { isGiven, mountable, nameOfPlugin } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import { type ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
@@ -105,11 +106,12 @@ const inProject = (id: string, projects: ProjectRow[]): { agent?: string; where:
   return { ...(agent === null ? {} : { agent }), where: id === OWNER ? { owner: true } : name === undefined ? {} : { project: name } };
 };
 
-/** A plugin was put on a project, or taken off. `self`: the agent that did it by itself. */
-export function mountAct(project: string, plugin: OwnPlugin, on: boolean, projects: ProjectRow[], self?: string): Act {
+/** A plugin was put on a project, or taken off. `self`: the agent that did it by itself. Of what an agent was given it says whose it is. */
+export function mountAct(project: string, plugin: Mountable, on: boolean, projects: ProjectRow[], self?: string): Act {
   const { agent, where } = inProject(project, projects);
-  const of = self ?? agent;
-  return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${plugin}`, did: { kind: "plugin_mount", plugin, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, plugin, on: !on } };
+  const of = self ?? (isGiven(plugin) ? plugin.agent : agent);
+  const what = isGiven(plugin) ? { plugin: plugin.plugin, name: plugin.name } : plugin;
+  return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${of ?? ""}:${nameOfPlugin(plugin)}`, did: { kind: "plugin_mount", ...what, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, ...plugin, on: !on } };
 }
 
 /**
@@ -139,7 +141,7 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return [{ topic: `status:${c.project}`, did: { kind: c.kind, project, was: made.status.was.trim(), text: made.status.now.trim() }, undo: { kind: "status", project: c.project, ...made.status } }];
     }
     case "plugin_mount":
-      return made.mounted ? [mountAct(c.project, c.plugin, c.on, after.projects)] : [];
+      return made.mounted ? [mountAct(c.project, mountable(c)!, c.on, after.projects)] : [];
     case "todo_add":
     case "todo_change":
     case "todo_remove": {

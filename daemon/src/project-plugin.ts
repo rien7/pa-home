@@ -15,7 +15,7 @@ import type { AgentPlugin, TurnScope } from "@rien7/agent/kit";
 import type { MemoryPlugin } from "@rien7/agent/kit/memory";
 import { memoryResolver, type MemorySpace, memorySource } from "@rien7/agent/memory";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
-import { STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type GivenPlugin, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import { OWN_PLUGINS } from "./mounts.ts";
 import { OWNER } from "./project-ids.ts";
 import { MOST_OPEN, noteOf, type Projects, type Shut } from "./projects.ts";
@@ -49,13 +49,15 @@ const ABOUT_OWNER = { id: "memory.owner", kind: "memory:owner" };
 export interface ProjectPluginOptions {
   projects: Projects;
   agent: string;
+  /** What the agent was given that can hang on projects. */
+  given(): GivenPlugin[];
   /** What the agent's context engine keeps of its session; null: nothing yet, or it cannot be read now. */
   ledger(): Promise<Ledger | null>;
   /** The agent's memory: a note it gives is one whose changes the session is told of. */
   memory: Pick<MemoryPlugin, "read">;
 }
 
-export function projectPlugin({ projects, agent, ledger, memory }: ProjectPluginOptions): AgentPlugin {
+export function projectPlugin({ projects, agent, given: plugins, ledger, memory }: ProjectPluginOptions): AgentPlugin {
   /** The session of the last turn; null: there was none in this process. */
   let session: string | null = null;
   const context = async () => {
@@ -113,8 +115,8 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
             const entry = space.policy.layout.entry;
             const { text } = await given(p.name, space, entry);
             const now = await given(p.name, space, STATUS_NOTE);
-            const mounted = OWN_PLUGINS.filter((x) => projects.mounted(p.id, x));
-            const todo = projects.mounted(p.id, "todo") ? projects.todosOf(p.id).filter((t) => !t.doneAt) : [];
+            const mounted = [...OWN_PLUGINS.filter((plugin) => projects.mounted(p.id, { plugin })), ...plugins().flatMap((x) => (projects.mounted(p.id, x) ? [x.name] : []))];
+            const todo = projects.mounted(p.id, { plugin: "todo" }) ? projects.todosOf(p.id).filter((t) => !t.doneAt) : [];
             const others = (await space.store.list()).filter((d) => !d.deleted && d.key !== entry && d.key !== STATUS_NOTE).map((d) => d.key);
             const shown = text.length > ENTRY_CHARS ? `${text.slice(0, ENTRY_CHARS)}\n… (cut: ${text.length} characters in all)` : text;
             projects.open(agent, p.id, now.version, p.context);

@@ -1,5 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
+import { usual } from "../data/fixture";
+import { useLine, useStatus } from "../data/words";
+
 const desktop = { clock: {}, width: 1280, height: 2600, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
 const page = async (scope?: string) => {
@@ -15,6 +18,15 @@ test("what is installed says what is in it, what of it does not work, and who ha
   await app.press("给谁用 field-notes：工作 PA");
   await app.press("给谁用 reading-list：工作 PA");
   expect(sent(app)).toBe("sent: package_set work field-notes false | package_set work reading-list true");
+});
+
+test("one whose servers hang nowhere is not still going in; one of skills alone hangs on nothing", async () => {
+  const [u, a] = [{ ...usual.uses[0]!, mounts: [] }, usual.agents[0]!];
+  expect([useLine(u, [], a, false), useStatus(u, [], a, false)]).toEqual(["装好了", "planned"]);
+  expect([useLine(u, [], a), useStatus(u, [], a)]).toEqual(["正在装进去", "live"]);
+  const app = await page("生活 PA");
+  expect(app.texts()).toContain("reading-list");
+  expect(app.texts()).not.toContain("没挂在任何项目上，它的工具现在用不了。在项目页里挂上");
 });
 
 test("a directory is installed, updated from where it was, and a wrong one is told why", async () => {

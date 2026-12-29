@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 import { pasted, toolName } from "../data/mcp";
+import { unusableLine } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 2400, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -16,6 +17,18 @@ test("each server says how it stands, how many tools it has and when it asks", a
   await app.press("停用 >> nth=0");
   await app.press("退出登录");
   expect(sent(app)).toBe("sent: plugin_set work notes false | plugin_logout work tracker");
+});
+
+test("where a server hangs is told unless it is with its agent alone; hung nowhere, it is of no use, and what cannot be used says why", async () => {
+  const app = await page("./Servers.app.tsx");
+  // `notes` hangs with its agent alone, `tracker` on a project too.
+  expect(app.texts().filter((t) => /^(没)?挂在/.test(t))).toEqual(["挂在它自己、「供应商年审」"]);
+  const wrong = await page();
+  // The one project it hangs on is put away.
+  expect(wrong.texts()).toContain("接好了，6 个工具");
+  expect(wrong.texts()).toContain("没挂在任何项目上，它的工具现在用不了。在项目页里挂上");
+  expect(wrong.texts()).toContain("2 个工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名（save_place、list_places）");
+  expect([unusableLine({}), unusableLine({ unusable: [] })]).toEqual([undefined, "有的工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名"]);
 });
 
 test("what went wrong is there as it was said, and can be tried again", async () => {

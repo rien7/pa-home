@@ -141,6 +141,18 @@ const MIGRATIONS = [
      version integer not null,
      primary key (project, id)
    );`,
+  // Also what an agent was given hangs on projects: whose it is (empty: pa-home's own) and which.
+  `alter table project_mounts rename to mounts_before;
+   create table project_mounts (
+     project text not null,
+     plugin text not null,
+     agent text not null,
+     name text not null,
+     mounted integer not null,
+     primary key (project, plugin, agent, name)
+   );
+   insert into project_mounts (project, plugin, agent, name, mounted) select project, plugin, '', '', mounted from mounts_before;
+   drop table mounts_before;`,
 ];
 
 type Raw = {

@@ -4,7 +4,7 @@ import { Scroll } from "nsh";
 import { Card, PageHead, padX, Week, type WeekDay } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, hm, sameDay } from "../data/words";
+import { agentOf, forProject, hm, sameDay } from "../data/words";
 import { inScope, type Scope } from "./parts";
 
 const WEEKDAY = "周日 周一 周二 周三 周四 周五 周六".split(" ");
@@ -21,7 +21,7 @@ export function weekOf(s: Snapshot, scope: Scope): WeekDay[] {
       weekend: d.getDay() === 0 || d.getDay() === 6,
       items: s.reminders
         .filter((r) => inScope(scope, r.agent) && sameDay(r.at, d.getTime()))
-        .map((r) => ({ at: hm(r.at), title: r.text, tone: agentOf(s, r.agent)?.tone ?? "blue", done: r.at < s.now })),
+        .map((r) => ({ at: hm(r.at), title: r.text, tone: agentOf(s, r.agent)?.tone ?? "blue", project: forProject(s, r.project), done: r.at < s.now })),
     };
   });
 }

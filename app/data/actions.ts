@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountWord, refusalWord, runtimeName, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountThen, refusalWord, runtimeName, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -70,8 +70,8 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       };
     }
     case "plugin_mount": {
-      const [what, where] = [mountWord[d.plugin], placeOf(d)];
-      return { text: `${d.self ? "它自己动手，" : ""}${d.on ? `给${where}挂上了${what}` : `从${where}卸下了${what}`}` };
+      const where = placeOf(d);
+      return { text: `${d.self ? "它自己动手，" : ""}${mountThen(d.on ? `给${where}挂上了` : `从${where}卸下了`, d)}` };
     }
     case "todo_add":
       return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${doesWord(d.by, d.agent)}）` };

@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 21;
+export const PROTOCOL = 22;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -173,7 +173,16 @@ export type OwnPlugin = "todo";
 export type MountView =
   | ({ plugin: "memory" } & Omit<MemorySummary, "agent">)
   | { plugin: "todo"; items: TodoView[]; more: number }
-  | { plugin: "server" | "package"; agent: string; name: string };
+  | GivenPlugin;
+
+/** One of an agent's servers (`PluginView`), or a plugin installed for it (`PackageUse`), by name. */
+export type GivenPlugin = { plugin: "server" | "package"; agent: string; name: string };
+
+/** What an agent's tools call the field that says which project a call is for. */
+export const PROJECT_FIELD = "project";
+
+/** What can be hung on a project, or taken off. */
+export type Mountable = { plugin: OwnPlugin } | GivenPlugin;
 
 /** Who does it: the owner, or one of the agents that take part in the project. */
 export type TodoBy = "owner" | "agent";
@@ -284,6 +293,8 @@ export interface TaskView {
   last?: string;
   profile?: string;
   origin?: string;
+  /** The project it is for, by id, as the agent said when it began it. */
+  project?: string;
   /** Its todo list as the worker last wrote it; null: it wrote none. */
   plan: TaskStep[] | null;
   /** Its last tool calls, newest first. */
@@ -331,6 +342,8 @@ export interface ReminderView {
   at: number;
   text: string;
   stream: string;
+  /** The project it is for, by id, as the agent said when it set it. */
+  project?: string;
 }
 
 /** The messengers an agent can be reached in. */
@@ -468,8 +481,10 @@ export interface PluginView {
   values: string[];
   ask: AskMode;
   on: boolean;
-  /** The projects it hangs on, by id. */
+  /** The projects it hangs on, by id: its tools are used for one of them at a time. One that is put away counts, and is of no use until it is back. */
   mounts: string[];
+  /** Names of its tools that cannot be used, for they have a field called as the one that says which project a call is for (`PROJECT_FIELD`). */
+  unusable?: string[];
   client?: string;
   state: PluginState;
   since?: number;
@@ -521,6 +536,8 @@ export interface PartView {
   late?: true;
   missing?: string[];
   tools?: number;
+  /** As with `PluginView`. */
+  unusable?: string[];
   retryAt?: number;
   /** One can sign in to it, and whether someone has. */
   login?: "none" | "done";
@@ -560,7 +577,7 @@ export interface PackageUse {
   package: string;
   on: boolean;
   ask: AskMode;
-  /** The projects it hangs on, by id. */
+  /** The projects its servers hang on, by id, as with `PluginView`. What else it has (skills, instructions) is had everywhere. */
   mounts: string[];
   /** The names of the values kept; never what they are. */
   values: string[];
@@ -1028,7 +1045,7 @@ export type Did =
   /** What changed of it: its name (`was`), or who takes part, by name. */
   | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
   /** `self`: the agent the line is about did it, by itself. */
-  | ({ kind: "plugin_mount"; plugin: OwnPlugin; on: boolean; self?: true } & InProject)
+  | ({ kind: "plugin_mount"; on: boolean; self?: true } & ({ plugin: OwnPlugin } | { plugin: "server" | "package"; name: string }) & InProject)
   | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy; /** By name. */ agent?: string } & InProject)
   | ({ kind: "todo_change"; was: TodoState; now: TodoState } & InProject)
   | { kind: "owner_update"; was?: string; name: string }
@@ -1133,8 +1150,8 @@ export type Command =
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
   | { kind: "project_archive"; project: string }
   | { kind: "project_restore"; project: string }
-  /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. Refused (`unsupported`) for any other than these: its notes always are there. */
-  | { kind: "plugin_mount"; project: string; plugin: OwnPlugin; on: boolean }
+  /** Hang a plugin on a project, or take it off: what it has there stays, and is back with it. One an agent was given hangs only where that agent takes part (else refused, `invalid`; `not_found`: it has no such one). Refused (`unsupported`) for any other than these: its notes always are there. */
+  | ({ kind: "plugin_mount"; project: string; on: boolean } & Mountable)
   /** Something to do, where `todo` hangs on the project (else refused, `not_found`). `agent`: with `by: "agent"`, and only then, which one: it takes part in the project (else refused, `invalid`), and is told, which wakes it. */
   | { kind: "todo_add"; project: string; text: string; by: TodoBy; agent?: string }
   /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. An agent it is given to is told, as with `todo_add`. */
