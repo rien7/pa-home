@@ -41,6 +41,7 @@ export function demoTools(): { plugins: AgentPlugin[]; policies: ToolPolicy<Turn
   const posted: string[] = [];
   const notice = defineTool({
     name: "post_notice",
+    title: "发通知",
     description: "Post a notice to the team.",
     input: s.object({ text: s.string() }),
     effect: "write",

@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
+import { defineTool, ok, s } from "@rien7/agent/tools";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import { type HostedAgent, hostAgent } from "../src/agent.ts";
+import { callWords } from "../src/approval-text.ts";
 import { parseConfig } from "../src/config.ts";
 import { demoRuntime, demoTools } from "../src/demo.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
@@ -194,7 +196,7 @@ describe("grants", () => {
     const ask = await until(async () => (await d.snapshot()).asks.find((a) => a.tool === "post_notice" && a.decision.state === "open"), "the call is held");
     expect(ask.apply).toBe(true);
     // What people read is the host's: the title and the options.
-    expect(ask.title).toBe('Work 想用 post_notice {"text":"周会改到周三"}：会以你的名义发出去');
+    expect(ask.title).toBe("Work 想发通知「周会改到周三」。会以你的名义发出去");
     expect(ask.options.map((o) => o.label)).toEqual(["允许一次", "以后都允许", "拒绝", "拒绝并停下"]);
     expect(ask.expiresAt).toBe(ask.at + 24 * 3_600_000);
     expect((await d.snapshot()).grants).toEqual([]);
@@ -214,6 +216,17 @@ describe("grants", () => {
 
     await d.command({ kind: "text", agent: "work", text: "发：第三条" });
     await until(async () => (await d.snapshot()).asks.some((a) => a.tool === "post_notice" && a.decision.state === "open"), "asked again");
+  });
+});
+
+describe("a held call in words", () => {
+  const tool = (title?: string) =>
+    defineTool({ name: "send_mail", ...(title ? { title } : {}), description: "d", input: s.object({ to: s.string(), body: s.string().optional(), token: s.string().secret().optional() }), effect: "write", run: () => ok(null) }) as never;
+  test("its title and values, never JSON; secrets masked", () => {
+    expect(callWords(tool("发邮件"), { to: "c@example.com" })).toBe("发邮件「c@example.com」");
+    expect(callWords(tool(), { to: "c@example.com", body: "催一下\n报价" })).toBe("用 send_mail：to c@example.com，body 催一下 报价");
+    expect(callWords(tool("发邮件"), { to: "c@example.com", token: "sk-live-abcdef" })).not.toContain("abcdef");
+    expect(callWords(tool("发邮件"), {})).toBe("发邮件");
   });
 });
 

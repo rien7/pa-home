@@ -7,14 +7,35 @@
 // only the model reads, as a call's result, keeps the kit's words.
 
 import type { ApprovalText } from "@rien7/agent/kit";
+import { redact, summary, type Tool } from "@rien7/agent/tools";
 
 /** A name followed by Chinese: a space after a Latin end. */
 const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
 
+const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+const plain = (x: unknown, max: number) => clip(typeof x === "string" ? x.replace(/\s+/g, " ").trim() : summary(x, max), max);
+
+/**
+ * A held call in words: what the tool does (its `title`, else its name) and
+ * what it was called with, secrets masked. One value reads as itself in
+ * 「」; several as `name：value`.
+ */
+export function callWords(tool: Tool<unknown>, input: unknown): string {
+  const what = tool.title ?? `用 ${tool.name}`;
+  const v = redact(tool.input, input);
+  if (v === undefined || v === null || v === "") return what;
+  if (typeof v !== "object") return `${what}「${plain(v, 60)}」`;
+  const fields = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined && x !== null && x !== "");
+  if (!fields.length) return what;
+  if (fields.length === 1) return `${what}「${plain(fields[0]![1], 60)}」`;
+  return `${what}：${fields.map(([k, x]) => `${k} ${plain(x, 30)}`).join("，")}`;
+}
+
 export function approvalText(agentName: string): Partial<ApprovalText> {
   const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
   return {
-    tool: (r, input) => then(who(r.context), `想用 ${r.tool.name}${input ? ` ${input}` : ""}：${r.reason}`),
+    // The kit's `input` is the call as JSON; the call itself reads better.
+    tool: (r) => then(who(r.context), `想${callWords(r.tool, r.call.input)}${r.reason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
     applied: (tool, outcome) => `你允许的 ${tool} 已经执行了，结果：${outcome}`,
