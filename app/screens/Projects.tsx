@@ -11,7 +11,7 @@ import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
-import { inHand, projectLine, projectName, refusalWord, todoMount, todosFor, untouched } from "../data/words";
+import { inHand, projectLine, projectName, refusalWord, todoMount, todosFor, standsNow, untouched } from "../data/words";
 import { HeldBar, type Held, heldChange } from "./hold";
 import { NotesView } from "./Memory";
 import { Quiet, type Scope } from "./parts";
@@ -167,7 +167,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       </If>
       <Each of={[p().id]} key={(id) => id}>
         {(id) => (
-          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} untouched={untouched(p())} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} />}>
+          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} stands={standsNow(p())} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} />}>
             {toDo()}
           </NotesView>
         )}

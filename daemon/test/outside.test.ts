@@ -475,10 +475,11 @@ const rule = async (u: Up) => {
   const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
   let now = "";
   /** Whether the turn's record has its end. */
-  const told = { ended: true, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
+  const told = { ended: true, /** Something is missing in it. */ partial: false, /** The turn it is of, when not the one that began last. */ of: "", /** It cannot be read. */ fails: false, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
   const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [] });
   const trace = async () => {
-    const turn = { id: now, calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };
+    if (told.fails) throw new Error("it cannot be read");
+    const turn = { id: told.of || now, ...(told.partial ? { partial: true } : {}), calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };
     if (told.slow) await Bun.sleep(5);
     return { turn } as unknown as Trace;
   };
@@ -494,8 +495,10 @@ const rule = async (u: Up) => {
     },
     /** It is on its way, and has not begun. */
     sending: (id: string) => run({ kind: "turn_starting", turn: { id, focus: [], reason: "person" } }),
-    end: (id: string) => {
+    /** `between`: what happens while what comes next is being settled. */
+    end: (id: string, between?: () => void) => {
       run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } });
+      between?.();
       run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null });
     },
     read: (id: string, target: string) => guard!.after!({ id: "c", tool: "inbox_read", input: { target } } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
@@ -548,6 +551,25 @@ test("a turn that goes on before the record of the one before was read waits for
     r.begin("t2", { parent: "t1" });
     expect(await r.add("t2")).toEqual([...from]);
   }
+});
+
+test("what is recorded of a turn while it ends counts for the one that goes on with it; a record that is another's by then says nothing of it", async () => {
+  const u = await up();
+  const after = async (between: (r: Awaited<ReturnType<typeof rule>>) => void) => {
+    const r = await rule(u);
+    r.begin("t1");
+    r.end("t1", () => between(r));
+    Object.assign(r, { calls: [], partial: false, of: "", fails: false });
+    r.begin("t2", { parent: "t1" });
+    return r.add("t2");
+  };
+  expect(await after(() => {})).toEqual([]);
+  expect(await after((r) => (r.calls = ["WebFetch"]))).toEqual([{ kind: "tool", name: "WebFetch" }]);
+  // As the kit marks a call that came after the end.
+  expect(await after((r) => (r.partial = true))).toEqual([UNKNOWN]);
+  expect(await after((r) => Object.assign(r, { of: "t9", calls: ["WebFetch"], partial: true }))).toEqual([]);
+  // What cannot be read may have had more.
+  expect(await after((r) => (r.fails = true))).toEqual([UNKNOWN]);
 });
 
 test("what a turn read is still known to it after calls of many other turns", async () => {

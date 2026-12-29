@@ -837,7 +837,7 @@ export const memory: Record<string, MemoryView> = {
   },
 };
 
-/** Projects nobody wrote for long where they stand. The one put away is as old, and is over. */
+/** Projects nobody wrote for long where they stand; of one the owner said since that it is still so, long ago too. The one put away is as old, and is over. */
 const LONG_AGO = at(20, 10, 0, 12);
 export const projectsUntouched: Snapshot = {
   ...usual,
@@ -845,7 +845,7 @@ export const projectsUntouched: Snapshot = {
     p.id === "p-move"
       ? { ...p, open: false, status: { text: "水电改完，等周四验收", at: LONG_AGO, stale: 16 } }
       : p.id === "p-bids"
-        ? { ...p, mounts: p.mounts.map((m) => (m.plugin === "memory" ? { ...m, notes: 1, updatedAt: at(17, 0, 0, 4), lines: 1 } : m)), status: { text: "三家的材料齐了两家，还差乙的", at: at(17, 0, 0, 4), stale: 24 } }
+        ? { ...p, mounts: p.mounts.map((m) => (m.plugin === "memory" ? { ...m, notes: 1, updatedAt: at(17, 0, 0, 4), lines: 1 } : m)), status: { text: "三家的材料齐了两家，还差乙的", at: at(17, 0, 0, 4), confirmed: at(9, 30, 0, 12), stale: 17 } }
         : p.id === "p-trip"
           ? { ...p, status: { ...p.status!, stale: 20 } }
           : p,

@@ -4,6 +4,8 @@
 import { cleanup, signal, Text, token, View } from "nsh";
 
 import { Meter, TextLink, type } from "../components";
+import type { Desk } from "../data/desk";
+import { refusalWord } from "../data/words";
 
 export type Pending = { what: string; left: number; seconds: number };
 
@@ -50,6 +52,14 @@ export function heldChange(hold = 5): Held {
   };
   return { pending, note, start, undo };
 }
+
+/** The owner says that a project still stands as it was written `at`. */
+export const stillSo = (desk: Desk, held: Held, project: { id: string; name: string }, at: number, done?: () => void) =>
+  held.start(`记下「${project.name}」的现状还是这样`, async () => {
+    const r = await desk.command({ kind: "project_status_confirm", project: project.id, at });
+    done?.();
+    return r.ok ? `记下了，「${project.name}」的现状还是这样` : `没记下：${r.code === "changed" ? "刚有人写了新的，先看看新的" : refusalWord(r)}`;
+  });
 
 /** The bar a held change shows while it waits, then the line saying what came of it. */
 export function HeldBar(props: { held: Held }) {

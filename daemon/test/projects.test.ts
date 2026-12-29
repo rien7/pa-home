@@ -1013,3 +1013,73 @@ test("where a project stands is old after two weeks without a word on it; notes,
   await b.shows((s) => s.projects.find((p) => p.id === old)?.status?.text === "定了甲", "it is there");
   expect(await stale(b)).toEqual({ [old]: undefined, [fresh]: undefined });
 });
+
+test("the owner says that it still stands as it is written: it is old again two weeks after that, or gone with what is written anew; nothing is written and no agent told", async () => {
+  const place = makePlace();
+  const db = () => new Database(join(place.dir, "host.db"));
+  const DAY = 86_400_000;
+  const a = await up(place);
+  const id = await a.make("报价");
+  await a.send({ kind: "project_status", project: id, version: 0, text: "等三月开工" });
+  await a.turn((call) => call("project_open", { project: "报价" }));
+  await down(a);
+  const then = db();
+  then.query("update memory_doc set updated_at = ?").run(new Date(Date.now() - 40 * DAY - 60_000).toISOString());
+  then.close();
+
+  const b = await up(place);
+  const status = async (u: Up) => (await u.see()).projects.find((p) => p.id === id)!.status!;
+  const old = await status(b);
+  expect(old).toMatchObject({ text: "等三月开工", stale: 40 });
+  const confirm = (u: Up, at: number, project = id) => u.send({ kind: "project_status_confirm", project, at });
+  // Only of what is there, and of one that stands anywhere.
+  expect(await confirm(b, old.at - 1)).toMatchObject({ ok: false, code: "changed" });
+  expect(await confirm(b, 0, await b.make("空的"))).toMatchObject({ ok: false, code: "not_found" });
+  expect(await confirm(b, 0, "owner")).toMatchObject({ ok: false, code: "not_found" });
+  expect(await status(b)).toEqual(old);
+  const before = await b.desk.memory(id);
+  const from = Date.now();
+  expect(await confirm(b, old.at)).toEqual({ ok: true });
+  const said = await status(b);
+  expect(said).toEqual({ text: "等三月开工", at: old.at, confirmed: said.confirmed! });
+  expect(said.confirmed).toBeGreaterThanOrEqual(from);
+  expect((await b.desk.memory(id)).notes).toEqual(before.notes);
+  expect((await b.desk.actions())[0]).toMatchObject({ did: { kind: "project_status_confirm", project: "报价", text: "等三月开工" } });
+  const { system, input } = await b.turn();
+  expect(`${system}${input}`).not.toMatch(/confirm|still stands/);
+  await down(b);
+
+  // Two weeks later it is old again, counted from then.
+  const later = db();
+  later.query("update projects set confirmed_at = confirmed_at - ? where id = ?").run(13 * DAY, id);
+  const c = await up(place);
+  expect((await status(c)).stale).toBeUndefined();
+  await down(c);
+  later.query("update projects set confirmed_at = confirmed_at - ? where id = ?").run(2 * DAY, id);
+  later.close();
+  const d = await up(place);
+  expect(await status(d)).toMatchObject({ stale: 15, confirmed: expect.any(Number) });
+  // Written anew, what was said of the one before says nothing.
+  const { version } = (await d.desk.memory(id)).notes.find((n) => n.key === "notes/status.md")!;
+  await d.send({ kind: "project_status", project: id, version, text: "开工了" });
+  const anew = await d.shows((s) => ((x) => x?.text === "开工了" && x)(s.projects.find((p) => p.id === id)?.status), "it is there");
+  expect(anew).toEqual({ text: "开工了", at: anew.at });
+});
+
+test("what the owner said of it goes into a backup, and is as it was when it is brought back", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  await u.send({ kind: "project_status", project: id, version: 0, text: "等三月开工" });
+  const status = async () => (await u.see()).projects.find((p) => p.id === id)!.status!;
+  await Bun.sleep(5);
+  await u.send({ kind: "project_status_confirm", project: id, at: (await status()).at });
+  const said = await status();
+  expect(said.confirmed).toBeGreaterThan(said.at);
+  const { projects } = await u.host.projects.keep();
+  await Bun.sleep(5);
+  await u.send({ kind: "project_status_confirm", project: id, at: said.at });
+  expect((await status()).confirmed).toBeGreaterThan(said.confirmed!);
+  await u.host.projects.bring(projects, async () => "", () => {});
+  await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.confirmed === said.confirmed, "it is as it was");
+  expect(await status()).toEqual(said);
+});

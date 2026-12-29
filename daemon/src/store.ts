@@ -153,6 +153,8 @@ const MIGRATIONS = [
    );
    insert into project_mounts (project, plugin, agent, name, mounted) select project, plugin, '', '', mounted from mounts_before;
    drop table mounts_before;`,
+  // When the owner last said that a project still stands as it is written.
+  "alter table projects add column confirmed_at integer;",
 ];
 
 type Raw = {

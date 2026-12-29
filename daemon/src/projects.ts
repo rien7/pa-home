@@ -43,6 +43,8 @@ export interface ProjectRow {
   agents: string[];
   at: number;
   archivedAt?: number;
+  /** When the owner last said that it still stands as it is written. */
+  confirmedAt?: number;
 }
 
 /** Why it was closed for an agent that had it open. */
@@ -58,6 +60,7 @@ export interface ProjectStore {
   add(p: ProjectRow): boolean;
   set(id: string, name: string, agents: string[]): boolean;
   archive(id: string, at: number | null): void;
+  confirm(id: string, at: number | null): void;
   /** What an agent has open, the one opened first first. `seen`: the version of its status the agent knows. */
   opened(agent: string): { project: string; seen: number }[];
   /** `context`: the one it is given in (`project-plugin.ts`). */
@@ -97,6 +100,7 @@ const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaul
 
 /** Where a project stands is written anew as it goes on: two weeks without that, and it may be true no more. Other notes keep for as long as the kit has it. */
 const STATUS_STALE_DAYS = 14;
+const DAY = 86_400_000;
 const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defaultHealthPolicy, staleDaysOf: { [STATUS_NOTE]: STATUS_STALE_DAYS } });
 
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
@@ -140,7 +144,7 @@ function handOut(space: MemorySpace): Handed {
 }
 
 export function projectStore(db: Database): ProjectStore {
-  type Raw = { id: string; name: string; at: number; archived_at: number | null };
+  type Raw = { id: string; name: string; at: number; archived_at: number | null; confirmed_at: number | null };
   const agentsOf = (id: string) => (db.query("select agent from project_agents where project = ? order by rowid").all(id) as { agent: string }[]).map((r) => r.agent);
   const named = (id: string, agents: string[]) => {
     db.query("delete from project_agents where project = ?").run(id);
@@ -181,10 +185,10 @@ export function projectStore(db: Database): ProjectStore {
   return {
     mounts,
     todos,
-    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}) })),
+    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}), ...(r.confirmed_at ? { confirmedAt: r.confirmed_at } : {}) })),
     add: (p) =>
       db.transaction(() => {
-        const { changes } = db.query("insert into projects (id, name, at, archived_at) values (?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null);
+        const { changes } = db.query("insert into projects (id, name, at, archived_at, confirmed_at) values (?, ?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null, p.confirmedAt ?? null);
         if (changes) named(p.id, p.agents);
         return changes === 1;
       })(),
@@ -195,6 +199,7 @@ export function projectStore(db: Database): ProjectStore {
         return changes === 1;
       })(),
     archive: (id, at) => void db.query("update projects set archived_at = ? where id = ?").run(at, id),
+    confirm: (id, at) => void db.query("update projects set confirmed_at = ? where id = ?").run(at, id),
     opened: (agent) => db.query("select project, seen from project_open where agent = ? and shut is null order by at, rowid").all(agent) as { project: string; seen: number }[],
     open: (agent, project, seen, at, context) =>
       void db
@@ -338,6 +343,7 @@ function alike(a: KeptProject, b: KeptProject): boolean {
       p.name,
       [...p.agents].sort(),
       p.archivedAt ?? null,
+      p.confirmedAt ?? null,
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
       p.mounts.map((m) => JSON.stringify(isGiven(m) ? [m.plugin, m.agent, m.name, m.on] : [m.plugin, m.on])).sort(),
@@ -370,6 +376,8 @@ export interface Projects {
   save(p: { project?: string; name: string; agents: string[] }): string;
   archive(id: string): void;
   restore(id: string): void;
+  /** The owner says that it still stands as it was written `at`; gives the first line of that. */
+  confirm(id: string, at: number): Promise<string>;
   /** The notes of one that is no agent's own. */
   space(id: string): Promise<MemorySpace>;
   /** Changes them, or reads what is acted on, one after another: what one decides by is still so when it writes, and is not replaced meanwhile. */
@@ -451,7 +459,14 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   const { mounts, todos } = store;
   /** What is there of pa-home's own, `notes` being its notes in brief. */
   const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, TODOS) ? [todoMount(todos.all(id))] : [])];
-  const notesOf = async (id: string) => {
+  /** Where one stands, as it is shown; `old`: for how many days it was not written anew, when that is long. */
+  const standing = (text: string, at: number, old: number | undefined, said: number | undefined): ProjectView["status"] => {
+    // Written anew since, it was said of what is not there any more.
+    const confirmed = said !== undefined && said > at ? said : undefined;
+    const stale = old === undefined || confirmed === undefined ? old : Math.min(old, Math.floor((o.now() - confirmed) / DAY));
+    return { text, at, ...(confirmed === undefined ? {} : { confirmed }), ...(stale !== undefined && stale >= STATUS_STALE_DAYS ? { stale } : {}) };
+  };
+  const notesOf = async (id: string, confirmedAt?: number) => {
     const space = await store.space(id);
     let f = summaries.get(id);
     if (!f) summaries.set(id, (f = notesBrief(id, () => space, o.now)));
@@ -459,7 +474,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     const { agent: _, ...notes } = summary;
     const s = await statusOf(space);
     const text = firstLine(s.text, SHOWN_CHARS);
-    return { mounts: mountsOf(id, notes), ...(text ? { status: { text, at: s.at, ...(stale.has(STATUS_NOTE) ? { stale: stale.get(STATUS_NOTE)! } : {}) } } : {}) };
+    return { mounts: mountsOf(id, notes), ...(text ? { status: standing(text, s.at, stale.get(STATUS_NOTE), confirmedAt) } : {}) };
   };
   const queues = new Map<string, Promise<unknown>>();
   const after = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
@@ -523,7 +538,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       const open = new Set(ids.flatMap(opened));
       const others = await Promise.all(
         store.all().map(
-          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id)) }),
+          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id, p.confirmedAt)) }),
         ),
       );
       const all: ProjectView[] = [
@@ -565,6 +580,15 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       store.back(id);
       o.changed();
     },
+    confirm: (id, at) =>
+      inTurn(need(id).id, async (space) => {
+        const s = await statusOf(space);
+        const text = firstLine(s.text, SHOWN_CHARS);
+        if (!text) throw new Refused("not_found", "nobody wrote where it stands");
+        if (s.at !== at) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+        store.confirm(id, o.now());
+        return text;
+      }),
     space: async (id) => known(id),
     inTurn,
     mounted: mounts.has,
@@ -675,6 +699,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
             if (p.id === OWNER) return;
             name = named(p.name, (name) => store.set(p.id, name, p.agents));
             store.archive(p.id, p.archivedAt ?? null);
+            store.confirm(p.id, p.confirmedAt ?? null);
             if (!p.archivedAt) store.back(p.id);
             store.shut(p.id, "left", o.now(), now.agents.filter((a) => !p.agents.includes(a)));
             store.shut(p.id, p.archivedAt ? "archived" : "replaced", o.now());

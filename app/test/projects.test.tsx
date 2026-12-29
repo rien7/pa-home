@@ -359,8 +359,8 @@ test("现在 says of which projects nobody wrote for long where they stand, the 
   const app = await open("./Untouched.app.tsx", desktop);
   const at = (t: string) => app.texts().indexOf(t);
   expect(app.texts()).toContain("有空看看");
-  expect(at("「供应商年审」的现状 24 天没更新")).toBeGreaterThan(at("刚才"));
-  expect(at("「老房翻新」的现状 16 天没更新")).toBeGreaterThan(at("「供应商年审」的现状 24 天没更新"));
+  expect(at("「供应商年审」的现状，你说还是这样已经 17 天了")).toBeGreaterThan(at("刚才"));
+  expect(at("「老房翻新」的现状 16 天没更新")).toBeGreaterThan(at("「供应商年审」的现状，你说还是这样已经 17 天了"));
   expect(app.texts()).toContain("可能过时了，写的还是：水电改完，等周四验收");
   // One that was put away is over.
   expect(app.texts().filter((t) => t.includes("国庆去云南"))).toEqual([]);
@@ -379,7 +379,7 @@ test("an agent's page says it of the projects it takes part in; the list marks t
   await app.press("生活 PA >> nth=0");
   await app.press("现在 >> nth=0");
   expect(app.texts()).toContain("「老房翻新」的现状 16 天没更新");
-  expect(app.texts()).not.toContain("「供应商年审」的现状 24 天没更新");
+  expect(app.texts()).not.toContain("「供应商年审」的现状，你说还是这样已经 17 天了");
   expect(untouched(projectsUntouched.projects.find((p) => p.id === "p-trip")!)).toBeUndefined();
 });
 
@@ -388,4 +388,34 @@ test("while every project stands where it says, nothing is said of it", async ()
   expect(app.texts()).not.toContain("有空看看");
   await app.press("项目 >> nth=0");
   expect(app.texts()).not.toContain("可能过时");
+});
+
+test("the owner says on 现在 that a project still stands so: after a hold it is not told any more, and that is said", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  expect(app.texts()).toContain("5 秒后记下「老房翻新」的现状还是这样");
+  await app.press("撤回");
+  expect(sent(app)).toBe("sent: none");
+  await app.press("「老房翻新」的现状还是这样");
+  await app.wait(5200);
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${projectsUntouched.projects.find((p) => p.id === "p-move")!.status!.at}`);
+  expect(app.texts()).toContain("记下了，「老房翻新」的现状还是这样");
+  expect(app.texts()).not.toContain("「老房翻新」的现状 16 天没更新");
+  // Written anew meanwhile: it is not what they saw.
+  await app.press("「供应商年审」的现状还是这样");
+  await app.wait(5200);
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  expect(app.texts()).toContain("「供应商年审」的现状，你说还是这样已经 17 天了");
+});
+
+test("they say it on the project's page too, where it then says when they did", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("去看看「老房翻新」");
+  await app.press("现状还是这样");
+  await app.wait(5200);
+  expect(sent(app)).toContain("project_status_confirm p-move");
+  expect(app.texts()).not.toContain("可能过时");
+  expect(app.texts()).toContain("生活 PA 写的 · 12 月 12 日 20:10 · 今天 14:20 你说还是这样");
+  // The words are as they were.
+  expect(app.texts()).toContain("水电改完，等周四验收");
 });

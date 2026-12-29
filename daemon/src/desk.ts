@@ -298,7 +298,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; stands?: string; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -327,6 +327,8 @@ export function createDesk(o: DeskOptions): Desk {
         // Of one of the owner's making: the others do not stand anywhere.
         if (!o.host.projects.all().some((p) => p.id === c.project)) throw new Refused("not_found", `no project ${c.project}`);
         return onNotes(c.project, async (space) => ({ status: await writeStatus(space, String(c.text ?? ""), Number(c.version), now()) }));
+      case "project_status_confirm":
+        return { stands: await o.host.projects.confirm(String(c.project), Number(c.at)) };
       case "project_save":
         return { project: o.host.projects.save(c) };
       case "project_archive":
@@ -535,8 +537,8 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, status, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
       if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();

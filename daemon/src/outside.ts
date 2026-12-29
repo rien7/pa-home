@@ -90,6 +90,9 @@ const UNKNOWN: From = { kind: "unknown", name: "" };
 /** A tool, and not known which. */
 const NOT_KNOWN: From = { kind: "tool", name: "" };
 
+/** What came of reading what the runtime did in a turn. `none`: the record is of another turn, or there is none; `ended`: it has the turn's end; `failed`: it could not be read. */
+type Ran = "none" | "some" | "ended" | "failed";
+
 interface Seen {
   /** Its beginning was heard, so all it had is here. Not of one from before a restart, or that was dropped and came up again. */
   begun: boolean;
@@ -97,7 +100,9 @@ interface Seen {
   /** The agent's own tools that were called, by the names the kit has for them. */
   own: Set<string>;
   focus: readonly string[];
-  /** What the runtime did in it is being read, now that it ended. */
+  /** What the runtime did in it is being read, as it ends. */
+  ending?: Promise<Ran>;
+  /** The same, and once more now that it is over. */
   over?: Promise<unknown>;
   parent?: string;
 }
@@ -180,8 +185,8 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
     if (space) await readNotes(t, name, (await noteOf(space, key)).text);
   };
 
-  /** What the runtime called by itself in a turn, as far as its record has it. `none`: the record is of another turn, or there is none; `ended`: it has the turn's end, and so all it did. */
-  const ran = async (ctx: PluginContext, id: string, t: Seen): Promise<"none" | "some" | "ended"> => {
+  /** What the runtime called by itself in a turn, as far as its record has it. */
+  const ran = async (ctx: PluginContext, id: string, t: Seen): Promise<Ran> => {
     const { turn } = (await ctx.trace(ctx.conversation)) ?? {};
     if (turn?.id !== id) return "none";
     // A runtime names the agent's own tools as the kit does, or with the server's name before it.
@@ -327,10 +332,14 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
               if (e.turn.native || e.turn.reason === "runtime") add(t, BACKGROUND);
             } else if (e.kind === "turn_ending") {
               running = false;
-              // Asked for now: the record is of one turn only, and what the runtime told before this is in it. Without the turn's end it lacks something.
-              const { id } = e.turn;
+              // What the runtime told before this is in it. There is a record of one turn only: later it may be another's.
+              const t = turnOf(e.turn.id);
+              t.ending = ran(ctx, e.turn.id, t).catch(() => "failed");
+            } else if (e.kind === "turn_ended") {
+              // Until now it may have told more, of a tool or that something is missing. Of another turn by now: that says nothing of this one. One of the two has to have its end.
+              const { id } = e.end.turn;
               const t = turnOf(id);
-              t.over = ran(ctx, id, t).catch(() => "none").then((r) => void (r === "ended" || add(t, NOT_KNOWN)));
+              t.over = Promise.all([t.ending, ran(ctx, id, t).catch(() => "failed")]).then((all) => void ((all.includes("ended") && !all.includes("failed")) || add(t, NOT_KNOWN)));
             }
           },
         },
