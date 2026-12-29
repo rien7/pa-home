@@ -2,8 +2,9 @@
 // `*View` functions only map, so they are tested on plain data.
 
 import { parsePlanCall } from "@rien7/agent/context/core";
+import type { Inbox, ViewEntry } from "@rien7/agent/inbox";
 import type { AskState } from "@rien7/agent/kit";
-import { asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
+import { askOf, asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
 import type { Activity } from "@rien7/agent/kit";
@@ -26,7 +27,7 @@ import type {
   TurnView,
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
-import type { HostedAgent } from "./agent.ts";
+import { APP, type HostedAgent } from "./agent.ts";
 import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
@@ -199,6 +200,30 @@ export function turnView(agent: string, j: Journaled, entryAt: EntryAt = () => n
   };
 }
 
+/** The last `limit` entries of a conversation, oldest first: without `before` the kit gives the first ones. */
+export async function newest(inbox: Inbox, stream: string, limit: number, before?: number): Promise<ViewEntry[]> {
+  const end = before ?? ((await inbox.stream(stream))?.seq ?? 0) + 1;
+  return inbox.history(stream, { before: end, limit });
+}
+
+/** How far one read goes. */
+const SPAN = 200;
+/** Those entries of a conversation, by seq, however long ago they are: near ones are read together. One that cannot be read is not there. */
+export async function entriesAt(inbox: Pick<Inbox, "history">, stream: string, seqs: Iterable<number>): Promise<Map<number, ViewEntry>> {
+  const wanted = new Set(seqs);
+  const out = new Map<number, ViewEntry>();
+  let end = 0;
+  for (const seq of [...wanted].sort((a, b) => a - b)) {
+    if (seq < end) continue;
+    end = seq + SPAN;
+    for (const e of await inbox.history(stream, { after: seq - 1, before: end, limit: SPAN }).catch(() => [])) if (wanted.has(e.seq)) out.set(e.seq, e);
+  }
+  return out;
+}
+
+/** Pages of 50 that are looked through for the last words in a conversation. */
+const PAGES = 4;
+
 /** Everything one agent shows, read now. A failing part leaves itself empty, not the whole. */
 export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>, resting = false): Promise<Part> {
   const id = h.id;
@@ -209,9 +234,8 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   for (const s of streams) {
     const states = await asksIn(h.inbox, s.id, 50).catch(() => [] as AskState[]);
     if (!states.length) continue;
-    const entries = await h.inbox.history(s.id, { limit: 200 }).catch(() => []);
-    const atOf = new Map(entries.map((e) => [e.seq, ms(e.at)]));
-    for (const st of states) asks.push(askView(id, s.id, st, atOf.get(st.seq) ?? 0));
+    const entries = await entriesAt(h.inbox, s.id, states.map((st) => st.seq));
+    for (const st of states) asks.push(askView(id, s.id, st, ms(entries.get(st.seq)?.at ?? "") || 0));
   }
   const tasks: TaskView[] = [];
   for (const t of await crew.list({ all: true }).catch(() => [] as Task[])) {
@@ -219,25 +243,39 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     tasks.push(taskView(id, t, act, lines));
   }
   const journaled = await h.journal.list({ limit: 50 }).catch(() => []);
-  const askSeqs = new Set(asks.map((a) => `${a.stream}#${a.seq}`));
   // What the turns posted, read back; what they gave their workers is on the tasks.
   const taskIds = new Set(tasks.map((t) => t.id));
   const told = journaled.map((j) => (j.posted ? { ...j, posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : j));
   const texts = new Map<string, { text: string; ask: boolean }>();
-  for (const sid of new Set(told.flatMap((j) => (j.posted ?? []).map((p) => p.stream)))) {
-    const entries = await h.inbox.history(sid, { limit: 200 }).catch(() => []);
+  const posts = told.flatMap((j) => j.posted ?? []);
+  for (const sid of new Set(posts.map((p) => p.stream))) {
+    const entries = await entriesAt(h.inbox, sid, posts.filter((p) => p.stream === sid).map((p) => p.seq));
     // Without its words when it was forgotten.
-    for (const e of entries) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askSeqs.has(`${sid}#${e.seq}`) });
+    for (const e of entries.values()) if (!e.wiped) texts.set(`${sid}#${e.seq}`, { text: e.text, ask: askOf(e) !== undefined });
   }
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
   const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream }));
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
   const itemOf = new Map(items.map((i) => [i.stream, i]));
-  const streamViews: StreamView[] = streams
+  /** The last one there, but for what only the agent is told (`HostedAgent.happened`). */
+  const latestOf = async (st: { id: string; seq: number }) => {
+    const l = itemOf.get(st.id)?.latest;
+    if (l?.author.id !== APP.id) return l;
+    let e: ViewEntry | undefined;
+    // Further back while there is only the agent's own, and what it was told; not through all there is, for one line.
+    for (let page = 0, end = st.seq + 1; !e && page < PAGES && end > 1; page++, end -= 50) {
+      const entries = await newest(h.inbox, st.id, 50, end).catch(() => null);
+      if (!entries) return;
+      e = entries.findLast((x) => x.author.id !== APP.id && x.author.id !== id);
+    }
+    return e && { text: e.wiped ? "" : e.text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
+  };
+  const streamViews: StreamView[] = await Promise.all(streams
     .filter((st) => !taskIds.has(st.id) && !st.parent)
-    .map((st) => {
+    .map(async (st) => {
       const i = itemOf.get(st.id);
+      const latest = await latestOf(st);
       return {
         agent: id,
         id: st.id,
@@ -248,9 +286,9 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
         unread: i?.unread ?? 0,
         waiting: (i?.waiting ?? 0) > 0,
         // Without words: it was forgotten.
-        ...(i?.latest?.text ? { latest: { text: i.latest.text, at: ms(i.latest.at), author: i.latest.author.id } } : {}),
+        ...(latest?.text ? { latest: { text: latest.text, at: ms(latest.at), author: latest.author.id } } : {}),
       };
-    });
+    }));
   const grants: GrantView[] = [];
   for (const g of await h.approvals.grants().catch(() => [] as LastingGrant[])) {
     const title = g.ask ? asks.find((a) => a.stream === g.ask!.stream && a.seq === g.ask!.seq)?.title : undefined;
@@ -288,7 +326,7 @@ export function merge(whole: Whole, parts: Part[], opened: (agent: string) => st
 export async function history(h: HostedAgent, stream: string, limit = 50): Promise<Message[]> {
   const st = await h.inbox.stream(stream);
   const people = new Set((st?.members ?? []).filter((m) => m.kind === "person").map((m) => m.id));
-  const entries = await h.inbox.history(stream, { limit });
+  const entries = await newest(h.inbox, stream, limit);
   return entries
     .filter((e) => e.kind === "message" && !e.wiped)
     .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", text: e.text, ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));

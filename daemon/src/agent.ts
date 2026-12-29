@@ -6,9 +6,9 @@
 import { join } from "node:path";
 import type { AvailableInstallation, Runtime, SessionOptions } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import { createInbox, createMemoryStore, createSqliteStore, type Inbox } from "@rien7/agent/inbox";
+import { createInbox, createMemoryStore, createSqliteStore, defaultAwaits, type Inbox, type Member } from "@rien7/agent/inbox";
 import type { SqlDatabase } from "@rien7/agent/index";
-import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, memoryTrust, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
+import { type Agent, type AgentPlugin, askActions, createAgent, type InboxApprover, inboxApprove, memoryKv, memoryTrust, postAs, prefixKv, sealedSecrets, sqliteKv, type TurnScope } from "@rien7/agent/kit";
 import type { ToolPolicy } from "@rien7/agent/tools";
 import { agentPeers } from "@rien7/agent/kit/agent-peers";
 import { asks } from "@rien7/agent/kit/asks";
@@ -28,8 +28,12 @@ import type { Packages } from "./packages.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
+import { TODO } from "./todo-plugin.ts";
 
 export const CHAT = "chat";
+
+/** Who writes into the chat that the owner did something the agent is to know of (`HostedAgent.happened`). */
+export const APP: Member = { id: "app", kind: "system", name: "app" };
 
 export interface HostedAgentOptions {
   id: string;
@@ -95,6 +99,8 @@ export interface HostedAgent {
   start(): Promise<void>;
   /** The owner goes by another name now. */
   setOwnerName(name: string): Promise<void>;
+  /** Writes into the chat what the owner did: that wakes it, or is there when it runs again. Several soon after one another are one turn. */
+  happened(text: string, data: Record<string, unknown>): Promise<void>;
   /** `resting` says otherwise now. */
   wake(): void;
   /** The owner says something in the chat. */
@@ -127,6 +133,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     identify: (who) => channels.identify(who),
     route: (input) => channels.route(input),
     deliver: (out) => channels.deliver(out),
+    // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one.
+    awaits: (e, stream, reader, replied) => (e.kind === "event" && e.author.id === APP.id && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
   });
   // The chat's members carry the names people go by now.
   const nameChat = async (owner: string | undefined) => {
@@ -161,7 +169,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...shared,
     signIns,
     kv: prefixKv(store, "desk/plugins/"),
-    clash: (name) => packages.uses(o.id).some((u) => wouldClash(u.package, name)),
+    // Its tools are listed under its name, as the todos' are under theirs.
+    clash: (name) => name === TODO || packages.uses(o.id).some((u) => wouldClash(u.package, name)),
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
   const packages: AgentPackages = await createAgentPackages({
@@ -262,6 +271,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     setOwnerName: async (name) => void (await nameChat(name)),
     async text(text, stream = CHAT) {
       await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });
+    },
+    async happened(text, data) {
+      await postAs(inbox, CHAT, APP, { text, data }, undefined, { kind: "event" });
     },
     async close() {
       channels.close();

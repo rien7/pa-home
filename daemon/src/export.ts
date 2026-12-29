@@ -1,4 +1,5 @@
-// An agent's data as one archive: `agent.json` (its settings), `agent.db` (its
+// An agent's data as one archive: `agent.json` (its settings, and what its own
+// project has beside the notes), `agent.db` (its
 // inbox, tasks, notes, journal, grants; its messengers' tokens are in there
 // sealed, and the key is not), `files/` (what it was sent), `packages/` (what its
 // plugins keep) and `work/`, when it worked in a directory of its own. A directory the owner chose is theirs: it
@@ -9,6 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import type { AgentSpec } from "../../protocol/src/index.ts";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
+import { keptRest } from "./project-export.ts";
+import type { KeptRest } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import type { AgentRow } from "./store.ts";
 
@@ -19,6 +22,8 @@ export interface Exported {
   format: number;
   exportedAt: number;
   agent: AgentSpec & { id: string; createdAt: number };
+  /** Which plugins hang on its own project, and what there is to do there: that is in `host.db`. */
+  home: KeptRest;
 }
 
 /** A copy as of one moment, beside whoever writes to it. */
@@ -42,11 +47,11 @@ async function copyDb(from: string, to: string): Promise<void> {
 }
 
 /** Writes the archive into `dir`; the agent may be running. */
-export async function exportAgent(row: AgentRow, dir: string, now: number, name = `${row.id}-${stamp(now)}`): Promise<string> {
+export async function exportAgent(row: AgentRow, home: KeptRest, dir: string, now: number, name = `${row.id}-${stamp(now)}`): Promise<string> {
   try {
     return await whole(dir, name, ".tar.gz", async (staging) => {
       const { dir: from, paused: _, removed: __, version: ___, ...agent } = row;
-      writeFileSync(join(staging, "agent.json"), JSON.stringify({ format: EXPORT_FORMAT, exportedAt: now, agent } satisfies Exported, null, 2));
+      writeFileSync(join(staging, "agent.json"), JSON.stringify({ format: EXPORT_FORMAT, exportedAt: now, agent, home } satisfies Exported, null, 2));
       if (existsSync(join(from, "agent.db"))) await copyDb(join(from, "agent.db"), join(staging, "agent.db"));
       const own = [...(row.cwd ? [] : ["work"]), "files", "packages"].filter((d) => existsSync(join(from, d)));
       const made = join(staging, "out.tar.gz");
@@ -72,6 +77,11 @@ export async function exported(path: string): Promise<Exported | null> {
 export async function unpack(path: string, under: string): Promise<{ dir: string; of: Exported }> {
   const of = await exported(path);
   if (!of) throw new Refused("invalid", "not an agent's archive", "backup");
+  try {
+    of.home = keptRest(of.home);
+  } catch (e) {
+    throw new Refused("invalid", `it is damaged: ${e instanceof Error ? e.message : String(e)}`, "backup");
+  }
   const names = (await tar(["-tf", path])).split("\n").filter(Boolean);
   if (!names.every((n) => /^(\.\/)?(agent\.json$|agent\.db$|(files|packages|work)(\/|$))/.test(n) && !n.split("/").includes(".."))) throw new Refused("invalid", "it holds what no export has", "backup");
   mkdirSync(under, { recursive: true, mode: 0o700 });

@@ -21,7 +21,7 @@ import { PLUGIN } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 
 /** What the agents' own parts are called: two of one name cannot be in one agent. */
-const RESERVED = new Set([PLUGIN, "memory", "reminders", "crew", "asks", "journal", "contacts", "agent-peers", "screen", "host", "demo"]);
+const RESERVED = new Set([PLUGIN, "memory", "todo", "projects", "owner-line", "mounts", "outside", "reminders", "crew", "asks", "journal", "contacts", "agent-peers", "screen", "host", "demo"]);
 const MAX_FILES = 20_000;
 const MAX_BYTES = 300 * 1024 * 1024;
 

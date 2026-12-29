@@ -16,6 +16,10 @@ const line = (c: Command) =>
   c.kind === "package_set" && (c.values || c.ask) ? `package_set ${c.agent} ${c.package} ${JSON.stringify({ ask: c.ask, values: c.values })}` :
   c.kind === "project_save" ? `project_save ${c.project ?? "-"} ${c.name} [${c.agents.join(",")}]` :
   c.kind === "project_status" ? `project_status ${c.project} v${c.version} ${JSON.stringify(c.text)}` :
+  c.kind === "plugin_mount" ? `plugin_mount ${c.project} ${c.plugin} ${c.on ? "on" : "off"}` :
+  c.kind === "todo_add" ? `todo_add ${c.project} ${c.agent ?? c.by} ${c.text}` :
+  c.kind === "todo_change" ? `todo_change ${c.project} ${c.todo} v${c.version} ${JSON.stringify({ text: c.text, by: c.by, agent: c.agent, done: c.done })}` :
+  c.kind === "todo_remove" ? `todo_remove ${c.project} ${c.todo} v${c.version}` :
   c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.project} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
 export function Recorded(props: { snapshot: Snapshot; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {

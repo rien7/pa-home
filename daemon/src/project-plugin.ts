@@ -16,7 +16,10 @@ import type { MemoryPlugin } from "@rien7/agent/kit/memory";
 import { memoryResolver, type MemorySpace, memorySource } from "@rien7/agent/memory";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
 import { STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
-import { MOST_OPEN, noteOf, OWNER, type Projects, type Shut } from "./projects.ts";
+import { OWN_PLUGINS } from "./mounts.ts";
+import { OWNER } from "./project-ids.ts";
+import { MOST_OPEN, noteOf, type Projects, type Shut } from "./projects.ts";
+import { TODO_TOOLS, todoLine } from "./todo-plugin.ts";
 
 /** Most of the entry note that is given at once: past it the call would fail as a whole. */
 const ENTRY_CHARS = 16_000;
@@ -93,7 +96,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
   const tools = [
     defineTool({
       name: "project_open",
-      description: "Open a project: returns its entry note and where it stands, and lets the memory tools have its notes, as the space of its name. It stays open until project_close, a new session or a compaction. Opening it again reads it anew.",
+      description: "Open a project: returns its entry note, where it stands and what is to do there, and lets the memory tools have its notes, as the space of its name. It stays open until project_close, a new session or a compaction. Opening it again reads it anew.",
       input: s.object({ project }),
       effect: "write",
       idempotent: true,
@@ -110,12 +113,16 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
             const entry = space.policy.layout.entry;
             const { text } = await given(p.name, space, entry);
             const now = await given(p.name, space, STATUS_NOTE);
+            const mounted = OWN_PLUGINS.filter((x) => projects.mounted(p.id, x));
+            const todo = projects.mounted(p.id, "todo") ? projects.todosOf(p.id).filter((t) => !t.doneAt) : [];
             const others = (await space.store.list()).filter((d) => !d.deleted && d.key !== entry && d.key !== STATUS_NOTE).map((d) => d.key);
             const shown = text.length > ENTRY_CHARS ? `${text.slice(0, ENTRY_CHARS)}\n… (cut: ${text.length} characters in all)` : text;
             projects.open(agent, p.id, now.version, p.context);
+            const toDo = todo.length ? [`To do:\n${todo.map((t) => todoLine(t, agent, projects.nameOf)).join("\n")}`] : [];
+            const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.`;
             return ok(
-              { project: p.name, entry: shown, status: now.text, notes: others },
-              [`${p.name} is open. Its notes: the memory tools with space "${p.name}".`, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),
+              { project: p.name, plugins: mounted, todo, entry: text, status: now.text, notes: others },
+              [`${p.name} is open. Its notes: the memory tools with space "${p.name}". ${hangs}`, ...toDo, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),
             );
           } catch (e) {
             if (was === null) projects.close(agent, p.id);
@@ -170,10 +177,15 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
     id: "projects",
     async before(call, tool, scope) {
       const { space, key } = (call.input ?? {}) as { space?: unknown; key?: unknown };
+      if (OF_TODOS.has(call.tool)) await startAnew();
       if (!OF_NOTES.has(call.tool) || typeof space !== "string") return allow;
       await startAnew();
       const at = projects.spaces(agent).find((x) => x.name === space);
-      if (!at) return (await named(space)).p?.name === space ? { deny: `${space} is not open: project_open it first` } : allow;
+      if (!at) {
+        const { p } = await named(space);
+        if (p?.name !== space) return allow;
+        return { deny: `${space} is not open: project_open it first` };
+      }
       if (tool.effect === "read") return allow;
       // One way to write it: it goes by the version it was read at, and is short.
       if (at.id !== OWNER && key === STATUS_NOTE) return { deny: "where a project stands is written with project_status" };
@@ -246,5 +258,7 @@ export function projectPlugin({ projects, agent, ledger, memory }: ProjectPlugin
   };
 }
 
+/** The tools that take a project it has open. */
+const OF_TODOS = new Set<string>(Object.values(TODO_TOOLS));
 /** The kit's tools over notes, which take a space by name. */
 const OF_NOTES = new Set(["memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "memory_search"]);

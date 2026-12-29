@@ -1,8 +1,9 @@
 // 项目: what agents work on over many sessions, each with notes of its own and
 // where it stands. First what is about the owner (我), then the projects of the
 // owner's making, then those put away. One opens as a page of its own: where
-// it stands, which the owner and the agents write over each other, and its
-// notes, where the owner's own lines are marked. An agent's own notes are under 记忆.
+// it stands, which the owner and the agents write over each other, what there is
+// to do, its notes, where the owner's own lines are marked, and which plugins
+// hang on it. An agent's own project is under 记忆.
 import { Scroll, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, PageHead, padX, Tag, TextField, TextLink, Toggles, type } from "../components";
@@ -10,10 +11,11 @@ import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
-import { inHand, projectLine, projectName, refusalWord } from "../data/words";
+import { inHand, projectLine, projectName, refusalWord, todoMount, todosFor } from "../data/words";
 import { HeldBar, type Held, heldChange } from "./hold";
 import { NotesView } from "./Memory";
 import { Quiet, type Scope } from "./parts";
+import { MountsCard, TodoCard } from "./Todos";
 
 /** `project` absent: a new one, on the computer `host` (by its key). */
 type Form = { project?: string; host: string; name: string; agents: string[] };
@@ -21,7 +23,7 @@ type Form = { project?: string; host: string; name: string; agents: string[] };
 const HERE = "here";
 const membersOf = (s: Snapshot, p: ProjectView) => s.agents.filter((a) => p.agents.includes(a.id));
 
-export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; onOpen: (id?: string) => void }) {
+export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; /** The item of its 待办 that is being changed, at first (a design frame). */ editing?: string; onOpen: (id?: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const held = heldChange();
   const form = signal<Form | null>(props.form ? { host: "", name: "", agents: [], ...props.form } : null);
@@ -36,7 +38,7 @@ export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /
   };
   return (
     <If when={open()} else={<List desk={props.desk} hosts={props.hosts} scope={props.scope} held={held} form={form()} onForm={(f) => form.set(f)} onNew={create} onSaved={saved} onOpen={props.onOpen} />}>
-      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
+      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} at={props.scope === "all" ? undefined : props.scope} editing={props.editing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
     </If>
   );
 }
@@ -54,7 +56,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
       </View>
       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
         <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{projectName(p())}</Text>
-        <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{projectLine(p(), s().now)}</Text>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{projectLine(p(), s())}</Text>
       </View>
       <If when={p().kind === "project" && p().open}>
         <Tag tone="live" text="开着" />
@@ -109,13 +111,20 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
   );
 }
 
-function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
+function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; /** The agent in view, by id. */ at?: string; editing?: string; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
   const sub = () => (owner() ? "关于你的事。每个 agent 开始时都会读，也会把听到的记在这里" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p())].filter(Boolean).join(" · "));
   /** Who wrote a line that does not say it. */
   const writer = () => (!owner() && membersOf(s(), p()).length === 1 ? membersOf(s(), p())[0]!.name : "agent");
+  const notes = () => p().mounts.find((m) => m.plugin === "memory");
+  // What is the owner's to do elsewhere is there also when nothing of their own is.
+  const toDo = () => (
+    <If when={todoMount(p()) || (owner() && todosFor(s(), p()).length)}>
+      <TodoCard desk={props.desk} p={p()} held={props.held} at={props.at} editing={props.editing} />
+    </If>
+  );
   const away = () => {
     const { id, name } = p();
     props.held.start(`收起「${name}」`, async () => {
@@ -155,15 +164,9 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       </If>
       <Each of={[p().id]} key={(id) => id}>
         {(id) => (
-          <NotesView
-            desk={props.desk}
-            project={id()}
-            summary={p().mounts.find((m) => m.plugin === "memory")}
-            name={writer()}
-            title={projectName(p())}
-            shared={owner() ? "owner" : "project"}
-            writing={props.writing}
-          />
+          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} />}>
+            {toDo()}
+          </NotesView>
         )}
       </Each>
     </Scroll>

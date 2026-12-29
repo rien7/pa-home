@@ -5,7 +5,7 @@
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
-import type { ActionView, Command, CommandResult, MemoryNote, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
@@ -143,6 +143,11 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   const of = <T extends { agent: string }>(all: T[]): T[] => all.map((x) => ({ ...x, agent: id(x.agent) }));
   const raw = new Set(s.agents.map((a) => a.id));
   const live = h.desk.link() === "live";
+  const mounted = (m: MountView): MountView =>
+    m.plugin === "todo" ? { ...m, items: m.items.map((t) => ({ ...t, ...(t.from === undefined ? {} : { from: id(t.from) }), ...(t.agent === undefined ? {} : { agent: id(t.agent) }) })) }
+    : m.plugin === "server" ? { ...m, agent: id(m.agent) }
+    : m.plugin === "package" ? { ...m, agent: id(m.agent), name: id(m.name) }
+    : m;
   return {
     ...s,
     agents: s.agents.map((a): Away => ({
@@ -153,7 +158,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
       projects: live ? a.projects.map(id) : [],
       ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
     })),
-    projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), on: h.name, ...(live ? {} : { open: false }) })),
+    projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), mounts: p.mounts.map(mounted), on: h.name, ...(live ? {} : { open: false }) })),
     removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
     templates: s.templates.map((t) => ({ ...t, id: id(t.id), name: `${t.name} · ${h.name}`, spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
     runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
@@ -168,9 +173,9 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     bridges: of(s.bridges),
     contacts: of(s.contacts),
     strangers: of(s.strangers),
-    plugins: of(s.plugins),
+    plugins: of(s.plugins).map((p) => ({ ...p, mounts: p.mounts.map(id) })),
     packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
-    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package) })),
+    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(id) })),
     // The servers given by hand are no plugin of a host's.
     parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin) })),
     usage: of(s.usage),
@@ -246,7 +251,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
       return first!;
     }
-    const named = "agent" in c ? c.agent : "project" in c && c.project ? c.project : c.kind === "project_save" ? c.agents[0] : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
+    // Who does an item is on the host its project is on.
+    const todo = c.kind === "todo_add" || c.kind === "todo_change";
+    const named = todo ? c.project : "agent" in c ? c.agent : "project" in c && c.project ? c.project : c.kind === "project_save" ? c.agents[0] : c.kind === "agent_create" ? c.spec.runtime : c.kind === "template_remove" ? c.template : c.kind === "package_remove" ? c.package : "runtime" in c ? c.runtime : undefined;
     if (named === undefined) return base().command(c);
     const [desk, there, key] = at(named);
     if (!desk) return gone;
@@ -255,6 +262,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       c.kind === "agent_update" ? { ...c, agent: there, spec: { ...c.spec, runtime: hostOf(c.spec.runtime)[1] } }
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
+      : todo ? { ...c, project: there, ...(c.agent === undefined ? {} : { agent: hostOf(c.agent)[1] }) }
       : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }

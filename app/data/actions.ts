@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
-import type { ActionView, AgentField, AgentSpec, CommandResult, Did, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, hm, languages, modeWord, refusalWord, runtimeName, zones } from "./words";
+import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountWord, refusalWord, runtimeName, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -48,6 +48,9 @@ function settingValue(k: keyof Settings, of: Partial<Settings>): string {
 
 const jobWord = { install: "让 daemon 装", login: "登录", logout: "退出登录", upgrade: "让 daemon 升级" } as const;
 
+/** Where something was done: about the owner, in a project, or in the agent's own. */
+const placeOf = (d: InProject) => (d.owner ? "「我」" : d.project ? quoted(d.project) : "它自己");
+
 /** What was done, and under it what exactly. */
 export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } {
   switch (d.kind) {
@@ -65,6 +68,20 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
         text: `${where}${did}${n > 1 ? ` ${n} ` : "一"}条${where ? "" : "记忆"}`,
         detail: d.lines.map((l) => [l.was, l.text].flatMap((t) => (t === null ? [] : [bare(t)])).join("\n→ ")).join("\n"),
       };
+    }
+    case "plugin_mount": {
+      const [what, where] = [mountWord[d.plugin], placeOf(d)];
+      return { text: `${d.self ? "它自己动手，" : ""}${d.on ? `给${where}挂上了${what}` : `从${where}卸下了${what}`}` };
+    }
+    case "todo_add":
+      return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${doesWord(d.by, d.agent)}）` };
+    case "todo_remove":
+      return { text: `删了${placeOf(d)}的一件待办`, detail: d.text };
+    case "todo_change": {
+      const { was, now } = d;
+      const words = was.text === now.text ? now.text : `${was.text}\n→ ${now.text}`;
+      if (was.done !== now.done) return { text: `把${placeOf(d)}的一件待办标成${now.done ? "做完了" : "还没做完"}`, detail: words };
+      return { text: `改了${placeOf(d)}的一件待办`, detail: was.by === now.by && was.agent === now.agent ? words : `${words}（${doesWord(was.by, was.agent)} → ${doesWord(now.by, now.agent)}）` };
     }
     case "owner_update":
       return { text: "改了 agent 怎么叫你", detail: d.was ? `${d.was} → ${d.name}` : d.name };

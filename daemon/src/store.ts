@@ -122,6 +122,25 @@ const MIGRATIONS = [
   `create table spaces_over (
      space text primary key
    );`,
+  // Where a plugin hangs otherwise than by default; what there is to do.
+  `create table project_mounts (
+     project text not null,
+     plugin text not null,
+     mounted integer not null,
+     primary key (project, plugin)
+   );
+   create table todos (
+     project text not null,
+     id text not null,
+     text text not null,
+     by text not null,
+     agent text,
+     author text,
+     at integer not null,
+     done_at integer,
+     version integer not null,
+     primary key (project, id)
+   );`,
 ];
 
 type Raw = {

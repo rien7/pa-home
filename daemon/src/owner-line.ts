@@ -10,7 +10,8 @@ import { splitLines } from "@rien7/agent/memory/core";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, ToolFailure } from "@rien7/agent/tools";
 import { ASK_OWNER, lineBody } from "./approval-text.ts";
 import { editMemory, theirsIn } from "./memory.ts";
-import { OWNER, type Projects } from "./projects.ts";
+import { OWNER } from "./project-ids.ts";
+import { type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 
 /** Longest a line may become. */

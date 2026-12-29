@@ -11,19 +11,13 @@ import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
 import { defaultGuardPolicy, type LineMeta } from "@rien7/agent/memory/core";
-import { type MemorySummary, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type MemorySummary, type MountView, type OwnPlugin, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
 import { memorySummary } from "./memory.ts";
+import { isOwnPlugin, type KeptMounts, type MountStore, mountStore } from "./mounts.ts";
+import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
 import { cleanName } from "./templates.ts";
-
-/** The id of the project about the owner, and of an agent's own. */
-export const OWNER = "owner";
-export const homeOf = (agent: string) => `home:${agent}`;
-/** The agent whose own project it is; null: it is another kind. */
-export const agentOfHome = (project: string): string | null => (project.startsWith("home:") ? project.slice(5) : null);
-
-/** What the agent calls it, in the list and as a space of notes: `owner` is the space about the owner. */
-const calledBy = (name: string) => (name === OWNER ? `${name} (project)` : name);
+import { isOwners, type Todo, todoMount, type Todos, todosIn, type TodoStore, todoStore } from "./todos.ts";
 
 /** Whether it is an id `save` gives. One from an archive becomes a file's name, and says whose notes it is: no other is taken from there. */
 export const madeId = (id: unknown): id is string => typeof id === "string" && /^p-[a-z0-9]{1,40}$/.test(id);
@@ -55,6 +49,9 @@ export interface ProjectRow {
 export type Shut = "archived" | "left" | "replaced";
 
 export interface ProjectStore {
+  /** Which plugins hang on which, and what there is to do in each. */
+  mounts: MountStore;
+  todos: TodoStore;
   /** By name. */
   all(): ProjectRow[];
   /** Null: the name is taken. */
@@ -175,7 +172,11 @@ export function projectStore(db: Database): ProjectStore {
   };
   // What a daemon that was stopped in the middle left.
   void sweep().catch(() => undefined);
+  const mounts = mountStore(db);
+  const todos = todoStore(db);
   return {
+    mounts,
+    todos,
     all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}) })),
     add: (p) =>
       db.transaction(() => {
@@ -212,6 +213,8 @@ export function projectStore(db: Database): ProjectStore {
     forget(agent) {
       db.query("delete from project_open where agent = ?").run(agent);
       db.query("delete from project_agents where agent = ?").run(agent);
+      mounts.replace(homeOf(agent), {});
+      todos.replace(homeOf(agent), []);
     },
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
@@ -281,11 +284,16 @@ export interface KeptNotes {
   /** Whose turns wrote to them. */
   writers: Record<string, string>;
 }
+/** What else a project has: which plugins, and their data. An agent's own goes with the agent (`export.ts`). */
+export interface KeptRest {
+  mounts: KeptMounts;
+  todos: Todo[];
+}
 /** One project, or what is about the owner (`OWNER`, without a name). */
-export type KeptProject = ProjectRow & KeptNotes;
+export type KeptProject = ProjectRow & KeptNotes & KeptRest;
 /** `projects.json` in a backup of everything. */
 export interface KeptProjects {
-  owner: KeptNotes;
+  owner: KeptNotes & KeptRest;
   projects: KeptProject[];
 }
 
@@ -325,6 +333,8 @@ function alike(a: KeptProject, b: KeptProject): boolean {
       p.archivedAt ?? null,
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
+      Object.entries(p.mounts).sort(),
+      p.todos.map((t) => JSON.stringify([t.id, t.text, t.by, t.agent ?? null, t.at, t.from ?? null, t.doneAt ?? null])).sort(),
     ]);
   return of(a) === of(b);
 }
@@ -336,9 +346,16 @@ export interface Brought {
   was?: string;
 }
 
+/** A project as an agent has it. */
+export interface Reached {
+  id: string;
+  name: string;
+  open: boolean;
+}
+
 export interface Projects {
   /** All but the agents' own, as the app shows them; `homes`: each agent's notes in brief. */
-  views(homes: { id: string; name: string; notes?: MemorySummary }[], owner: string): Promise<ProjectView[]>;
+  views(homes: { id: string; name: string; notes?: MemorySummary }[], owner: string, /** What hangs on one of the agents' own plugins. */ plugins: (id: string) => MountView[]): Promise<ProjectView[]>;
   all(): ProjectRow[];
   /** What each agent has open, by id. */
   opened(agent: string): string[];
@@ -350,6 +367,28 @@ export interface Projects {
   space(id: string): Promise<MemorySpace>;
   /** Changes them, or reads what is acted on, one after another: what one decides by is still so when it writes, and is not replaced meanwhile. */
   inTurn<T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T>;
+  /** Which of pa-home's own plugins hang on it. */
+  mounted(id: string, plugin: OwnPlugin): boolean;
+  /** Hangs one on it, or takes it off; false: so it was. `agent`: who does it, that may not take off what holds something of the owner's; absent: the owner. */
+  mount(id: string, plugin: OwnPlugin, on: boolean, agent?: string): Promise<boolean>;
+  /** What `mount` would do: true, false as it does, or in words why it would refuse. */
+  wouldMount(id: string, plugin: OwnPlugin, on: boolean, agent?: string): boolean | string;
+  /** Changes what there is to do in one, or reads it: refused (`not_found`) where `todo` does not hang on it. One after another, as with the notes. */
+  todos<T>(id: string, f: (todos: Todos) => T): Promise<T>;
+  /** The agents that take part in it: about the owner all. */
+  agentsOf(id: string): Named[];
+  /** What an agent is called, also one that was removed. */
+  nameOf(agent: string): string | undefined;
+  /** The same to read only, whether or not it hangs there. */
+  todosOf(id: string): Todo[];
+  /** What the tools of an agent take a project by: `owner`, `home`, and the name of each it takes part in. `open`: it can be worked in now. */
+  reach(agent: string): Reached[];
+  /** The one of them that a tool names. */
+  named(agent: string, name: string): Reached | undefined;
+  /** What an agent's own project has beside the notes, for its archive. */
+  home(agent: string): KeptRest;
+  /** Puts it back; `f` is done with it, while nothing else changes it. */
+  bringHome<T>(agent: string, kept: KeptRest, f: () => Promise<T>): Promise<T>;
   /** An agent's turn wrote to them. */
   wrote(id: string, turn: string, agent: string): void;
   /** The agent whose turn it was; undefined: not known. */
@@ -380,7 +419,13 @@ export interface Projects {
   bring(kept: KeptProject[], save: (p: KeptProject) => Promise<string>, done: (b: Brought) => void): Promise<void>;
 }
 
-export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => string[]; now: () => number; changed: () => void }): Projects {
+/** An agent, as others know it. */
+export interface Named {
+  id: string;
+  name: string;
+}
+
+export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => Named[]; /** Also of one that was removed. */ nameOf: (agent: string) => string | undefined; now: () => number; changed: () => void }): Projects {
   const { store } = o;
   const get = (id: string) => store.all().find((p) => p.id === id);
   const need = (id: string): ProjectRow => {
@@ -390,6 +435,9 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   };
   const known = (id: string) => (id === OWNER || need(id), store.space(id));
   const summaries = new Map<string, () => Promise<MemorySummary>>();
+  const { mounts, todos } = store;
+  /** What is there of pa-home's own, `notes` being its notes in brief. */
+  const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, "todo") ? [todoMount(todos.all(id))] : [])];
   const notesOf = async (id: string) => {
     const space = await store.space(id);
     let f = summaries.get(id);
@@ -397,22 +445,47 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     const { agent: _, ...notes } = await f();
     const s = await statusOf(space);
     const text = firstLine(s.text, SHOWN_CHARS);
-    return { mounts: [{ plugin: "memory" as const, ...notes }], ...(text ? { status: { text, at: s.at } } : {}) };
+    return { mounts: mountsOf(id, notes), ...(text ? { status: { text, at: s.at } } : {}) };
   };
   const queues = new Map<string, Promise<unknown>>();
-  const inTurn = async <T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => {
-    // The space as it is by then: one before may have put another in its place.
-    const mine = (queues.get(id) ?? Promise.resolve()).then(async () => f(await known(id)));
+  const after = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
+    const mine = (queues.get(id) ?? Promise.resolve()).then(f);
     queues.set(id, mine.catch(() => undefined));
     const r = await mine;
     o.changed();
     return r;
   };
+  // The space as it is by then: one before may have put another in its place.
+  const inTurn = <T>(id: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => after(id, async () => f(await known(id)));
+  /** It is one: also an agent's own, whose notes are not here. */
+  const there = (id: string) => {
+    const agent = agentOfHome(id);
+    if (agent === null) return void (id === OWNER || need(id));
+    if (!o.agents().some((a) => a.id === agent)) throw new Refused("not_found", `no agent ${agent}`);
+  };
+  const agentsOf = (id: string): Named[] => {
+    const home = agentOfHome(id);
+    return o.agents().filter((a) => (home === null ? id === OWNER || need(id).agents.includes(a.id) : a.id === home));
+  };
+  const restOf = (id: string): KeptRest => ({ mounts: mounts.kept(id), todos: todos.all(id) });
+  const putRest = (id: string, r: KeptRest) => {
+    mounts.replace(id, r.mounts);
+    todos.replace(id, r.todos);
+  };
+  /** Something is still to do there that the owner wrote, or that is theirs to do. */
+  const holdsOwners = (id: string) => todos.all(id).some((t) => !t.doneAt && (isOwners(t) || t.by === "owner"));
+  /** What a plugin on a project would become; a string: why an agent may not do it. */
+  const wouldMount = (id: string, plugin: OwnPlugin, on: boolean, agent?: string): boolean | string => {
+    if (mounts.has(id, plugin) === on) return false;
+    return !on && agent !== undefined && holdsOwners(id) ? "there is something of the owner's in it, so it is theirs to take off" : true;
+  };
   const opened = (agent: string) => store.opened(agent).map((x) => x.project);
-  const kept = async (p: ProjectRow): Promise<KeptProject> => ({ ...p, ...(await keep(await store.space(p.id))), writers: store.writers(p.id) });
+  const kept = async (p: ProjectRow): Promise<KeptProject> => ({ ...p, ...(await keep(await store.space(p.id))), writers: store.writers(p.id), ...restOf(p.id) });
   const fill = (p: KeptProject) => (space: MemorySpace) => bringBack(space, p);
-  const credit = (p: KeptProject) => {
+  /** What it has beside the notes, and whose turns wrote those. */
+  const fillRest = (p: KeptProject) => {
     for (const [turn, agent] of Object.entries(p.writers)) store.wrote(p.id, turn, agent);
+    putRest(p.id, p);
   };
   /** Another one may have its name: it is not left out for that. */
   const named = (name: string, take: (name: string) => boolean): string => {
@@ -421,8 +494,16 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       if (take(x)) return x;
     }
   };
+  const reach = (agent: string): Reached[] => {
+    const open = new Set(opened(agent));
+    return [
+      { id: OWNER, name: OWNER, open: true },
+      { id: homeOf(agent), name: HOME, open: true },
+      ...store.all().flatMap((p) => (!p.archivedAt && p.agents.includes(agent) ? [{ id: p.id, name: calledBy(p.name), open: open.has(p.id) }] : [])),
+    ];
+  };
   return {
-    async views(homes, owner) {
+    async views(homes, owner, plugins) {
       const ids = homes.map((h) => h.id);
       const open = new Set(ids.flatMap(opened));
       const others = await Promise.all(
@@ -430,20 +511,21 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
           async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id)) }),
         ),
       );
-      return [
+      const all: ProjectView[] = [
         { id: OWNER, kind: "owner", name: owner, agents: ids, open: true, mounts: (await notesOf(OWNER)).mounts },
         ...homes.map(({ id, name, notes }): ProjectView => {
           const { agent: _, ...memory } = notes ?? { agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 };
-          return { id: homeOf(id), kind: "home", name, agents: [id], open: true, mounts: [{ plugin: "memory", ...memory }] };
+          return { id: homeOf(id), kind: "home", name, agents: [id], open: true, mounts: mountsOf(homeOf(id), memory) };
         }),
         ...others,
       ];
+      return all.map((p) => ({ ...p, mounts: [...p.mounts, ...plugins(p.id)] }));
     },
     all: () => store.all(),
     opened,
     save({ project, name: given, agents }) {
       const name = cleanName(given);
-      const here = o.agents();
+      const here = o.agents().map((a) => a.id);
       const wrong = !Array.isArray(agents) || agents.some((a) => !here.includes(a));
       if (wrong) throw new Refused("invalid", "agents: one of them is not here", "agents");
       const was = project === undefined ? null : need(project);
@@ -470,6 +552,39 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     space: async (id) => known(id),
     inTurn,
+    mounted: mounts.has,
+    wouldMount,
+    mount: (id, plugin, on, agent) =>
+      after(id, async () => {
+        there(id);
+        if (!isOwnPlugin(plugin)) throw new Refused("unsupported", `${plugin} cannot be hung on a project here, or taken off`);
+        const would = wouldMount(id, plugin, on, agent);
+        if (typeof would === "string") throw new Refused("invalid", would);
+        if (would) mounts.set(id, plugin, on);
+        return would;
+      }),
+    todos: (id, f) =>
+      after(id, async () => {
+        there(id);
+        if (!mounts.has(id, "todo")) throw new Refused("not_found", "todo does not hang on it");
+        return f(todosIn(todos, id, o.now, agentsOf(id).map((a) => a.id)));
+      }),
+    todosOf: todos.all,
+    agentsOf,
+    nameOf: o.nameOf,
+    reach,
+    named(agent, name) {
+      const said = name.replace(/\s+/g, " ").trim();
+      const all = reach(agent);
+      return all.find((p) => p.name === said) ?? all.find((p) => p.name.toLowerCase() === said.toLowerCase());
+    },
+    home: (agent) => restOf(homeOf(agent)),
+    bringHome: (agent, kept, f) =>
+      after(homeOf(agent), async () => {
+        const r = await f();
+        putRest(homeOf(agent), kept);
+        return r;
+      }),
     wrote(id, turn, agent) {
       store.wrote(id, turn, agent);
       o.changed();
@@ -514,13 +629,13 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     async bring(all, save, done) {
       for (const p of all) {
-        const { revisions: _, lines: __, writers: ___, ...row } = p;
+        const { revisions: _, lines: __, writers: ___, mounts: ____, todos: _____, ...row } = p;
         if (p.id !== OWNER && !get(p.id)) {
           let name = "";
           // Its notes first: there is no project that lacks them.
           await store.replace(p.id, fill(p), () => {
             name = named(p.name, (name) => store.add({ ...row, name }));
-            credit(p);
+            fillRest(p);
           });
           done({ id: p.id, name });
           continue;
@@ -530,10 +645,10 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
           const now = await kept(get(p.id) ?? OWNERS);
           if (alike(now, p)) return null;
           // Nothing was written about the owner yet: there is nothing to lose.
-          const was = p.id === OWNER && !now.revisions.length ? undefined : await save(now);
+          const was = p.id === OWNER && !now.revisions.length && !now.todos.length && !Object.keys(now.mounts).length ? undefined : await save(now);
           let name = p.name;
           await store.replace(p.id, fill(p), () => {
-            credit(p);
+            fillRest(p);
             if (p.id === OWNER) return;
             name = named(p.name, (name) => store.set(p.id, name, p.agents));
             store.archive(p.id, p.archivedAt ?? null);

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
+import type { Did } from "../../protocol/src/index.ts";
 import { actions, usual } from "../data/fixture";
 import { didWord, findActions } from "../data/actions";
 
@@ -33,17 +34,32 @@ const page = async () => {
   return app;
 };
 
+test("what was done to todos and plugins, and that an agent hung one up itself", () => {
+  const todo = { text: "交物业费", by: "owner" as const, done: false };
+  const word = (did: Did) => { const w = didWord(did, usual); return [w.text, w.detail]; };
+  expect(word({ kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" })).toEqual(["它自己动手，给「老房翻新」挂上了待办", undefined]);
+  expect(word({ kind: "plugin_mount", plugin: "todo", on: false, project: "老房翻新" })).toEqual(["从「老房翻新」卸下了待办", undefined]);
+  expect(word({ kind: "plugin_mount", plugin: "todo", on: false, owner: true })[0]).toBe("从「我」卸下了待办");
+  expect(word({ kind: "todo_add", text: "交物业费", by: "agent", agent: "生活 PA" })).toEqual(["在它自己的待办里加了一件", "交物业费（生活 PA 做）"]);
+  expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, done: true } })).toEqual(["把「我」的一件待办标成做完了", "交物业费"]);
+  expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, text: "交水费", by: "agent", agent: "生活 PA" } })).toEqual(["改了「我」的一件待办", "交物业费\n→ 交水费（你做 → 生活 PA 做）"]);
+  expect(word({ kind: "todo_change", owner: true, was: { ...todo, by: "agent", agent: "生活 PA" }, now: { ...todo, by: "agent", agent: "工作 PA" } })[1]).toBe("交物业费（生活 PA 做 → 工作 PA 做）");
+  // One that is gone for good has no name.
+  expect(word({ kind: "todo_add", text: "交物业费", by: "agent", owner: true })[1]).toBe("交物业费（agent 做）");
+  expect(word({ kind: "todo_remove", project: "老房翻新", text: "交物业费", by: "owner" })).toEqual(["删了「老房翻新」的一件待办", "交物业费"]);
+});
+
 test("undone where it can be; what moved on says so at its line", async () => {
   const app = await page();
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(6);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(9);
   await app.press("撤销 >> nth=0");
   await app.wait(50);
-  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(5);
+  expect(app.texts().filter((t) => t === "撤销")).toHaveLength(8);
   expect(app.texts().filter((t) => t === "撤销了")).toHaveLength(2);
-  await app.press("撤销 >> nth=0");
-  await app.wait(50);
-  await app.press("撤销 >> nth=0");
-  await app.wait(50);
+  for (let i = 0; i < 5; i++) {
+    await app.press("撤销 >> nth=0");
+    await app.wait(50);
+  }
   await app.press("撤销 >> nth=0");
   await app.waitFor("text:没撤销：那之后又变过了，撤不回去");
 });

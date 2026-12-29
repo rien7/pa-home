@@ -16,11 +16,12 @@ import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memorySummary, memoryView, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
-import { agentOfHome, OWNER } from "./projects.ts";
+import { agentOfHome, OWNER } from "./project-ids.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, Unread } from "./sources.ts";
 import { Refused } from "./refused.ts";
+import type { TodoBack } from "./todos.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
 import { quietUntil } from "./settings.ts";
@@ -162,6 +163,10 @@ export function createDesk(o: DeskOptions): Desk {
     const projects = await o.host.projects.views(
       agents.map(({ row: { id, name } }) => ({ id, name, notes: parts.flatMap((p) => p.memory).find((m) => m.agent === id) })),
       o.host.owner().name ?? "",
+      (id) => parts.flatMap((p) => [
+        ...p.plugins.filter((x) => x.mounts.includes(id)).map((x) => ({ plugin: "server" as const, agent: x.agent, name: x.name })),
+        ...p.uses.filter((x) => x.mounts.includes(id)).map((x) => ({ plugin: "package" as const, agent: x.agent, name: x.package })),
+      ]),
     );
     return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
   };
@@ -262,6 +267,7 @@ export function createDesk(o: DeskOptions): Desk {
     const u = o.host.actions.undo(id);
     if (!u) throw new Refused("changed", `action ${id} cannot be undone`);
     if (u.kind === "lines") await onNotes(u.project, (space) => putBack(space, u.back, now()));
+    else if (u.kind === "todo") await o.host.projects.todos(u.project, (t) => t.putBack(u.back));
     else if (u.kind === "status") await onNotes(u.project, (space) => putStatusBack(space, u, now()));
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
@@ -281,8 +287,15 @@ export function createDesk(o: DeskOptions): Desk {
 
   const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
 
+  /** What the owner did to an item: an agent is told of one that is now its to do, and was not before. */
+  const handed = (project: string, todo: TodoBack) => {
+    const { was, now } = todo;
+    if (now?.agent !== undefined && !now.doneAt && now.agent !== was?.agent) o.host.handed(project, now.agent, now.id);
+    return { todo };
+  };
+
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -317,6 +330,14 @@ export function createDesk(o: DeskOptions): Desk {
         return o.host.projects.archive(c.project);
       case "project_restore":
         return o.host.projects.restore(c.project);
+      case "plugin_mount":
+        return { mounted: await o.host.projects.mount(String(c.project), c.plugin, c.on === true) };
+      case "todo_add":
+        return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.add(c)));
+      case "todo_change":
+        return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.change(String(c.todo), { ...c, version: Number(c.version) })));
+      case "todo_remove":
+        return { todo: await o.host.projects.todos(String(c.project), (t) => t.remove(String(c.todo), Number(c.version))) };
       case "telegram_connect":
         return data(c.agent, async (h) => {
           const account = await h.channels.checkTelegram(String(c.token ?? ""));
@@ -503,10 +524,10 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, status, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, status, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
