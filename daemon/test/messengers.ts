@@ -188,7 +188,7 @@ function decodeFrame(b: Uint8Array): Frame {
 export const LARK_APP = { appId: "cli_0000000000000001", appSecret: "larksecret0001" };
 
 export function fakeLark() {
-  const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0 };
+  const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0, /** What a send is answered with instead, while set. */ refuse: null as { code: number; msg: string } | null };
   const sockets = new Set<import("bun").ServerWebSocket<undefined>>();
   const pending = new Map<string, Uint8Array>();
   let ids = 1;
@@ -211,8 +211,12 @@ export function fakeLark() {
       if (path === "/open-apis/bot/v3/info") return json({ code: 0, bot: { open_id: "ou_bot", app_name: "Lark Bot" } });
       if (path.startsWith("/open-apis/contact/v3/users/")) return json({ code: 41050, msg: "no user authority" }, 400);
       if (path === "/open-apis/im/v1/messages" || path.endsWith("/reply")) {
+        if (state.refuse) return json(state.refuse, 400);
         const p = (await req.json()) as Json;
-        state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(JSON.parse(String(p.content)).text ?? "") });
+        const content = JSON.parse(String(p.content));
+        // Text, or a post's Markdown.
+        const text = content.text ?? content.zh_cn?.content?.[0]?.[0]?.text ?? "";
+        state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(text) });
         return json({ code: 0, data: { message_id: `om_out_${ids++}` } });
       }
       return json({ code: 0, data: {} });

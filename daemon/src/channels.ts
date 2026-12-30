@@ -22,11 +22,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
-import { type LarkAccount, type LarkBridge, larkBot, larkBridge } from "@rien7/agent/bridges/lark";
+import { type LarkAccount, type LarkBridge, larkBot, larkBridge, larkSetupUrl } from "@rien7/agent/bridges/lark";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
+import { ffmpegPcm, type Pcm } from "./lark-cli.ts";
 import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, LarkRegion, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
@@ -45,7 +46,8 @@ const SYNC_MS = 10_000;
 export interface MessengerServers {
   telegram?: { baseUrl?: string; fetch?: Fetch; pollSeconds?: number };
   wechat?: { baseUrl?: string; cdnUrl?: string; fetch?: Fetch; gapMs?: number };
-  lark?: { baseUrl?: string; fetch?: Fetch };
+  /** `transcribe`: instead of ffmpeg's, where there is one. */
+  lark?: { baseUrl?: string; fetch?: Fetch; transcribe?: Pcm | null };
   reconnectMs?: readonly number[];
   emptyPollGapMs?: number;
 }
@@ -110,6 +112,8 @@ export interface Channels {
   view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[] };
   /** Whose bot (Telegram) or app (Lark) it is here, to tell two agents with one apart. */
   bot(bridge: "telegram" | "lark"): string | null;
+  /** The Feishu or Lark app it has, while it has one. */
+  larkApp(): LarkAccount | null;
   /** Whose conversation a stream is, when it is a contact's. */
   contactOf(stream: string): string | null;
   /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
@@ -163,7 +167,7 @@ export function createChannels(o: ChannelsOptions): Channels {
   /** What the owner sends the Lark bot, until they did. */
   let larkCode: string | null = null;
   let login: WechatLogin | null = null;
-  const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode }>();
+  const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode; said?: string }>();
   let closed = false;
 
   const known = (bridge: string, id: string) => (isKind(bridge) && owners[bridge]?.id === id) || book.list().some((c) => c.identities.some((i) => i.bridge === bridge && i.id === id));
@@ -251,12 +255,14 @@ export function createChannels(o: ChannelsOptions): Channels {
     ...(servers.wechat?.cdnUrl ? { cdnUrl: servers.wechat.cdnUrl } : {}),
     ...(servers.wechat?.fetch ? { fetch: servers.wechat.fetch } : {}),
   });
+  const { transcribe = ffmpegPcm(), ...larkServers } = servers.lark ?? {};
   const lk: LarkBridge = larkBridge({
     ...shared("lark"),
     account: null,
     // Who may write is decided by `identify` and `route`.
     from: "anyone",
-    ...servers.lark,
+    ...(transcribe ? { transcribe } : {}),
+    ...larkServers,
   });
 
   const keepStrangers = () => o.kv.put("strangers", strangers);
@@ -415,7 +421,9 @@ export function createChannels(o: ChannelsOptions): Channels {
         else if (e.kind === "synced" && isKind(e.delivery.bridge)) {
           if (unsent.delete(e.delivery.bridge)) o.onChange();
         } else if (e.kind === "sync_failed" && isKind(e.delivery.bridge)) {
-          unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason) });
+          // What the platform said is for the log: the app tells only what kind of failure it was.
+          o.log(`${e.delivery.bridge}: a message was not sent (${e.delivery.reason ?? "no reason given"})`);
+          unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason), ...(e.delivery.reason ? { said: e.delivery.reason.replace(/^\w+: /, "") } : {}) });
           o.onChange();
         }
       });
@@ -474,7 +482,7 @@ export function createChannels(o: ChannelsOptions): Channels {
             agent: o.agent,
             bridge: "lark",
             state: state(lark, lk.session),
-            ...(lark ? { account: { ...(lark.bot.name ? { name: lark.bot.name } : {}), region: lark.app.region ?? "feishu" } } : {}),
+            ...(lark ? { account: { ...(lark.bot.name ? { name: lark.bot.name } : {}), region: lark.app.region ?? "feishu" }, setup: larkSetupUrl(lark.app) } : {}),
             ...more("lark"),
             ...(lark && larkCode && !owners.lark ? { link: `https://applink.${lark.app.region === "lark" ? "larksuite.com" : "feishu.cn"}/client/bot/open?appId=${encodeURIComponent(lark.app.appId)}`, code: larkCode } : {}),
           },
@@ -495,6 +503,7 @@ export function createChannels(o: ChannelsOptions): Channels {
       };
     },
     bot: (bridge) => (bridge === "telegram" ? (telegram?.bot.id ?? null) : (lark?.app.appId ?? null)),
+    larkApp: () => lark?.app ?? null,
     contactOf: (stream) => book.of(stream)?.name ?? null,
     runOf,
     ours: (stream, chat) =>

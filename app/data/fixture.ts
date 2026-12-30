@@ -582,7 +582,7 @@ export const contactsLinking: Snapshot = {
     { agent: "work", bridge: "telegram", state: "open", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: false, link: "https://t.me/work_pa_example_bot?start=synthetic-code-0001" },
     { ...off("work", "wechat"), login: { state: "waiting", qr: "https://example.com/wechat/synthetic-code-0002", code: null, problem: null } },
     off("life", "telegram"),
-    { agent: "work", bridge: "lark", state: "open", connection: { state: "connected", since: at(9, 30) }, account: { name: "工作 PA", region: "feishu" }, linked: false, link: "https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001", code: "pa-synthetic0005" },
+    { agent: "work", bridge: "lark", state: "open", connection: { state: "connected", since: at(9, 30) }, account: { name: "工作 PA", region: "feishu" }, linked: false, link: "https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001", code: "pa-synthetic0005", setup: "https://open.feishu.cn/page/launcher?clientID=cli_0000000000000001&addons=synthetic" },
     { ...off("life", "wechat"), login: { state: "scanned", qr: "https://example.com/wechat/synthetic-code-0003", code: "wrong", problem: null } },
     off("life", "lark"),
   ],
@@ -597,7 +597,7 @@ export const contactsWrong: Snapshot = {
     { agent: "life", bridge: "telegram", state: "open", connection: { state: "down", since: at(14, 19, 40), downSince: at(14, 2), failures: 19, error: "Telegram answered getUpdates with HTTP 502 and no JSON", retryAt: at(14, 20, 40) }, account: { username: "life_pa_example_bot" }, linked: true, unsent: { at: at(14, 3), why: "unavailable" } },
     { agent: "work", bridge: "lark", state: "expired", account: { name: "工作 PA", region: "feishu" }, linked: true },
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
-    off("life", "lark"),
+    { agent: "life", bridge: "lark", state: "open", connection: { state: "connected", since: at(8, 0) }, account: { name: "生活 PA", region: "feishu" }, linked: true, setup: "https://open.feishu.cn/page/launcher?clientID=cli_0000000000000002&addons=synthetic", unsent: { at: at(16, 48), why: "refused", said: "Feishu answered POST /open-apis/im/v1/messages with 99991672 Access denied. One of the following scopes is required: [im:message:send, im:message, im:message:send_as_bot]." } },
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
 };

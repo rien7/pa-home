@@ -161,8 +161,14 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
               </If>
               <If when={b().unsent}>
                 <Text style={{ ...type.caption, color: token("wait") }}>{unsentWord(b())}</Text>
+                <If when={b().unsent!.said}>
+                  <View selectable>
+                    <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 4 }}>{b().unsent!.said}</Text>
+                  </View>
+                </If>
               </If>
             </View>
+            <If when={connected() ? b().setup : undefined}>{(url) => <TextLink label="开通权限" onPress={() => void openUrl(url()).catch(() => undefined)} />}</If>
             <If when={connected()}>
               <TextLink label="断开" onPress={() => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，${b().bridge === "lark" ? "应用的密钥" : "口令"}也忘掉了`, "没断开")} />
             </If>
@@ -174,7 +180,7 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
           <If when={b().bridge === "lark" && opened() === "lark"}>
             <LarkForm desk={props.desk} agent={props.agent} region={b().account?.region} onClose={() => opened.set(null)} />
           </If>
-          <If when={b().state === "open" && opened() !== b().bridge ? b().link : undefined}>{(link) => (b().code ? <CodeStep link={link()} code={b().code!} /> : <LinkStep link={link()} />)}</If>
+          <If when={b().state === "open" && opened() !== b().bridge ? b().link : undefined}>{(link) => (b().code ? <CodeStep link={link()} code={b().code!} setup={b().setup} /> : <LinkStep link={link()} />)}</If>
           <If when={b().bridge === "wechat" && b().login}>
             <WechatStep b={b()} send={props.send} />
           </If>
@@ -255,7 +261,7 @@ function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | u
   const set = (to: () => void) => (to(), error.set(null));
   return (
     <View style={{ ...panel(), gap: 16 }}>
-      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个应用：在${platform()}开放平台创建企业自建应用，加上机器人；事件订阅选「长连接」，添加「接收消息」；开通读取和以应用身份发送消息的权限，发布一个版本。然后把凭证里的 App ID 和 App Secret 粘到这里。`}</Text>
+      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个应用：在${platform()}开放平台创建企业自建应用，加上机器人；事件和回调都选「长连接」，事件添加「接收消息」「撤回消息」，回调添加「卡片回传交互」；开通读取、发送、更新、撤回消息和表情回复的权限，发布一个版本。然后把凭证里的 App ID 和 App Secret 粘到这里。`}</Text>
       <Field label="在哪个平台">
         <Choices label="在哪个平台" items={[{ id: "feishu", label: "飞书" }, { id: "lark", label: "Lark" }]} value={region()} onChange={(v) => set(() => region.set(v as LarkRegion))} />
       </Field>
@@ -282,7 +288,7 @@ function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | u
 }
 
 /** The bot works and does not know its owner yet: they send it this, in a chat of their own with it. */
-function CodeStep(props: { link: string; code: string }) {
+function CodeStep(props: { link: string; code: string; /** The console's page that turns on what the bot uses. */ setup?: string | undefined }) {
   const unopened = signal(false);
   const copied = signal(false);
   const open = () =>
@@ -292,8 +298,18 @@ function CodeStep(props: { link: string; code: string }) {
   const copy = () => void Clipboard.writeText(props.code).then((w) => copied.set(w !== "failed"), () => undefined);
   return (
     <View style={panel()}>
-      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>还差一步：让它知道哪个是你</Text>
-      <Text style={{ ...type.body, color: token("foreground-secondary") }}>打开和机器人的单聊，把下面这串发给它。谁发这串，它就认谁是你；只能用一次，别发给别人。</Text>
+      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{props.setup ? "还差两步：开通权限，再让它知道哪个是你" : "还差一步：让它知道哪个是你"}</Text>
+      <If when={props.setup}>
+        {(url) => (
+          <View class="gap-1">
+            <Text style={{ ...type.body, color: token("foreground-secondary") }}>先在开放平台给应用开通它要用的权限、事件和回调，确认后发布一个版本。没开通的，它就收不到或回不了。</Text>
+            <View class="flex-row">
+              <TextLink label="一键开通" onPress={() => void openUrl(url()).catch(() => undefined)} />
+            </View>
+          </View>
+        )}
+      </If>
+      <Text style={{ ...type.body, color: token("foreground-secondary") }}>{`${props.setup ? "然后" : ""}打开和机器人的单聊，把下面这串发给它。谁发这串，它就认谁是你；只能用一次，别发给别人。`}</Text>
       <View class="flex-row items-center gap-3">
         <View selectable>
           <Text style={{ ...type.read, ...num, color: token("foreground") }}>{props.code}</Text>

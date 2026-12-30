@@ -21,6 +21,7 @@ import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit
 import { oarAdapter } from "@rien7/agent/oar";
 import { type ApprovalMode, type GivenPlugin, PROJECT_FIELD } from "../../protocol/src/index.ts";
 import { approvalText, peersText, reminderText } from "./approval-text.ts";
+import { larkEnv, larkNote } from "./lark-cli.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
 import { createPlugins, pluginOf, type Plugins } from "./plugins.ts";
@@ -317,12 +318,20 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     store,
     approve: own.approve,
     chat: CHAT,
-    ...(o.about ? { instructions: o.about } : {}),
+    instructions: () => {
+      const app = channels.larkApp();
+      return [o.about?.(), app && larkNote(app)].filter(Boolean).join("\n\n");
+    },
     runtime: oarAdapter({
       runtime: o.runtime,
       installation: o.installation,
       declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
-      sessionOptions: (conversation, meta) => o.sessionOptions(conversation, (meta?.task as { mount?: string } | undefined)?.mount),
+      sessionOptions: (conversation, meta) => {
+        const given = o.sessionOptions(conversation, (meta?.task as { mount?: string } | undefined)?.mount);
+        // The app as it is when the session begins: `lark-cli` is that app.
+        const app = channels.larkApp();
+        return app ? { ...given, env: { ...given.env, ...larkEnv(app) } } : given;
+      },
       serverName: SERVER,
       ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
     }),

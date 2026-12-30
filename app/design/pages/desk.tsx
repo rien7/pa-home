@@ -279,7 +279,7 @@ export default definePage({
     { id: "contacts-none", title: "Contacts · nothing connected", titleZh: "联系人 · 什么都没接", size: [1280, 900], category: "state", ...screen({ section: "contacts", scope: "work", contacts: { bridge: "telegram" } }, "unlinked") },
     { id: "contacts-lark", title: "Contacts · a Feishu app being given", titleZh: "联系人 · 正在接飞书应用", size: [1280, 1000], category: "state", ...screen({ section: "contacts", scope: "work", contacts: { bridge: "lark" } }, "unlinked") },
     { id: "contacts-linking", title: "Contacts · connecting", titleZh: "联系人 · 正在接", size: [1280, 1700], category: "state", ...screen({ section: "contacts", scope: "all" }, "linking") },
-    { id: "contacts-wrong", title: "Contacts · problems", titleZh: "联系人 · 出了问题", size: [1280, 1100], category: "state", ...screen({ section: "contacts", scope: "all" }, "broken") },
+    { id: "contacts-wrong", title: "Contacts · problems", titleZh: "联系人 · 出了问题", size: [1280, 1500], category: "state", ...screen({ section: "contacts", scope: "all" }, "broken") },
     { id: "contacts-edit", title: "Contacts · adding one", titleZh: "联系人 · 加一个人", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { form: { agent: "work", from: "telegram:100200302", name: "周予", description: "", kind: "person", telegram: "100200302", rest: [] } } }) },
     { id: "contacts-narrow", title: "Contacts · narrow", titleZh: "联系人 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },

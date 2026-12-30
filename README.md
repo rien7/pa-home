@@ -223,12 +223,30 @@ which account is yours, and a code you send it tells a Feishu bot.
 
 For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:
 turn on its bot; under events, choose the long connection and add 接收消息
-(`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts);
-grant it to read and send messages as the app (`im:message`,
-`im:message:send_as_bot`, `im:resource` for files, and
-`contact:user.base:readonly` for people's names); publish a version. Then give
-the app's id and secret on the 联系人 page. The daemon dials out to the platform,
-so it needs no address of its own. An app serves one agent. Others reach the agent only
+(`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts,
+and `im.message.recalled_v1` for messages taken back); under callbacks, choose
+the long connection too and add 卡片回传交互 (`card.action.trigger`), so the
+buttons of an approval ask work; grant it to read and send messages as the app
+(`im:message.p2p_msg:readonly`, `im:message.group_at_msg:readonly`,
+`im:message:send_as_bot`, `im:resource` for files, `im:message:update` and
+`im:message:recall` for edits, `im:message.reactions:write_only` to show it is
+writing, `contact:user.base:readonly` for people's names, and
+`speech_to_text:speech` to write voice messages down, which also needs ffmpeg
+on the daemon's PATH); publish a version. Then give the app's id and secret on
+the 联系人 page. Once it has them, its 开通权限 link opens the console's page
+that turns all of that on for the app in one go (lark-cli's launcher page):
+confirm there, then publish a version. When the platform does not take a
+message, what it said is shown under the messenger, and in `daemon.log`. The daemon dials out to the platform, so it needs no address of
+its own. An app serves one agent.
+
+With an app connected, the agent is also told how to use the platform's CLI,
+[`lark-cli`](https://github.com/larksuite/cli) (`npm i -g @larksuite/cli`; it
+runs it with `npx` otherwise), for docs, calendars, tasks, sheets and the rest,
+and its sessions have the app in their environment (`LARKSUITE_CLI_APP_ID`,
+`LARKSUITE_CLI_APP_SECRET`, `LARKSUITE_CLI_BRAND`). As the app it sees only what
+was shared with it; for your own calendar and documents it asks you to sign in
+once (`lark-cli auth login`), and grant the app those scopes too. A session that
+began before the app was connected has it from its next start. Others reach the agent only
 once you made them its contacts: until then the page shows you what they wrote
 and the agent does not get it. Tokens are kept in `agent.db`, sealed with
 `~/.pa-home/key` (mode 0600); without that file, for example after moving an
