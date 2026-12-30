@@ -14,7 +14,8 @@
 //
 // On a project a server may have values of its own (`mounts.ts`): there it is
 // started with those over the others, and is a connection apart. It is tried
-// with what it has everywhere; only when that did not do, with the first of those.
+// with all it has where it hangs, until one does; first with what it has
+// everywhere, or with what a project was just given.
 
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, type ToolSet } from "@rien7/agent/kit";
 import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
@@ -94,8 +95,10 @@ export interface Plugins {
   set(name: string, to: { ask?: AskMode; on?: boolean }): Promise<void>;
   remove(name: string): Promise<void>;
   retry(name: string): Promise<void>;
-  /** It has other values of its own on a project: one that did not start may with them. */
-  ownChanged(name: string): void;
+  /** Refuses values of its own that it cannot take. */
+  checkOwn(name: string, values: readonly { name: string; value?: string }[]): void;
+  /** It has other values of its own on that project: one that did not start may with them. */
+  ownChanged(name: string, project: string): void;
   /** Begins a sign-in: the page to open, and what names it. */
   login(name: string, redirectUrl: string): Promise<{ url: string; state: string }>;
   /** Where the browser was sent back to. */
@@ -112,6 +115,11 @@ const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isUrl = (at: string) => /^https?:\/\//i.test(at);
 const SERVER = "server:";
 const partOf = (name: string) => ({ plugin: pluginOf(name), id: `${SERVER}${name}` });
+
+/** A header is refused where it is given: sent, it fails with nothing that says why. */
+const oneLine = (name: string, value: string) => {
+  if (/[\r\n]/.test(value)) throw new Refused("invalid", `values: ${name}: a header is one line`, "values");
+};
 
 /** Whether a server that was at one place is another's at the other: what was kept for it is not for that. */
 const elsewhere = (was: string, at: string) => isUrl(was) && (!isUrl(at) || new URL(was).origin !== new URL(at).origin);
@@ -226,51 +234,70 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     return masked(name, [why, last].filter(Boolean).join("\n")).slice(0, SAID) || undefined;
   };
 
-  /** Connects once, on the side, so that its tools are known; then the agent starts again with it, or without. `other`: with what it has on a project, if it has. */
-  const attempt = async (name: string, other: boolean) => {
+  /** What it is tried with, one after another: all it has where it hangs. First what it has on `first`, then what it has everywhere. */
+  const triesOf = (name: string, first?: string) => {
+    const rank = (x: { project: string; own?: Record<string, string> | null }) => (x.project === first ? 0 : x.own ? 2 : 1);
+    const all = o.hangsOn(name).mounts.map((m) => ({ project: m.project, own: o.own(name, m.project) })).filter((x) => x.own !== null).sort((a, b) => rank(a) - rank(b));
+    const each = [...new Map(all.map((x) => [JSON.stringify(x.own ?? {}), x.own ?? undefined])).values()];
+    return each.length ? each : [undefined];
+  };
+
+  /** Connects on the side until it did once, so that its tools are known; then the agent starts again with it, or without. `first`: the project whose values come first. */
+  const attempt = async (name: string, first?: string) => {
     const mine = {};
     trying.set(name, mine);
     said.delete(name);
     o.onChange();
     const current = () => trying.get(name) === mine && !closed && servers.some((s) => s.name === name);
-    let login = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const connecting = connectMcp(kitSpec(find(name), other ? owns(name)[0] : undefined), {
-      prefix: name,
-      cache,
-      credentials,
-      onStderr: (t) => trying.get(name) === mine && heard(name, t),
-      onEvent: (e) => {
-        if (e.kind === "needs_auth") login = true;
-      },
-    });
-    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.tryMs ?? TRY_MS)));
+    /** What is told of is the first that did not do. */
+    let failed: Kept["out"];
     let out: Kept["out"];
     let about: string | undefined;
-    try {
-      const got = await Promise.race([connecting, late]);
-      if (got === "late") {
-        out = { at: now() };
-        // It may still answer: then it is taken after all.
-        void connecting.then(
-          async (c) => {
-            await c.close().catch(() => undefined);
-            if (!current() || !servers.find((s) => s.name === name)?.out) return;
-            await patch(name, { out: undefined, known: true, about: c.instructions });
-            o.reload();
-          },
-          () => undefined,
-        );
-      } else {
-        about = got.instructions;
-        await got.close().catch(() => undefined);
+    for (const own of triesOf(name, first)) {
+      const told = !failed;
+      let login = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      out = undefined;
+      const connecting = connectMcp(kitSpec(find(name), own), {
+        prefix: name,
+        cache,
+        credentials,
+        onStderr: (t) => told && trying.get(name) === mine && heard(name, t),
+        onEvent: (e) => {
+          if (e.kind === "needs_auth") login = true;
+        },
+      });
+      const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.tryMs ?? TRY_MS)));
+      try {
+        const got = await Promise.race([connecting, late]);
+        if (got === "late") {
+          out = { at: now() };
+          // It may still answer: then it is taken after all.
+          void connecting.then(
+            async (c) => {
+              await c.close().catch(() => undefined);
+              if (!current() || !servers.find((s) => s.name === name)?.out) return;
+              await patch(name, { out: undefined, known: true, about: c.instructions });
+              o.reload();
+            },
+            () => undefined,
+          );
+        } else {
+          about = got.instructions;
+          await got.close().catch(() => undefined);
+        }
+      } catch (e) {
+        if (!login) out = { at: now(), why: text(e) };
+      } finally {
+        clearTimeout(timer);
       }
-    } catch (e) {
-      if (!login) out = { at: now(), why: text(e) };
-    } finally {
-      clearTimeout(timer);
+      if (!current()) return;
+      // One that is slow is so with any.
+      if (out?.why === undefined) break;
+      failed ??= out;
+      out = failed;
     }
-    if (!current()) return;
+    if (!out && failed) said.delete(name);
     if (out) o.log(`mcp ${name}: ${out.why === undefined ? "did not answer" : `did not start (${masked(name, out.why)})`}`);
     const had = assembled.has(name);
     await patch(name, { out, known: out ? undefined : true, ...(out ? {} : { about }) });
@@ -304,7 +331,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
       if (!n && !v.value) continue;
       if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(n) || n in values) bad("values", "a name that cannot be one, or twice");
       if (value === undefined || (v.value === undefined && was && elsewhere(was.at, at))) bad("values", `${n}: no value`);
-      if (/[\r\n]/.test(value!) && isUrl(at)) bad("values", `${n}: a header is one line`);
+      if (isUrl(at)) oneLine(n, value!);
       values[n] = value!;
     }
     const client = String(given.client?.id ?? "").trim();
@@ -325,7 +352,7 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     if (isUrl(s.at) && !servers.some((x) => x.name !== s.name && isUrl(x.at) && canonical(x.at) === canonical(s.at))) await credentials.delete(canonical(s.at));
   };
 
-  const tryIt = (name: string, other = false) => void attempt(name, other).catch((e) => o.log(`mcp ${name}: ${text(e)}`));
+  const tryIt = (name: string, first?: string) => void attempt(name, first).catch((e) => o.log(`mcp ${name}: ${text(e)}`));
 
   /** How each stands. One that hangs on nothing the agent can work in has no part. */
   const parts = () => {
@@ -452,14 +479,17 @@ export async function createPlugins(o: PluginsOptions): Promise<Plugins> {
     async retry(name) {
       const s = find(name);
       if (s.out) await patch(name, { out: undefined });
-      if (!s.known || !assembled.has(name)) return tryIt(name, !!s.out);
+      if (!s.known || !assembled.has(name)) return tryIt(name);
       said.delete(name);
       // How it went is its state's to say. One that hangs nowhere is not connected to.
       for (const p of parts()) if (p.name === name) void kit?.reconnect({ plugin: pluginOf(name), id: p.id }).then(o.onChange, o.onChange);
     },
-    ownChanged(name) {
+    checkOwn(name, values) {
+      if (isUrl(find(name).at)) for (const v of values) if (v.value !== undefined) oneLine(v.name, v.value);
+    },
+    ownChanged(name, project) {
       const s = servers.find((x) => x.name === name);
-      if (s?.on && s.out && !missing(s).length) tryIt(name, true);
+      if (s?.on && s.out && !missing(s).length) tryIt(name, project);
     },
     async login(name, redirectUrl) {
       find(name);

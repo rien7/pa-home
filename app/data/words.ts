@@ -574,13 +574,15 @@ export interface Takes {
   /** The owner can name others. */
   more: boolean;
   example: string;
+  /** A value is one line. */
+  line?: true;
   /** Two names of one thing. */
   same(a: string, b: string): boolean;
 }
 const alike = (a: string, b: string) => a === b;
 /** A header is the same one however it is written. */
 const alikeHeader = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const takesOf = (p: PluginView): Takes => (p.kind === "url" ? { what: "的请求头", names: p.values, usual: p.values, more: true, example: "Authorization", same: alikeHeader } : { what: "的环境变量", names: p.values, usual: p.values, more: true, example: "API_KEY", same: alike });
+const takesOf = (p: PluginView): Takes => (p.kind === "url" ? { what: "的请求头", names: p.values, usual: p.values, more: true, example: "Authorization", line: true, same: alikeHeader } : { what: "的环境变量", names: p.values, usual: p.values, more: true, example: "API_KEY", same: alike });
 const takesOfUse = (u: PackageUse, p: PackageView | undefined): Takes => ({ what: "要的值", names: [...new Set([...(p?.needs ?? []), ...u.values])], usual: u.values, more: false, example: "", same: alike });
 /** What one has of its own somewhere, with what is not well there; `parts`: those of a package that are for that project, where they are not shown beside it. */
 export function ownLine(own: NonNullable<OwnValues["own"]>, parts: PartView[] = []): string {

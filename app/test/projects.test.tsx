@@ -309,11 +309,12 @@ test("a server is given a key of a project's own there, which is not shown again
   expect(app.texts()).toContain("有一项只填了一半");
   await app.type("第 1 项的值", "synthetic");
   await app.press("存下");
-  expect(app.texts()).toContain("名字只能是字母、数字、_ 和 -，不能重复");
+  expect(app.texts()).toContain("名字只能是字母、数字、_ 和 -，不能重复；值只能是一行，不能有换行");
   await app.press("X Key 去掉");
   await app.press("加一项");
   await app.type("第 1 项的名字", "X-Key");
-  await app.type("第 1 项的值", "synthetic");
+  // Copied with the end of its line, it goes without: a field of one line takes none.
+  await app.paste("第 1 项的值", { text: "synthetic\n" });
   await app.press("存下");
   expect(app.texts()).toContain("单独给了 X-Key");
   expect(sent(app)).toContain('mount_values p-bids server work/tracker [{"name":"X-Key","value":"synthetic"}]');

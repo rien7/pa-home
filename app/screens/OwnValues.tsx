@@ -36,7 +36,7 @@ export function OwnValues(props: { x: Hangable; p: ProjectView; desk: Desk; onDo
     const r = await props.desk.command({ kind: "mount_values", project: props.p.id, ...m, values });
     busy.set(false);
     if (r.ok) props.onDone();
-    else error.set(r.code === "invalid" ? "名字只能是字母、数字、_ 和 -，不能重复" : `没存上：${refusalWord(r)}`);
+    else error.set(r.code === "invalid" ? `名字只能是字母、数字、_ 和 -，不能重复${takes.line ? "；值只能是一行，不能有换行" : ""}` : `没存上：${refusalWord(r)}`);
   };
   const where = () => `${placeName(props.p)}${props.p.kind === "home" ? "那里" : "里"}`;
   return (

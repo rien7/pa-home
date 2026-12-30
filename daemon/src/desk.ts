@@ -376,9 +376,11 @@ export function createDesk(o: DeskOptions): Desk {
         const m = mountable(c);
         if (!m || !isGiven(m)) throw new Refused("unsupported", `${c.plugin} takes no values`);
         return withIt(m, async (h) => {
-          const names = await o.host.projects.setOwn(String(c.project), m, Array.isArray(c.values) ? c.values : []);
+          const values = Array.isArray(c.values) ? c.values : [];
+          if (m.plugin === "server") h?.servers.checkOwn(m.name, values);
+          const names = await o.host.projects.setOwn(String(c.project), m, values);
           if (!names) return;
-          if (m.plugin === "server") h?.servers.ownChanged(m.name);
+          if (m.plugin === "server") h?.servers.ownChanged(m.name, String(c.project));
           return { given: names };
         });
       }

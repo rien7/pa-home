@@ -107,6 +107,9 @@ test("they are taken only where it hangs, by names that can be one; taken off, i
   expect(await refused({ plugin: "todo" })).toBe("unsupported");
   expect(await refused({ values: [{ name: "a b", value: "v" }] })).toBe("invalid");
   expect(await refused({ values: [{ name: "A", value: "v" }, { name: "A", value: "w" }] })).toBe("invalid");
+  // A header is one line; nothing is kept of what is not.
+  expect(await u.send({ kind: "mount_values", project: a, values: [{ name: "X-Key", value: "a-key\n" }], ...NOTES })).toMatchObject({ ok: false, code: "invalid", field: "values" });
+  expect(ownOf(await u.see(), a)).toBeUndefined();
   // Nothing where there was nothing: that is nothing done.
   const n = (await u.desk.actions()).length;
   expect(await refused({ values: [] })).toBeUndefined();
@@ -190,6 +193,35 @@ test("a command that does not start with what it has starts once a project gives
   await u.send({ kind: "plugin_retry", agent: "work", name: "notes" });
   const said = await u.shows((s) => one(s).state === "failed" && one(s).detail?.includes("•••") && one(s).detail, "it is said without the key");
   expect(said).not.toContain("synthetic-ledger-key");
+});
+
+test("one that does not start is tried with what a project was just given, then with what it has elsewhere", async () => {
+  const place = makePlace();
+  const u = await start(place);
+  // It starts with one key only, and says whose it had.
+  const path = commandServer(place.dir);
+  writeFileSync(path, readFileSync(path, "utf8").replace("if (!process.env.KEY)", 'if (process.env.KEY !== "right-key")').replace('"KEY is not set"', '"not with " + process.env.WHO + ";"'));
+  const spec = { name: "notes", at: `${process.execPath} "${path}"`, values: [{ name: "WHO", value: "all" }], ask: "never" as const };
+  await u.send({ kind: "plugin_add", agent: "work", plugin: spec });
+  await u.shows((s) => one(s)?.state === "failed", "it did not start");
+  const [a, b] = [await u.make("老房翻新"), await u.make("新房")];
+  for (const p of [a, b]) await hang(u, p);
+  const says = (who: string) => u.shows((s) => one(s).state === "failed" && one(s).detail?.includes(`not with ${who};`), `it is told of ${who}`);
+  await give(u, a, [{ name: "WHO", value: "a" }, { name: "KEY", value: "wrong-key" }]);
+  await says("a");
+  await give(u, b, [{ name: "WHO", value: "b" }, { name: "KEY", value: "worse-key" }]);
+  await says("b");
+  // The first of them still does not do.
+  await give(u, b, [{ name: "WHO", value: "b" }, { name: "KEY", value: "right-key" }]);
+  const starts = () => u.shows((s) => runs(s) && ["idle", "ready"].includes(ownOf(s, b)?.state ?? ""), "it starts with that");
+  await starts();
+  // Nothing was just given: each is tried, the one that does last.
+  await u.send({ kind: "plugin_update", agent: "work", plugin: { ...spec, at: `${spec.at} broken` } });
+  await u.shows((s) => one(s).state === "failed" && one(s).since, "it fails with any");
+  await u.send({ kind: "plugin_update", agent: "work", plugin: spec });
+  await starts();
+  const { did } = await u.turn(async (call) => (await call("project_open", { project: "新房" }), call("notes-look", { q: "a", project: "新房" })));
+  expect(did).toMatchObject({ ok: true });
 });
 
 test("a private server is private wherever it hangs, but where the owner opens it", async () => {
