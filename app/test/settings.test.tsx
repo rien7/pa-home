@@ -91,3 +91,23 @@ test("what is held goes when the page is left", async () => {
   await app.press("诊断");
   expect(sent(app)).toEqual(['settings_update {"approvals":"allow"}']);
 });
+
+test("the judge: another provider is had once its key is given, which is never shown; its model is typed in; 不用 is none", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("判断");
+  expect(app.texts()).toContain("换一个密钥");
+  await app.press("TypeSafe");
+  expect(app.texts()).toContain("TypeSafe 的密钥");
+  // Nothing is sent until its key is.
+  expect(sent(app)).toEqual(["none"]);
+  await app.type("密钥", "sk-synthetic");
+  await app.press("存下");
+  expect(sent(app)).toEqual(['judge_set {"provider":"typesafe","key":"sk-synthetic"}']);
+  expect(app.texts()).toContain("换一个密钥");
+  await app.type("模型", "jev-mini");
+  await app.press("存下");
+  expect(sent(app).at(-1)).toBe('judge_set {"provider":"typesafe","model":"jev-mini"}');
+  await app.press("不用");
+  expect(sent(app).at(-1)).toBe("judge_set null");
+  expect(app.texts()).not.toContain("换一个密钥");
+});

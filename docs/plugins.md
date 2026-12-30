@@ -133,6 +133,36 @@ while what it is before has not begun. The 提醒 page lists the rules, with the
 next times in the week; the owner pauses one, lets it go on or removes it,
 and can undo each in the 日志.
 
+## Attention
+
+What a plugin tells of and no rule takes goes nowhere else, unless the agent
+pays attention to that plugin. Each agent has a list of sources whose news is
+put to a judge before the agent is woken for it:
+- a plugin that tells of something (`events`), for all it tells of or for one
+  kind of it: what no rule took is written into the owner's chat, to be
+  judged;
+- a group it reads along in: without it, anyone else writing there wakes it;
+- a contact's own conversation: without it, every message wakes it.
+
+The judge is the kit's (`@rien7/agent/judge`): OpenAI's Decisions, or System
+One at OpenRouter or TypeSafe, set once for every agent in 设置 › 判断, its key
+sealed and never shown. It is asked whether to wake the agent, which of the
+agent's concerns this is about, and how soon. Below the agent's level (安静
+0.8, 一般 0.6, 积极 0.4) the entries are marked read, and the agent is told so
+at its next turn. Within the owner's quiet hours, what is not for now waits
+until they end. Otherwise it wakes, and is told why ("it is about 快递, which
+you pay attention to; it is for today"). Judge calls are limited (60 an hour,
+500 a day). Without a judge, or with attention off, nothing is judged and all
+is as before.
+
+The owner sets the concerns, the sources, the level and on or off on the 提醒
+page (关注), and sees what the last judgings made of what came in. The agent
+has `attention_get` and `attention_update`. With these it may add concerns,
+remove its own, put sources on the list or take them off, and lower the level,
+20 times a day at most. Raising the level, turning attention on or off, and
+removing the owner's concerns are the owner's to do. Each change the agent
+makes is in the 日志, to undo.
+
 ## A source of plugins
 
 A source is an `index.json` the owner adds on the 插件 page, at an `https://`

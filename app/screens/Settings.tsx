@@ -1,15 +1,16 @@
 // 设置: what holds for all agents. You (what they call you, your zone, your
 // language), when this app notifies and which phones ring, what agents may do unasked, how the
-// daemon starts, where everything is kept, and what versions run. What is
+// daemon starts, what judges what comes in before an agent is woken for it
+// (its key typed once, never shown), where everything is kept, and what versions run. What is
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
-import type { ApprovalMode, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ApprovalMode, Command, JudgeProvider, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Updates } from "../data/update";
-import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, refusalWord, runtimeName, settingWord, zones } from "../data/words";
+import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, providerWord, refusalWord, runtimeName, settingWord, zones } from "../data/words";
 import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed } from "./parts";
 import { Phones } from "./Phones";
@@ -61,6 +62,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
         <Phones desk={props.desk} s={s()} onHosts={props.onHosts} />
         <Leave desk={props.desk} s={s()} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
+        <Judging s={s()} send={(c) => send(c)} />
         <Data s={s()} />
         <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
         <About desk={props.desk} s={s()} onService={(on) => void send({ kind: "service_set", on })} />
@@ -227,13 +229,65 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
   );
 }
 
+const PROVIDERS: JudgeProvider[] = ["openai", "openrouter", "typesafe"];
+
+/** What judges for every agent. Another provider needs its key first; the key kept is never shown. */
+function Judging(props: { s: Snapshot; send: (c: Command) => Promise<boolean> }) {
+  const j = () => props.s.judge;
+  const picked = signal<JudgeProvider | null>(null);
+  const on = () => picked() ?? j()?.provider ?? "";
+  const key = signal("");
+  /** Picked, and not what is kept: nothing is sent until its key is. */
+  const fresh = () => picked() !== null && picked() !== j()?.provider;
+  const pick = (id: string) => {
+    if (id) return picked.set(id === j()?.provider ? null : (id as JudgeProvider));
+    picked.set(null);
+    if (j()) void props.send({ kind: "judge_set", judge: null });
+  };
+  const save = async () => {
+    const given = key().trim();
+    const provider = on();
+    if (!given || !provider) return;
+    const kept = !fresh() ? j() : undefined;
+    if (await props.send({ kind: "judge_set", judge: { provider, key: given, ...(kept?.model ? { model: kept.model } : {}), ...(kept?.url ? { url: kept.url } : {}) } })) {
+      key.set("");
+      picked.set(null);
+    }
+  };
+  return (
+    <Card gap={20}>
+      <CardHead title="判断" />
+      <Field label="谁来判断要不要叫醒 agent" hint="「提醒」的「关注」里列出的地方来了东西，先问它值不值得叫醒 agent，不值得就算 agent 看过了。不用的话，照常叫醒">
+        <Choices label="谁来判断要不要叫醒 agent" items={[{ id: "", label: "不用" }, ...PROVIDERS.map((id) => ({ id, label: providerWord[id] }))]} value={on()} onChange={pick} />
+      </Field>
+      <If when={on()}>
+        <Field label={fresh() ? `${providerWord[on() as JudgeProvider]} 的密钥` : "换一个密钥"} hint={fresh() ? "存下才换过去。封好了才存，存下后不再显示" : "已经存着一个，不显示。要换就填新的"}>
+          <View class="flex-row items-center gap-2">
+            <TextField secret label="密钥" placeholder="sk-…" width={280} value={key()} onChange={(v) => key.set(v)} onSubmit={() => void save()} />
+            <If when={key().trim()}>
+              <Button label="存下" onPress={() => void save()} />
+            </If>
+          </View>
+        </Field>
+        <If when={!fresh() ? j() : null}>
+          {(kept) => (
+            <Field label="模型" hint="不写就用它默认的">
+              <Kept label="模型" placeholder="默认的" width={280} value={kept().model ?? ""} onSave={(model) => props.send({ kind: "judge_set", judge: { provider: kept().provider, ...(model ? { model } : {}), ...(kept().url ? { url: kept().url } : {}) } })} />
+            </Field>
+          )}
+        </If>
+      </If>
+    </Card>
+  );
+}
+
 function Data(props: { s: Snapshot }) {
   const copied = signal(false);
   const used = () => [...new Set(props.s.agents.map((a) => a.runtime))].map((id) => runtimeName(props.s, id)).join("、");
   const copy = () => void Clipboard.writeText(props.s.host.home).then((w) => copied.set(w !== "failed"), () => undefined);
   const facts = () => [
-    { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台和插件的密钥封好了才存" },
-    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.pushTargets.length ? "。有几件事在等你，会经 pa-hub 发给手机提醒用的 ntfy 服务器" : ""}` },
+    { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台、插件和判断用的密钥封好了才存" },
+    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.judge ? `。「关注」里列出的地方来的东西，先给 ${providerWord[props.s.judge.provider]} 判断` : ""}${props.s.pushTargets.length ? "。有几件事在等你，会经 pa-hub 发给手机提醒用的 ntfy 服务器" : ""}` },
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (

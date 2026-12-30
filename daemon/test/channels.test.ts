@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,11 +75,14 @@ describe("Telegram", () => {
     expect((await desk.history("work", "chat")).find((m) => m.text === "整理桌面")).toMatchObject({ author: "owner", person: true, via: "telegram" });
   });
 
-  test("what the owner writes in the app is not repeated by the bot; the answer still reaches them", async () => {
+  test("what the owner writes in the app, and what answers it, stay in the app; what they write in the messenger is answered there", async () => {
     const token = await linked();
     await send({ kind: "text", agent: "work", text: "记住：周五交报告" });
-    await until(() => tg.sent(token).some((m) => m.text === "记下了"), "the answer");
-    expect(tg.sent(token).some((m) => m.text.includes("周五交报告"))).toBe(false);
+    await until(async () => (await chat()).includes("记下了"), "the answer");
+    tg.say(token, ANN, "记住：带伞");
+    await until(async () => (await chat()).filter((t) => t === "记下了").length === 2, "both answered");
+    await until(() => tg.sent(token).length === 1, "answered there");
+    expect(tg.sent(token).map((m) => m.text)).toEqual(["记下了"]);
   });
 
   test("who does not know the code is nobody: noted for the owner, not given to the agent", async () => {
@@ -298,7 +301,7 @@ describe("WeChat", () => {
     expect(await send({ kind: "wechat_code", agent: "work", code: "1" })).toMatchObject({ ok: false, code: "not_found" });
   });
 
-  test("with both, the answer goes where the owner last wrote, once", async () => {
+  test("with both, the answer goes where the owner last wrote, once: written in the app, only there, until they have been away a while", async () => {
     const token = await linked();
     await signIn();
     wx.say("记住：甲");
@@ -306,7 +309,17 @@ describe("WeChat", () => {
     tg.say(token, ANN, "记住：乙");
     await until(() => tg.sent(token).length === 1, "answered in Telegram");
     await send({ kind: "text", agent: "work", text: "记住：丙" });
-    await until(() => tg.sent(token).length === 2, "written in the app, answered in the last one");
+    await until(async () => (await chat()).filter((t) => t === "记下了").length === 3, "answered in the app");
+    // Away for a while: what it says then goes to the messenger they wrote in last.
+    setSystemTime(new Date(Date.now() + 31 * 60_000));
+    try {
+      const inbox = host.agents().find((a) => a.row.id === "work")!.hosted!.inbox;
+      await inbox.append("chat", { author: "work", body: { text: "该出门了" } }, { basis: null });
+      await until(() => tg.sent(token).length === 2, "said in Telegram");
+    } finally {
+      setSystemTime();
+    }
+    expect(tg.sent(token).at(-1)).toMatchObject({ text: "该出门了" });
     expect(wx.state.sent.length).toBe(1);
   });
 });
@@ -409,6 +422,44 @@ describe("Lark", () => {
     lk.say("ou_ann", "@_user_1 回来吧", "oc_team", "text", ["ou_bot"]);
     await see((s) => s.groups.length === 1, "read again");
     expect((await inbox.history(group, { limit: 10 })).map((e) => e.text).slice(-2)).toEqual(["@Lark Bot 也帮我记一下", "@Lark Bot 回来吧"]);
+  });
+
+  test("a group the owner adds the bot to is read from then on, and a topic begun in it too, as the group is; one someone else adds it to is not", async () => {
+    await larkLinked();
+    const inbox = host.agents().find((a) => a.row.id === "work")!.hosted!.inbox;
+    const item = async (id: string) => (await inbox.list("work")).find((i) => i.stream === id);
+    const group = "group:lark:oc_team";
+    lk.added("ou_bob", "oc_other");
+    lk.say("ou_bob", "欢迎", "oc_other");
+    lk.added("ou_ann", "oc_team");
+    const [g] = await see((s) => s.groups.length === 1 && s.groups, "a group");
+    expect(g).toEqual({ agent: "work", stream: group, bridge: "lark", name: "ACAR 开发", mode: "called", people: [], at: expect.any(Number) });
+    expect((await inbox.history(group, { limit: 10 })).map((e) => [e.kind, e.author.id, e.text])).toEqual([["event", "owner", "[把你拉进了这个群]"]]);
+    // Nobody is woken by it, nor told of it.
+    expect((await item(group))?.waiting ?? 0).toBe(0);
+    expect((await inbox.history("chat", { limit: 10 })).some((e) => (e.data as { group?: string } | undefined)?.group === group)).toBe(false);
+    lk.say("ou_bob", "周会改到周四了", "oc_team");
+    await until(async () => (await inbox.history(group, { limit: 10 })).length === 2, "read");
+    expect((await item(group))?.waiting).toBe(0);
+    // A topic begun there is a conversation of its own, as the group is.
+    expect(await send({ kind: "group_mode", agent: "work", stream: group, mode: "self" })).toEqual({ ok: true });
+    const first = lk.say("ou_bob", "报价单的事", "oc_team", "text", [], "new");
+    lk.say("ou_bob", "周五前给", "oc_team", "text", [], first);
+    const topic = `${group}:${first}`;
+    await until(async () => (await inbox.history(topic, { limit: 10 })).length === 2, "the topic is read");
+    expect((await see((s) => s.groups.length === 2 && s.groups, "both")).find((x) => x.stream === topic)).toMatchObject({ name: "ACAR 开发", mode: "self", people: ["lark:ou_bob"] });
+    expect(lk.state.sent.some((m) => m.to === "oc_other")).toBe(false);
+    expect((await desk.snapshot()).groups.some((x) => x.stream === "group:lark:oc_other")).toBe(false);
+    // Not read any more, a new topic is not either.
+    expect(await send({ kind: "group_mode", agent: "work", stream: group, mode: "off" })).toEqual({ ok: true });
+    await see((s) => s.groups.length === 1, "only the topic");
+    const other = lk.say("ou_bob", "另一件事", "oc_team", "text", [], "new");
+    lk.say("ou_bob", "在吗", "oc_team");
+    // What comes after them is taken after them.
+    lk.say("ou_ann", "记住：带伞");
+    await until(async () => (await chat()).includes("记住：带伞"), "taken after");
+    expect(await inbox.stream(`${group}:${other}`)).toBeFalsy();
+    expect((await inbox.history(group, { limit: 10 })).map((e) => e.text)).not.toContain("在吗");
   });
 
   test("a contact in a group begins its conversation there by calling the bot, and wakes it only by calling it", async () => {

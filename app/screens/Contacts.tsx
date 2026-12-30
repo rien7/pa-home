@@ -486,7 +486,7 @@ function Groups(props: { s: Snapshot; agent: AgentView; send: Send; hold: Hold }
     <If when={mine().length}>
       <Card gap={0}>
         <CardHead icon="streams" title="它在的群" count={mine().length} />
-        <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>有人叫过它的群，它会读那里的每句话。你在群里叫它，由和你的这段对话来回，群里的人都看得到</Text>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>你拉它进的群、有人叫过它的群，它会读那里的每句话。你在群里叫它，由和你的这段对话来回，群里的人都看得到</Text>
         <Each of={mine()} key={(g) => g.stream}>
           {(g, i) => (
             <GroupRow

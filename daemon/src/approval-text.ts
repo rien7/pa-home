@@ -256,6 +256,7 @@ export const messengerWords: MessengerText = {
   sticker: (emoji) => (emoji ? `[表情 ${emoji}]` : "[表情]"),
   other: () => "[一条这里显示不了的消息]",
   forwarded: (messages, more) => (messages === null ? "[合并转发的消息，没能读到]" : forwardedLines(messages, more).join("\n")),
+  added: () => "[把你拉进了这个群]",
 };
 
 /** A time on this computer's clock, to the minute. */
@@ -289,6 +290,15 @@ export function ruleText(r: { id: string; title: string; do: string; remind?: tr
     ...(r.remind ? ["这是给我的提醒：告诉我。"] : []),
     ...(r.stopWhen ? [`直到${r.stopWhen}为止；到那时用 rule_update 关掉它。`] : []),
   ].join("\n");
+}
+
+/**
+ * What a plugin's code told of that no rule took, written into the agent's
+ * chat to be judged (`attention.ts`): woken for it, the agent reads this.
+ * For the agent alone, the app does not show it.
+ */
+export function heardText(plugin: string, kind: string, text: string, at?: number): string {
+  return `${then(plugin, `说（${kind}${at === undefined ? "" : `，${new Date(at).toISOString()} 开始`}）`)}：${text}`;
 }
 
 /**

@@ -30,6 +30,7 @@ import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, pluginFrom, Unread } from "./sources.ts";
 import { Refused } from "./refused.ts";
 import type { Rule } from "./rules.ts";
+import type { AttentionDid, AttentionSetup } from "./attention.ts";
 import type { TodoBack } from "./todos.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
@@ -181,6 +182,7 @@ export function createDesk(o: DeskOptions): Desk {
     const through = relay?.view();
     const ending = o.host.restarting();
     const making = backups.view();
+    const judge = o.host.judges.view();
     const runtimes = o.runtimes.views();
     const restarting = ending && { since: ending.since, by: ending.by, waits: { agents: ending.agents, runtimes: runtimes.filter((r) => r.job?.state === "running").map((r) => r.id), ...(making.making ? { backup: true as const } : {}) } };
     const projects = await o.host.projects.views(
@@ -191,7 +193,7 @@ export function createDesk(o: DeskOptions): Desk {
         ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
-    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
+    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev(), ...(judge ? { judge } : {}) }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -327,6 +329,7 @@ export function createDesk(o: DeskOptions): Desk {
         await putNotes(h.memory.space(), u.note, now());
       });
     else if (u.kind === "rule_back") await data(u.agent, (h) => h.rules.putBack(u.rule));
+    else if (u.kind === "attention_back") await data(u.agent, (h) => h.attention.putBack(u.setup));
     else if (u.kind === "contact_remove") {
       const was: Before = { ...standing(), snapshot: beforeIt() };
       const { taken } = (await run(u, true)) ?? {};
@@ -359,7 +362,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. `device`: whose command it is, when not this machine's app's. */
-  const run = async (c: Command, undoing = false, device: number | null = null): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string; rule?: { title: string; changed?: boolean; back?: Rule } } | void> => {
+  const run = async (c: Command, undoing = false, device: number | null = null): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string; rule?: { title: string; changed?: boolean; back?: Rule }; attention?: { was: AttentionSetup; did: AttentionDid } } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -428,6 +431,13 @@ export function createDesk(o: DeskOptions): Desk {
         return { todo: await o.host.projects.todos(String(c.project), (t) => t.remove(String(c.todo), Number(c.version))) };
       case "rule_set":
         return data(c.agent, async (h) => ({ rule: await h.rules.set(c.rule, c.on) }));
+      case "attention_set":
+        return data(c.agent, async (h) => {
+          const changed = await h.attention.set(c);
+          return changed ? { attention: changed } : {};
+        });
+      case "judge_set":
+        return o.host.judges.set(c.judge);
       case "rule_remove":
         return data(c.agent, async (h) => {
           const back = await h.rules.remove(c.rule);
@@ -655,10 +665,10 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command, device: number | null = null): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, taken, status, stands, mounted, given, todo, was: from, rule, ...made } = (await run(c, false, device)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}), ...(rule ? { rule } : {}) })) note({ ...a, at: now() });
+      const { back, taken, status, stands, mounted, given, todo, was: from, rule, attention, ...made } = (await run(c, false, device)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}), ...(rule ? { rule } : {}), ...(attention ? { attention } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("push_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind.startsWith("rule_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("push_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind.startsWith("rule_") || c.kind === "attention_set" || c.kind === "judge_set" || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {

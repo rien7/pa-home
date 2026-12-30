@@ -10,7 +10,7 @@ import { hostOf, awayOf, onOf } from "./ids";
 import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView, RuleView, RuleWhen } from "../../protocol/src/index.ts";
+import type { ApprovalMode, AttentionChange, AttentionJudged, AttentionLevel, AttentionSource, AttentionUrgency, AttentionView, JudgeProvider, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView, RuleView, RuleWhen } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -1296,3 +1296,59 @@ export const ruleState = (r: RuleView): string | undefined => (r.state === "ende
 
 /** What the owner does to a rule, and once it was done. */
 export const ruleDo = (r: Pick<RuleView, "title">, what: "off" | "on" | "remove", done = false) => (done && what === "on" ? `规则「${r.title}」继续了` : `${done ? { off: "停下了", on: "", remove: "删掉了" }[what] : { off: "停下", on: "继续", remove: "删掉" }[what]}规则「${r.title}」`);
+
+// ——— 关注: what wakes an agent, and what its judge made of what came in ———
+
+export const levelWord: Record<AttentionLevel, string> = { quiet: "安静", normal: "一般", eager: "积极" };
+export const levelBody: Record<AttentionLevel, string> = { quiet: "明显要紧才叫醒它", normal: "要紧的叫醒它", eager: "可能要紧就叫醒它" };
+export const providerWord: Record<JudgeProvider, string> = { openai: "OpenAI", openrouter: "OpenRouter", typesafe: "TypeSafe" };
+const urgencyWord: Record<AttentionUrgency, string> = { now: "现在就要", today: "今天内", later: "不急" };
+
+/** A source as the owner knows it: what it is, and by what name. */
+export function watchedWord(s: Snapshot, x: AttentionSource, agent?: string): { kind: string; name: string } {
+  if (x.kind === "plugin") return { kind: "插件", name: x.event === undefined ? x.plugin : `${x.plugin} 的 ${x.event}` };
+  if (x.kind === "contact") return { kind: "联系人", name: x.contact };
+  const g = s.groups.find((y) => y.stream === x.stream && (agent === undefined || y.agent === agent));
+  return { kind: "群", name: g?.name ?? "一个群" };
+}
+export const sourceLine = (s: Snapshot, x: AttentionSource, agent?: string) => {
+  const w = watchedWord(s, x, agent);
+  return `${w.kind}「${w.name}」`;
+};
+
+/** The sources an agent could have judged and does not: its plugins that tell of something, the groups it reads along in, its contacts. */
+export function sourcesFor(s: Snapshot, agent: string): AttentionSource[] {
+  const v = s.attention.find((a) => a.agent === agent);
+  const key = (x: AttentionSource) => JSON.stringify([x.kind, x.kind === "plugin" ? [x.plugin, x.event ?? null] : x.kind === "group" ? x.stream : x.contact]);
+  // A plugin on the list for all it tells of has every kind of it there too.
+  const has = (x: AttentionSource) => v?.sources.some((y) => key(y) === key(x) || (x.kind === "plugin" && y.kind === "plugin" && y.plugin === x.plugin && y.event === undefined)) ?? false;
+  return [
+    // Of one that tells of several kinds, each of them as well.
+    ...s.uses.flatMap((u) => {
+      const events = u.agent === agent && u.on ? (s.packages.find((p) => p.name === u.package)?.events ?? []) : [];
+      return events.length ? [{ kind: "plugin" as const, plugin: u.package }, ...(events.length > 1 ? events.map((e) => ({ kind: "plugin" as const, plugin: u.package, event: e.kind })) : [])] : [];
+    }),
+    ...s.groups.filter((g) => g.agent === agent && g.mode === "self").map((g) => ({ kind: "group" as const, stream: g.stream })),
+    ...s.contacts.filter((c) => c.agent === agent).map((c) => ({ kind: "contact" as const, contact: c.name })),
+  ].filter((x) => !has(x));
+}
+
+/** What came of one judging. */
+export function judgedWord(j: AttentionJudged, v: AttentionView): string {
+  const about = [j.concern && v.concerns.find((c) => c.id === j.concern)?.label, j.urgency && urgencyWord[j.urgency]].filter(Boolean).join(" · ");
+  switch (j.outcome) {
+    case "woke":
+      return about ? `叫醒了它：${about}` : "叫醒了它";
+    case "skipped":
+      return "没叫醒它，算它看过了";
+    case "later":
+      return "不急，等安静时段过了";
+    case "failed":
+      return "没判断成，过会儿再试";
+    case "limit":
+      return "这阵子判断得太多，先放过了";
+  }
+}
+
+/** Of the owner's log: a concern, or a source. */
+export const changeWord = (s: Snapshot, c: AttentionChange) => (c.kind === "concern" ? `「${c.label}」` : sourceLine(s, c));

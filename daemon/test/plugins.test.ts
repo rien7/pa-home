@@ -185,7 +185,7 @@ describe("a server", () => {
     expect((await steps("tool_call")).length).toBe(1);
     await send({ kind: "plugin_set", agent: "work", name: "notes", on: false });
     await is("notes", "off");
-    expect(await calling("domain_open", { name: "notes" })).toMatchObject({ was: false, text: expect.stringContaining("there are: rules, todo, plain") });
+    expect(await calling("domain_open", { name: "notes" })).toMatchObject({ was: false, text: expect.stringContaining("there are: rules, attention, todo, plain") });
     plain.close();
   });
 

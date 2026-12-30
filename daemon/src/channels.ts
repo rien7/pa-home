@@ -41,6 +41,8 @@ const STRANGERS = 20;
 const STRANGER_TEXT = 200;
 /** Sending is tried soon after something is said, and again this often for what waits for its next try. */
 const SYNC_MS = 10_000;
+/** The owner who wrote in the app this long ago is still there: what answers them is read there, not sent to a messenger too. */
+const AT_APP_MS = 30 * 60_000;
 
 /** Stand-ins for the platforms' servers, for tests. */
 export interface MessengerServers {
@@ -455,6 +457,28 @@ export function createChannels(o: ChannelsOptions): Channels {
     return runOfGroup(stream.id);
   };
 
+  const groupId = (input: IngestInput) => ["group", input.bridge, input.chat, ...(input.thread === undefined ? [] : [input.thread])].join(":");
+  /** The owner begins reading a group, or a topic in one, again if it was stopped. */
+  const startGroup = (input: IngestInput): Stream => {
+    const id = groupId(input);
+    if (stopped.some((x) => x.stream === id || x.bindings.some((b) => sameChat(b, input)))) {
+      stopped = stopped.filter((x) => x.stream !== id && !x.bindings.some((b) => sameChat(b, input)));
+      void keepGroups().catch((e) => o.log(`keeping the groups: ${text(e)}`));
+    }
+    return { id, kind: "chat", ...(input.chatName ? { title: input.chatName } : {}), members: [{ id: o.agent, kind: "agent" }, { id: o.owner, kind: "person" }], bindings: [] };
+  };
+  /** A topic begun in a group that is read as a whole: read too, and answered as the group is. Else nothing. */
+  const topicOf = (input: IngestInput): Stream | null => {
+    const whole = [...seen.values()].find((x) => x.stream.bindings.some((b) => b.bridge === input.bridge && b.chat === input.chat && b.thread === undefined));
+    const id = groupId(input);
+    if (!whole || stopped.some((x) => x.stream === id)) return null;
+    if (modes[whole.stream.id] === "self" && modes[id] !== "self") {
+      modes = { ...modes, [id]: "self" };
+      void keepGroups().catch((e) => o.log(`keeping the groups: ${text(e)}`));
+    }
+    return { id, kind: "chat", ...(input.chatName ? { title: input.chatName } : {}), members: [{ id: o.agent, kind: "agent" }], bindings: [] };
+  };
+
   /** Someone called the agent in a group: the owner is answered by their own conversation, a stranger only noted. */
   const calledThere = async (st: Stream, en: Entry) => {
     const replied = en.replyTo === undefined ? undefined : (await inbox?.history(st.id, { after: en.replyTo - 1, before: en.replyTo + 1, limit: 1 }))?.[0];
@@ -474,7 +498,11 @@ export function createChannels(o: ChannelsOptions): Channels {
 
     route: (input: IngestInput) => {
       const { bridge } = input;
-      if (!isKind(bridge) || (input.kind ?? "message") !== "message" || input.author.kind !== "person") return null;
+      if (!isKind(bridge) || input.author.kind !== "person") return null;
+      const group = isGroup({ bridge, chat: input.chat });
+      // The owner added the bot to a group: it is read from now on, as if they had called it there.
+      if (input.added) return group && input.author.id === o.owner && input.thread === undefined ? startGroup(input) : null;
+      if ((input.kind ?? "message") !== "message") return null;
       const said = input.body.text.trim();
       // A private chat has the id of who is in it. A code sent in a group is anyone's to read.
       const alone = input.author.id === `${bridge}:${input.chat}`;
@@ -489,17 +517,10 @@ export function createChannels(o: ChannelsOptions): Channels {
         setTimeout(() => void Promise.all([o.kv.put("lark_code", undefined), bind("lark", { id: input.author.id, chat: input.chat })]).catch((e) => o.log(`linking: ${text(e)}`)));
         return null;
       }
-      const group = isGroup({ bridge, chat: input.chat });
       // A group (or a topic in one) is read once the owner calls the agent there, even after it was stopped: from then on all that is said in it. What came before is not kept.
-      if (group && !toAgent(input.mentions)) return null;
-      if (group && input.author.id === o.owner) {
-        const id = ["group", bridge, input.chat, ...(input.thread === undefined ? [] : [input.thread])].join(":");
-        if (stopped.some((x) => x.stream === id || x.bindings.some((b) => sameChat(b, input)))) {
-          stopped = stopped.filter((x) => x.stream !== id && !x.bindings.some((b) => sameChat(b, input)));
-          void keepGroups().catch((e) => o.log(`keeping the groups: ${text(e)}`));
-        }
-        return { id, kind: "chat", ...(input.chatName ? { title: input.chatName } : {}), members: [{ id: o.agent, kind: "agent" }, { id: o.owner, kind: "person" }], bindings: [] };
-      }
+      // In a group that is read as a whole, a topic begun there is read too, as a conversation of its own that is as the group is.
+      if (group && !toAgent(input.mentions)) return input.thread === undefined ? null : topicOf(input);
+      if (group && input.author.id === o.owner) return startGroup(input);
       // A contact's chats are the contacts' own to begin (`starts`). Anyone else who calls it is noted, in a group as in a private chat.
       if (!isContact(input.author) && (alone || group)) noteStranger(bridge, input.author, said);
       return null;
@@ -511,7 +532,10 @@ export function createChannels(o: ChannelsOptions): Channels {
       if (stream.id !== o.chat || others.length === 0) return others;
       // What the owner says is not said again to them by the bot.
       if (entry.author.id === o.owner) return [];
-      const last = (await recent(100)).find((e) => e.author.id === o.owner && e.via)?.via;
+      // It goes where the owner last wrote: in the app a while ago, only there; else to the messenger they wrote in last.
+      const said = (await recent(100)).filter((e) => e.author.id === o.owner && e.kind === "message");
+      if (said[0] && !said[0].via && Date.parse(entry.at) - Date.parse(said[0].at) < AT_APP_MS) return [];
+      const last = said.find((e) => e.via)?.via;
       return [others.find((b) => b.bridge === last) ?? others[0]!];
     },
 
