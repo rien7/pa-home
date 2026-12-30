@@ -62,6 +62,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `收回了长期允许的 ${d.what}`, ...(d.worker || d.home || d.owner || d.project ? { detail: [d.worker ? `给它的 worker（${d.worker}）的` : "", d.home || d.owner || d.project ? `只在${placeOf(d)}${d.home ? "那里" : "里"}有效的` : ""].filter(Boolean).join("，") } : {}) };
     case "stop_task":
       return { text: `停下了任务${quoted(d.title)}` };
+    case "rule_set":
+      return { text: d.on ? `让规则${quoted(d.title)}继续了` : `停下了规则${quoted(d.title)}` };
+    case "rule_remove":
+      return { text: `删掉了规则${quoted(d.title)}` };
     case "memory_edit": {
       const did = d.lines.every((l) => l.text === null) ? "删了" : d.lines.every((l) => l.was === null) ? "写了" : "改了";
       const n = d.lines.length;

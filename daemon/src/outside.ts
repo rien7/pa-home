@@ -55,6 +55,7 @@ import { type HeldCalls, isApplied } from "./held-calls.ts";
 import { isAudienceNote } from "./contact-notes.ts";
 import { homeOf, OWNER } from "./project-ids.ts";
 import { NOTES, noteOf, type Projects, TODOS } from "./projects.ts";
+import { RULE_TOOLS } from "./rules.ts";
 import { stateOf, type Todo } from "./todos.ts";
 import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
 import { pluginOfMember } from "./plugin-code.ts";
@@ -384,6 +385,11 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
           if (call.tool.includes("-")) {
             // One that was not let through brought nothing.
             if (r.ok || (r.error.code !== "denied" && r.error.code !== "held")) add(t, { kind: "tool", name: call.tool });
+            return;
+          }
+          // What a plugin told of, as the rules have it.
+          if ((call.tool === RULE_TOOLS.events || call.tool === RULE_TOOLS.test) && r.ok) {
+            for (const name of (r.value as { from?: string[] }).from ?? []) add(t, { kind: "tool", name });
             return;
           }
           const { target, contact, space, project } = (call.input ?? {}) as { target?: string; contact?: string; space?: string; project?: string };

@@ -242,7 +242,7 @@ export function handedText(project: string, name: string, todo: string): string 
 /** A project to an agent: what the owner calls it, and its tools (`name`). */
 const whereFor = (project: string, name: string) => (project === OWNER ? `「我」（${name}）` : agentOfHome(project) !== null ? `你自己（${name}）` : `「${name}」`);
 
-/** What is written when a reminder is due: its text, and which project it was set for, so that the turn it wakes knows. The owner reads it too. */
+/** Text with the project it is about under it, so that the turn it wakes knows: a reminder that is due, what a plugin's code tells. The owner reads it too. */
 export const reminderText = (text: string, project: string | undefined, name: string | undefined) => (project === undefined ? text : `${text}\n（属于${whereFor(project, name ?? project)}）`);
 
 const FILE: Record<string, string> = { image: "图片", file: "文件", voice: "语音", audio: "音频", video: "视频" };
@@ -275,4 +275,18 @@ function forwardedLines(messages: ForwardedMessage[], more: number): string[] {
   }
   if (more > 0) out.push(`[还有 ${more} 条没写进来]`);
   return out;
+}
+
+/**
+ * What is written into a conversation when a rule of the agent's fires
+ * (`rules.ts`), which wakes it: which rule, what it set itself to do then, and
+ * what the plugin told of, in its words. The owner reads it there too.
+ */
+export function ruleText(r: { id: string; title: string; do: string; remind?: true; stopWhen?: string }, from: { plugin: string; text: string; at?: number } | null): string {
+  return [
+    `规则「${r.title}」（${r.id}）：${r.do}`,
+    ...(from ? [`${then(from.plugin, `说${from.at === undefined ? "" : `（${new Date(from.at).toISOString()} 开始）`}`)}：${from.text}`] : []),
+    ...(r.remind ? ["这是给我的提醒：告诉我。"] : []),
+    ...(r.stopWhen ? [`直到${r.stopWhen}为止；到那时用 rule_update 关掉它。`] : []),
+  ].join("\n");
 }

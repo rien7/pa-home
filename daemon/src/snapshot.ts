@@ -2,7 +2,7 @@
 // `*View` functions only map, so they are tested on plain data.
 
 import { parsePlanCall } from "@rien7/agent/context/core";
-import type { Inbox, ViewEntry } from "@rien7/agent/inbox";
+import type { Inbox, Member, ViewEntry } from "@rien7/agent/inbox";
 import type { AskState } from "@rien7/agent/kit";
 import { askAt, askOf, kitDefaults, openAsks, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
@@ -29,6 +29,8 @@ import type {
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { APP, type HostedAgent } from "./agent.ts";
+import { pluginOfMember } from "./plugin-code.ts";
+import { RULE_MEMBER } from "./rules.ts";
 import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
@@ -101,7 +103,7 @@ export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" |
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
-  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], plugins: [], uses: [], parts: [], usage: [] }),
+  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], rules: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], plugins: [], uses: [], parts: [], usage: [] }),
   agents: [agentView(a, null)],
 });
 
@@ -297,18 +299,21 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const passed = await h.passed();
   const turns = told.map((j) => turnView(id, j, (stream, seq) => texts.get(`${stream}#${seq}`) ?? null, passed));
   const reminders: ReminderView[] = (await h.reminders.all().catch(() => [])).map((r) => ({ agent: id, id: r.id, at: ms(r.at), text: r.text, stream: r.stream, ...(r.mount ? { project: r.mount } : {}) }));
+  const rules = await h.rules.view(id).catch(() => []);
   // Every conversation it is in (its chat even before anyone wrote), with what the inbox says is unread.
   const itemOf = new Map(items.map((i) => [i.stream, i]));
-  /** The last one there, but for what only the agent is told (`HostedAgent.happened`). */
+  /** Only the agent is told it: what the owner did (`HostedAgent.happened`), what a rule says, what a plugin's code tells. */
+  const agentOnly = (m: Member) => m.kind === "system" && (m.id === APP.id || m.id === RULE_MEMBER.id || pluginOfMember(m) !== null);
+  /** The last one there, but for what only the agent is told. */
   const latestOf = async (st: { id: string; seq: number }) => {
     const l = itemOf.get(st.id)?.latest;
-    if (l?.author.id !== APP.id) return l;
+    if (!l || !agentOnly(l.author)) return l;
     let e: ViewEntry | undefined;
     // Further back while there is only the agent's own, and what it was told; not through all there is, for one line.
     for (let page = 0, end = st.seq + 1; !e && page < PAGES && end > 1; page++, end -= 50) {
       const entries = await newest(h.inbox, st.id, 50, end).catch(() => null);
       if (!entries) return;
-      e = entries.findLast((x) => x.author.id !== APP.id && x.author.id !== id);
+      e = entries.findLast((x) => !agentOnly(x.author) && x.author.id !== id);
     }
     return e && { text: e.wiped ? "" : e.text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
   };
@@ -345,7 +350,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     // One with nobody to be with any more is not one that failed.
     if (whom) apart.push(apartView(r, whom));
   }
-  return { agents: [agentView(a, now, kind ? { kind } : null, resting, apart)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
+  return { agents: [agentView(a, now, kind ? { kind } : null, resting, apart)], asks, tasks, turns, reminders, rules, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
 }
 
 /** `opened`: the projects an agent has open. */
@@ -358,6 +363,7 @@ export function merge(whole: Whole, parts: Part[], opened: (agent: string) => st
     tasks: parts.flatMap((p) => p.tasks),
     turns: parts.flatMap((p) => p.turns).sort((a, b) => b.startedAt - a.startedAt),
     reminders: parts.flatMap((p) => p.reminders).sort((a, b) => a.at - b.at),
+    rules: parts.flatMap((p) => p.rules),
     streams: parts.flatMap((p) => p.streams),
     memory: parts.flatMap((p) => p.memory),
     bridges: parts.flatMap((p) => p.bridges),

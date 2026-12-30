@@ -157,7 +157,7 @@ describe("an agent that is given one", () => {
     await until(() => given.some((t) => t.includes("domain_open")), "its tools");
     // Found by the plugin's name, with what it says of itself; no session carries them.
     expect(given.flat().filter((t) => t.startsWith("field-notes-"))).toEqual([]);
-    expect(hosted().kit.domains().filter((d) => d.name !== "todo")).toEqual([{ name: "field-notes", about: "Notes from the field", tools: 2, mounts: ["home"] }]);
+    expect(hosted().kit.domains().filter((d) => d.name !== "todo" && d.name !== "rules")).toEqual([{ name: "field-notes", about: "Notes from the field", tools: 2, mounts: ["home"] }]);
     expect(JSON.stringify(await desk.snapshot())).not.toContain("synthetic-secret");
     expect(readFileSync(join(place.dir, "agents", "work", "agent.db")).includes("synthetic-secret")).toBe(false);
     expect(await use()).toEqual({ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: [{ project: "home:work", private: false }], values: ["FIELD_KEY"] });

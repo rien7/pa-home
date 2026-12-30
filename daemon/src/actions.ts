@@ -10,10 +10,11 @@ import { isGiven, mountable, nameOfPlugin, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import type { ConfirmedBack, ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
+import type { Rule } from "./rules.ts";
 import { stateOf, type TodoBack } from "./todos.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
-export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack) | { kind: "contact"; agent: string; contact: ContactSpec; note: NoteBack };
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack) | { kind: "contact"; agent: string; contact: ContactSpec; note: NoteBack } | { kind: "rule_back"; agent: string; rule: Rule };
 
 export interface Act {
   did: Did;
@@ -155,7 +156,7 @@ export const labelOf = (given: unknown): string | undefined => (typeof given ===
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string; /** A rule the owner paused, let go on, or removed: what it was. */ rule?: { title: string; changed?: boolean; back?: Rule } }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -207,6 +208,10 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       const [a, b] = [was, after].map((x) => x.projects.find((p) => p.id === c.project));
       return b ? awayActs(a, b) : [];
     }
+    case "rule_set":
+      return made.rule?.changed ? [{ agent: c.agent, topic: `rule:${c.agent}:${c.rule}`, did: { kind: c.kind, title: made.rule.title, on: c.on }, undo: { kind: c.kind, agent: c.agent, rule: c.rule, on: !c.on } }] : [];
+    case "rule_remove":
+      return made.rule?.back ? [{ agent: c.agent, topic: `rule:${c.agent}:${c.rule}`, did: { kind: c.kind, title: made.rule.title }, undo: { kind: "rule_back", agent: c.agent, rule: made.rule.back } }] : [];
     case "owner_update": {
       const { name } = was.owner;
       if (name === after.owner.name) return [];

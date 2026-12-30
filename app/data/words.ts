@@ -10,7 +10,7 @@ import { hostOf, awayOf, onOf } from "./ids";
 import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView, RuleView, RuleWhen } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -1253,3 +1253,46 @@ export function movedWord(r: Moved, name: string, to: string, from: string): str
   const why = r.why === "taken" ? "那边已经有一个 agent 占着它的位置" : r.why === "lost" ? "半路断了" : r.code ? refusalWord({ ok: false, error: "", code: r.code }) : "那边没收";
   return r.where === "stays" ? `没搬成「${name}」：${why}。它还在「${from}」，照旧` : `没搬成「${name}」：${why}。它在「${from}」停着，去「新 agent」那里拿回来`;
 }
+
+const WEEK = "周日 周一 周二 周三 周四 周五 周六".split(" ");
+
+/** When a rule fires: "工作日 08:30", "Calendar 的 meeting 开始前 15 分钟". What a plugin tells of is named as the plugin names it. */
+export function ruleWhen(w: RuleWhen, now: number): string {
+  switch (w.kind) {
+    case "times":
+      return w.at.length === 1 ? `${dayWord(w.at[0]!, now)} ${hm(w.at[0]!)}` : `${w.at.length} 个时间`;
+    case "daily": {
+      const days = w.weekdays ?? [];
+      if (!days.length || days.length === 7) return `每天 ${w.at}`;
+      if (days.join() === "1,2,3,4,5") return `工作日 ${w.at}`;
+      if (days.join() === "0,6") return `周末 ${w.at}`;
+      return `每${days.map((d) => WEEK[d]).join("、")} ${w.at}`;
+    }
+    case "hours":
+      return `每 ${w.every} 小时`;
+    case "event":
+      return `${w.plugin} 有新的 ${w.event} 时`;
+    case "before":
+      return `${w.plugin} 的 ${w.event} 开始前 ${w.minutes} 分钟`;
+  }
+}
+
+/** Under a rule's title: where it is for, when, how often it fired, and when next. */
+export function ruleLine(r: RuleView, s: Snapshot): string {
+  const project = forProject(s, r.project);
+  const conditions = r.match?.length ? `，符合 ${r.match.length} 个条件` : "";
+  return [
+    project,
+    `${ruleWhen(r.when, s.now)}${conditions}`,
+    r.state === "on" && r.nextAt !== undefined ? `下次 ${dayShort(r.nextAt, s.now)} ${hm(r.nextAt)}` : undefined,
+    r.fired ? `做过 ${r.fired} 次${r.count === undefined ? "" : `，最多 ${r.count} 次`}` : r.count === undefined ? "还没做过" : `最多 ${r.count} 次`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** How it stands, where that is not simply on. */
+export const ruleState = (r: RuleView): string | undefined => (r.state === "ended" ? "结束了" : r.state === "off" ? "停着" : r.missing ? "插件不在了" : undefined);
+
+/** What the owner does to a rule, and once it was done. */
+export const ruleDo = (r: Pick<RuleView, "title">, what: "off" | "on" | "remove", done = false) => (done && what === "on" ? `规则「${r.title}」继续了` : `${done ? { off: "停下了", on: "", remove: "删掉了" }[what] : { off: "停下", on: "继续", remove: "删掉" }[what]}规则「${r.title}」`);

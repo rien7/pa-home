@@ -398,7 +398,8 @@ test("a task and a reminder say which project they are for; one of the agent's o
   expect(app.texts()).toContain("提醒 · 「供应商年审」");
   expect(app.texts()).toContain("提醒");
   await app.press("提醒 >> nth=0");
-  expect(app.texts().filter((t) => t === "「供应商年审」" || t === "「我」")).toEqual(["「供应商年审」", "「我」"]);
+  // A reminder's, and the next time of a rule set for it.
+  expect(app.texts().filter((t) => t === "「供应商年审」" || t === "「我」")).toEqual(["「供应商年审」", "「供应商年审」", "「我」"]);
   await app.press("任务 >> nth=0");
   expect(app.texts().filter((t) => t === "「供应商年审」")).toHaveLength(1);
   await app.press("整理三家供应商的报价对比 >> nth=1");

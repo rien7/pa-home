@@ -179,14 +179,16 @@ export function fakeApi(o: { values?: Record<string, string>; store?: PluginStor
   const told: { where: string; text: string }[] = [];
   const logged: string[] = [];
   const api: PluginApi = {
-    api: "1.0",
+    api: "1.2",
     agent: "agent-1",
     values: o.values ?? { LODY_WORKSPACE: "ws-b" },
     dir: "/nowhere",
     store: o.store ?? memoryStore(),
     log: (l) => void logged.push(l),
     signal: stop.signal,
+    owner: "owner" as Where,
     tell: async (where, text) => void told.push({ where, text }),
+    emit: async () => {},
   };
   return { api, told, logged, stop: () => stop.abort() };
 }
