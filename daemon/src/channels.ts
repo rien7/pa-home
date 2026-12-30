@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
-import { type LarkAccount, type LarkBridge, larkBot, larkBridge } from "@rien7/agent/bridges/lark";
+import { type LarkAccount, type LarkBridge, larkBot, larkBridge, larkSetupUrl } from "@rien7/agent/bridges/lark";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
@@ -167,7 +167,7 @@ export function createChannels(o: ChannelsOptions): Channels {
   /** What the owner sends the Lark bot, until they did. */
   let larkCode: string | null = null;
   let login: WechatLogin | null = null;
-  const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode }>();
+  const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode; said?: string }>();
   let closed = false;
 
   const known = (bridge: string, id: string) => (isKind(bridge) && owners[bridge]?.id === id) || book.list().some((c) => c.identities.some((i) => i.bridge === bridge && i.id === id));
@@ -423,7 +423,7 @@ export function createChannels(o: ChannelsOptions): Channels {
         } else if (e.kind === "sync_failed" && isKind(e.delivery.bridge)) {
           // What the platform said is for the log: the app tells only what kind of failure it was.
           o.log(`${e.delivery.bridge}: a message was not sent (${e.delivery.reason ?? "no reason given"})`);
-          unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason) });
+          unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason), ...(e.delivery.reason ? { said: e.delivery.reason.replace(/^\w+: /, "") } : {}) });
           o.onChange();
         }
       });
@@ -482,7 +482,7 @@ export function createChannels(o: ChannelsOptions): Channels {
             agent: o.agent,
             bridge: "lark",
             state: state(lark, lk.session),
-            ...(lark ? { account: { ...(lark.bot.name ? { name: lark.bot.name } : {}), region: lark.app.region ?? "feishu" } } : {}),
+            ...(lark ? { account: { ...(lark.bot.name ? { name: lark.bot.name } : {}), region: lark.app.region ?? "feishu" }, setup: larkSetupUrl(lark.app) } : {}),
             ...more("lark"),
             ...(lark && larkCode && !owners.lark ? { link: `https://applink.${lark.app.region === "lark" ? "larksuite.com" : "feishu.cn"}/client/bot/open?appId=${encodeURIComponent(lark.app.appId)}`, code: larkCode } : {}),
           },

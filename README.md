@@ -233,7 +233,10 @@ buttons of an approval ask work; grant it to read and send messages as the app
 writing, `contact:user.base:readonly` for people's names, and
 `speech_to_text:speech` to write voice messages down, which also needs ffmpeg
 on the daemon's PATH); publish a version. Then give the app's id and secret on
-the 联系人 page. The daemon dials out to the platform, so it needs no address of
+the 联系人 page. Once it has them, its 开通权限 link opens the console's page
+that turns all of that on for the app in one go (lark-cli's launcher page):
+confirm there, then publish a version. When the platform does not take a
+message, what it said is shown under the messenger, and in `daemon.log`. The daemon dials out to the platform, so it needs no address of
 its own. An app serves one agent.
 
 With an app connected, the agent is also told how to use the platform's CLI,

@@ -51,13 +51,24 @@ test("Lark takes an app's id and secret on the platform it is on, and a refused 
   expect(app.texts()).not.toContain("先不接");
 });
 
-test("the owner is made known to the Lark bot by a code they send it", async () => {
+test("the owner is made known to the Lark bot by a code they send it, once the app has what it uses: one link asks for all of it", async () => {
   const app = await page();
+  expect(app.texts()).toContain("还差两步：开通权限，再让它知道哪个是你");
+  await app.press("一键开通");
+  expect(app.openedUrls()).toEqual(["https://open.feishu.cn/page/launcher?clientID=cli_0000000000000001&addons=synthetic"]);
   expect(app.texts()).toContain("pa-synthetic0005");
   await app.press("拷贝");
   await app.waitFor("text:拷贝好了");
   await app.press("在飞书里打开");
-  expect(app.openedUrls()).toEqual(["https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001"]);
+  expect(app.openedUrls().at(-1)).toBe("https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001");
+});
+
+test("what Feishu said of a message it did not take is there to read, beside the link that turns on what the app lacks", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("16:48 有一条没发出去：飞书不收这条");
+  expect(app.texts().some((t) => t.includes("99991672") && t.includes("im:message:send_as_bot"))).toBe(true);
+  await app.press("开通权限 >> nth=1");
+  expect(app.openedUrls()).toEqual(["https://open.feishu.cn/page/launcher?clientID=cli_0000000000000002&addons=synthetic"]);
 });
 
 test("the owner is made known by a link that opens the bot", async () => {

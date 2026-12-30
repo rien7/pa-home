@@ -340,11 +340,16 @@ describe("Lark", () => {
     expect((await desk.history("work", "chat")).find((m) => m.text === "记住：带伞")).toMatchObject({ author: "owner", via: "lark" });
   });
 
-  test("what the platform says of a message it does not take is in the log; the app is told it was refused", async () => {
+  test("what the platform says of a message it does not take is in the log and the app; the app has the console's page that turns on what the bot uses", async () => {
     await larkLinked();
+    const setup = new URL(String(bridge(await desk.snapshot(), "lark").setup));
+    expect(`${setup.origin}${setup.pathname}`).toBe("https://open.feishu.cn/page/launcher");
+    expect(setup.searchParams.get("clientID")).toBe(LARK_APP.appId);
     lk.state.refuse = { code: 99991672, msg: "Access denied. One of the following scopes is required: [im:message, im:message:send_as_bot]" };
     lk.say("ou_ann", "记住：带伞");
-    expect((await see((s) => bridge(s, "lark").unsent, "not sent")).why).toBe("refused");
+    const unsent = await see((s) => bridge(s, "lark").unsent, "not sent");
+    expect(unsent.why).toBe("refused");
+    expect(unsent.said).toStartWith("Feishu answered POST /open-apis/im/v1/messages with 99991672 Access denied.");
     expect(lines.some((l) => l.includes("lark: a message was not sent") && l.includes("im:message:send_as_bot"))).toBe(true);
     expect(lines.join("\n")).not.toContain(LARK_APP.appSecret);
   });

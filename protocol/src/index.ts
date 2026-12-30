@@ -454,8 +454,10 @@ export interface BridgeView {
     code: "needed" | "wrong" | null;
     problem: "code_blocked" | "no_account" | "bound_elsewhere" | null;
   };
-  /** The last message that could not be sent, until one is. */
-  unsent?: { at: number; why: UnsentReason };
+  /** The last message that could not be sent, until one is. `said`: what the platform said of it, as it was. */
+  unsent?: { at: number; why: UnsentReason; said?: string };
+  /** Lark, with an app: the platform's console page that turns on all the bot uses (scopes, events, callbacks), for the owner to confirm. */
+  setup?: string;
 }
 
 export interface TokenCount {

@@ -6,6 +6,10 @@ import { troublesOf } from "../data/words";
 test("what is wrong with an agent: its state, its plugins and messengers, then its failed turns", () => {
   expect(troublesOf(usual, "work")).toEqual([]);
   expect(troublesOf(contactsWrong, "life").find((t) => t.id === "bridge/telegram")).toMatchObject({ status: "held", said: "Telegram answered getUpdates with HTTP 502 and no JSON" });
+  // A message it did not send: what the platform said of it.
+  const lark = troublesOf(contactsWrong, "life").find((t) => t.id === "bridge/lark");
+  expect(lark).toMatchObject({ status: "failed", text: "飞书：16:48 有一条没发出去：飞书不收这条" });
+  expect(lark?.said?.includes("im:message:send_as_bot")).toBe(true);
   expect(troublesOf(lifeDown, "life").map((t) => t.text)).toEqual(["Claude Code 没装", "微信：13:05 有一条没发出去：要你先在微信里写一句，它才能回", "有人找它的一轮没做成"]);
 });
 
