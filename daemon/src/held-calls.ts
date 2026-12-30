@@ -8,7 +8,7 @@
 // Which project it was held for is kept by id: by then the owner may have named
 // it otherwise, and another may have its name.
 
-import type { NamedSpace } from "@rien7/agent/memory";
+import type { MemorySpace, NamedSpace } from "@rien7/agent/memory";
 import { NOT_DONE } from "./approval-text.ts";
 import { calledBy, homeOf, OWNER } from "./project-ids.ts";
 import type { Projects } from "./projects.ts";
@@ -25,8 +25,8 @@ export interface HeldCalls {
   keep(call: string, project: string, was?: string): void;
   /** Of a call the owner agreed to, what it was held for, `name` being what it calls that; null: it is any other call. */
   at(call: string, name: string): HeldFor | null;
-  /** While such a call runs the memory tools have the notes it is for, by the name it gives. A string: why not. */
-  lend(call: string, name: string, project: string): Promise<string | null>;
+  /** While such a call runs the memory tools have the notes it is for, by the name it gives; `home`: the agent's own, which are no project's here. A string: why not. */
+  lend(call: string, name: string, project: string, home: () => MemorySpace): Promise<string | null>;
   /** It is over. */
   back(call: string): void;
   /** The spaces of the memory tools: what the agent has open, and what is lent. Who may use which is for the policy (`project-plugin.ts`) to say. */
@@ -51,8 +51,8 @@ export function heldCalls(projects: Projects, agent: string): HeldCalls {
       if (!p.agents.includes(agent)) return { gone: NOT_DONE.left(called) };
       return { id: p.id, name: called, ...was };
     },
-    async lend(call, name, project) {
-      const space = await projects.space(project);
+    async lend(call, name, project, home) {
+      const space = project === homeOf(agent) ? home() : await projects.space(project);
       const other = projects.spaces(agent).some((x) => x.name === name && x.id !== project);
       if (other) return NOT_DONE.renamed(name, projects.called(project)!);
       lent.set(call, { name, space });

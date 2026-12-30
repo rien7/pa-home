@@ -98,6 +98,40 @@ test("where a project stands is not written over what came since the owner was a
   expect(await lines(u, id)).toContain("notes/status.md 主人改了");
 });
 
+test("nor when the agent opened the project again, and so knows what came since", async () => {
+  const u = await up();
+  const id = await begin(u);
+  await hold(u, [STATUS]);
+  const { version } = (await u.desk.memory(id)).notes.find((n) => n.key === "notes/status.md")!;
+  expect(await u.send({ kind: "project_status", project: id, text: "主人改了", version })).toEqual({ ok: true });
+  await u.anew();
+  expect((await u.turn((call) => call("project_open", { project: NAME }))).did.text).toContain("主人改了");
+  await allow(u, 1);
+  expect((await outcomes(u, 1))[0]).toBe(`你允许的 改现状 没有执行：「${NAME}」的现状在问主人之后又改过，先打开看看现在写的是什么`);
+  expect(await lines(u, id)).toContain("notes/status.md 主人改了");
+  // As it was when the owner was asked, it is written, and the agent may go on from it.
+  await u.turn(async (call, t) => {
+    await call("message_post", { text: "好的" });
+    await t.tool("WebFetch", "{}");
+    expect((await call("project_status", { project: NAME, text: "收尾了" })).code).toBe("held");
+  });
+  await allow(u, 1);
+  await outcomes(u, 2);
+  expect(await lines(u, id)).toContain("notes/status.md 收尾了");
+  expect((await u.turn((call) => call("project_status", { project: NAME, text: "做完了" }))).did.ok).toBe(true);
+}, 20_000);
+
+test("what the owner agreed to in the agent's own notes is written there, also when the call names them", async () => {
+  const u = await up();
+  await begin(u);
+  await u.send({ kind: "mount_set", project: "home:work", plugin: "memory", private: true });
+  await hold(u, [["memory_write", { space: "home", key: "notes/a.md", content: "- 先看图纸\n" }], ["memory_write", { space: "home", key: "notes/status.md", content: "- 自己的\n" }]]);
+  await allow(u, 2);
+  for (const said of await outcomes(u, 2)) expect(said).not.toContain("error");
+  expect((await lines(u, "home:work")).sort()).toEqual(["notes/a.md - 先看图纸", "notes/status.md - 自己的"]);
+  expect((await u.turn((call) => call("memory_read", { key: "notes/a.md" }))).did.text).toContain("先看图纸");
+}, 20_000);
+
 test("nothing is done in a project that was put away, or that the agent was taken off, and that is said", async () => {
   for (const [how, why] of [["project_archive", `「${NAME}」已经收起来了`], ["left", `agent 已经不参与「${NAME}」了`]] as const) {
     const u = await up();

@@ -20,7 +20,7 @@ import { NOT_DONE } from "./approval-text.ts";
 import { ABOUT_CONTACTS } from "./contact-notes.ts";
 import type { HeldCalls } from "./held-calls.ts";
 import { OWN_PLUGINS } from "./mounts.ts";
-import { OWNER } from "./project-ids.ts";
+import { homeOf, OWNER } from "./project-ids.ts";
 import { MOST_OPEN, noteOf, type Projects, type Shut } from "./projects.ts";
 import { TODO_TOOLS, todoLine } from "./todo-plugin.ts";
 
@@ -59,7 +59,7 @@ export interface ProjectPluginOptions {
   /** What the agent's context engine keeps of its session; null: nothing yet, or it cannot be read now. */
   ledger(): Promise<Ledger | null>;
   /** The agent's memory: a note it gives is one whose changes the session is told of. */
-  memory: Pick<MemoryPlugin, "read">;
+  memory: Pick<MemoryPlugin, "read" | "space">;
 }
 
 export function projectPlugin({ projects, held, agent, given: plugins, ledger, memory }: ProjectPluginOptions): AgentPlugin {
@@ -167,8 +167,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
           // Read in its turn: what another write just before this one left is seen.
           const open = projects.seen(agent, p.id);
           let seen = open;
-          if (open === null && agreed) {
-            // Closed since the owner was asked: they agreed to it over what was there then.
+          if (agreed) {
+            // The owner agreed to it over what was there when they were asked, whatever the agent has read since.
             const now = await noteOf(space, STATUS_NOTE);
             if (now.text.trim() !== agreed.was) return fail("conflict", NOT_DONE.written(p.name));
             seen = now.version;
@@ -199,7 +199,7 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
       if (!OF_NOTES.has(call.tool) || typeof space !== "string") return allow;
       await startAnew();
       const agreed = held.at(call.id, space);
-      const no = agreed && ("gone" in agreed ? agreed.gone : await held.lend(call.id, space, agreed.id));
+      const no = agreed && ("gone" in agreed ? agreed.gone : await held.lend(call.id, space, agreed.id, () => memory.space()));
       if (no) return { deny: no };
       const at = agreed && "id" in agreed ? agreed : projects.spaces(agent).find((x) => x.name === space);
       if (!at) {
@@ -207,7 +207,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
         if (p?.name !== space) return allow;
         return { deny: `${space} is not open: project_open it first` };
       }
-      if (tool.effect === "read") return allow;
+      // Its own are as they are without a name.
+      if (tool.effect === "read" || at.id === homeOf(agent)) return allow;
       // One way to write it: it goes by the version it was read at, and is short.
       if (at.id !== OWNER && key === STATUS_NOTE) return { deny: "where a project stands is written with project_status" };
       projects.wrote(at.id, scope.turn, agent);
