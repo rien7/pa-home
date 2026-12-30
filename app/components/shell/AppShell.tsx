@@ -4,6 +4,8 @@
 // bar: the plugin you are on, and scope as faces. What the agents are, the
 // counts, the groups and the footer come from the host; the shell knows no agent.
 import { effect, Scroll, type ScrollRef, Text, token, View } from "nsh";
+import { TitleBar } from "nsh/base";
+import { titleBar } from "nsh/desktop";
 
 import { Face } from "../agent/Face";
 import { Icon, type IconName } from "../base/Icon";
@@ -103,7 +105,7 @@ function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
 
 function Sidebar(props: Props) {
   return (
-    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingVertical: 16, paddingHorizontal: 12 }}>
+    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16, paddingBottom: 16, paddingHorizontal: 12 }}>
       {/* Agents and plugins scroll when there are many agents; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
         <View class="gap-1">
@@ -148,10 +150,23 @@ function Sidebar(props: Props) {
   );
 }
 
+/** The narrow top bar's frame: the window's own title bar on a desktop that hides the system's, else a bar under a phone's status bar. */
+function Bar(props: { own: boolean; children: any }) {
+  const look = () => ({ height: 52, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") });
+  return (
+    <If when={props.own} else={<View class="flex-row items-center gap-3 px-4" style={{ ...look(), marginTop: 44 }}>{props.children}</View>}>
+      <TitleBar class="items-center gap-3 px-4" style={look()}>
+        {props.children}
+      </TitleBar>
+    </If>
+  );
+}
+
 function TopBar(props: Props) {
   const s = () => props.sections.find((x) => x.id === props.section) ?? (props.adding ? { icon: "add" as const, label: "新 agent" } : { icon: "settings" as const, label: "agent 的设置" });
+  // On a desktop with the app's own title bar, the bar is the title bar, beside the window's buttons; on a phone it sits under the status bar.
   return (
-    <View class="flex-row items-center gap-3 px-4" style={{ height: 52, marginTop: 44, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") }}>
+    <Bar own={titleBar().height > 0}>
       <Icon name={s().icon} color={token("sidebar-foreground")} />
       <Text class="flex-1" style={{ ...type.body, fontWeight: "600", color: token("sidebar-foreground") }}>
         {s().label}
@@ -186,7 +201,7 @@ function TopBar(props: Props) {
           <Icon name="add" />
         </View>
       </If>
-    </View>
+    </Bar>
   );
 }
 
@@ -229,11 +244,17 @@ export function AppShell(props: Props & { children: any }) {
     <If
       when={narrow()}
       else={
-        <View class="flex-1 flex-row" style={{ backgroundColor: token("sidebar") }}>
-          <Sidebar {...props} />
-          {/* The page: a sheet on the sidebar's plane, so where you are and what you read are two layers. */}
-          <View class="flex-1" style={{ marginVertical: 8, marginRight: 8, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
-            {props.children}
+        <View class="flex-1" style={{ backgroundColor: token("sidebar") }}>
+          {/* With the app's own title bar, the sidebar's plane runs up under the window's buttons; the strip moves the window. */}
+          <If when={titleBar().height > 0}>
+            <TitleBar style={{ height: titleBar().height }} />
+          </If>
+          <View class="flex-1 flex-row">
+            <Sidebar {...props} />
+            {/* The page: a sheet on the sidebar's plane, so where you are and what you read are two layers. */}
+            <View class="flex-1" style={{ marginTop: titleBar().height > 0 ? 0 : 8, marginBottom: 8, marginRight: 8, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
+              {props.children}
+            </View>
           </View>
         </View>
       }

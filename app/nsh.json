@@ -54,6 +54,9 @@
     "homeDir": true,
     "clipboard": true,
     "notifications": true,
+    "windows": {
+      "max": 1
+    },
     "openUrl": {
       "schemes": [
         "https"
