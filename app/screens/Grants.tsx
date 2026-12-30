@@ -72,7 +72,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                     </View>
                     <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                       <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g(), s())}</Text>
-                      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${grantWho(g(), nameOf(g().agent))} · ${grantSource(g(), s())}`}</Text>
+                      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${grantWho(g(), nameOf(g().agent), s())} · ${grantSource(g(), s())}`}</Text>
                     </View>
                     <TextLink label="收回" onPress={() => revoke(g())} />
                   </Row>

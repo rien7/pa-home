@@ -16,7 +16,7 @@ import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
 import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { mcpPool } from "@rien7/agent/kit/external";
-import { createSqliteStore as sqliteNotes, type NamedSpace } from "@rien7/agent/memory";
+import { createSqliteStore as sqliteNotes, type NamedSpace, narrowSpace } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import { type ApprovalMode, type GivenPlugin, PROJECT_FIELD } from "../../protocol/src/index.ts";
@@ -30,6 +30,7 @@ import type { Projects } from "./projects.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
+import { noteOfRun, sessions } from "./sessions.ts";
 import { TODO } from "./todo-plugin.ts";
 
 export const CHAT = "chat";
@@ -62,6 +63,8 @@ export interface HostedAgentOptions {
   /** Where files that came in are kept, and where it works. */
   files?: string;
   cwd?: string;
+  /** Under it each of its conversations with others than the owner has a directory to work in. Absent: there are none apart, it has the owner's alone. */
+  apart?: string;
   servers?: MessengerServers;
   log?: (line: string) => void;
   /** Start it again, for its MCP servers as they are now. Absent: it is only opened, and connects to none. */
@@ -77,7 +80,7 @@ export interface HostedAgentOptions {
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
   /** What it works in, and what of its plugins hangs on each. */
-  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang">;
+  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang" | "shown" | "shownSpaces" | "shownList">;
   /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, what it was given that can hang on projects, and whose of these a tool is; and policies over every kit call. */
   plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[], whose: PrivateCalls["whose"]) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -138,6 +141,12 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     onChange: () => {
       for (const l of heard) l();
     },
+    onContacts(gone) {
+      const failed = (e: unknown) => o.log?.(`[${o.id}] its conversations were not taken as they are now: ${e instanceof Error ? e.message : String(e)}`);
+      void kit.runsChanged().catch(failed);
+      if (gone === undefined || !apart) return;
+      void kit.forgetRun(gone).then(() => apart.forget(gone)).catch(failed);
+    },
     log: (line) => o.log?.(`[${o.id}] ${line}`),
   });
   const inbox = createInbox({
@@ -164,7 +173,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   };
   await nameChat(o.owner.name);
 
-  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name, o.projects.called) });
+  const approvals = inboxApprove({ inbox, store: prefixKv(store, "approvals/"), text: approvalText(o.name, o.projects.called, (run) => apart?.known(run)) });
   await approvals.ready;
   const own = passOwn(byMode(approvals.approve, o.mode ?? (() => "ask")), prefixKv(store, "desk/"));
 
@@ -235,18 +244,52 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       ...o.projects.all().flatMap((p) => (mine.some((x) => x.id === p.id) ? [] : [{ id: p.id, name: o.projects.called(p.id)!, open: false, plugins: [] }])),
     ];
   };
-  let told = JSON.stringify(points());
+  /** In a conversation with others: what is not private there, wherever that is. What it sets or begins is for no project. */
+  const pointsApart = (): MountPoint[] => {
+    const all = new Map<string, MountPoint & { plugins: string[] }>();
+    for (const x of hanging)
+      for (const p of o.projects.shown(o.id, x.m)) {
+        const at = all.get(p.id) ?? { ...p, plugins: [] };
+        all.set(p.id, { ...at, plugins: [...at.plugins, x.kit] });
+      }
+    return [...all.values()];
+  };
+  const allPoints = () => JSON.stringify([points(), pointsApart()]);
+  let told = allPoints();
 
   const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });
   const turns = journal();
   // The host tells of the spaces itself, with what they are (`project-plugin.ts`).
-  const notes = memory({ ...(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {}), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}) });
+  const notes: MemoryPlugin = memory({ ...(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {}), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}),
+    // In a conversation with others: the note about them, and what is not private to read. A note is private or not as it is now.
+    forRun: (run) => {
+      const mine = noteOfRun(run);
+      const only = (key: string) => key === mine;
+      return { space: narrowSpace(notes.space(), { read: only, write: only, entry: mine }), spaces: () => o.projects.shownSpaces(o.id) };
+    },
+  });
   const all = (): GivenPlugin[] => [
     ...servers.shapes().map(({ name }) => ({ plugin: "server" as const, agent: o.id, name })),
     ...packages.shapes().map(({ name }) => ({ plugin: "package" as const, agent: o.id, name })),
   ];
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
-  const kit = await createAgent({
+  const hosts = o.plugins?.(notes, all, calls.whose) ?? [];
+  const peers = agentPeers({ text: peersText });
+  const remind = reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) });
+  const choices = asks();
+  const apart =
+    o.apart === undefined
+      ? null
+      : sessions({
+          runOf: channels.runOf,
+          audience: channels.audience,
+          // `host`: what it is told of the owner's time zone. No workers, and nobody else to write to.
+          plugins: ["host", ...[notes, remind, choices, turns, peers, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
+          chat: CHAT,
+          dir: o.apart,
+          ready: () => o.projects.shownList(o.id),
+        });
+  const kit: Agent = await createAgent({
     id: o.id,
     conversation: "lead",
     inbox,
@@ -269,8 +312,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
-    plugins: [rest, notes, reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(o.plugins?.(notes, all, calls.whose) ?? []), ...hanging.map((x) => x.plugin)],
-    mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points },
+    plugins: [rest, notes, remind, team, choices, turns, channels.contacts, peers, ...hosts, ...hanging.map((x) => x.plugin)],
+    ...(apart ? { runs: apart.runs } : {}),
+    mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });
 
@@ -286,7 +330,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   servers.attach(kit);
   packages.attach(kit);
   const projectsChanged = () => {
-    const now = JSON.stringify(points());
+    const now = allPoints();
     if (now === told) return;
     told = now;
     void kit.mountsChanged().catch((e) => o.log?.(`[${o.id}] what hangs on its projects was not taken: ${e instanceof Error ? e.message : String(e)}`));

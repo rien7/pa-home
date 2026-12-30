@@ -58,6 +58,10 @@ function lineAsk(input: unknown): { what: string; options: { once: string; deny:
     : { what: `想删掉${where}一条：「${was}」`, options: { once: "删掉", deny: "不删", stop: "不删，并停下" } };
 }
 
+/** The tool by which a conversation with others asks the owner for what it does not have (`session-plugin.ts`), and the answer that says nothing of it. */
+export const OWNER_SAYS = "ask_owner";
+export const NOT_SAID = "不告诉对方";
+
 const quoted = (t: string, max = 200) => `「${clip(t.replace(/\s+/g, " ").trim(), max)}」`;
 /** Some of them, and how many there are when that is not all. */
 const some = (lines: string[], most = 6) => `${lines.slice(0, most).map((l) => quoted(lineBody(l))).join("")}${lines.length > most ? `等 ${lines.length} 条` : ""}`;
@@ -157,8 +161,15 @@ const notDone = (outcome: string): string | undefined => {
 /** What the agents' tools call a project, by id. */
 type Called = (project: string) => string | undefined;
 
-export function approvalText(agentName: string, called: Called): Partial<ApprovalText> {
-  const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
+/** Whom one of an agent's conversations beside the owner's is with; undefined: not known. */
+type With = (run: string) => { kind: "contact" | "group"; name: string } | undefined;
+
+export function approvalText(agentName: string, called: Called, withWhom: With = () => undefined): Partial<ApprovalText> {
+  /** Who asks: also from which conversation, when it is not the owner's, and for which task. */
+  const who = (r: { context?: string; turn: { run?: string } | null }) => {
+    const a = r.turn?.run === undefined ? undefined : withWhom(r.turn.run);
+    return [...(a ? [a.kind === "contact" ? `和${quoted(a.name, 40)}的对话` : `${quoted(a.name, 40)}的群`] : []), ...(r.context ? [r.context] : []), agentName].join(" · ");
+  };
   const callIn = (r: Parameters<ApprovalText["tool"]>[0]) => `想${inWhere(r.turn.mount, called)}${callWords(r.tool, r.mountParam ? without(r.call.input, r.mountParam) : r.call.input)}`;
   return {
     ask: (r) => {
@@ -166,12 +177,16 @@ export function approvalText(agentName: string, called: Called): Partial<Approva
       const said: { what: string; options?: { once: string; deny: string; stop: string } } | null = r.tool.name === ASK_OWNER ? lineAsk(r.call.input) : isOutside(r.details) ? outsideAsk(r.details, () => callIn(r)) : null;
       if (!said) return undefined;
       const { what, options } = said;
-      return { title: then(who(r.context), what), ...(options ? { options } : {}) };
+      return { title: then(who(r), what), ...(options ? { options } : {}) };
     },
     // The kit's `input` is the call as JSON; the call itself reads better.
-    tool: (r) => then(who(r.context), `${callIn(r)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
-    runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
-    question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
+    tool: (r) => then(who(r), `${callIn(r)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
+    runtime: (r) => then(who(r), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
+    question: (r) => {
+      const asked = r.questions.map((q) => q.question).join(" / ");
+      if (r.type !== OWNER_SAYS) return then(who(r), `问：${asked}`);
+      return then(who(r), `问你：${asked}${/[。？！.?!]$/.test(asked) ? "" : "。"}你回的话它会转告对方`);
+    },
     applied: (tool, outcome) => {
       const why = notDone(outcome);
       return why === undefined ? `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}` : `你允许的 ${toolWords(tool)} 没有执行：${why}`;

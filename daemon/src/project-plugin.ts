@@ -167,7 +167,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
           // Read in its turn: what another write just before this one left is seen.
           const open = projects.seen(agent, p.id);
           let seen = open;
-          if (agreed) {
+          // One held by a daemon that did not keep it yet goes by what the agent has read, as any other.
+          if (agreed?.was !== undefined) {
             // The owner agreed to it over what was there when they were asked, whatever the agent has read since.
             const now = await noteOf(space, STATUS_NOTE);
             if (now.text.trim() !== agreed.was) return fail("conflict", NOT_DONE.written(p.name));
@@ -178,6 +179,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
           const r = await space.write(STATUS_NOTE, `${text}\n`, { kind: "turn", id: scope.turn, author: "agent", at: new Date().toISOString() }, { bases: new Map([[STATUS_NOTE, seen]]) });
           if (!r.ok && r.reason !== "conflict") return fail("denied", `it was not written: ${r.reason === "guard" ? r.violations.map((v) => v.kind).join(", ") : r.detail}`);
           if (r.ok) projects.wrote(p.id, scope.turn, agent);
+          // The owner agreed to each of those they were asked about together: this one is no change behind their back to the next.
+          if (r.ok && agreed?.was !== undefined) projects.stands(agent, p.id, agreed.was, text);
           // It stays closed.
           if (open === null) return r.ok ? ok({ project: p.name, version: (await noteOf(space, STATUS_NOTE)).version }, "Written. The list shows its first line from the next turn on.") : fail("conflict", NOT_DONE.written(p.name));
           // Read back, so that what it wrote is not told to it as another's.
@@ -195,6 +198,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
     id: "projects",
     async before(call, tool, scope) {
       const { space, key } = (call.input ?? {}) as { space?: unknown; key?: unknown };
+      // In a conversation with others nothing is opened: what it has of the notes it may read (`agent.ts`), and writes none.
+      if (scope.run !== undefined) return allow;
       if (OF_TODOS.has(call.tool)) await startAnew();
       if (!OF_NOTES.has(call.tool) || typeof space !== "string") return allow;
       await startAnew();
@@ -214,7 +219,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
       projects.wrote(at.id, scope.turn, agent);
       return allow;
     },
-    after(call, _tool, _scope, r) {
+    after(call, _tool, scope, r) {
+      if (scope.run !== undefined) return;
       held.back(call.id);
       const { space, key } = (call.input ?? {}) as { space?: unknown; key?: unknown };
       if (call.tool !== "memory_read" || key !== STATUS_NOTE || !r.ok) return;
@@ -270,7 +276,8 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
         },
       ],
       observe: {
-        run(e) {
+        run(e, run) {
+          if (run !== null) return;
           // It may be closing: then there is nothing to read, and nobody to show it to.
           if (e.kind === "turn_ended") void startAnew().catch(() => undefined);
           if (e.kind !== "turn_started") return;

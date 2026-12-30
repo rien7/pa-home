@@ -9,7 +9,7 @@ import { PROTOCOL } from "../../protocol/src/index.ts";
 import { logPath, openLog } from "../src/log.ts";
 import { scrub } from "../src/scrub.ts";
 import { lineView } from "../src/memory.ts";
-import { collectAgent, entriesAt, turnView } from "../src/snapshot.ts";
+import { collectAgent, entriesAt, grantView, turnView } from "../src/snapshot.ts";
 import { forgetMessages } from "../src/forget.ts";
 import { until } from "./place.ts";
 import { allDown, answer, asked, up } from "./up.ts";
@@ -47,6 +47,15 @@ test("a turn carries what it cost, when the first output came, what kind of erro
   expect(v.posted).toEqual([{ stream: "chat", seq: 6, text: "好" }, { stream: "chat", seq: 7, text: "去吗？", ask: true }, { stream: "chat", seq: 8 }]);
   expect(turnView("work", base as never)).toMatchObject({ read: [], posted: [] });
   expect(turnView("work", { ...base, usage: { input: 1, output: 1 } } as never)).not.toHaveProperty("cost");
+});
+
+test("a grant says who it is for: the agent, its workers, or one of its conversations with others", () => {
+  const of = (principal: string) => grantView("work", { principal, what: "runtime:Bash" } as never);
+  expect(of("work")).toEqual({ agent: "work", principal: "work", what: "runtime:Bash", runtime: "Bash" });
+  expect(of("work/crew/research")).toMatchObject({ worker: "research" });
+  expect(of("work/run/c:妈妈")).toMatchObject({ apart: { contact: "妈妈" } });
+  expect(of("work/run/g:contact:telegram:-100")).toMatchObject({ apart: { group: "contact:telegram:-100" } });
+  expect(of("work/run/c:妈妈")).not.toHaveProperty("worker");
 });
 
 test("a server's tool called through its domain is one step; a call that failed by itself is told", () => {

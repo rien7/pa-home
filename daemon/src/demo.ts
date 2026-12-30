@@ -9,6 +9,8 @@
 //   以「发」开头      → posts a notice (`post_notice`), which is held for the
 //                       owner's answer and runs on it; "always" grants it
 //   otherwise          → hands it to a worker as a task, and says so
+// To someone else, in the conversation with them: asks the owner about a
+// question (`ask_owner`), and says a word to anything else.
 // A worker writes a plan, does its steps (a few seconds each, one tool call
 // per step), and reports done; the lead then tells the owner.
 
@@ -63,6 +65,8 @@ export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): 
   // What the lead has dealt with: the owner's messages by seq, tasks it reported.
   let handled = 0;
   const reported = new Set<string>();
+  /** The same of its conversations with others, by stream. */
+  const answered = new Map<string, number>();
   return scriptedRuntime({
     id: "demo",
     model: "demo-script",
@@ -71,6 +75,18 @@ export function demoRuntime(agent: () => HostedAgent | null, stepMs = STEP_MS): 
       if (!a) return t.say("not ready");
       const conversation = t.options.env?.CONVERSATION ?? "";
       if (conversation.startsWith("task:")) return worker(a, conversation.slice(5), t, stepMs);
+      const [, run] = conversation.split("/run/");
+      if (run !== undefined) {
+        const at = a.kit.activity().runs?.find((r) => r.run === run)?.activity?.turn?.focus[0];
+        const last = at === undefined ? undefined : (await newest(a.inbox, at, 30)).filter((e) => e.kind === "message" && e.author.id !== a.id).at(-1);
+        if (at !== undefined && last && last.seq > (answered.get(at) ?? 0)) {
+          answered.set(at, last.seq);
+          const asks = /[?？]/.test(last.text);
+          if (asks) await a.kit.call("ask_owner", { question: `${last.author.name ?? "对方"}问：${last.text.trim()}` }, { run });
+          await a.kit.call("message_post", { target: at, text: asks ? "我问问，回头告诉你" : "好" }, { run });
+        }
+        return t.say("ok");
+      }
       for (const done of (await a.crew.crew().list({ all: true })).filter((x) => x.status === "done" && !reported.has(x.id))) {
         reported.add(done.id);
         await a.kit.call("message_post", { text: `「${done.title}」做完了：${done.last ?? ""}` });

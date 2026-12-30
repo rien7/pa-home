@@ -7,10 +7,11 @@ import type { AskState } from "@rien7/agent/kit";
 import { askAt, askOf, kitDefaults, openAsks, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
-import type { Activity } from "@rien7/agent/kit";
+import type { Activity, RunState } from "@rien7/agent/kit";
 import type {
   AgentProblem,
   AgentView,
+  ApartView,
   AskView,
   GrantView,
   HeldBy,
@@ -32,11 +33,12 @@ import { isKind } from "./channels.ts";
 import type { DeskAgent } from "./host.ts";
 import { turnProblem } from "./runtimes.ts";
 import { scrub } from "./scrub.ts";
+import { type Audience, audienceIn } from "./sessions.ts";
 
 const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 
 /** An agent's settings and state, without its activity. */
-function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held" | "background" | "workers" | "projects"> {
+function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held" | "background" | "workers" | "apart" | "projects"> {
   const { row } = a;
   return {
     id: row.id,
@@ -58,10 +60,23 @@ function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held
 /** An agent without what it has open: that is not kept with it. */
 type Shown = Omit<AgentView, "projects">;
 
+/** One of its conversations held apart, with whom it is with. */
+export function apartView(r: RunState, a: Audience): ApartView {
+  return {
+    ...(a.kind === "contact" ? { contact: a.name } : { group: a.stream, name: a.name }),
+    state: r.state,
+    since: r.since,
+    ...(r.activity?.turn ? { busy: true } : {}),
+    ...(r.error ? { error: r.error } : {}),
+    ...(r.retryAt ? { retryAt: r.retryAt } : {}),
+    ...(r.runtimeTools === "unlimited" ? { unlimited: true } : {}),
+  };
+}
+
 /** `lately`: what the last turn of this run says is wrong with its runtime. */
-export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null, resting = false): Shown {
+export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProblem | null, resting = false, apart: ApartView[] = []): Shown {
   const card = cardOf(a);
-  if (!now) return { ...card, turn: null, calls: [], next: null, held: [], background: null, workers: 0 };
+  if (!now) return { ...card, turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [] };
   return {
     ...card,
     // While it tries again, it runs.
@@ -72,6 +87,7 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
     held: now.held.map((h) => ({ stream: h.stream, by: resting && h.by === "parked" ? "restart" : (h.by as HeldBy), ...(h.until ? { until: h.until } : {}) })),
     background: now.background ? { name: now.background.name, startedAt: now.background.startedAt } : null,
     workers: now.workers.length,
+    apart,
   };
 }
 
@@ -114,7 +130,8 @@ export function askView(agent: string, stream: string, s: AskState, at: number):
 
 /** A lasting grant as the desk shows it; `title` is the ask's, when it is still read. */
 export function grantView(agent: string, g: LastingGrant, title?: string): GrantView {
-  const worker = g.principal.startsWith(`${agent}/crew/`) ? g.principal.slice(agent.length + 6) : undefined;
+  const of = (what: string) => (g.principal.startsWith(`${agent}/${what}/`) ? g.principal.slice(agent.length + what.length + 2) : undefined);
+  const [worker, run] = [of("crew"), of("run")];
   return {
     agent,
     principal: g.principal,
@@ -124,6 +141,7 @@ export function grantView(agent: string, g: LastingGrant, title?: string): Grant
     ...(g.onlyFor === undefined ? {} : { project: g.onlyFor }),
     ...(g.what.startsWith("runtime:") ? { runtime: g.what.slice(8) } : {}),
     ...(worker ? { worker } : {}),
+    ...(run ? { apart: audienceIn(run) } : {}),
     ...(g.by ? { by: g.by } : {}),
     ...(g.at ? { at: g.at } : {}),
     ...(g.ask ? { ask: { stream: g.ask.stream, seq: g.ask.seq, ...(title ? { title } : {}) } } : {}),
@@ -238,7 +256,10 @@ const PAGES = 4;
 export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => Promise<MemorySummary>, resting = false): Promise<Part> {
   const id = h.id;
   const crew = h.crew.crew();
-  const streams = await h.inbox.streams(id).catch(() => []);
+  const all = await h.inbox.streams(id).catch(() => []);
+  // Where a conversation held apart is told what became of what it asked: nobody writes there, and it is of that conversation.
+  const [streams, own] = [all.filter((s) => s.kind !== "run"), new Set(all.flatMap((s) => (s.kind === "run" ? [s.id] : [])))];
+  const instead = (run: string | undefined) => streams.find((s) => run !== undefined && h.channels.runOf(s) === run)?.id;
   const items = await h.inbox.list(id).catch(() => []);
   const asks: AskView[] = [];
   // What waits for an answer is all of it here, however long ago it was asked; of what was settled, the last.
@@ -258,7 +279,12 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const journaled = await h.journal.list({ limit: 50 }).catch(() => []);
   // What the turns posted, read back; what they gave their workers is on the tasks.
   const taskIds = new Set(tasks.map((t) => t.id));
-  const told = journaled.map((j) => (j.posted ? { ...j, posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : j));
+  const told = journaled.map((j) => ({
+    ...j,
+    ...(j.posted ? { posted: j.posted.filter((p) => !taskIds.has(p.stream)) } : {}),
+    ...(j.read ? { read: j.read.filter((r) => !own.has(r.stream)) } : {}),
+    focus: [...new Set(j.focus.flatMap((f) => (own.has(f) ? (instead(j.run) ?? []) : [f])))],
+  }));
   const texts = new Map<string, { text: string; ask: boolean }>();
   const posts = told.flatMap((j) => j.posted ?? []);
   for (const sid of new Set(posts.map((p) => p.stream))) {
@@ -310,7 +336,14 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
   const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
-  return { agents: [agentView(a, a.live ? h.kit.activity() : null, kind ? { kind } : null, resting)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
+  const now = a.live ? h.kit.activity() : null;
+  const apart: ApartView[] = [];
+  for (const r of now?.runs ?? []) {
+    const whom = await h.channels.audience(r.run);
+    // One with nobody to be with any more is not one that failed.
+    if (whom) apart.push(apartView(r, whom));
+  }
+  return { agents: [agentView(a, now, kind ? { kind } : null, resting, apart)], asks, tasks, turns, reminders, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
 }
 
 /** `opened`: the projects an agent has open. */

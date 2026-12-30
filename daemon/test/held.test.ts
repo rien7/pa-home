@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { OnProject } from "../../protocol/src/index.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
@@ -119,6 +121,45 @@ test("nor when the agent opened the project again, and so knows what came since"
   await outcomes(u, 2);
   expect(await lines(u, id)).toContain("notes/status.md 收尾了");
   expect((await u.turn((call) => call("project_status", { project: NAME, text: "做完了" }))).did.ok).toBe(true);
+}, 20_000);
+
+test("the owner agrees to two that were held together: the second is written over the first, as they saw both, in whatever order; what they wrote themselves is not", async () => {
+  const u = await up();
+  const id = await begin(u);
+  const two: [string, object][] = [STATUS, ["project_status", { project: NAME, text: "贴完砖了" }]];
+  await hold(u, two);
+  await allow(u, 2);
+  for (const said of await outcomes(u, 2)) expect(said).not.toContain("没有执行");
+  expect(["notes/status.md 开工了", "notes/status.md 贴完砖了"]).toContain((await lines(u, id)).find((l) => l.startsWith("notes/status.md"))!);
+  await hold(u, two);
+  await allow(u, 1);
+  await outcomes(u, 3);
+  const { version } = (await u.desk.memory(id)).notes.find((n) => n.key === "notes/status.md")!;
+  expect(await u.send({ kind: "project_status", project: id, text: "主人改了", version })).toEqual({ ok: true });
+  await allow(u, 1);
+  expect((await outcomes(u, 4)).at(-1)).toContain("没有执行");
+  expect(await lines(u, id)).toContain("notes/status.md 主人改了");
+}, 20_000);
+
+test("one that was held before it was kept what it is written over goes by what the agent has read, as any other", async () => {
+  const u = await up();
+  const id = await begin(u);
+  const forget = () => {
+    const db = new Database(join(u.place.dir, "host.db"));
+    expect(db.query("update held_calls set was = null").run().changes).toBeGreaterThan(0);
+    db.close();
+  };
+  await hold(u, [STATUS]);
+  forget();
+  await allow(u, 1);
+  expect((await outcomes(u, 1))[0]).toContain("is not open");
+  expect(await lines(u, id)).toContain("notes/status.md 等报价");
+  await hold(u, [STATUS]);
+  forget();
+  await u.turn((call) => call("project_open", { project: NAME }));
+  await allow(u, 1);
+  await outcomes(u, 2);
+  expect(await lines(u, id)).toContain("notes/status.md 开工了");
 }, 20_000);
 
 test("what the owner agreed to in the agent's own notes is written there, also when the call names them", async () => {

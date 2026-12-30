@@ -18,7 +18,7 @@ function apply(c: Command, s: Snapshot): { snapshot?: Snapshot; result?: Command
       return {
         snapshot: {
           ...s,
-          agents: [...s.agents, { ...usual.agents[1]!, ...c.spec, id: "new", next: null, background: null, workers: 0 }],
+          agents: [...s.agents, { ...usual.agents[1]!, ...c.spec, id: "new", next: null, background: null, workers: 0, apart: [] }],
           streams: [{ agent: "new", id: "chat", kind: "person", unread: 0, waiting: false }],
         },
         result: { ok: true, agent: "new" },

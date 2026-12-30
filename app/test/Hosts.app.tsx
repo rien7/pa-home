@@ -37,7 +37,7 @@ const played = (key: string, url: string, start: Snapshot, log: ActionView[]): D
       if (c.kind === "backup_restore") {
         if (url.endsWith(":4323")) return { ok: false, error: "it is damaged", code: "invalid" };
         if (url.endsWith(":4324")) return { ok: false, error: "connection reset" };
-        now.set({ ...s, agents: [...s.agents, { ...usual.agents[1]!, turn: null, calls: [], next: null, held: [], background: null, workers: 0 }] });
+        now.set({ ...s, agents: [...s.agents, { ...usual.agents[1]!, turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [] }] });
       }
       return { ok: true };
     },

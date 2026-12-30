@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Attachment, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route } from "@rien7/agent/inbox";
+import type { Attachment, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route, Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
@@ -27,6 +27,7 @@ import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts
 import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
+import { type Audience, audienceIn, runOfContact, runOfGroup } from "./sessions.ts";
 import { Refused } from "./refused.ts";
 
 export const BRIDGES = ["telegram", "wechat"] as const satisfies readonly BridgeKind[];
@@ -59,6 +60,8 @@ export interface ChannelsOptions {
   cwd: string;
   servers?: MessengerServers;
   onChange: () => void;
+  /** Who is a contact changed; `gone`: the conversation of one that was removed. */
+  onContacts?: (gone?: string) => void;
   log: (line: string) => void;
   now?: () => number;
 }
@@ -98,6 +101,10 @@ export interface Channels {
   bot(): string | null;
   /** Whose conversation a stream is, when it is a contact's. */
   contactOf(stream: string): string | null;
+  /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
+  runOf(stream: Stream): string | null;
+  /** Whom one beside the owner's is with; null: with no contact any more. */
+  audience(run: string): Promise<Audience | null>;
   /** Whose token it is; refuses one that Telegram does. */
   checkTelegram(token: string): Promise<TelegramAccount>;
   useTelegram(account: TelegramAccount): Promise<void>;
@@ -386,6 +393,21 @@ export function createChannels(o: ChannelsOptions): Channels {
     },
     bot: () => telegram?.bot.id ?? null,
     contactOf: (stream) => book.of(stream)?.name ?? null,
+    runOf(stream) {
+      if (stream.id === o.chat || !stream.bindings.length) return null;
+      // A private chat has the id of who is in it.
+      const c = book.list().find((c) => stream.bindings.some((b) => c.identities.some((i) => i.bridge === b.bridge && i.id === `${b.bridge}:${b.chat}`)));
+      return c ? runOfContact(c.name) : runOfGroup(stream.id);
+    },
+    async audience(run) {
+      const of = audienceIn(run);
+      if ("contact" in of) {
+        const c = book.list().find((c) => c.name === of.contact);
+        return c ? { kind: "contact", name: c.name, description: c.description, agent: c.kind === "agent" } : null;
+      }
+      const members = (await inbox?.stream(of.group))?.members.filter((m) => m.id !== o.agent && m.kind !== "system") ?? [];
+      return members.some((m) => book.list().some((c) => c.name === m.id)) ? { kind: "group", stream: of.group, name: members.map((m) => m.name ?? m.id).join("、") } : null;
+    },
 
     async checkTelegram(given) {
       const token = given.trim();
@@ -486,11 +508,13 @@ export function createChannels(o: ChannelsOptions): Channels {
       await book.save(contact).catch((e) => refuse(text(e)));
       strangers = strangers.filter((s) => !identities.some((i) => i.bridge === s.bridge && i.id === s.id));
       await keepStrangers();
+      o.onContacts?.();
       o.onChange();
     },
     async removeContact(name) {
       if (!book.list().some((c) => c.name === name)) throw new Refused("not_found", `no contact ${name}`);
       await book.remove(name);
+      o.onContacts?.(runOfContact(name));
       o.onChange();
     },
     async forgetStranger(bridge, id) {

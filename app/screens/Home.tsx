@@ -10,7 +10,7 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, projectName, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, untouchedWord, well } from "../data/words";
+import { apartKey, apartList, apartName, apartStatus, apartWord, brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, nameThen, openAsks, openWord, projectName, reasonWord, refusalWord, routine, runtimeName, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, untouchedWord, well } from "../data/words";
 import { AskList } from "./Asks";
 import { HeldBar, heldChange, stillSo } from "./hold";
 import { BridgeNotice } from "./Contacts";
@@ -36,6 +36,7 @@ function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
   return [
     ...(a.workers ? [{ text: `${a.workers} 个 worker`, tone: "live" as const }] : []),
     ...(a.background ? [{ text: `后台：${a.background.name}`, tone: "live" as const }] : []),
+    ...a.apart.filter((x) => x.state === "failed").map((x) => ({ text: `${apartName(x)}：对话没打开` })),
     ...(a.projects.length ? [{ text: openWord(a, s) }] : []),
     ...(a.next ? [{ text: `${hm(a.next.at)} ${reasonWord[a.next.reason]}` }] : []),
     ...a.held.slice(0, 2).map((h) => ({ text: `${h.stream === "chat" ? "你的消息" : h.stream}：${HELD[h.by] ?? h.by}` })),
@@ -100,6 +101,20 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
       <Each of={bg()}>
         {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} scope={props.scope} />} />}
       </Each>
+    </View>
+  );
+}
+
+/** 和别人的对话: each is held apart from the rest; those there are now. */
+export function Apart(props: { s: Snapshot; agent: AgentView }) {
+  return (
+    <View>
+      <Each of={apartList(props.agent)} key={apartKey}>
+        {(x, i) => <Entry first={i() === 0} lead={<Glyph status={apartStatus(x())} />} title={apartName(x())} sub={apartWord(x(), props.s.now)} tail={<Source icon="contacts" scope={props.agent.id} />} />}
+      </Each>
+      <If when={props.agent.apart.some((x) => x.unlimited)}>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), borderTopWidth: 1, borderColor: token("border"), paddingTop: 12 }}>{`${nameThen(runtimeName(props.s, props.agent.runtime), "关不掉它自带的工具（命令行、读写文件）")}，和别人说话时它也带着`}</Text>
+      </If>
     </View>
   );
 }
@@ -277,6 +292,14 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <CardHead title="进行中" more="任务" onMore={() => props.onSection?.("tasks")} />
             <UnderWay s={s()} scope={props.scope} onTask={props.onTask} />
           </Card>
+          <If when={props.scope !== "all" && agents()[0]?.apart.length ? agents()[0] : undefined}>
+            {(a) => (
+              <Card gap={0}>
+                <CardHead title="和别人的对话" more="联系人" onMore={() => props.onSection?.("contacts")} />
+                <Apart s={s()} agent={a()} />
+              </Card>
+            )}
+          </If>
           <Card gap={0}>
             <CardHead title="接下来" more="提醒" onMore={() => props.onSection?.("reminders")} />
             <Next s={s()} scope={props.scope} limit={5} />

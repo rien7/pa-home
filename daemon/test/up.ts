@@ -26,7 +26,7 @@ export interface Up {
   /** A new project; its id. */
   make(name: string, agents?: string[]): Promise<string>;
   /** One turn of the agent's: what it was given (the session's own context apart), and what `run` made of it. */
-  turn<T = void>(run?: (call: Call, /** The runtime's side of it: tools of its own, and tasks. */ t: ScriptedTurn) => Promise<T>, agent?: string, /** Begins it. Absent: the owner says something. */ by?: () => Promise<unknown>): Promise<{ system: string; input: string; did: T }>;
+  turn<T = void>(run?: (call: Call, /** The runtime's side of it: tools of its own, and tasks. */ t: ScriptedTurn) => Promise<T>, agent?: string, /** Begins it. Absent: the owner says something. */ by?: () => Promise<unknown>, /** In which of its conversations held apart; absent: the owner's. */ apart?: string): Promise<{ system: string; input: string; did: T }>;
   /** In how many of all the agent's turns so far it was told this: the kit also begins some by itself. */
   told(text: string, agent?: string): number;
   /** The agent's context starts anew. */
@@ -50,11 +50,12 @@ export async function up(place = makePlace()): Promise<Up> {
       runtime: scriptedRuntime({
         id: "demo",
         turn: async (t) => {
-          const id = agent()!.id;
+          const [, apart] = ((t.options as { env?: { CONVERSATION?: string } }).env?.CONVERSATION ?? "").split("/run/");
+          const id = apart === undefined ? agent()!.id : `${agent()!.id}/${apart}`;
           inputs.push([id, t.input]);
           const job = jobs.get(id);
           jobs.delete(id);
-          await job?.({ system: JSON.stringify(t.options), input: t.input }, async (tool, input = {}) => said((await agent()!.kit.call(tool, input)).result), t);
+          await job?.({ system: JSON.stringify(t.options), input: t.input }, async (tool, input = {}) => said((await agent()!.kit.call(tool, input, apart === undefined ? {} : { run: apart })).result), t);
           t.say("ok");
         },
       }),
@@ -78,10 +79,10 @@ export async function up(place = makePlace()): Promise<Up> {
       expect(r).toMatchObject({ ok: true });
       return r.ok ? r.project! : "";
     },
-    async turn(run, agent = "work", by) {
+    async turn(run, agent = "work", by, apart) {
       let out: { system: string; input: string; did: never } | null = null;
       let failed: unknown;
-      jobs.set(agent, async (given, call, t) => {
+      jobs.set(apart === undefined ? agent : `${agent}/${apart}`, async (given, call, t) => {
         try {
           out = { ...given, did: (await run?.(call, t)) as never };
         } catch (e) {
@@ -92,7 +93,7 @@ export async function up(place = makePlace()): Promise<Up> {
       else await until(async () => (await desk.command({ kind: "text", agent, text: "go on" })).ok, "it takes a message");
       await until(() => out || failed, "a turn ran", 3000);
       if (failed) throw failed;
-      await until(async () => (await desk.snapshot()).agents.find((a) => a.id === agent)?.turn === null, "the turn is over");
+      await until(async () => (await desk.snapshot()).agents.find((a) => a.id === agent && (apart === undefined ? a.turn === null : !a.apart.some((x) => x.busy && apart === ("contact" in x ? `c:${x.contact}` : `g:${x.group}`)))), "the turn is over");
       return out!;
     },
     told: (text, agent = "work") => inputs.filter(([id, input]) => id === agent && input.includes(text)).length,

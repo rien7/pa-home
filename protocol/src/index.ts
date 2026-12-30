@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 24;
+export const PROTOCOL = 25;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -151,9 +151,28 @@ export interface AgentView extends AgentSpec {
   background: { name: string; startedAt: number } | null;
   /** Workers running now. */
   workers: number;
+  /** Its conversations with others than the owner, each held apart from the rest: those that are not closed. One that is closed opens when something comes for it. */
+  apart: ApartView[];
   /** The projects it has open now, by id, the one opened first first. The owner's and its own always are, and are not here. */
   projects: string[];
 }
+
+/**
+ * One of an agent's conversations that is held apart: with a contact, by name,
+ * or a group, by its stream (`name`: who is in it). `waiting`: something came,
+ * and as many as may be are open. `failed`: it could not be opened (`error`,
+ * raw), and is tried again at `retryAt`, or when something new comes.
+ */
+export type ApartView = ({ contact: string } | { group: string; name: string }) & {
+  state: "opening" | "open" | "closing" | "waiting" | "failed";
+  since: number;
+  /** It is in a turn. */
+  busy?: true;
+  error?: string;
+  retryAt?: number;
+  /** It is to go without the runtime's own tools (its shell, its files), and this runtime cannot do that: it has them all. */
+  unlimited?: true;
+};
 
 /**
  * `owner`: about the owner; one on a daemon, every agent takes part. `home`: an
@@ -801,6 +820,8 @@ export interface GrantView {
   runtime?: string;
   /** Given to the agent's workers of this profile rather than to the agent. */
   worker?: string;
+  /** Given in one of its conversations held apart, and good there alone: the contact it is with, by name, or the group's stream. */
+  apart?: { contact: string } | { group: string };
   /** Who answered "always", and when. Absent for one kept before grants were listed. */
   by?: string;
   at?: number;

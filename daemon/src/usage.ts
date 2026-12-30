@@ -48,6 +48,9 @@ export async function countUsage(o: { kv: KeyValue; onChange(): void; now?: () =
   const hear = (e: AgentEvent, who: "own" | "workers") => {
     if (e.kind === "worker") {
       if (e.event.kind !== "opened" && e.event.kind !== "closed") hear(e.event, "workers");
+    } else if (e.kind === "run") {
+      // One of its other conversations: as much its own.
+      if (e.event.kind === "usage" || e.event.kind === "turn_ended") hear(e.event, who);
     } else if (e.kind === "usage") change((d) => ({ ...d, [who]: plus(d[who], e.tokens), ...(e.tokens.cost ? { cost: (d.cost ?? 0) + e.tokens.cost } : {}) }));
     else if (e.kind === "turn_ended" && who === "own") change((d) => ({ ...d, turns: d.turns + 1 }));
   };

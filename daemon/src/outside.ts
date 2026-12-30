@@ -1,3 +1,9 @@
+// What an agent may do by itself with others' words around, which is less than
+// it may otherwise. In a conversation with others than the owner
+// (`sessions.ts`) it changes nothing of a project, neither what there is to do
+// nor by a tool it was given, without the owner agreeing. In the owner's own it
+// goes by the turn, as follows.
+//
 // What a turn was given by others than the owner, and what that keeps an agent
 // from doing by itself: with words of someone else's in the turn (a contact, another
 // agent, a worker), or what a tool brought in from outside (the web, a
@@ -18,7 +24,8 @@
 // - Todos: an item is in the words of the agent that wrote it, and another
 //   agent's count like a message of its, once they are read.
 // - Notes: so is a line of those that agents share, where a project stands
-//   too. An agent's own notes are its own.
+//   too. An agent's own notes are its own, but for the lines that were written
+//   in a conversation with others: those are in the words of whom it was with.
 // - What is about the owner, notes and todos, is nobody else's words, whichever
 //   agent wrote it: it came through this same rule, or is the owner's. Not
 //   while the owner has it not private: then the rule is not asked there.
@@ -33,7 +40,7 @@
 //   it left running counts in the turn that is told how that ended.
 
 import type { InboxItem, Member, Stream } from "@rien7/agent/inbox";
-import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
+import type { AgentPlugin, KeyValue, PluginContext, TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
@@ -93,6 +100,11 @@ const ENTRY = "inbox:entry/";
 /** A note about the owner, as a reference. */
 const ABOUT_OWNER = `memory:${OWNER}/`;
 
+/** One of the agent's own notes, as a reference. */
+const OWN_NOTE = "memory:note/";
+/** The tools that write lines of notes. */
+const WRITES_NOTES = new Set(["memory_write", "memory_edit"]);
+
 const BACKGROUND: From = { kind: "background", name: "" };
 const UNKNOWN: From = { kind: "unknown", name: "" };
 /** A tool, and not known which. */
@@ -129,10 +141,14 @@ export interface OutsideOptions {
   whose(tool: string): GivenPlugin | undefined;
   /** The agent's own notes. */
   home(): MemorySpace;
+  /** Whom one of its conversations with others is with. */
+  withWhom(run: string): Promise<string>;
 }
 
-export function outsidePlugin({ projects, held, agent, owner, chat, given: plugins, whose, home }: OutsideOptions): AgentPlugin {
+export function outsidePlugin({ projects, held, agent, owner, chat, given: plugins, whose, home, withWhom }: OutsideOptions): AgentPlugin {
   const turns = new Map<string, Seen>();
+  /** In which of its other conversations a turn was that wrote to its own notes: a turn's id does not say. Kept with the notes. */
+  let written: KeyValue;
   /** The last that began; `running`: it is not over. */
   let last: string | undefined;
   let running = false;
@@ -195,6 +211,15 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
       else if (who !== agent && !trusted(at?.id, NOTES)) add(t, { kind: "agent", name: projects.nameOf(who) ?? "" });
     }
   };
+  /** Lines of the agent's own notes: those written in a conversation with others are theirs. */
+  const readOwn = async (t: Seen, text: string) => {
+    const meta = await home().meta();
+    const turns = new Set(splitLines(text).flatMap(({ id }) => (id && meta.get(id)?.origin.kind === "turn" ? [meta.get(id)!.origin.id] : [])));
+    for (const id of turns) {
+      const run = await written.get(id);
+      if (typeof run === "string") add(t, { kind: "person", name: await withWhom(run) });
+    }
+  };
   /** One of them as it is now. */
   const readNote = async (t: Seen, name: string, key: string) => {
     const space = projects.spaces(agent).find((x) => x.name === name)?.space;
@@ -221,7 +246,11 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
     for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
     // Not known is not nothing.
     if ((await ran(ctx, scope.turn, t)) === "none") add(t, NOT_KNOWN);
-    for (const i of await ctx.inbox.list(agent)) if (i.unread > 0) await readStream(ctx, t, i.stream);
+    // What is unread in its other conversations is not told here.
+    for (const i of await ctx.inbox.list(agent)) {
+      const s = i.unread > 0 ? await ctx.inbox.stream(i.stream) : null;
+      if (s && ctx.runOf(s) === null) await readStream(ctx, t, i.stream);
+    }
     for (const id of chain(scope.turn)) {
       const x = turns.get(id);
       // One that is not known, or not from its beginning, may have had anything in it.
@@ -235,10 +264,10 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
     return [...all.values()];
   };
 
-  /** What a call does that is asked about; a string: why it cannot; null: nothing of that. */
-  const changeOf = async (tool: string, given: unknown, mount: string | undefined): Promise<HeldChange | string | null> => {
+  /** What a call does that is asked about; a string: why it cannot; null: nothing of that. `apart`: in a conversation with others, where all is asked about that is not the agent's own. */
+  const changeOf = async (tool: string, given: unknown, mount: string | undefined, apart: boolean): Promise<HeldChange | string | null> => {
     const theirs = whose(tool);
-    if (theirs) return mount !== undefined && projects.isPrivate(mount, theirs) ? { kind: "call", project: mount, name: projects.called(mount) ?? mount } : null;
+    if (theirs) return mount !== undefined && (apart || projects.isPrivate(mount, theirs)) ? { kind: "call", project: mount, name: projects.called(mount) ?? mount } : null;
     const input = (given ?? {}) as { space?: string; project?: string; plugin?: string; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
     if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
       const p = projects.named(agent, String(input.project));
@@ -249,9 +278,10 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
       return would === true ? { kind: "mount", project: p.id, name: p.name, plugin, on } : would || null;
     }
     // Without a space the notes' tools are for its own. What is not open is not written, and the tool says so.
-    const all = projects.reach(agent).filter((x) => x.open);
+    // Apart, the notes are narrowed to the one it may write (`agent.ts`).
+    const all = apart ? (tool.startsWith("todo_") ? projects.shown(agent, TODOS) : []) : projects.reach(agent).filter((x) => x.open);
     const p = tool.startsWith("memory_") ? all.find((x) => (input.space === undefined ? x.id === homeOf(agent) : x.name === input.space)) : typeof input.project === "string" ? all.find((x) => x.id === projects.named(agent, input.project!)?.id) : undefined;
-    if (!p || !projects.isPrivate(p.id, tool.startsWith("todo_") ? TODOS : NOTES)) return null;
+    if (!p || (!apart && !projects.isPrivate(p.id, tool.startsWith("todo_") ? TODOS : NOTES))) return null;
     // What it keeps of a contact or a group is written in their turns, and is never private.
     if (p.id === homeOf(agent) && isAudienceNote(String(input.key))) return null;
     const at = { project: p.id, name: p.name };
@@ -299,14 +329,25 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
 
   return {
     name: "outside",
+    runs: true,
     setup(ctx) {
+      written = ctx.kv("written");
       const guard: ToolPolicy<TurnScope> = {
         id: "outside",
         async before(call, tool, scope) {
           // The owner agreed to it: what may keep it from being done now, its tool says.
           if (tool.effect === "read" || isApplied(call.id)) return allow;
-          const change = await changeOf(call.tool, call.input, scope.mount);
+          const apart = scope.run !== undefined;
+          if (apart && WRITES_NOTES.has(call.tool)) await written.put(scope.turn, scope.run);
+          // It is not known there which files there are, nor whose: one that is guessed is not sent.
+          if (apart && (call.input as { files?: unknown[] } | null)?.files?.length) return { deny: "no files can be sent from this conversation: ask the owner to send it" };
+          const change = await changeOf(call.tool, call.input, scope.mount, apart);
           if (change === null) return allow;
+          if (apart) {
+            if (typeof change === "string") return { deny: change };
+            if (change.kind !== "call") held.keep(call.id, change.project);
+            return { hold: { reason: "the owner is asked before anything is changed from a conversation with others", details: { from: [], change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
+          }
           const from = await judge(ctx, scope);
           const always = typeof change !== "string" && change.kind === "mount" && change.on && change.project === OWNER;
           if (!from.length && !always) return allow;
@@ -316,6 +357,7 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
           return { hold: { reason: from.length ? "this turn has words of others than the owner in it, so they are asked before this is done" : "the owner is asked before anything is hung on what is about them", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
         },
         async after(call, _tool, scope, r) {
+          if (scope.run !== undefined) return;
           const t = turnOf(scope.turn);
           if (call.tool.includes("-")) {
             // One that was not let through brought nothing.
@@ -343,8 +385,7 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
             }
             return;
           }
-          // Without a space it is of its own.
-          if (WITH_NOTES.has(call.tool) && r.ok && space !== undefined) return readNotes(t, space, linesOf(r));
+          if (WITH_NOTES.has(call.tool) && r.ok) return space === undefined ? readOwn(t, linesOf(r)) : readNotes(t, space, linesOf(r));
           // It comes with what the other wrote.
           if (call.tool === "project_status" && !r.ok && r.error.code === "conflict") return readNote(t, projects.named(agent, String(project))?.name ?? "", STATUS_NOTE);
           if (call.tool === "task_list" && r.ok && (r.value as unknown[]).length) return add(t, { kind: "worker", name: "" });
@@ -352,6 +393,7 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
             for (const x of refsOf(r)) {
               // What a server has to read is named so, and is the server's.
               if (x.startsWith("mcp:")) add(t, { kind: "tool", name: serverIn(x) });
+              else if (x.startsWith(OWN_NOTE)) await readOwn(t, (await noteOf(home(), x.slice(OWN_NOTE.length))).text);
               else if (x.startsWith(ABOUT_OWNER)) await readNote(t, OWNER, x.slice(ABOUT_OWNER.length));
               else await readEntry(ctx, t, x);
             }
@@ -361,8 +403,10 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
       return {
         toolPolicies: [guard],
         observe: {
-          tool: (e, turn) => void (turn && turnOf(turn.turn).own.add(e.tool)),
-          run(e) {
+          tool: (e, turn) => void (turn && turn.run === undefined && turnOf(turn.turn).own.add(e.tool)),
+          run(e, run) {
+            // Of the others nothing is judged by the turn.
+            if (run !== null) return;
             if (e.kind === "task" && e.state === "ended") {
               // What it came to is told to the turn that runs, or to the next.
               owed = true;
