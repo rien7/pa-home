@@ -14,7 +14,8 @@ import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
-import { editMemory, type LineBack, memoryView, notesBrief, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
+import { contactNote } from "./contact-notes.ts";
+import { editMemory, type LineBack, mayPutNote, memoryView, type NoteBack, notesBrief, putBack, putNotes, putStatusBack, type StatusBack, takeNote, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { isGiven, mountable, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
@@ -285,6 +286,18 @@ export function createDesk(o: DeskOptions): Desk {
     else if (u.kind === "todo") await o.host.projects.todos(u.project, (t) => t.putBack(u.back));
     else if (u.kind === "status") await onNotes(u.project, (space) => putStatusBack(space, u, now()));
     else if (u.kind === "confirmed") await o.host.projects.confirmBack(u.project, u);
+    else if (u.kind === "contact")
+      await data(u.agent, async (h) => {
+        await mayPutNote(h.memory.space(), u.note);
+        await h.channels.saveContact(u.contact);
+        await putNotes(h.memory.space(), u.note, now());
+      });
+    else if (u.kind === "contact_remove") {
+      const was: Before = { ...standing(), snapshot: beforeIt() };
+      const { taken } = (await run(u, true)) ?? {};
+      // What was kept of them since is lost with it, and can be had back by itself.
+      if (taken) for (const a of actsOf(u, was, standing(), { taken })) note({ ...a, at: now() });
+    }
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
     else await run(u, true);
@@ -311,7 +324,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; stands?: string; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -385,7 +398,14 @@ export function createDesk(o: DeskOptions): Desk {
       case "contact_save":
         return data(c.agent, (h) => h.channels.saveContact(c.contact));
       case "contact_remove":
-        return data(c.agent, (h) => h.channels.removeContact(c.name));
+        return data(c.agent, async (h) => {
+          const name = String(c.name);
+          // What was kept of them goes first: should that not work, nothing did.
+          const there = h.channels.view(false).contacts.some((x) => x.name === name);
+          const taken = there ? await takeNote(h.memory.space(), contactNote(name), now()) : undefined;
+          await h.channels.removeContact(name);
+          return taken && { taken };
+        });
       case "stranger_forget":
         return data(c.agent, (h) => h.channels.forgetStranger(c.bridge, c.id));
       case "peer_continue":
@@ -550,8 +570,8 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, taken, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
       if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();

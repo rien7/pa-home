@@ -296,6 +296,17 @@ test("what hangs on a project, and its notes, is made private there after a hold
   expect(app.texts()).not.toContain("私密");
 });
 
+test("of an agent's own notes made private, those about contacts and groups are said not to be", async () => {
+  const app = await open(entry, desktop);
+  await app.press("生活 PA >> nth=0");
+  await app.press("记忆");
+  expect(app.texts()).toContain("一直都在");
+  await app.press("笔记设为私密");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: mount_set home:life memory private");
+  expect(app.texts()).toContain("一直都在；关于联系人和群的那几篇不算私密");
+});
+
 test("nothing is hung on a project that is put away, or taken off it", async () => {
   const app = await start();
   await app.press("国庆去云南");

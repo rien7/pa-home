@@ -190,12 +190,30 @@ export async function notesOf(space: MemorySpace): Promise<{ notes: Record<strin
   return { notes: Object.fromEntries(snapshot), owners };
 }
 
-/** Notes a new agent starts with. What the owner wrote there is theirs here too; the rest is the agent's to change. */
+/** Notes a new agent starts with, or that were taken away. What the owner wrote there is theirs here too; the rest is the agent's to change. */
 export async function putNotes(space: MemorySpace, { notes, owners }: { notes: Readonly<Record<string, string>>; owners: Readonly<Record<string, string>> }, now: number): Promise<void> {
   // Theirs first: the lines around them are then another's.
   if (Object.keys(owners).length) await write(space, new Map(Object.entries(owners)), (await space.load()).docs, now);
   const r = await space.apply(new Map(Object.entries(notes)), { kind: "system", id: `start-${now}`, author: "system", at: new Date(now).toISOString() });
   if (!r.ok) throw new Error(violation(r));
+}
+
+/** A note that was taken away as a whole. */
+export type NoteBack = Awaited<ReturnType<typeof notesOf>>;
+
+/** Takes a note away, as the owner. Undefined: there was none. */
+export async function takeNote(space: MemorySpace, key: string, now: number): Promise<NoteBack | undefined> {
+  const { docs } = await space.load();
+  const { notes, owners } = await notesOf(space);
+  if (notes[key] === undefined) return undefined;
+  await write(space, new Map([[key, null]]), docs, now);
+  return { notes: { [key]: notes[key] }, owners: owners[key] === undefined ? {} : { [key]: owners[key] } };
+}
+
+/** Whether it can be put back: nothing was written there since. */
+export async function mayPutNote(space: MemorySpace, back: NoteBack): Promise<void> {
+  const { snapshot } = await space.load();
+  for (const key of Object.keys(back.notes)) if (snapshot.has(key)) throw new Refused("changed", `there is a note ${key} again`);
 }
 
 /** Where a project stands, as it was before the owner wrote it and as they left it. */

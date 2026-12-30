@@ -126,7 +126,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "contact_change":
       return { text: `改了联系人${quoted(d.contact)}` };
     case "contact_remove":
-      return { text: `删了联系人${quoted(d.contact)}` };
+      return { text: `删了联系人${quoted(d.contact)}${d.note ? "，连同记下的关于对方的事" : ""}` };
     case "plugin_add":
       return { text: `加了插件 ${d.plugin}` };
     case "plugin_update":

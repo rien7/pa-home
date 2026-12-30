@@ -317,7 +317,7 @@ function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form |
                 open={props.open === c().name}
                 first={i() === 0}
                 onEdit={() => props.onForm(edit(c()))}
-                onRemove={() => props.hold(`移除「${c().name}」`, { kind: "contact_remove", agent: c().agent, name: c().name }, `移除了「${c().name}」，以后收不到对方的消息`, `没移除「${c().name}」`)}
+                onRemove={() => props.hold(`移除「${c().name}」和记下的关于对方的事`, { kind: "contact_remove", agent: c().agent, name: c().name }, `移除了「${c().name}」，以后收不到对方的消息；记下的关于对方的事也删了，在日志里能一起撤销`, `没移除「${c().name}」`)}
                 onContinue={() => void props.send({ kind: "peer_continue", agent: c().agent, name: c().name }, "没能继续")}
               />
             }

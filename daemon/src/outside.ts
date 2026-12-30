@@ -41,6 +41,7 @@ import { type GivenPlugin, type Mountable, type OnProject, STATUS_NOTE, type Tod
 import { theirsIn } from "./memory.ts";
 import { pluginNamed } from "./mounts.ts";
 import { ownTool } from "./own-tools.ts";
+import { isAudienceNote } from "./contact-notes.ts";
 import { homeOf, OWNER } from "./project-ids.ts";
 import { NOTES, noteOf, type Projects, TODOS } from "./projects.ts";
 import { stateOf, type Todo } from "./todos.ts";
@@ -248,6 +249,8 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins, wh
     const all = projects.reach(agent).filter((x) => x.open);
     const p = tool.startsWith("memory_") ? all.find((x) => (input.space === undefined ? x.id === homeOf(agent) : x.name === input.space)) : typeof input.project === "string" ? all.find((x) => x.id === projects.named(agent, input.project!)?.id) : undefined;
     if (!p || !projects.isPrivate(p.id, tool.startsWith("todo_") ? TODOS : NOTES)) return null;
+    // What it keeps of a contact or a group is written in their turns, and is never private.
+    if (p.id === homeOf(agent) && isAudienceNote(String(input.key))) return null;
     const at = { project: p.id, name: p.name };
     /** The lines a call changes; `where`: of which notes. */
     const note = (tool: string, input: NoteCall) => {

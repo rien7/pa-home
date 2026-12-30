@@ -1083,7 +1083,9 @@ export type Did =
   /** Only the fields that changed. */
   | { kind: "agent_update"; fields: AgentField[]; was: Partial<AgentSpec>; now: Partial<AgentSpec> }
   | { kind: "bridge_connect" | "bridge_disconnect"; bridge: BridgeKind }
-  | { kind: "contact_add" | "contact_change" | "contact_remove"; contact: string }
+  | { kind: "contact_add" | "contact_change"; contact: string }
+  /** `note`: what the agent kept of them went too. */
+  | { kind: "contact_remove"; contact: string; note?: true }
   | { kind: "plugin_add" | "plugin_update" | "plugin_remove" | "plugin_login" | "plugin_logout"; plugin: string }
   | { kind: "plugin_set"; plugin: string; ask?: AskMode; on?: boolean }
   /** `was`: it is an update, of that version. */
@@ -1223,6 +1225,7 @@ export type Command =
   | { kind: "bridge_disconnect"; agent: string; bridge: BridgeKind }
   /** Add a contact, or change the one of that name. */
   | { kind: "contact_save"; agent: string; contact: ContactSpec }
+  /** What the agent keeps of them (`ContactView.note`) goes too, and both are back when it is undone. */
   | { kind: "contact_remove"; agent: string; name: string }
   | { kind: "stranger_forget"; agent: string; bridge: BridgeKind; id: string }
   /** The owner looked: a conversation with another agent that was stopped may go on. */

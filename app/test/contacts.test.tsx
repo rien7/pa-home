@@ -104,6 +104,7 @@ test("a contact is changed, and removed after a hold; a second removal does not 
   expect(sent(app)).toBe('sent: contact_save work {"name":"Ann","description":"周会","kind":"person","identities":[{"bridge":"telegram","id":"telegram:100200300"}]}');
   await app.press("移除 >> nth=0");
   await app.press("移除 >> nth=1");
+  expect(app.texts()).toContain("5 秒后移除「Ann」和记下的关于对方的事");
   await app.wait(5200);
   expect(sent(app)).toContain("| contact_remove work 设计组助理 | contact_remove work Ann");
 });

@@ -234,7 +234,7 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
     <Card gap={0}>
       <CardHead icon="plugins" title="挂着的插件" />
       <View style={{ paddingTop: 4 }}>
-        <Hung icon="memory" name={mountThen("", { plugin: "memory" })} line={open() ? "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它" : "一直都在"} on first still={!!props.p.archivedAt} private={notes()?.private} onPrivate={(to) => hide({ plugin: "memory" }, to)} />
+        <Hung icon="memory" name={mountThen("", { plugin: "memory" })} line={open() ? "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它" : props.p.kind === "home" && notes()?.private ? "一直都在；关于联系人和群的那几篇不算私密" : "一直都在"} on first still={!!props.p.archivedAt} private={notes()?.private} onPrivate={(to) => hide({ plugin: "memory" }, to)} />
         <Each of={OWN} key={(x) => x.plugin}>
           {(x) => (
             <Hung icon={x().icon} name={mountThen("", x())} line={under()} on={!!own(x().plugin)} still={!!props.p.archivedAt} private={own(x().plugin)?.private} onPrivate={(to) => hide({ plugin: x().plugin }, to)} label={mountThen(own(x().plugin) ? "卸下" : "挂上", x())} onPress={() => set({ plugin: x().plugin }, !own(x().plugin))} />

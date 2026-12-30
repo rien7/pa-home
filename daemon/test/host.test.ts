@@ -301,6 +301,22 @@ test("an agent that is stopped in the middle of a write of its is let finish it,
   await inState("work", "running");
 });
 
+test("a write that never ends is given up when an agent is stopped, and it starts again on the same data", async () => {
+  place.add({ id: "work", name: "Work" });
+  start({ drainMs: 100 });
+  await inState("work", "running");
+  const { db, hosted } = host.agents()[0] as unknown as { db: Database; hosted: { close(): Promise<void> } };
+  const close = hosted.close.bind(hosted);
+  hosted.close = async () => {
+    await close();
+    void sqlTransaction(db, () => new Promise(() => undefined));
+  };
+  expect(await send({ kind: "agent_pause", agent: "work" })).toEqual({ ok: true });
+  expect(() => db.query("select 1").get()).toThrow();
+  expect(await send({ kind: "agent_resume", agent: "work" })).toEqual({ ok: true });
+  await inState("work", "running");
+});
+
 test("ids come from the name's Latin letters, and are nobody else's, here or on another machine", () => {
   let n = 0;
   const tail = () => `x${++n}`;

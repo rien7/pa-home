@@ -35,7 +35,7 @@ type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
 const DAY_MS = 24 * 3_600_000;
 
-/** How long an agent that is let go waits for what still reads its data. */
+/** How long an agent that is let go waits for what still reads its data, and then for what still writes in it. */
 const DRAIN_MS = 5000;
 
 /** An agent as the desk reads it. */
@@ -73,6 +73,8 @@ export interface HostOptions {
   tail?: () => string;
   /** How long a new MCP server is waited for. */
   tryMs?: number;
+  /** How long an agent that is let go waits for its data (`DRAIN_MS`). */
+  drainMs?: number;
   /** How long `prepare` is good for. */
   keepMs?: number;
   now?: () => number;
@@ -202,11 +204,15 @@ export function createHost(o: HostOptions): Host {
     for (const off of e.offs.splice(0)) off();
     await was?.close().catch((x) => log(`[${e.row.id}] did not close cleanly: ${message(x)}`));
     // Bounded: what was asked of a run that is over may never answer.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(e.using), new Promise((r) => (timer = setTimeout(r, DRAIN_MS)))]);
-    clearTimeout(timer);
-    // A write begun before it closed may be under way still. Closed in the middle of that, the file stays locked, and the agent could not start again on it.
-    if (e.db) await sqlQueue(e.db, () => undefined);
+    const settled = async (what: Promise<unknown>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([what, new Promise((r) => (timer = setTimeout(r, o.drainMs ?? DRAIN_MS)))]);
+      clearTimeout(timer);
+    };
+    await settled(Promise.all(e.using));
+    // A write begun before it closed may be under way still. Closed in the middle of that, the file stays locked, and the agent could not start again on it. One that never ends is given up: what it wrote goes, and the file is free.
+    if (e.db) await settled(sqlQueue(e.db, () => undefined));
+    if (e.db?.inTransaction) e.db.exec("ROLLBACK");
     e.db?.close();
     e.db = null;
   };

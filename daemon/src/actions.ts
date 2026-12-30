@@ -5,7 +5,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
-import type { LineBack, StatusBack } from "./memory.ts";
+import type { LineBack, NoteBack, StatusBack } from "./memory.ts";
 import { isGiven, mountable, nameOfPlugin, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import type { ConfirmedBack, ProjectRow } from "./projects.ts";
@@ -13,7 +13,7 @@ import type { AgentRow, Owner } from "./store.ts";
 import { stateOf, type TodoBack } from "./todos.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
-export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack);
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack) | { kind: "contact"; agent: string; contact: ContactSpec; note: NoteBack };
 
 export interface Act {
   did: Did;
@@ -129,7 +129,7 @@ export const labelOf = (given: unknown): string | undefined => (typeof given ===
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -231,7 +231,7 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       const had = s.contacts.find((x) => x.agent === c.agent && x.name === name);
       const back: ContactSpec | undefined = had && { name, description: had.description, kind: had.kind, identities: had.identities };
       const topic = `contact:${c.agent}:${name}`;
-      if (c.kind === "contact_remove") return [{ agent: c.agent, topic, did: { kind: c.kind, contact: name }, ...(back ? { undo: { kind: "contact_save", agent: c.agent, contact: back } } : {}) }];
+      if (c.kind === "contact_remove") return [{ agent: c.agent, topic, did: { kind: c.kind, contact: name, ...(made.taken ? { note: true } : {}) }, ...(back ? { undo: made.taken ? { kind: "contact", agent: c.agent, contact: back, note: made.taken } : { kind: "contact_save", agent: c.agent, contact: back } } : {}) }];
       return [{ agent: c.agent, topic, did: { kind: back ? "contact_change" : "contact_add", contact: name }, undo: back ? { kind: "contact_save", agent: c.agent, contact: back } : { kind: "contact_remove", agent: c.agent, name } }];
     }
     case "plugin_add":
