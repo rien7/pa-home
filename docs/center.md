@@ -197,11 +197,16 @@ target's `text`, with the number in it, to the topic, and nothing else: no
 channel, no name, no header of its own. Then it marks the wake.
 
 - Taken by every target, a wake is `sent`. An answer that is a no (anything that
-  is neither 2xx nor 5xx, a redirect too) makes it `failed`, and is not asked for
-  again.
-- A 5xx, or a server that is not reached, is tried again after 5 seconds and then
-  ever later, eight times in all, which is some ten minutes; then it is `failed`.
-  Targets that took it are not sent it again.
+  is neither 2xx, 429 nor 5xx, a redirect too) makes it `failed`, and is not asked
+  for again.
+- A 5xx, a 429, or a server that is not reached, is tried again after 5 seconds and
+  then ever later, eight times in all, which is some ten minutes; then it is
+  `failed`. A 429 that says how long (`Retry-After`) is waited for that long, but
+  no longer than the longest wait there is, five minutes. Targets that took it are
+  not sent it again.
+- A count of 0 is not sent to an ntfy topic: whatever comes there makes the phone
+  ring. The wake is `sent` all the same; it has done its work once it took the
+  place of one that waited.
 - What is marked is not sent again. How far one is that is not marked yet is only
   in memory: a reactor that ends just then sends it again when it is back.
 - Without the center it goes on asking.

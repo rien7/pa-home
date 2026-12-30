@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Change, Due, Failure, Page, PrincipalKind, Scope, Target, Wake } from "../src/contract.ts";
 import { serveCore } from "../src/core.ts";
 import { WAKE_MS } from "../src/ops.ts";
-import { type PushOptions, startPush } from "../src/push.ts";
+import { type PushOptions, retryAfter, startPush } from "../src/push.ts";
 import { openStore, type Store } from "../src/store.ts";
 
 const [ONE, TWO] = ["a".repeat(22), "b".repeat(22)];
@@ -16,10 +16,12 @@ let ntfy: ReturnType<typeof Bun.serve>;
 let got: string[];
 let requests: { headers: Headers; url: string }[];
 let answers: Record<string, number>;
+/** What it says with a 429. */
+let retry: string | null;
 const lines: string[] = [];
 
 beforeEach(() => {
-  [later, got, requests, answers] = [0, [], [], {}];
+  [later, got, requests, answers, retry] = [0, [], [], {}, null];
   lines.length = 0;
   store = openStore(":memory:");
   core = serveCore({ store, port: 0, hostname: "127.0.0.1", now: () => 1_000_000 + later });
@@ -31,7 +33,7 @@ beforeEach(() => {
       got.push(`${topic}: ${await req.text()}`);
       requests.push(req);
       const status = answers[topic] ?? 200;
-      return new Response("{}", { status, ...(status === 302 ? { headers: { location: "/elsewhere" } } : {}) });
+      return new Response("{}", { status, headers: { ...(status === 302 ? { location: "/elsewhere" } : {}), ...(status === 429 && retry !== null ? { "retry-after": retry } : {}) } });
     },
   });
 });
@@ -174,14 +176,15 @@ test("a wake goes to every target with its number in the words, and nothing else
   expect(got.sort()).toEqual(["phone: 3 件事等你，3", "tablet: 3 件事等你"]);
   const all = JSON.stringify(requests.map((r) => [r.url, [...r.headers]]));
   for (const secret of [ONE, ONE.slice(0, 6), t.reactor, t.id]) expect(all).not.toContain(secret);
+  // That nothing waits any more makes no phone ring. It is done all the same.
   await wake(t.daemon, 0);
   await settled(t.reactor, 0, "sent");
-  expect(got.slice(2).sort()).toEqual(["phone: 0 件事等你，0", "tablet: 0 件事等你"]);
+  expect(got.length).toBe(2);
   // With nobody to wake it is done as well.
   await claim(t.daemon, TWO);
   await wake(t.daemon, 7, TWO);
   await settled(t.reactor, 7, "sent");
-  expect(got.length).toBe(4);
+  expect(got.length).toBe(2);
 });
 
 test("a no is not asked twice; one that cannot just now is, and those that took it are left alone", async () => {
@@ -212,6 +215,39 @@ test("a no is not asked twice; one that cannot just now is, and those that took 
   // Who reads the log cannot read along.
   expect(lines.join("\n")).toContain("answers 503");
   expect(lines.join("\n")).not.toMatch(/gone|well/);
+});
+
+test("one that is asked too often is asked again, after as long as it says, and no longer than the longest", async () => {
+  const t = tenant();
+  await claim(t.daemon);
+  await target(t.daemon, local("phone"));
+  answers = { phone: 429 };
+  // By itself it would be at once.
+  retry = "1";
+  start(t.reactor, { retry: [5, 60_000] });
+  await wake(t.daemon, 1);
+  await until(() => got.length === 1);
+  answers = {};
+  await Bun.sleep(300);
+  expect([got.length, await states(t.reactor)]).toEqual([1, [[1, "waiting"]]]);
+  await settled(t.reactor, 1, "sent");
+  expect(got).toEqual(["phone: 1 件事等你", "phone: 1 件事等你"]);
+  await push!.stop();
+
+  // An hour is not waited for, and without a word it is as with a 5xx: in the end it failed.
+  for (const [count, said] of [[2, "3600"], [3, null]] as const) {
+    [answers, retry, got.length] = [{ phone: 429 }, said, 0];
+    start(t.reactor, { tries: 3 });
+    await wake(t.daemon, count);
+    await settled(t.reactor, count, "failed");
+    expect(got.length).toBe(3);
+    await push!.stop();
+  }
+});
+
+test("how long to wait is said in seconds or as a date", () => {
+  const now = Date.parse("2026-01-01T00:00:00Z");
+  expect([null, "", "soon", "0", " 7 ", "Thu, 01 Jan 2026 00:00:30 GMT", "Wed, 31 Dec 2025 23:00:00 GMT"].map((s) => retryAfter(s, now))).toEqual([undefined, undefined, undefined, 0, 7000, 30_000, 0]);
 });
 
 test("it is not tried for ever", async () => {
