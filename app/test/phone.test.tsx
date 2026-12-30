@@ -190,6 +190,21 @@ test("a rule's row has nothing small to press: it opens the rule, and what is do
   await until(app, () => has(app, "rule_set"), "the command");
 });
 
+test("what wakes an agent is a row of its own on a phone: it opens all of it, and it is stopped at the foot of that screen", async () => {
+  const app = await day();
+  await tab(app, "提醒");
+  await app.waitFor("text:关注");
+  expect(app.count("text:移出")).toBe(0);
+  await app.press("role:button >> text:工作 PA");
+  await app.waitFor("text:先判断再叫醒");
+  const stop = app.layout("text:停下")!;
+  expect(height(app) - insets.bottom - (stop.y + stop.height)).toBeLessThan(40);
+  await app.press("停下");
+  await app.waitFor("text:撤回");
+  await app.wait(5500);
+  await until(app, () => has(app, "attention_set"), "the command");
+});
+
 test("on a phone a list has no columns, however wide it is held", async () => {
   const app = await day();
   await tab(app, "任务");
