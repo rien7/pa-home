@@ -4,10 +4,11 @@
 // (`sealed/`); inside, its requests go to the API on this machine as they are,
 // with the token that is the device's.
 //
-// Where a center says who may open a channel, the daemon has a token of it in
-// place of the relay's key, and claims its channel there before it dials.
+// Where a hub says who may open a channel, the daemon has a token of it in
+// place of the relay's key, and claims its channel there before it dials. The hub
+// is behind the relay's address, or at one of its own.
 //
-// `<home>/relay.json` has the relay's address and key (or that token), and this daemon's own key
+// `<home>/relay.json` has the relay's address and key (or that token, and the hub's address), and this daemon's own key
 // pair. It is the owner's alone (0600), and in no backup: a copy elsewhere would
 // answer in this one's place.
 
@@ -16,22 +17,23 @@ import { join } from "node:path";
 import type { Pair, RelayView } from "../../protocol/src/index.ts";
 import { type Bytes, CODE, codeBody, frame, KIND, unframe } from "../../relay/src/frames.ts";
 import { answer, type Answered, channelOf, type KeptKey, type KeyPair, newKey, openKey, type Pipe, relayAddress, type Service } from "../../sealed/src/index.ts";
-import { type CenterAt, claim, isToken } from "./center.ts";
+import { claim, type Claimed, type HubAt, hubAddress, isToken } from "./hub.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import { SIGNED_IN } from "./server.ts";
 
 interface Kept {
   self: KeptKey;
-  relay?: { url: string; key: string };
+  relay?: { url: string; key: string; hub?: string };
 }
 
 export interface Relay {
   /** Undefined: there is none. */
   view(): RelayView | undefined;
-  /** The center that let it in, while it is connected; null: there is none, or it is not. */
-  center(): CenterAt | null;
-  set(url: string, key: string): Promise<void>;
+  /** The hub that let it in, while it is connected; null: there is none, or it is not. */
+  hub(): HubAt | null;
+  /** `hub`: where the hub is, when it is not behind the relay's address; else empty. */
+  set(url: string, key: string, hub?: string): Promise<void>;
   off(): void;
   on(f: () => void): () => void;
   /** From here on it answers for this desk, whose API is at `api()`. */
@@ -45,10 +47,12 @@ export interface RelayOptions {
   /** Milliseconds until the first try again, and the longest. */
   retry?: [number, number];
   beatMs?: number;
+  /** The contract a hub has to speak at least (`HubOptions.needs`). */
+  needs?: number;
 }
 
 const AGAIN: [number, number] = [1000, 60_000];
-/** Another daemon has the channel: not back at once, or they would push each other out for ever. One a center gave to another is not to be had by trying; it may be released. */
+/** Another daemon has the channel: not back at once, or they would push each other out for ever. One a hub gave to another is not to be had by trying; it may be released. */
 const REPLACED_MS = 5 * 60_000;
 const BEAT_MS = 25_000;
 /** How long one not let in yet may take with its code, and how many of them at a time. */
@@ -59,6 +63,15 @@ const PAIR_BYTES = 4096;
 const MOST = 64 * 1024 * 1024;
 /** Of an answer's headers, those the app reads. */
 const HEADERS = ["content-type", "x-size", "x-plugin-status", "x-plugin-headers"];
+
+/** Why it was not let in at the hub, for the log. */
+const NOT: Record<Exclude<Claimed["got"], "ok">, string> = {
+  taken: "its channel is another's at the hub",
+  key: "the hub does not take the token",
+  hub_old: "the hub is too old for this daemon",
+  hub_new: "this daemon is too old for the hub",
+  unreachable: "the hub is not reached",
+};
 
 const reply = (status: number, body: unknown): Answered => ({ status, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(JSON.stringify(body)) });
 const NO = reply(401, { error: "unauthorized" });
@@ -200,6 +213,9 @@ export function createRelay(o: RelayOptions): Relay {
     was?.close();
   };
 
+  /** Where the hub is that gave the token. */
+  const hubAt = ({ url, key, hub }: NonNullable<Kept["relay"]>) => ({ url: hub ?? hubAddress(url)!, token: key, ...(o.needs === undefined ? {} : { needs: o.needs }) });
+
   const dial = async () => {
     drop();
     const no = turnNo;
@@ -229,10 +245,10 @@ export function createRelay(o: RelayOptions): Relay {
     };
     if (isToken(key)) {
       once ??= crypto.randomUUID();
-      const c = await claim({ relay: url, token: key }, channel, once);
+      const c = await claim(hubAt(kept.relay), channel, once);
       if (no !== turnNo) return;
       if (c.got !== "unreachable") once = null;
-      if (c.got !== "ok") return ended(c.got, `${c.got === "taken" ? "its channel is another's at the center" : c.got === "key" ? "the center does not take the token" : "the center is not reached"} (${c.why})`);
+      if (c.got !== "ok") return ended(c.got, `${NOT[c.got]} (${c.why})`);
     }
     const socket = new WebSocket(`${url}/v1/daemon?channel=${channel}`, { headers: { authorization: `Bearer ${key}` } } as never);
     socket.binaryType = "arraybuffer";
@@ -293,18 +309,20 @@ export function createRelay(o: RelayOptions): Relay {
 
   let off = () => {};
   return {
-    view: () => (kept?.relay ? { url: kept.relay.url, key: kept.self.x, by: isToken(kept.relay.key) ? "center" : "key", state } : undefined),
-    center: () => (kept?.relay && isToken(kept.relay.key) && state === "open" ? { relay: kept.relay.url, token: kept.relay.key, channel: own } : null),
-    async set(url, key) {
+    view: () => (kept?.relay ? { url: kept.relay.url, key: kept.self.x, by: isToken(kept.relay.key) ? "hub" : "key", ...(kept.relay.hub ? { hub: kept.relay.hub } : {}), state } : undefined),
+    hub: () => (kept?.relay && isToken(kept.relay.key) && state === "open" ? { ...hubAt(kept.relay), channel: own } : null),
+    async set(url, key, hub = "") {
       const at = relayAddress(url);
       if (!at) throw new Refused("invalid", "url: wss only, or this machine", "url");
       if (!/^\S{32,512}$/.test(key.trim())) throw new Refused("invalid", "key: not a relay's key", "key");
-      kept = { self: kept?.self ?? (await newKey()), relay: { url: at, key: key.trim() } };
+      const apart = hub.trim() ? hubAddress(hub) : undefined;
+      if (apart === null || (apart && !isToken(key.trim()))) throw new Refused("invalid", apart ? "hub: only with a hub's token" : "hub: https only, or this machine", "hub");
+      kept = { self: kept?.self ?? (await newKey()), relay: { url: at, key: key.trim(), ...(apart ? { hub: apart } : {}) } };
       write(kept);
       tries = 0;
       once = null;
       state = "connecting";
-      // How it goes is in the view: a center may take its time to answer.
+      // How it goes is in the view: a hub may take its time to answer.
       void dial();
     },
     off() {

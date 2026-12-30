@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location("auto_deploy", Path(__file__).with
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
-REPOSITORY = "ghcr.io/test/center"
+REPOSITORY = "ghcr.io/test/hub"
 FIRST, SECOND, THIRD, FOURTH = (f"{REPOSITORY}@sha256:{x * 64}" for x in "abcd")
 BOTH = "RELAY_TOKEN=pac_relay-secret\nPUSH_TOKEN=pac_push-secret\n"
 
@@ -25,9 +25,10 @@ class Deployment(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.write("config.json", json.dumps({"repository": REPOSITORY}))
+        self.write("config.json", json.dumps({"repository": REPOSITORY, "network": "web"}))
         self.write("compose.yaml", "services: {}\n")
         self.write(".env", BOTH)
+        self.network = "web"
         self.calls, self.images, self.ill, self.output = [], [], set(), io.StringIO()
         self.publish(FIRST, 10)
 
@@ -44,7 +45,7 @@ class Deployment(unittest.TestCase):
         if args[:3] == ("docker", "image", "ls"):
             return subprocess.CompletedProcess(args, 0, "\n".join(self.images))
         if args[:2] == ("docker", "compose"):
-            self.assertEqual(env["APP_IMAGE"], self.image["RepoDigests"][0])
+            self.assertEqual((env["APP_IMAGE"], env["PROXY_NETWORK"]), (self.image["RepoDigests"][0], self.network))
         if check and "up" in args and self.ill & set(args):
             raise subprocess.CalledProcessError(1, args)
         return subprocess.CompletedProcess(args, 0, "")
@@ -68,7 +69,7 @@ class Deployment(unittest.TestCase):
         for call in self.calls:
             if call[:2] == ("docker", "compose"):
                 verb = next(x for x in call if x in verbs)
-                out.append(" ".join([verb, *(x for x in call if x in ("center", "relay", "push"))]))
+                out.append(" ".join([verb, *(x for x in call if x in ("hub", "relay", "push"))]))
         return out
 
     @property
@@ -77,17 +78,17 @@ class Deployment(unittest.TestCase):
 
 
 class Releases(Deployment):
-    def test_a_new_release_starts_the_center_and_then_what_needs_it(self):
-        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
+    def test_a_new_release_starts_the_hub_and_then_what_needs_it(self):
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
         ups = [call for call in self.calls if "up" in call]
         for call in ups:
             self.assertIn("--wait", call)
             self.assertEqual(call[call.index("--pull") + 1], "never")
             self.assertIn("--no-deps", call)
         self.publish(SECOND, 11)
-        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
         state = self.state
-        self.assertEqual((state["current"]["image"], state["current"]["sequence"], state["current"]["services"]), (SECOND, 11, ["center", "relay", "push"]))
+        self.assertEqual((state["current"]["image"], state["current"]["sequence"], state["current"]["services"]), (SECOND, 11, ["hub", "relay", "push"]))
         self.assertEqual([x["image"] for x in state["history"]], [FIRST])
         self.assertNotIn("failed", state)
 
@@ -106,7 +107,7 @@ class Releases(Deployment):
         self.assertEqual(self.state, before)
 
     def test_an_image_of_another_place_or_without_its_labels_is_refused(self):
-        self.image["RepoDigests"] = ["ghcr.io/other/center@sha256:" + "a" * 64]
+        self.image["RepoDigests"] = ["ghcr.io/other/hub@sha256:" + "a" * 64]
         self.assertEqual(self.fails("digest"), [])
         self.publish(FIRST, "soon")
         self.assertEqual(self.fails("sequence"), [])
@@ -129,52 +130,52 @@ class Failures(Deployment):
         self.deploy()
         self.publish(SECOND, 11)
 
-    def test_a_center_that_is_not_well_is_stopped_and_not_tried_again(self):
-        self.ill = {"center"}
+    def test_a_hub_that_is_not_well_is_stopped_and_not_tried_again(self):
+        self.ill = {"hub"}
         # The relay and push from before are not touched.
-        self.assertEqual(self.fails("^Not deployed: center did not get healthy"), ["up center", "stop center"])
-        self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"], self.state["failed"]["services"]), (FIRST, SECOND, ["center"]))
+        self.assertEqual(self.fails("^Not deployed: hub did not get healthy"), ["up hub", "stop hub"])
+        self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"], self.state["failed"]["services"]), (FIRST, SECOND, ["hub"]))
         self.ill = set()
-        self.assertEqual(self.fails(r"failed \(center\).*--retry"), [])
+        self.assertEqual(self.fails(r"failed \(hub\).*--retry"), [])
         # Not a newer one either, nor the one before.
         for image, sequence in ((THIRD, 12), (FIRST, 10)):
             self.publish(image, sequence)
             self.assertEqual(self.fails("--retry"), [])
 
-    def test_when_only_push_is_not_well_the_center_and_the_relay_go_on(self):
+    def test_when_only_push_is_not_well_the_hub_and_the_relay_go_on(self):
         self.ill = {"push"}
-        self.assertEqual(self.fails("^Not deployed: push did not"), ["up center", "up relay", "up push", "stop push"])
+        self.assertEqual(self.fails("^Not deployed: push did not"), ["up hub", "up relay", "up push", "stop push"])
         self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"], self.state["failed"]["services"]), (FIRST, SECOND, ["push"]))
         self.assertEqual(self.fails(r"failed \(push\).*--retry"), [])
 
-    def test_when_the_relay_is_not_well_the_center_goes_on_and_push_is_started(self):
+    def test_when_the_relay_is_not_well_the_hub_goes_on_and_push_is_started(self):
         self.ill = {"relay"}
-        self.assertEqual(self.fails("^Not deployed: relay did not"), ["up center", "up relay", "stop relay", "up push"])
+        self.assertEqual(self.fails("^Not deployed: relay did not"), ["up hub", "up relay", "stop relay", "up push"])
         self.assertEqual(self.state["failed"]["services"], ["relay"])
         self.assertEqual(self.fails(r"failed \(relay\).*--retry"), [])
         self.ill = {"relay", "push"}
-        self.assertEqual(self.fails("relay, push did not", "--retry"), ["up center", "up relay", "stop relay", "up push", "stop push"])
+        self.assertEqual(self.fails("relay, push did not", "--retry"), ["up hub", "up relay", "stop relay", "up push", "stop push"])
         self.ill = set()
         self.deploy("--retry")
-        self.assertEqual(self.state["current"]["services"], ["center", "relay", "push"])
+        self.assertEqual(self.state["current"]["services"], ["hub", "relay", "push"])
         self.assertNotIn("failed", self.state)
 
     def test_a_retry_goes_on(self):
-        self.ill = {"center"}
+        self.ill = {"hub"}
         self.fails("did not get healthy")
-        self.assertEqual(self.fails("did not get healthy", "--retry"), ["up center", "stop center"])
+        self.assertEqual(self.fails("did not get healthy", "--retry"), ["up hub", "stop hub"])
         self.ill = set()
-        self.assertEqual(self.deploy("--retry"), ["up center", "up relay", "up push"])
+        self.assertEqual(self.deploy("--retry"), ["up hub", "up relay", "up push"])
         self.assertEqual(self.state["current"]["image"], SECOND)
         self.assertNotIn("failed", self.state)
         self.assertEqual(self.deploy(), [])
 
     def test_a_retry_starts_the_release_from_before_when_that_is_published_again(self):
-        self.ill = {"center"}
+        self.ill = {"hub"}
         self.fails("did not get healthy")
         self.ill = set()
         self.publish(FIRST, 10)
-        self.assertEqual(self.deploy("--retry"), ["up center", "up relay", "up push"])
+        self.assertEqual(self.deploy("--retry"), ["up hub", "up relay", "up push"])
         self.assertEqual((self.state["current"]["image"], self.state["history"]), (FIRST, []))
 
     def test_one_that_is_broken_off_is_not_begun_again(self):
@@ -184,33 +185,40 @@ class Failures(Deployment):
 
 
 class Settings(Deployment):
-    def test_the_center_runs_alone_until_the_others_have_their_tokens(self):
+    def test_the_hub_runs_alone_until_the_others_have_their_tokens(self):
         self.write(".env", "# RELAY_TOKEN=pac_not-yet\nRELAY_TOKEN=\n")
-        self.assertEqual(self.deploy(), ["up center", "rm relay", "rm push"])
-        self.assertEqual(self.state["current"]["services"], ["center"])
+        self.assertEqual(self.deploy(), ["up hub", "rm relay", "rm push"])
+        self.assertEqual(self.state["current"]["services"], ["hub"])
         self.write(".env", "RELAY_TOKEN='pac_relay-secret'\nPUSH_TOKEN=\"\"\n")
-        self.assertEqual(self.deploy(), ["up center", "up relay", "rm push"])
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "rm push"])
         self.write(".env", BOTH)
-        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
         self.assertEqual(self.deploy(), [])
         self.assertEqual(self.state["history"], [])
         self.assertNotIn("secret", self.output.getvalue() + json.dumps(self.state))
 
     def test_another_compose_file_is_put_to_work_with_the_same_image(self):
         self.deploy()
-        self.write("compose.yaml", "services: {center: {}}\n")
-        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
+        self.write("compose.yaml", "services: {hub: {}}\n")
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
 
-    def test_a_token_that_does_not_work_out_leaves_the_center_running(self):
+    def test_so_is_another_network(self):
+        self.deploy()
+        self.network = "other"
+        self.write("config.json", json.dumps({"repository": REPOSITORY, "network": "other"}))
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
+        self.assertEqual(self.deploy(), [])
+
+    def test_a_token_that_does_not_work_out_leaves_the_hub_running(self):
         self.write(".env", "")
         self.deploy()
         self.write(".env", BOTH)
         self.ill = {"relay"}
-        self.assertEqual(self.fails("relay did not"), ["up center", "up relay", "stop relay", "up push"])
+        self.assertEqual(self.fails("relay did not"), ["up hub", "up relay", "stop relay", "up push"])
         # Taken back, it is what ran before; still it was stopped, so it is started.
         self.write(".env", "")
         self.assertEqual(self.fails("--retry"), [])
-        self.assertEqual(self.deploy("--retry"), ["up center", "rm relay", "rm push"])
+        self.assertEqual(self.deploy("--retry"), ["up hub", "rm relay", "rm push"])
 
 
 class Lock(Deployment):

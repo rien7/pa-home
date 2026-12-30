@@ -1,16 +1,16 @@
-// Makes a center's tenant and its principals, in the database itself: who can
+// Makes a hub's tenant and its principals, in the database itself: who can
 // write that file is the owner.
-//   DATABASE_PATH  center.db, here, unless given; the same as the core's
+//   DATABASE_PATH  hub.db, here, unless given; the same as the core's
 
 import { parseArgs } from "node:util";
 import type { Limits, PrincipalKind, Scope } from "./contract.ts";
 import { openStore, SCOPES, type Store } from "./store.ts";
 
-export const USAGE = `pa-home center
+export const USAGE = `pa-hub
 
   init --name <name>             make the tenant and its owner
   principal:create --kind <kind> --name <name> --scopes <scope,scope>
-                                 make one that may call the center:
+                                 make one that may call the hub:
 ${Object.entries(SCOPES).map(([kind, scopes]) => `                                   ${kind.padEnd(8)} ${scopes.join(",")}`).join("\n")}
   principal:revoke --id <id>     its token is good for nothing from now on; its channels stay its own
   channel:release --channel <channel>
@@ -39,7 +39,7 @@ export function cli(words: string[], store: Store, say: (line: string) => void =
       if (!n || n.length > 100) throw new Wrong("--name: 1 to 100 characters are expected");
       return n;
     };
-    /** A center's one; more of them have no command yet. */
+    /** A hub's one; more of them have no command yet. */
     const here = () => {
       const [t] = store.tenants();
       if (!t) throw new Wrong("there is no tenant yet: init --name <name>");
@@ -49,7 +49,7 @@ export function cli(words: string[], store: Store, say: (line: string) => void =
     if (positionals[0] === "init") {
       const called = name();
       store.whole(() => {
-        if (store.tenants().length) throw new Wrong("this center has its tenant already");
+        if (store.tenants().length) throw new Wrong("this hub has its tenant already");
         const t = store.addTenant(called, {}, now);
         say(`tenant ${t.name} (${t.id})`);
         make(t.id, "owner", "owner", ["*"]);
@@ -120,7 +120,7 @@ if (import.meta.main) {
     console.error(USAGE);
     process.exit(2);
   }
-  const store = openStore(process.env.DATABASE_PATH || "center.db");
+  const store = openStore(process.env.DATABASE_PATH || "hub.db");
   const code = cli(process.argv.slice(2), store);
   store.close();
   process.exit(code);

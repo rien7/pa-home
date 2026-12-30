@@ -101,7 +101,8 @@ const here: Desk = {
     sent.set([...sent(), `here: ${Object.values(c).join(" ")}`]);
     if (c.kind === "relay_set") {
       if (!c.url.includes(".")) return { ok: false, error: "url", code: "invalid", field: "url" };
-      now.set({ ...now(), relay: { url: c.url, key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", by: c.key.startsWith("pac_") ? "center" : "key", state: c.key.includes("wrong") ? "key" : c.key.includes("taken") ? "taken" : "open" } });
+      if (c.hub && !c.hub.startsWith("https://")) return { ok: false, error: "hub", code: "invalid", field: "hub" };
+      now.set({ ...now(), relay: { url: c.url, key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", by: c.key.startsWith("pac_") ? "hub" : "key", ...(c.hub ? { hub: c.hub } : {}), state: c.key.includes("wrong") ? "key" : c.key.includes("taken") ? "taken" : c.key.includes("older") ? "hub_old" : c.key.includes("newer") ? "hub_new" : "open" } });
     }
     if (c.kind === "relay_off") now.set({ ...now(), relay: undefined });
     if (c.kind === "pair_begin") now.set({ ...now(), pairing: { code: "AB2C-DE3F", expiresAt: usual.now + 600_000 } });

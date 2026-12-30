@@ -1,12 +1,12 @@
-# Builds the image of the center, the relay and push, and makes it the one that
-# servers run (docs/center.md, "Updated by itself"). The app's releases have a
+# Builds the image of the hub, the relay and push, and makes it the one that
+# servers run (docs/hub.md, "Updated by itself"). The app's releases have a
 # workflow of their own.
-#   a tag center-*    of a commit in main: builds and publishes
-name: Publish the center
+#   a tag hub-*    of a commit in main: builds and publishes
+name: Publish the hub
 
 on:
   push:
-    tags: ["center-*"]
+    tags: ["hub-*"]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ permissions:
 
 # One after the other: the later one is what runs.
 concurrency:
-  group: center-production
+  group: hub-production
   cancel-in-progress: false
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - run: deploy/publish.sh
         env:
-          IMAGE: ghcr.io/rien7/pa-home-center
+          IMAGE: ghcr.io/rien7/pa-hub
           RELEASE_TAG: ${{ github.ref_name }}
           EVENT_SHA: ${{ github.sha }}
           GHCR_USER: ${{ github.actor }}

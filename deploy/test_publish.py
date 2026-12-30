@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 
-IMAGE = "ghcr.io/test/center"
+IMAGE = "ghcr.io/test/hub"
 DOCKER = """\
 #!/usr/bin/env bash
 echo "$*" >>"$DOCKER_CALLS"
@@ -46,7 +46,7 @@ class Publish(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         return subprocess.run(["git", *who, *args], cwd=self.repo, env=env, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
 
-    def publish(self, tag="center-1", sha=None, **more):
+    def publish(self, tag="hub-1", sha=None, **more):
         """Whether it went through, what it said, what Docker was asked."""
         for old in ("calls", "summary"):
             (self.dir / old).write_text("")
@@ -70,10 +70,10 @@ class Publish(unittest.TestCase):
         return int(build.split("release-sequence=")[1].split()[0])
 
     def test_one_build_goes_out_under_three_names_production_last(self):
-        self.git("tag", "-a", "center-1", "-m", "one")
-        ok, said, calls = self.publish(sha=self.git("rev-parse", "center-1"))
+        self.git("tag", "-a", "hub-1", "-m", "one")
+        ok, said, calls = self.publish(sha=self.git("rev-parse", "hub-1"))
         self.assertTrue(ok, said)
-        self.assertEqual(self.pushes(calls), [f"sha-{self.revision}", "center-1", "production"])
+        self.assertEqual(self.pushes(calls), [f"sha-{self.revision}", "hub-1", "production"])
         self.assertEqual(len([call for call in calls if call.startswith("build ")]), 1)
         self.assertLess(abs(self.sequence(calls) / 1000 - time.time()), 60)
         self.assertIn("a" * 64, (self.dir / "summary").read_text())
@@ -96,7 +96,7 @@ class Publish(unittest.TestCase):
             self.assertFalse([call for call in calls if call.startswith(("build", "push"))])
 
     def test_nothing_is_asked_of_docker_for_a_tag_that_is_not_to_be_published(self):
-        for tag in ("v1", "center-", "center-a/b", "center-" + "x" * 122):
+        for tag in ("v1", "hub-", "hub-a/b", "hub-" + "x" * 125):
             self.assertEqual(self.publish(tag)[::2], (False, []))
         before = self.revision
         self.git("commit", "-q", "--allow-empty", "-m", "not in main")
@@ -106,7 +106,7 @@ class Publish(unittest.TestCase):
         self.assertIn("not in main", said)
 
     def test_production_stays_where_it_is_when_a_push_goes_wrong(self):
-        for wrong in ({"PUSH_DIFFERS": "center-1"}, {"PUSH_REFUSED": "center-1"}, {"PUSH_REFUSED": f"sha-{self.revision}"}):
+        for wrong in ({"PUSH_DIFFERS": "hub-1"}, {"PUSH_REFUSED": "hub-1"}, {"PUSH_REFUSED": f"sha-{self.revision}"}):
             ok, _, calls = self.publish(**wrong)
             self.assertFalse(ok)
             self.assertNotIn("production", self.pushes(calls))

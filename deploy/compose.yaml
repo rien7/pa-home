@@ -1,9 +1,9 @@
-# The center, a relay that asks it and the push reactor, all of one published
+# The hub, a relay that asks it and the push reactor, all of one published
 # image. `auto-deploy.py` starts them and says which image; by hand, APP_IMAGE is
-# in `state.json`. How to begin, and the proxy in front: docs/center.md.
+# in `state.json` and PROXY_NETWORK in `config.json`. How to begin, and the proxy in front: docs/hub.md.
 # The two tokens are in `.env` beside this file. One that is empty: that service
 # is not started.
-name: pa-home-center
+name: pa-hub
 
 x-service: &service
   image: ${APP_IMAGE:?an image by its digest is expected}
@@ -28,15 +28,15 @@ x-health: &health
   start_period: 20s
 
 services:
-  center:
+  hub:
     <<: *service
     ports: ["127.0.0.1:18788:8788"]
     volumes: ["data:/data"]
     networks:
       default:
-        aliases: [pa-home-center]
-      edge:
-        aliases: [pa-home-center]
+        aliases: [pa-hub]
+      proxy:
+        aliases: [pa-hub]
     healthcheck:
       <<: *health
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8788/healthz"]
@@ -44,16 +44,16 @@ services:
   relay:
     <<: *service
     command: ["bun", "relay/src/main.ts"]
-    depends_on: [center]
+    depends_on: [hub]
     ports: ["127.0.0.1:18787:8787"]
     networks:
       default:
-      edge:
-        aliases: [pa-home-relay]
+      proxy:
+        aliases: [pa-hub-relay]
     environment:
-      # Not `center`: on a network shared with others that may be somebody else's.
-      CENTER_URL: http://pa-home-center:8788
-      CENTER_TOKEN: ${RELAY_TOKEN:-}
+      # Not `hub`: on a network shared with others that may be somebody else's.
+      HUB_URL: http://pa-hub:8788
+      HUB_TOKEN: ${RELAY_TOKEN:-}
       BEHIND_PROXY: "1"
     healthcheck:
       <<: *health
@@ -62,20 +62,21 @@ services:
   # Nobody calls it, so it is not on the proxy's network.
   push:
     <<: *service
-    command: ["bun", "center/src/push.ts"]
-    depends_on: [center]
+    command: ["bun", "hub/src/push.ts"]
+    depends_on: [hub]
     environment:
-      CENTER_URL: http://pa-home-center:8788
-      CENTER_TOKEN: ${PUSH_TOKEN:-}
+      HUB_URL: http://pa-hub:8788
+      HUB_TOKEN: ${PUSH_TOKEN:-}
       HEALTH_PORT: "8789"
     healthcheck:
       <<: *health
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8789/healthz"]
 
 networks:
-  # The proxy's; it is there before this is.
-  edge:
+  # It is there before this is.
+  proxy:
     external: true
+    name: ${PROXY_NETWORK:?the name of the proxy's network is expected}
 
 volumes:
   data:

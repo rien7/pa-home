@@ -10,8 +10,8 @@ built without them takes no updates and says so in 设置.
 
 Every tag `v*` also makes a GitHub release with the packages. Until the update
 source below is set up, that is all a tag does: the packages take no updates,
-and a newer one is installed by hand. Tags `center-*` publish the
-[center](center.md#updated-by-itself), not the app.
+and a newer one is installed by hand. Tags `hub-*` publish the
+[hub](hub.md#updated-by-itself), not the app.
 
 ## Once, for updates
 

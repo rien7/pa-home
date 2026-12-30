@@ -21,7 +21,8 @@ export const USAGE = `pa-home daemon
   status               say whether it runs, and whether it is a service
   pair                 make a code that lets the app on another machine in
   relay <address>      be reachable through that relay; asks for its key,
-                       or for the token a center gave this daemon
+                       or for the token a hub gave this daemon
+    --hub <address>    where that hub is, if not behind the relay's address
   relay off            no longer
   service install      start it at login, now and again after a crash
   service uninstall    stop it and no longer start it at login
@@ -32,6 +33,8 @@ export const USAGE = `pa-home daemon
 
 export interface CliOptions {
   home: string;
+  /** With `relay`: the hub's own address. */
+  hub?: string;
   say?: (line: string) => void;
   command?: string[];
   service?: Service | null;
@@ -104,8 +107,8 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
     const on = await runningDaemon(home);
     if (!on) return say("it does not run"), 1;
     const off = words[1] === "off";
-    const key = off ? "" : ((await (o.ask ?? askLine)("the relay's key, or its center's token: ")) ?? "").trim();
-    const r = await tell(on, off ? { kind: "relay_off" } : { kind: "relay_set", url: words[1]!, key });
+    const key = off ? "" : ((await (o.ask ?? askLine)("the relay's key, or its hub's token: ")) ?? "").trim();
+    const r = await tell(on, off ? { kind: "relay_off" } : { kind: "relay_set", url: words[1]!, key, ...(o.hub === undefined ? {} : { hub: o.hub }) });
     if (!r.ok) return say(`not done: ${r.error}`), 1;
     if (off) return say("no longer reachable through a relay"), 0;
     const got = await waitFor(async () => {
@@ -113,8 +116,10 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
       return relay && relay.state !== "connecting" ? relay : null;
     }, o.waitMs ?? 15_000);
     const not: Partial<Record<NonNullable<typeof got>["state"], string>> = {
-      key: got?.by === "center" ? "the center does not take that token" : "the relay does not take that key",
-      taken: "this daemon's channel is another principal's at the center; there, `channel:release` lets go of it",
+      key: got?.by === "hub" ? "the hub does not take that token" : "the relay does not take that key",
+      taken: "this daemon's channel is another token's at the hub; let go of it there (docs/hub.md)",
+      hub_old: "the hub is too old for this daemon: update the hub",
+      hub_new: "this daemon is too old for the hub: update pa-home",
     };
     say(got?.state === "open" ? `reachable through ${got.url}; \`pair\` lets a device in` : (got && not[got.state]) ?? `the relay is not reached yet (${got?.state ?? "no answer"}); it goes on trying`);
     return got?.state === "open" ? 0 : 1;

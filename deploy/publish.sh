@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Builds the center's image once and publishes it: as `sha-<revision>`, as the tag,
+# Builds the hub's image once and publishes it: as `sha-<revision>`, as the tag,
 # and last as `production`, which is what servers run. For the workflow
-# `center-publish.yml`; tested in test_publish.py.
+# `hub-publish.yml`; tested in test_publish.py.
 #   IMAGE         ghcr.io/<owner>/<name>
-#   RELEASE_TAG   the git tag, center-*
+#   RELEASE_TAG   the git tag, hub-*
 #   EVENT_SHA     what was pushed: the commit, or the tag's object
 #   GHCR_USER, GHCR_TOKEN
 set -euo pipefail
 export LC_ALL=C
-SEQUENCE=pa-home-center.release-sequence
+SEQUENCE=pa-hub.release-sequence
 fail() {
   echo "::error::$1" >&2
   exit 1
 }
 
 # Before Docker is touched: what is to be published is in main.
-[[ "$RELEASE_TAG" =~ ^center-[A-Za-z0-9_.-]+$ && ${#RELEASE_TAG} -le 128 ]] || fail 'The tag has to be one Docker takes as well: center-, then letters, digits, _ . and -, 128 at most.'
+[[ "$RELEASE_TAG" =~ ^hub-[A-Za-z0-9_.-]+$ && ${#RELEASE_TAG} -le 128 ]] || fail 'The tag has to be one Docker takes as well: hub-, then letters, digits, _ . and -, 128 at most.'
 revision="$(git rev-parse --verify HEAD)"
 [[ "$(git rev-parse --verify "$EVENT_SHA^{commit}")" == "$revision" ]] || fail 'What is checked out is not what was pushed.'
 git merge-base --is-ancestor HEAD refs/remotes/origin/main || fail 'The tag is on a commit that is not in main.'

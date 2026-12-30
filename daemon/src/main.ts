@@ -43,7 +43,7 @@ if (args.includes("--help")) words.splice(0, words.length, "help");
 
 const home = homeDir(flag("--home"));
 if (words.length) {
-  const code = await cli(words, { home, detach: true, ...(process.stdout.isTTY ? { waiting: console.log } : {}) });
+  const code = await cli(words, { home, detach: true, ...(args.includes("--hub") ? { hub: flag("--hub") } : {}), ...(process.stdout.isTTY ? { waiting: console.log } : {}) });
   if (code === null) console.error(`unknown: ${words.join(" ")}\n\n${USAGE}`);
   process.exit(code ?? 2);
 }

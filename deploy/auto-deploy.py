@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Runs the published image of the center on this machine, by its digest.
+"""Runs the published image of the hub on this machine, by its digest.
 
-Started by a timer, or by hand; how it is set up: docs/center.md. It needs no
+Started by a timer, or by hand; how it is set up: docs/hub.md. It needs no
 checkout of the repository. In the directory it works in:
-  config.json   which repository of images
+  config.json   which repository of images, and which network the proxy is in
   compose.yaml  the services
   .env          their tokens
   notify.json   a Bark key; without it nobody is told
@@ -24,10 +24,10 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-SEQUENCE = "pa-home-center.release-sequence"
+SEQUENCE = "pa-hub.release-sequence"
 REVISION = "org.opencontainers.image.revision"
-# What runs beside the center, and what in `.env` it cannot run without: the
-# center itself makes these tokens, so at first they are not there.
+# What runs beside the hub, and what in `.env` it cannot run without: the
+# hub itself makes these tokens, so at first they are not there.
 TOKENS = {"relay": "RELAY_TOKEN", "push": "PUSH_TOKEN"}
 # How often Bark is tried in all: for a quarter of an hour.
 TRIES = 5
@@ -64,10 +64,10 @@ def send_notification(config, release):
         raise ValueError("url is not https")
     message = {
         "device_key": key,
-        "title": "pa-home center · 更新完成",
+        "title": "pa-hub · 更新完成",
         "subtitle": release["revision"][:7],
         "body": "新版本已启动，健康检查通过。\n部署时间：" + release["deployed_at"],
-        "group": "pa-home-center",
+        "group": "pa-hub",
         "level": "active",
         "isArchive": 1,
         # The same release again takes the place of its message. At most 64 bytes.
@@ -120,21 +120,21 @@ def read_env(root):
     return {key.strip(): value.strip().strip("\"'") for key, value in pairs}
 
 
-def fingerprint(root):
+def fingerprint(root, network):
     """Of all that is set up here: when it changes, the same image is started anew."""
     env = root / ".env"
-    return hashlib.sha256((root / "compose.yaml").read_bytes() + b"\0" + (env.read_bytes() if env.exists() else b"")).hexdigest()
+    return hashlib.sha256(network.encode() + b"\0" + (root / "compose.yaml").read_bytes() + b"\0" + (env.read_bytes() if env.exists() else b"")).hexdigest()
 
 
-def start(root, image):
-    """The center, and when it is well what needs it. One that does not get well is stopped, and only that one. Which run, and which failed."""
-    environment = {**os.environ, "APP_IMAGE": image}
+def start(root, image, network):
+    """The hub, and when it is well what needs it. One that does not get well is stopped, and only that one. Which run, and which failed."""
+    environment = {**os.environ, "APP_IMAGE": image, "PROXY_NETWORK": network}
     compose = ["docker", "compose", "--project-directory", str(root), "-f", str(root / "compose.yaml")]
     up = [*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", "--no-deps"]
     env = read_env(root)
     running, failed = [], []
-    for service in ["center", *TOKENS]:
-        wanted = service == "center" or env.get(TOKENS[service])
+    for service in ["hub", *TOKENS]:
+        wanted = service == "hub" or env.get(TOKENS[service])
         try:
             run(*(up if wanted else [*compose, "rm", "--stop", "--force"]), service, env=environment)
             if wanted:
@@ -144,7 +144,7 @@ def start(root, image):
             run(*compose, "stop", service, env=environment, check=False)
             failed.append(service)
             # The relay and push from before are left alone then: who is connected stays so.
-            if service == "center":
+            if service == "hub":
                 break
     return running, failed
 
@@ -158,7 +158,8 @@ def prune(repository, keep):
 
 
 def deploy(root, retry=False):
-    repository = json.loads((root / "config.json").read_text())["repository"]
+    config = json.loads((root / "config.json").read_text())
+    repository, network = config["repository"], config["network"]
     if not re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_./-]+", repository):
         raise ValueError("config.json: repository is not one of ghcr.io")
     path = root / "state.json"
@@ -176,7 +177,7 @@ def deploy(root, retry=False):
     new = release["image"] != current.get("image")
     if new and release["sequence"] <= current.get("sequence", 0):
         raise RuntimeError(f"Refusing sequence {release['sequence']}: {current['sequence']} runs")
-    settings = fingerprint(root)
+    settings = fingerprint(root, network)
     if not new and settings == current.get("settings") and not state.get("failed"):
         print("Nothing new:", current["revision"])
         return
@@ -184,7 +185,7 @@ def deploy(root, retry=False):
     # Written down first: one that is broken off is not begun again by the timer.
     state["failed"] = {**release, "at": now()}
     write_json(path, state)
-    services, failed = start(root, release["image"])
+    services, failed = start(root, release["image"], network)
     if failed:
         state["failed"]["services"] = failed
         write_json(path, state)
@@ -206,8 +207,8 @@ def deploy(root, retry=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Run the published image of the pa-home center")
-    parser.add_argument("--root", type=Path, default=Path("/etc/pa-home-center"))
+    parser = argparse.ArgumentParser(description="Run the published image of pa-hub")
+    parser.add_argument("--root", type=Path, default=Path("/etc/pa-hub"))
     parser.add_argument("--retry", action="store_true", help="go on after a release that failed")
     args = parser.parse_args(argv)
     os.umask(0o077)
