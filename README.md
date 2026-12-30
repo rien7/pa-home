@@ -225,7 +225,8 @@ which account is yours, and a code you send it tells a Feishu bot.
 For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:
 turn on its bot; under events, choose the long connection and add 接收消息
 (`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts,
-and `im.message.recalled_v1` for messages taken back); under callbacks, choose
+`im.message.recalled_v1` for messages taken back, and
+`im.chat.member.bot.added_v1` for when you add it to a group); under callbacks, choose
 the long connection too and add 卡片回传交互 (`card.action.trigger`), so the
 buttons of an approval ask work; grant it to read and send messages as the app
 (`im:message.p2p_msg:readonly`, `im:message.group_at_msg:readonly`,
@@ -254,8 +255,10 @@ once you made them its contacts: until then the page shows you what they wrote
 and the agent does not get it, in a private chat as in a group.
 
 A group, or in a topic group each topic, is a conversation of its own,
-whoever is in it. It is read from the first time you or a contact call the bot
-there (mention it, or answer what it said); nothing said before that is kept.
+whoever is in it. It is read from when you add the bot to it, or from the
+first time you or a contact call the bot there (mention it, or answer what it
+said); nothing said before that is kept. In a group read from when you added
+the bot, each topic begun there is read too, as the group is.
 From then on the agent reads all that is said in it (in Feishu, with
 `im:message.group_msg`; else only what mentions the bot). That conversation
 sees only itself, its note and the projects open to it, and is woken when a

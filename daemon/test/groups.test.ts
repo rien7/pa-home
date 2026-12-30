@@ -20,6 +20,7 @@ test("the owner's conversation has the groups it reads, and says how it is with 
   const { system, did } = await u.turn(async (call) => [await call("group_mode", { group: GROUP, mode: "self" }), await call("group_mode", { group: "group:telegram:-1", mode: "self" })]);
   expect(system).toContain(`\`${GROUP}\`: 「家里」 on telegram; answers when a contact calls it; there: 二姨`);
   expect(did.map((r) => r.ok)).toEqual([true, false]);
+  await u.shows((s) => s.groups[0]?.mode === "self", "it decides itself");
   expect((await u.see()).groups[0]).toMatchObject({ stream: GROUP, name: "家里", mode: "self", people: ["二姨"] });
   // There, it is told it may speak unasked.
   const there = await u.turn(undefined, "work", () => inbox.append(GROUP, { author: "二姨", body: { text: "@work 周日聚餐" }, mentions: ["work"] }, { basis: null }), `g:${GROUP}`);
