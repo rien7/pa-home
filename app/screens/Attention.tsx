@@ -1,10 +1,11 @@
 // 关注, on 提醒: what wakes each agent. Its concerns, the places where what
 // comes in is judged first (by the judge set in 设置), how readily it wakes,
 // and what the judge made of the last of it. What the agent changed itself
-// says 它加的; every change is held five seconds, and is in 日志 to undo.
+// says 它加的; every change is held five seconds, and is in 日志 to undo. On a
+// phone each agent is a row that opens all of it, 停下 or 打开 at its foot.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Row, Segmented, Tag, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Card, CardHead, Face, phone, Row, Segmented, Tag, TextField, TextLink, type } from "../components";
 import type { AttentionLevel, AttentionSource, AttentionView, Command, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, hm, judgedWord, levelBody, levelWord, refusalWord, sourceLine, sourcesFor } from "../data/words";
@@ -36,13 +37,34 @@ export function AttentionCard(props: { desk: Desk; scope: Scope }) {
         <Quiet text="还没设判断用的模型。在「设置」的「判断」里设好，下面列出的地方来了东西，会先判断值不值得叫醒 agent" />
       </If>
       <Each of={views()} key={(v) => v.agent}>
-        {(v, i) => <One s={s()} v={v()} first={i() === 0} all={props.scope === "all"} change={(what, c) => change(v(), what, c)} />}
+        {(v, i) => (
+          <If when={phone()} else={<One s={s()} v={v()} first={i() === 0} all={props.scope === "all"} change={(what, c) => change(v(), what, c)} />}>
+            <ActRow
+              title={`${nameOf(s(), v())}的关注`}
+              first={i() === 0}
+              detail={() => <One s={s()} v={v()} first all={false} footed change={(what, c) => change(v(), what, c)} />}
+              acts={[{ label: v().on ? "停下" : "打开", name: `${v().on ? "停下" : "打开"}${nameOf(s(), v())}的关注`, onPress: () => change(v(), `${v().on ? "停下" : "打开"}${nameOf(s(), v())}的关注`, { on: !v().on }) }]}
+            >
+              <Face tone={agentOf(s(), v().agent)?.tone ?? "blue"} mood="idle" size={20} />
+              <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+                <Text style={{ ...type.body, color: v().on ? token("foreground") : token("muted-foreground") }}>{nameOf(s(), v())}</Text>
+                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{brief(v())}</Text>
+              </View>
+            </ActRow>
+          </If>
+        )}
       </Each>
     </Card>
   );
 }
 
-function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolean; change: (what: string, c: Change) => void }) {
+const nameOf = (s: Snapshot, v: AttentionView) => agentOf(s, v.agent)?.name ?? v.agent;
+/** A phone's row of it: how readily it wakes, and how much it watches. */
+const brief = (v: AttentionView) =>
+  v.on ? [levelWord[v.level], v.concerns.length ? `关注 ${v.concerns.length} 件事` : "", v.sources.length ? `${v.sources.length} 处先判断` : ""].filter(Boolean).join(" · ") : "停着";
+
+/** `footed`: 停下 or 打开 is at the foot of its screen, not here. */
+function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolean; footed?: boolean; change: (what: string, c: Change) => void }) {
   const typed = signal("");
   const v = () => props.v;
   const name = () => agentOf(props.s, v().agent)?.name ?? v().agent;
@@ -67,7 +89,9 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
         <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), minWidth: 120 }}>
           {v().on ? levelBody[v().level] : "停着：什么都不先判断，来了就照常叫醒它"}
         </Text>
-        <TextLink label={v().on ? "停下" : "打开"} name={`${v().on ? "停下" : "打开"}${name()}的关注`} onPress={() => props.change(`${v().on ? "停下" : "打开"}${name()}的关注`, { on: !v().on })} />
+        <If when={!props.footed}>
+          <TextLink label={v().on ? "停下" : "打开"} name={`${v().on ? "停下" : "打开"}${name()}的关注`} onPress={() => props.change(`${v().on ? "停下" : "打开"}${name()}的关注`, { on: !v().on })} />
+        </If>
       </View>
 
       <View>

@@ -2,9 +2,9 @@
 // that may follow the one on this machine. A device gets in with a code that
 // is read off one screen and typed on the other, once; where the daemon is at
 // a relay, the code comes in a line with where to go.
-import { Clipboard, signal, type Signal, Scroll, Text, token, View } from "nsh";
+import { Clipboard, signal, type Signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Field, Glyph, num, PageHead, padX, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Card, CardHead, Field, Glyph, num, Page, PageHead, phone, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
 import { lineOf } from "../../sealed/src/index.ts";
 import type { DeviceView, RelayView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk, Link } from "../data/desk";
@@ -15,25 +15,29 @@ import { Failed, Quiet } from "./parts";
 
 const linkStatus: Record<Link, Status> = { live: "done", connecting: "planned", down: "held", refused: "failed", daemon_old: "failed", app_old: "failed" };
 
-export function HostsPage(props: { hosts: Hosts; onBack: () => void }) {
-  const here = () => props.hosts.all()[0]!;
+/** `onBack`: where nothing else leads back to 设置. */
+export function HostsPage(props: { hosts: Hosts; onBack?: () => void }) {
+  /** None on a phone: it runs no daemon, so nobody comes to it. */
+  const here = () => props.hosts.all().find((h) => !h.key);
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="电脑" sub="几台电脑上的 agent，放在一个应用里看">
-        <Button label="回设置" onPress={props.onBack} />
+        <If when={props.onBack}>
+          <Button label="回设置" onPress={() => props.onBack?.()} />
+        </If>
       </PageHead>
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <Followed hosts={props.hosts} />
-        <If when={here().desk.snapshot()}>
+        <If when={here()?.desk.snapshot()}>
           {(s) => (
             <>
-              <LetIn desk={here().desk} s={s()} />
-              <AtRelay desk={here().desk} s={s()} />
+              <LetIn desk={here()!.desk} s={s()} />
+              <AtRelay desk={here()!.desk} s={s()} />
             </>
           )}
         </If>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -45,7 +49,7 @@ const notAdded: Record<NotAdded, { field: "at" | "code" | "line"; text: string }
   invalid: { field: "code", text: "码不对，再看一眼那边的屏幕" },
   expired: { field: "code", text: "这个码过期了，或者用过了。在那边再要一个" },
   line: { field: "line", text: "这不是完整的一行。它以 wss:// 开头，中间有个 #，末尾是码" },
-  relay: { field: "line", text: "连不上这一行里写的中继。看看它开着没有，这台电脑上不上得了网" },
+  relay: { field: "line", text: "连不上这一行里写的中继。看看它开着没有，这里上不上得了网" },
   away: { field: "line", text: "中继连上了，那台不在。看看那边的 daemon 开着没有，它的「中继」是不是连着" },
 };
 
@@ -70,7 +74,7 @@ function Followed(props: { hosts: Hosts }) {
         </Each>
       </View>
       <If when={adding()} else={<View class="flex-row"><Button label={others().length ? "再加一台" : "加一台电脑"} onPress={() => adding.set(true)} /></View>}>
-        <AddHost hosts={props.hosts} relayed={!!props.hosts.all()[0]!.desk.snapshot()?.relay} onDone={() => adding.set(false)} />
+        <AddHost hosts={props.hosts} relayed={!!props.hosts.all()[0]?.desk.snapshot()?.relay} alone={!props.hosts.all().some((h) => !h.key)} onDone={() => adding.set(false)} />
       </If>
     </Card>
   );
@@ -87,7 +91,7 @@ function Followee(props: { h: HostState; first: boolean; onName: (name: string) 
     name.set(null);
   };
   return (
-    <Row first={props.first} top>
+    <ActRow title={props.h.name} first={props.first} top gap={16} acts={props.h.key && name() === null ? [{ label: "改名", onPress: () => name.set(props.h.name), stay: true }, { label: "移除", tone: phone() ? "danger" : "plain", onPress: props.onRemove }] : []}>
       <View style={{ paddingTop: 4 }}>
         <Glyph status={linkStatus[link()]} size={10} />
       </View>
@@ -100,21 +104,29 @@ function Followee(props: { h: HostState; first: boolean; onName: (name: string) 
         </If>
         <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[said(), agents() !== undefined ? `${agents()} 个 agent` : "", props.h.relay ? `经中继 ${props.h.relay}` : props.h.desk.url()].filter(Boolean).join(" · ")}</Text>
       </View>
-      <If when={props.h.key && name() === null}>
-        <View class="flex-row gap-4">
-          <TextLink label="改名" onPress={() => name.set(props.h.name)} />
-          <TextLink label="移除" onPress={props.onRemove} />
-        </View>
-      </If>
-    </Row>
+    </ActRow>
   );
 }
 
 const command = (port: string) => `ssh -N -L 4320:127.0.0.1:${port} 你的账号@那台电脑`;
 
-/** `relayed`: this machine is at a relay itself, so the owner has one. */
-export function AddHost(props: { hosts: Hosts; relayed: boolean; onDone: () => void }) {
-  const way = signal(props.relayed ? 1 : 0);
+/** A phone's first screen: it runs no daemon, so there is nothing to see before it follows a computer, which it reaches through a relay. */
+export function FirstHost(props: { hosts: Hosts }) {
+  return (
+    <Page>
+      <PageHead title="连上你的电脑" sub="agent 跑在电脑上的 daemon 里，这里看着它们、回它们的话。那台电脑要接着中继" />
+      <View style={{ width: "100%", maxWidth: 640 }}>
+        <Card gap={12}>
+          <AddHost hosts={props.hosts} relayed alone first onDone={() => {}} />
+        </Card>
+      </View>
+    </Page>
+  );
+}
+
+/** `relayed`: this machine is at a relay itself, so the owner has one. `alone`: nothing here runs a daemon (a phone), so a tunnel to this machine leads nowhere: only a relay. `first`: the first there is, with nothing to go back to. */
+export function AddHost(props: { hosts: Hosts; relayed: boolean; alone?: boolean; first?: boolean; onDone: () => void }) {
+  const way = signal(props.relayed || props.alone ? 1 : 0);
   const line = signal("");
   const name = signal("");
   const at = signal("4320");
@@ -134,10 +146,12 @@ export function AddHost(props: { hosts: Hosts; relayed: boolean; onDone: () => v
     else wrong.set(r.why);
   };
   return (
-    <View class="gap-5" style={{ paddingTop: 16, borderTopWidth: 1, borderColor: token("border") }}>
-      <View class="flex-row">
-        <Segmented items={["用 SSH 通道", "经中继"]} on={way()} onChange={(i) => (way.set(i), wrong.set(null))} />
-      </View>
+    <View class="gap-5" style={props.first ? {} : { paddingTop: 16, borderTopWidth: 1, borderColor: token("border") }}>
+      <If when={!props.alone}>
+        <View class="flex-row">
+          <Segmented items={["用 SSH 通道", "经中继"]} on={way()} onChange={(i) => (way.set(i), wrong.set(null))} />
+        </View>
+      </If>
       <If when={way()} else={<ByTunnel at={at} code={code} said={said} onSubmit={() => void add()} />}>
         <Field label="那台电脑给的一行" hint="在那边的应用里：设置 → 电脑 → 给一个码，把以 wss:// 开头的一整行复制过来。没有应用就在那边的终端里运行 pa-homed pair" error={said("line")}>
           <TextField label="那台电脑给的一行" placeholder="wss://…/#…" width={560} value={line()} onChange={(v) => line.set(v)} onSubmit={() => void add()} />
@@ -147,13 +161,15 @@ export function AddHost(props: { hosts: Hosts; relayed: boolean; onDone: () => v
         <Field label="叫它什么">
           <TextField label="叫它什么" placeholder="家里的 Mac" width={200} value={name()} onChange={(v) => name.set(v)} />
         </Field>
-        <Field label="它叫这台什么">
-          <TextField label="它叫这台什么" placeholder="公司笔记本" width={200} value={device()} onChange={(v) => device.set(v)} />
+        <Field label={props.alone ? "它叫这台手机什么" : "它叫这台什么"}>
+          <TextField label={props.alone ? "它叫这台手机什么" : "它叫这台什么"} placeholder={props.alone ? "我的手机" : "公司笔记本"} width={200} value={device()} onChange={(v) => device.set(v)} />
         </Field>
       </View>
-      <View class="flex-row items-center gap-3">
-        <Button kind="primary" label={busy() ? "正在连" : "连上它"} onPress={() => void add()} />
-        <Button kind="quiet" label="取消" onPress={props.onDone} />
+      <View class={phone() ? "gap-2" : "flex-row items-center gap-3"}>
+        <Button large={phone()} kind="primary" label={busy() ? "正在连" : "连上它"} onPress={() => void add()} />
+        <If when={!props.first}>
+          <Button large={phone()} kind="quiet" label="取消" onPress={props.onDone} />
+        </If>
       </View>
     </View>
   );
@@ -202,13 +218,12 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
         <View>
           <Each of={props.s.devices} key={(d) => d.id}>
             {(d, i) => (
-              <Row first={i() === 0}>
+              <ActRow title={name(d())} first={i() === 0} acts={[{ label: "收回", onPress: () => remove({ ...d(), name: name(d()) }) }]}>
                 <View class="flex-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{name(d())}</Text>
                   <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(d().at, props.s.now)}加的 · ${d().lastAt ? `上次来是${dayWord(d().lastAt!, props.s.now)} ${hm(d().lastAt!)}` : "还没来过"}${d().relay ? " · 经中继" : ""}`}</Text>
                 </View>
-                <TextLink label="收回" onPress={() => remove({ ...d(), name: name(d()) })} />
-              </Row>
+              </ActRow>
             )}
           </Each>
         </View>

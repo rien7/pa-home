@@ -2,9 +2,9 @@
 // and who wrote to it without being known. Your own chat in a messenger is the
 // same conversation as the one here. Each agent has its own messengers and
 // contacts, so with several agents the page repeats per agent.
-import { Clipboard, openUrl, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, Notice, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Mark, Meter, Notice, num, Page, PageHead, QrCode, Row, TextField, TextLink, type } from "../components";
 import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, GroupView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
@@ -39,7 +39,7 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
     });
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="联系人" sub="在别处也能找到 agent，那边和这里是同一段对话；它只和你加过的人说话" />
       <HeldBar held={held} />
       <Failed text={failed()} />
@@ -81,35 +81,52 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
           )}
         </Each>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
 function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many: boolean; desk: Desk; form: Form | null; onForm: (f: Form | null) => void; onAdd: () => void; onForget: () => void }) {
   const x = () => props.x;
   const where = () => [bridgeName[x().bridge], props.many ? `写给 ${agentOf(props.s, x().agent)?.name ?? x().agent}` : "", x().times > 1 ? `${x().times} 次` : "", `${dayWord(x().at, props.s.now)} ${hm(x().at)}`].filter(Boolean).join(" · ");
+  const screens = itemScreens();
+  const name = () => x().name ?? bare(x().id);
   return (
-    <Row first={props.first} top>
-      <Mark name={x().name ?? "?"} size={24} />
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View>
-          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{x().name ?? bare(x().id)}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{where()}</Text>
+    <ItemRow
+      title={name()}
+      first={props.first}
+      acts={props.form ? [] : [{ label: "加为联系人", tone: "strong", onPress: props.onAdd, stay: true }, { label: "不理", onPress: props.onForget }]}
+      brief={() => (
+        <>
+          <Mark name={x().name ?? "?"} size={24} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{where()}</Text>
+          </View>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <Mark name={x().name ?? "?"} size={24} />
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{where()}</Text>
+          </View>
+          <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{x().text || "（没有文字）"}</Text>
+          <If
+            when={props.form}
+            else={
+              screens ? null : <View class="flex-row items-center gap-3">
+                <Button small label="加为联系人" onPress={props.onAdd} />
+                <TextLink label="不理" onPress={props.onForget} />
+              </View>
+            }
+          >
+            <ContactForm desk={props.desk} form={props.form!} onForm={props.onForm} />
+          </If>
         </View>
-        <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{x().text || "（没有文字）"}</Text>
-        <If
-          when={props.form}
-          else={
-            <View class="flex-row items-center gap-3">
-              <Button small label="加为联系人" onPress={props.onAdd} />
-              <TextLink label="不理" onPress={props.onForget} />
-            </View>
-          }
-        >
-          <ContactForm desk={props.desk} form={props.form!} onForm={props.onForm} />
-        </If>
-      </View>
-    </Row>
+      </Row>
+    </ItemRow>
   );
 }
 
@@ -133,6 +150,7 @@ type Hold = (what: string, c: Command, done: string, not: string) => void;
 function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Send; hold: Hold; open?: BridgeKind }) {
   const mine = () => props.s.bridges.filter((b) => b.agent === props.agent.id);
   const opened = signal<BridgeKind | null>(props.open ?? null);
+  const screens = itemScreens();
   const row = (b: () => BridgeView, first: () => boolean) => {
     const connected = () => b().state !== "none";
     const act = (): { label: string; press: () => void } | null => {
@@ -145,48 +163,71 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
       return null;
     };
     const name = () => bridgeName[b().bridge];
+    const grant = () => (connected() ? b().setup : undefined);
+    const cut = () => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，${b().bridge === "lark" ? "应用的密钥" : "口令"}也忘掉了`, "没断开");
     return (
-      <Row first={first()} top>
-        <View style={{ paddingTop: 4 }}>
-          <Glyph status={bridgeStatus(b())} />
-        </View>
-        <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
-          <View class="flex-row flex-wrap items-center gap-3">
-            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }} accessibilityLiveRegion="polite">
+      <ItemRow
+        title={name()}
+        first={first()}
+        acts={[
+          act() && { label: act()!.label, tone: "strong", onPress: () => act()?.press(), stay: true },
+          grant() ? { label: "开通权限", onPress: () => void openUrl(grant()!).catch(() => undefined), stay: true } : null,
+          connected() && { label: "断开", tone: "danger", onPress: cut },
+        ]}
+        brief={() => (
+          <>
+            <View style={{ paddingTop: 4 }}>
+              <Glyph status={bridgeStatus(b())} />
+            </View>
+            <View class="flex-1" style={{ minWidth: 0 }}>
               <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
-              <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground") }}>{bridgeLine(b(), props.s.now)}</Text>
-              <If when={outOfReach(b()) && b().connection?.error}>
-                <View selectable>
-                  <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 3 }}>{b().connection!.error}</Text>
-                </View>
-              </If>
-              <If when={b().unsent}>
-                <Text style={{ ...type.caption, color: token("wait") }}>{unsentWord(b())}</Text>
-                <If when={b().unsent!.said}>
+              <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground"), numberOfLines: 2 }}>{bridgeLine(b(), props.s.now)}</Text>
+            </View>
+          </>
+        )}
+      >
+        <Row first={first() || !!screens} top>
+          <View style={{ paddingTop: 4 }}>
+            <Glyph status={bridgeStatus(b())} />
+          </View>
+          <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
+            <View class="flex-row flex-wrap items-center gap-3">
+              <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }} accessibilityLiveRegion="polite">
+                <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
+                <Text style={{ ...type.caption, color: b().state === "expired" ? token("destructive") : token("muted-foreground") }}>{bridgeLine(b(), props.s.now)}</Text>
+                <If when={outOfReach(b()) && b().connection?.error}>
                   <View selectable>
-                    <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 4 }}>{b().unsent!.said}</Text>
+                    <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 3 }}>{b().connection!.error}</Text>
                   </View>
                 </If>
+                <If when={b().unsent}>
+                  <Text style={{ ...type.caption, color: token("wait") }}>{unsentWord(b())}</Text>
+                  <If when={b().unsent!.said}>
+                    <View selectable>
+                      <Text style={{ ...type.caption, ...num, color: token("foreground-secondary"), numberOfLines: 4 }}>{b().unsent!.said}</Text>
+                    </View>
+                  </If>
+                </If>
+              </View>
+              <If when={screens ? undefined : grant()}>{(url) => <TextLink label="开通权限" onPress={() => void openUrl(url()).catch(() => undefined)} />}</If>
+              <If when={!screens && connected()}>
+                <TextLink label="断开" onPress={cut} />
               </If>
+              <If when={screens ? null : act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
             </View>
-            <If when={connected() ? b().setup : undefined}>{(url) => <TextLink label="开通权限" onPress={() => void openUrl(url()).catch(() => undefined)} />}</If>
-            <If when={connected()}>
-              <TextLink label="断开" onPress={() => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，${b().bridge === "lark" ? "应用的密钥" : "口令"}也忘掉了`, "没断开")} />
+            <If when={b().bridge === "telegram" && opened() === "telegram"}>
+              <TelegramForm desk={props.desk} agent={props.agent} onClose={() => opened.set(null)} />
             </If>
-            <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
+            <If when={b().bridge === "lark" && opened() === "lark"}>
+              <LarkForm desk={props.desk} agent={props.agent} region={b().account?.region} onClose={() => opened.set(null)} />
+            </If>
+            <If when={b().state === "open" && opened() !== b().bridge ? b().link : undefined}>{(link) => (b().code ? <CodeStep link={link()} code={b().code!} setup={b().setup} /> : <LinkStep link={link()} />)}</If>
+            <If when={b().bridge === "wechat" && b().login}>
+              <WechatStep b={b()} send={props.send} />
+            </If>
           </View>
-          <If when={b().bridge === "telegram" && opened() === "telegram"}>
-            <TelegramForm desk={props.desk} agent={props.agent} onClose={() => opened.set(null)} />
-          </If>
-          <If when={b().bridge === "lark" && opened() === "lark"}>
-            <LarkForm desk={props.desk} agent={props.agent} region={b().account?.region} onClose={() => opened.set(null)} />
-          </If>
-          <If when={b().state === "open" && opened() !== b().bridge ? b().link : undefined}>{(link) => (b().code ? <CodeStep link={link()} code={b().code!} setup={b().setup} /> : <LinkStep link={link()} />)}</If>
-          <If when={b().bridge === "wechat" && b().login}>
-            <WechatStep b={b()} send={props.send} />
-          </If>
-        </View>
-      </Row>
+        </Row>
+      </ItemRow>
     );
   };
   return (
@@ -467,28 +508,46 @@ const groupName = (g: GroupView) => g.name ?? (g.topic ? "一个话题" : "一�
 function GroupRow(props: { g: GroupView; s: Snapshot; first: boolean; onMode: (mode: GroupView["mode"]) => void; onStop: () => void }) {
   const g = () => props.g;
   const where = () => [bridgeName[g().bridge], g().topic ? "话题" : "", g().people.length ? g().people.join("、") : "还只有你", g().at === undefined ? "" : `${dayWord(g().at!, props.s.now)} ${hm(g().at!)}`].filter(Boolean).join(" · ");
+  const screens = itemScreens();
   return (
-    <Row first={props.first} top>
-      <Mark name={groupName(g())} size={24} />
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View>
-          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{groupName(g())}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{where()}</Text>
+    <ItemRow
+      title={groupName(g())}
+      first={props.first}
+      acts={[{ label: "不再读", tone: "danger", onPress: props.onStop }]}
+      brief={() => (
+        <>
+          <Mark name={groupName(g())} size={24} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{groupName(g())}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[where(), g().mode === "self" ? "自己看着回" : "被叫到才回"].join(" · ")}</Text>
+          </View>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <Mark name={groupName(g())} size={24} />
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{groupName(g())}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{where()}</Text>
+          </View>
+          <Choices
+            label={`在「${groupName(g())}」里怎么回`}
+            items={[
+              { id: "called", label: "被叫到才回" },
+              { id: "self", label: "自己看着回", note: "每小时最多几次" },
+            ]}
+            value={g().mode}
+            onChange={(id) => props.onMode(id as GroupView["mode"])}
+          />
+          <If when={!screens}>
+            <View class="flex-row">
+              <TextLink label="不再读" onPress={props.onStop} />
+            </View>
+          </If>
         </View>
-        <Choices
-          label={`在「${groupName(g())}」里怎么回`}
-          items={[
-            { id: "called", label: "被叫到才回" },
-            { id: "self", label: "自己看着回", note: "每小时最多几次" },
-          ]}
-          value={g().mode}
-          onChange={(id) => props.onMode(id as GroupView["mode"])}
-        />
-        <View class="flex-row">
-          <TextLink label="不再读" onPress={props.onStop} />
-        </View>
-      </View>
-    </Row>
+      </Row>
+    </ItemRow>
   );
 }
 
@@ -496,40 +555,60 @@ function ContactRow(props: { c: ContactView; s: Snapshot; desk: Desk; held: Held
   const c = () => props.c;
   const reading = signal(props.open ?? false);
   const ways = () => c().identities.map((i) => `${bridgeName[i.bridge]} ${bare(i.id)}`).join(" · ") || "还没有能找到对方的地方";
+  const screens = itemScreens();
+  const title = () => (c().kind === "agent" ? `${c().name} · 也是 agent` : c().name);
   return (
-    <Row first={props.first} top>
-      <Mark name={c().name} size={24} />
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{c().kind === "agent" ? `${c().name} · 也是 agent` : c().name}</Text>
-            <If when={c().description}>
-              <Text style={{ ...type.body, color: token("foreground-secondary") }}>{c().description}</Text>
-            </If>
-            <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{ways()}</Text>
+    <ItemRow
+      title={c().name}
+      first={props.first}
+      acts={[{ label: "修改", onPress: props.onEdit }, { label: "移除", tone: "danger", onPress: props.onRemove }]}
+      brief={() => (
+        <>
+          <Mark name={c().name} size={24} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
+            <Text style={{ ...type.caption, color: c().budget?.parked ? token("wait") : token("muted-foreground"), numberOfLines: 1 }}>{c().budget?.parked ? budgetWord(c().budget!) : c().description || ways()}</Text>
           </View>
-          <View class="flex-row items-center gap-3">
-            <TextLink label={reading() ? "收起记忆" : "记忆"} name={nameThen(c().name, reading() ? "收起记忆" : "的记忆")} onPress={() => reading.set(!reading())} />
-            <TextLink label="修改" onPress={props.onEdit} />
-            <TextLink label="移除" tone="danger" onPress={props.onRemove} />
-          </View>
-        </View>
-        <If when={reading()}>
-          <ContactNote c={c()} s={props.s} desk={props.desk} held={props.held} />
-        </If>
-        <If when={c().budget && c().budget!.turns > 0 ? c().budget : undefined}>
-          {(b) => (
-            <View class="flex-row flex-wrap items-center gap-3">
-              <Meter value={Math.min(1, b().turns / b().limit)} width={96} tone={b().parked ? "wait" : "plain"} track label={budgetWord(b())} />
-              <Text style={{ ...type.caption, color: b().parked ? token("wait") : token("muted-foreground") }}>{budgetWord(b())}</Text>
-              <If when={b().parked}>
-                <Button small label="让它们继续" onPress={props.onContinue} />
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <Mark name={c().name} size={24} />
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{title()}</Text>
+              <If when={c().description}>
+                <Text style={{ ...type.body, color: token("foreground-secondary") }}>{c().description}</Text>
               </If>
+              <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{ways()}</Text>
             </View>
-          )}
-        </If>
-      </View>
-    </Row>
+            <If when={!screens}>
+              <View class="flex-row items-center gap-3">
+                <TextLink label={reading() ? "收起记忆" : "记忆"} name={nameThen(c().name, reading() ? "收起记忆" : "的记忆")} onPress={() => reading.set(!reading())} />
+                <TextLink label="修改" onPress={props.onEdit} />
+                <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+              </View>
+            </If>
+          </View>
+          {/* On a phone its screen is where it is read. */}
+          <If when={reading() || screens}>
+            <ContactNote c={c()} s={props.s} desk={props.desk} held={props.held} />
+          </If>
+          <If when={c().budget && c().budget!.turns > 0 ? c().budget : undefined}>
+            {(b) => (
+              <View class="flex-row flex-wrap items-center gap-3">
+                <Meter value={Math.min(1, b().turns / b().limit)} width={96} tone={b().parked ? "wait" : "plain"} track label={budgetWord(b())} />
+                <Text style={{ ...type.caption, color: b().parked ? token("wait") : token("muted-foreground") }}>{budgetWord(b())}</Text>
+                <If when={b().parked}>
+                  <Button small label="让它们继续" onPress={props.onContinue} />
+                </If>
+              </View>
+            )}
+          </If>
+        </View>
+      </Row>
+    </ItemRow>
   );
 }
 

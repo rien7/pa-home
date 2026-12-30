@@ -2,9 +2,9 @@
 // and the MCP servers it was given by hand, how each stands and what it waits
 // for from you. A change starts the agent again with it; what is kept
 // secret is never shown again, only its name.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, PageHead, padX, Row, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Page, PageHead, Row, TextField, TextLink, type } from "../components";
 import type { AgentView, AskMode, Command, PackageView, PluginSpec, PluginView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
@@ -52,7 +52,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
     });
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="插件" sub="给 agent 接上别的本事：装一个插件，或者直接接一个 MCP 服务器。每个 agent 各用各的，它派出去的 worker 也能用；用在哪些项目里，在项目页里挂" />
       <HeldBar held={held} />
       <Failed text={failed()} />
@@ -74,7 +74,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
         </Each>
         <If when={props.extended}>{(x) => <Extensions desk={props.desk} s={s()} extended={x()} />}</If>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -138,54 +138,84 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
         return null;
     }
   };
+  const screens = itemScreens();
+  const off = () => void props.send({ kind: "plugin_set", agent: p().agent, name: p().name, on: false }, "没停用");
+  const signOut = () => void props.send({ kind: "plugin_logout", agent: p().agent, name: p().name }, "没退出");
   return (
-    <Row first={props.first} top>
-      <View style={{ paddingTop: 4 }}>
-        <Glyph status={pluginStatus(p(), hung())} />
-      </View>
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{p().name}</Text>
-            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: p().state === "failed" ? token("destructive") : token("foreground-secondary") }}>
-              {pluginLine(p(), hung())}
-            </Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
-            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), ...ownLines(props.s, p().mounts), privateLine(props.s, p().mounts), unusableLine(p())]} />
+    <ItemRow
+      title={p().name}
+      first={props.first}
+      acts={[
+        act() && { label: act()!.label, tone: "strong", onPress: () => act()?.press(), stay: true },
+        { label: "修改", onPress: () => props.onEdit() },
+        p().on && { label: "停用", onPress: off, stay: true },
+        p().login === "done" && { label: "退出登录", onPress: signOut, stay: true },
+        { label: "移除", tone: "danger", onPress: props.onRemove },
+      ]}
+      brief={() => (
+        <>
+          <View style={{ paddingTop: 4 }}>
+            <Glyph status={pluginStatus(p(), hung())} />
           </View>
-          <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{p().name}</Text>
+            <Text style={{ ...type.caption, color: p().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{pluginLine(p(), hung())}</Text>
+          </View>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <View style={{ paddingTop: 4 }}>
+          <Glyph status={pluginStatus(p(), hung())} />
         </View>
-        <If when={p().state === "failed" && p().detail ? p().detail : undefined}>
-          {(d) => (
-            <View selectable style={{ ...panel(), paddingVertical: 8 }}>
-              <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 8 }}>{d()}</Text>
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{p().name}</Text>
+              <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: p().state === "failed" ? token("destructive") : token("foreground-secondary") }}>
+                {pluginLine(p(), hung())}
+              </Text>
+              <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
+              <Notes lines={[hangsLine(props.s, props.agent, p().mounts), ...ownLines(props.s, p().mounts), privateLine(props.s, p().mounts), unusableLine(p())]} />
             </View>
-          )}
-        </If>
-        <If when={signIn.problem() ?? (p().signIn?.problem ? signInWord[p().signIn!.problem!] : undefined)}>
-          {(t) => (
-            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: token("destructive") }}>
-              {t()}
-            </Text>
-          )}
-        </If>
-        <If when={p().state === "needs_login" && p().signIn && !p().signIn!.problem}>
-          <SignIn at={at()} unopened={signIn.unopened()} onOpen={() => void signIn.show(p().signIn!.url)} desk={props.desk} />
-        </If>
-        <View class="flex-row flex-wrap items-center gap-4">
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[askModeWord[p().ask], ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
-          <TextLink label="修改" onPress={() => props.onEdit()} />
-          <If when={p().on}>
-            <TextLink label="停用" onPress={() => void props.send({ kind: "plugin_set", agent: p().agent, name: p().name, on: false }, "没停用")} />
+            <If when={screens ? null : act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
+          </View>
+          <If when={p().state === "failed" && p().detail ? p().detail : undefined}>
+            {(d) => (
+              <View selectable style={{ ...panel(), paddingVertical: 8 }}>
+                <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 8 }}>{d()}</Text>
+              </View>
+            )}
           </If>
-          <If when={p().login === "done"}>
-            <TextLink label="退出登录" onPress={() => void props.send({ kind: "plugin_logout", agent: p().agent, name: p().name }, "没退出")} />
+          <If when={signIn.problem() ?? (p().signIn?.problem ? signInWord[p().signIn!.problem!] : undefined)}>
+            {(t) => (
+              <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: token("destructive") }}>
+                {t()}
+              </Text>
+            )}
           </If>
-          <PrivateLinks s={props.s} mounts={p().mounts} m={{ plugin: "server", agent: p().agent, name: p().name }} name={p().name} desk={props.desk} held={props.held} />
-          <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+          <If when={p().state === "needs_login" && p().signIn && !p().signIn!.problem}>
+            <SignIn at={at()} unopened={signIn.unopened()} onOpen={() => void signIn.show(p().signIn!.url)} desk={props.desk} />
+          </If>
+          <View class="flex-row flex-wrap items-center gap-4">
+            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[askModeWord[p().ask], ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
+            <If when={!screens}>
+              <TextLink label="修改" onPress={() => props.onEdit()} />
+            </If>
+            <If when={!screens && p().on}>
+              <TextLink label="停用" onPress={off} />
+            </If>
+            <If when={!screens && p().login === "done"}>
+              <TextLink label="退出登录" onPress={signOut} />
+            </If>
+            <PrivateLinks s={props.s} mounts={p().mounts} m={{ plugin: "server", agent: p().agent, name: p().name }} name={p().name} desk={props.desk} held={props.held} />
+            <If when={!screens}>
+              <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+            </If>
+          </View>
         </View>
-      </View>
-    </Row>
+      </Row>
+    </ItemRow>
   );
 }
 

@@ -10,21 +10,21 @@ export type MeterTone = "plain" | "muted" | "live" | "wait" | "failed";
 const fill = (t: MeterTone) =>
   t === "live" ? token("live") : t === "wait" ? token("wait-mark") : t === "failed" ? token("destructive") : t === "muted" ? token("muted-foreground") : token("foreground-secondary");
 
-export function Meter(props: { value: number; width?: number; tone?: MeterTone; track?: boolean; /** The paler first part, as a share of the length. */ lead?: number; label?: string }) {
+export function Meter(props: { value: number; width?: number; /** As long as its line, instead of `width`. */ fill?: boolean; tone?: MeterTone; track?: boolean; /** The paler first part, as a share of the length. */ lead?: number; label?: string }) {
   const w = () => props.width ?? 40;
   const v = () => Math.max(0, Math.min(1, props.value));
-  const long = () => Math.max(3, w() * v());
-  const lead = () => long() * Math.max(0, Math.min(1, props.lead ?? 0));
+  const long = (): number | `${number}%` => (props.fill ? `${v() * 100}%` : Math.max(3, w() * v()));
+  const lead = () => Math.max(0, Math.min(1, props.lead ?? 0));
   return (
     <View
       accessibilityLabel={props.label}
       role={props.label ? "progressbar" : undefined}
       accessibilityValue={props.label ? { min: 0, max: 100, now: Math.round(v() * 100) } : undefined}
-      style={{ width: w(), maxWidth: "100%", height: 4, borderRadius: 2, backgroundColor: props.track === false ? "transparent" : token("border") }}
+      style={{ width: props.fill ? "100%" : w(), maxWidth: "100%", height: 4, borderRadius: 2, backgroundColor: props.track === false ? "transparent" : token("border") }}
     >
-      <View class="flex-row" style={{ width: long(), height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: fill(props.tone ?? "plain") }}>
+      <View class="flex-row" style={{ width: long(), minWidth: 3, height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: fill(props.tone ?? "plain") }}>
         <If when={lead()}>
-          <View style={{ width: lead(), height: 4, backgroundColor: token("border") }} />
+          <View style={{ width: `${lead() * 100}%`, height: 4, backgroundColor: token("border") }} />
         </If>
       </View>
     </View>

@@ -59,6 +59,18 @@ for macOS, and nsh packages and signs the app in a macOS guest
 which runs macOS's own programs on Linux). On a Mac, `bun run package` does the
 same by itself.
 
+iOS is built on a Mac runner (`macos-latest`, Xcode), but not published: an
+unsigned build for devices, to see that it builds, and one for the simulator,
+kept with the run (`pa-home-<version>-ios-simulator.zip`; unzip it and
+`xcrun simctl install booted pa-home.app`). On a phone the app runs no daemon:
+it follows the computers it is given, through a relay (设置 → 电脑 → 给一个码
+on the computer, and the line it gives on the phone). To install it on a
+device it has to be signed with an Apple Developer account's certificate and a
+provisioning profile for the app's id: `nsh package --target ios --sign
+"Apple Development: …" --profile pa-home.mobileprovision`, on a Mac with Apple
+silicon. An app built on this one with native parts of its own (main.tsx's
+`startDesk` and `Main`) signs its own.
+
 The first install is by hand: unpack `pa-home-<version>-<system>.tar.gz` from
 the same address where you may write. An app in a place it may not write to
 offers the download instead.

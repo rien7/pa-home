@@ -3,9 +3,9 @@
 // an agent does of itself when a time comes or something happens, each with
 // 停下 or 继续 and 删掉, held five seconds like every change, and in 日志
 // to undo after that. Last, what wakes each agent (`Attention.tsx`).
-import { Scroll, Text, token, View } from "nsh";
+import { Text, token, View } from "nsh";
 
-import { Card, CardHead, Face, PageHead, padX, Row, Tag, TextLink, type, Week, type WeekDay } from "../components";
+import { ActRow, Card, CardHead, Face, Page, PageHead, phone, Tag, type, Week, type WeekDay } from "../components";
 import type { RuleView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, forProject, hm, refusalWord, ruleDo, ruleLine, ruleState, sameDay } from "../data/words";
@@ -37,14 +37,15 @@ export function RemindersPage(props: { desk: Desk; scope: Scope }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const n = () => s().reminders.filter((r) => inScope(props.scope, r.agent)).length;
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="提醒" sub={n() ? `${n()} 个提醒 · 跟 agent 说「提醒我…」就会加在这里` : "跟 agent 说「提醒我…」，提醒会出现在这里"} />
-      <Card gap={0}>
+      {/* On a phone a card is not put in another. */}
+      <If when={phone()} else={<Card gap={0}><Week days={weekOf(s(), props.scope)} /></Card>}>
         <Week days={weekOf(s(), props.scope)} />
-      </Card>
+      </If>
       <RulesCard desk={props.desk} scope={props.scope} />
       <AttentionCard desk={props.desk} scope={props.scope} />
-    </Scroll>
+    </Page>
   );
 }
 
@@ -74,7 +75,15 @@ export function RulesCard(props: { desk: Desk; scope: Scope }) {
         <View style={{ paddingTop: 4 }}>
           <Each of={rules()} key={(r) => `${r.agent}/${r.id}`}>
             {(r, i) => (
-              <Row first={i() === 0} top>
+              <ActRow
+                title={r().title}
+                first={i() === 0}
+                top
+                acts={[
+                  r().state !== "ended" && { label: r().state === "on" ? "停下" : "继续", name: ruleDo(r(), r().state === "on" ? "off" : "on"), onPress: () => change(r(), r().state === "on" ? "off" : "on") },
+                  { label: "删掉", name: ruleDo(r(), "remove"), tone: phone() ? "danger" : "plain", onPress: () => change(r(), "remove") },
+                ]}
+              >
                 <If when={props.scope === "all"}>
                   <Face tone={agentOf(s(), r().agent)?.tone ?? "blue"} mood="idle" size={20} />
                 </If>
@@ -89,13 +98,7 @@ export function RulesCard(props: { desk: Desk; scope: Scope }) {
                   <Text style={{ ...type.caption, color: token("muted-foreground") }}>{ruleLine(r(), s())}</Text>
                   <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{r().do}</Text>
                 </View>
-                <View class="flex-row items-center gap-3">
-                  <If when={r().state !== "ended"}>
-                    <TextLink label={r().state === "on" ? "停下" : "继续"} name={ruleDo(r(), r().state === "on" ? "off" : "on")} onPress={() => change(r(), r().state === "on" ? "off" : "on")} />
-                  </If>
-                  <TextLink label="删掉" name={ruleDo(r(), "remove")} onPress={() => change(r(), "remove")} />
-                </View>
-              </Row>
+              </ActRow>
             )}
           </Each>
         </View>

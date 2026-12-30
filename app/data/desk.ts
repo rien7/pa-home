@@ -459,3 +459,37 @@ const fixedPlugins = (source: string) => [
   { name: "lody", version: "0.2.0", description: "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.", url: new URL("lody/", source).href },
   { name: "weather", version: "1.0.0", description: "天气：今天和接下来几天", url: new URL("weather/", source).href },
 ];
+
+/** No daemon at all: what a phone that follows no computer yet reads. Nothing is there, and nothing can be asked. */
+export function noDesk(): Desk {
+  const none = async () => null;
+  const refused = { ok: false as const, error: "no daemon", code: "not_found" as const };
+  return {
+    snapshot: () => null,
+    link: () => "down",
+    url: () => "",
+    protocol: () => null,
+    starting: () => null,
+    start: () => null,
+    replace: () => null,
+    replacing: () => null,
+    command: async () => refused,
+    history: async () => [],
+    memory: none,
+    installPlan: none,
+    models: none,
+    diagnostics: none,
+    backups: none,
+    backup: none,
+    actions: none,
+    trust: none,
+    options: none,
+    fetch: async () => ({ error: "no daemon", reason: "no_daemon" }),
+    piece: none,
+    give: async () => refused,
+    file: async () => refused,
+    extensions: none,
+    extension: async () => ({ error: "no daemon", reason: "no_daemon" }),
+    close() {},
+  };
+}

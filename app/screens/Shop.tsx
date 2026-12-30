@@ -3,7 +3,7 @@
 // from and that it may do whatever the app may.
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Field, Glyph, Row, Tag, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, TextLink, type } from "../components";
 import type { OfferView, Settings, Snapshot, SourceView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { API, type Extended, type ExtensionState } from "../data/extensions";
@@ -108,33 +108,54 @@ function Why(props: { failed: Failed }) {
 
 function Installed(props: { x: ExtensionState; first: boolean; name: string; from?: string; newer?: OfferView; busy: boolean; failed: Failed; onUpdate: () => void; onRemove?: () => void }) {
   const x = () => props.x;
+  const screens = itemScreens();
+  const update = () => (props.busy ? "正在更新" : `更新到 ${props.newer!.version}`);
   return (
-    <Row first={props.first} top>
-      <View style={{ paddingTop: 4 }}>
-        <Glyph status={extensionStatus(x())} />
-      </View>
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
+    <ItemRow
+      title={props.name}
+      first={props.first}
+      acts={[!!props.newer && { label: update(), tone: "strong", onPress: props.onUpdate, stay: true }, !!props.onRemove && { label: "卸载", tone: "danger", onPress: () => props.onRemove?.() }]}
+      brief={() => (
+        <>
+          <View style={{ paddingTop: 4 }}>
+            <Glyph status={extensionStatus(x())} />
+          </View>
+          <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{`${props.name}${x().version ? ` ${x().version}` : ""}`}</Text>
-            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{extensionLine(x())}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{props.from ? `来自 ${props.from}` : "不是从来源装的"}</Text>
+            <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{props.newer ? `有新的：${props.newer.version}` : extensionLine(x())}</Text>
           </View>
-          <If when={props.newer}>{(o) => <Button small label={props.busy ? "正在更新" : `更新到 ${o().version}`} onPress={props.onUpdate} />}</If>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <View style={{ paddingTop: 4 }}>
+          <Glyph status={extensionStatus(x())} />
         </View>
-        <If when={x().error}>
-          <View selectable>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 6 }}>{x().error}</Text>
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{`${props.name}${x().version ? ` ${x().version}` : ""}`}</Text>
+              <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{extensionLine(x())}</Text>
+              <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{props.from ? `来自 ${props.from}` : "不是从来源装的"}</Text>
+            </View>
+            <If when={!screens && props.newer}>
+              <Button small label={update()} onPress={props.onUpdate} />
+            </If>
           </View>
-        </If>
-        <Why failed={props.failed} />
-        <If when={props.onRemove}>
-          <View class="flex-row">
-            <TextLink label="卸载" tone="danger" onPress={() => props.onRemove!()} />
-          </View>
-        </If>
-      </View>
-    </Row>
+          <If when={x().error}>
+            <View selectable>
+              <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 6 }}>{x().error}</Text>
+            </View>
+          </If>
+          <Why failed={props.failed} />
+          <If when={!screens && props.onRemove}>
+            <View class="flex-row">
+              <TextLink label="卸载" tone="danger" onPress={() => props.onRemove!()} />
+            </View>
+          </If>
+        </View>
+      </Row>
+    </ItemRow>
   );
 }
 

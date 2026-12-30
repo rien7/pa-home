@@ -42,6 +42,20 @@ export default definePage({
         </Stage>
       ),
     },
+    {
+      id: "large",
+      title: "Large: at the foot of a phone's screen",
+      titleZh: "大号：手机屏底，整宽",
+      category: "style",
+      size: [390, 220],
+      render: () => (
+        <Stage>
+          <Button large label="连上它" kind="primary" />
+          <Button large label="改名字" />
+          <Button large label="停止任务" kind="danger" />
+        </Stage>
+      ),
+    },
     { id: "worst-case", title: "Worst case", titleZh: "极端内容", category: "content", size: [360, 120], render: () => <Stage row><Button label="允许读取邮箱「项目往来」文件夹这一次" kind="primary" /></Stage> },
   ],
 });
