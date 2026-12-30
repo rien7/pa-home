@@ -217,3 +217,19 @@ test("a QR code has its fixed parts, and none for a text too long", () => {
   for (let i = 8; i < n - 8; i++) expect(q[6]![i]).toBe(i % 2 === 0);
   expect(qrCode("x".repeat(700))).toBeNull();
 });
+
+test("the groups it reads say who is there; how it answers in each is chosen there, and it stops reading one after a hold", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("它在的群");
+  expect(app.texts()).toContain("Telegram · Ann、郑工 · 今天 13:20");
+  expect(app.texts()).toContain("Telegram · 话题 · 李经理 · 今天 11:40");
+  await app.press("自己看着回 >> nth=0");
+  expect(sent(app)).toBe("sent: group_mode work group:telegram:-1001001 self");
+  await app.press("不再读 >> nth=1");
+  await app.press("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: group_mode work group:telegram:-1001001 self");
+  await app.press("不再读 >> nth=1");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: group_mode work group:telegram:-1001001 self | group_mode work group:telegram:-1001002:7 off");
+});

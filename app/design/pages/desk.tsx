@@ -277,7 +277,7 @@ export default definePage({
     { id: "agent-like", title: "New agent · like another", titleZh: "新 agent · 照着另一个", size: [1280, 1700], category: "usage", ...screen({ section: "agent", scope: "all", like: "work" }, "templated") },
     { id: "agent-edit", title: "An agent's settings", titleZh: "agent 的设置", size: [1280, 1500], category: "usage", ...screen({ section: "agent", scope: "work", edit: "work" }) },
     { id: "agent-narrow", title: "New agent · narrow", titleZh: "新 agent · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "agent", scope: "all" }) },
-    { id: "contacts", title: "Contacts", titleZh: "联系人", size: [1280, 1000], category: "usage", ...screen({ section: "contacts", scope: "all" }) },
+    { id: "contacts", title: "Contacts", titleZh: "联系人", size: [1280, 1400], category: "usage", ...screen({ section: "contacts", scope: "all" }) },
     { id: "contacts-note", title: "Contacts · what the agent keeps of one", titleZh: "联系人 · agent 记下的关于一个人的事", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { note: "Ann" } }) },
     { id: "contacts-note-narrow", title: "Contacts · what the agent keeps of one, narrow", titleZh: "联系人 · 关于一个人的事 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { note: "Ann" } }) },
     { id: "contacts-note-none", title: "Contacts · nothing kept of one yet", titleZh: "联系人 · 关于一个人还没记什么", size: [1280, 1100], category: "state", ...screen({ section: "contacts", scope: "work", contacts: { note: "设计组助理" } }) },

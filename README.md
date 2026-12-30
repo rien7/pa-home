@@ -229,9 +229,11 @@ and `im.message.recalled_v1` for messages taken back); under callbacks, choose
 the long connection too and add 卡片回传交互 (`card.action.trigger`), so the
 buttons of an approval ask work; grant it to read and send messages as the app
 (`im:message.p2p_msg:readonly`, `im:message.group_at_msg:readonly`,
-`im:message:send_as_bot`, `im:resource` for files, `im:message:update` and
+`im:message.group_msg` to read all that is said in its groups, a sensitive
+scope your tenant's admin approves, `im:message:send_as_bot`, `im:resource` for files, `im:message:update` and
 `im:message:recall` for edits, `im:message.reactions:write_only` to show it is
-writing, `contact:user.base:readonly` for people's names, and
+writing, `contact:user.base:readonly` for people's names, `im:chat:readonly` for
+groups' names, and
 `speech_to_text:speech` to write voice messages down, which also needs ffmpeg
 on the daemon's PATH); publish a version. Then give the app's id and secret on
 the 联系人 page. Once it has them, its 开通权限 link opens the console's page
@@ -249,7 +251,23 @@ was shared with it; for your own calendar and documents it asks you to sign in
 once (`lark-cli auth login`), and grant the app those scopes too. A session that
 began before the app was connected has it from its next start. Others reach the agent only
 once you made them its contacts: until then the page shows you what they wrote
-and the agent does not get it. Tokens are kept in `agent.db`, sealed with
+and the agent does not get it, in a private chat as in a group.
+
+A group, or in a topic group each topic, is a conversation of its own,
+whoever is in it. It is read from the first time you or a contact call the bot
+there (mention it, or answer what it said); nothing said before that is kept.
+From then on the agent reads all that is said in it (in Feishu, with
+`im:message.group_msg`; else only what mentions the bot). That conversation
+sees only itself, its note and the projects open to it, and is woken when a
+contact calls the bot; on the 联系人 page you can let it decide itself when to
+say something there instead (自己看着回, a few times an hour at most), or have
+it stop reading the group (不再读) until you call it there again. What you say
+to the bot in a group goes to your own conversation with it, which answers in
+the group and can be told what to post there later, or how to answer there. A
+stranger there is read, never answered, and shown on the page once they
+call the bot.
+
+Tokens are kept in `agent.db`, sealed with
 `~/.pa-home/key` (mode 0600); without that file, for example after moving an
 export to another machine, messengers have to be connected again. Files that
 came in are in `files/` in the agent's directory; of what is on disk, only the

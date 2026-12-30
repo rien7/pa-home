@@ -19,7 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSy
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
+import { type Attachment, type Binding, type Deliver, defaultAwaits, type Entry, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Member, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type LarkAccount, type LarkBridge, larkBot, larkBridge, larkSetupUrl } from "@rien7/agent/bridges/lark";
@@ -28,7 +28,7 @@ import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, 
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
 import { ffmpegPcm, type Pcm } from "./lark-cli.ts";
-import { type BridgeConnection, type BridgeKind, type BridgeView, type ContactSpec, type ContactView, FILE_MAX, FILE_PIECE, FILES_MAX, type LarkRegion, type StrangerView } from "../../protocol/src/index.ts";
+import { type BridgeConnection, type BridgeKind, type BridgeView, type ContactSpec, type ContactView, FILE_MAX, FILE_PIECE, FILES_MAX, type GroupMode, type GroupView, type LarkRegion, type StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
 import { type Audience, audienceIn, runOfContact, runOfGroup } from "./sessions.ts";
@@ -68,8 +68,10 @@ export interface ChannelsOptions {
   places?: () => string[];
   servers?: MessengerServers;
   onChange: () => void;
-  /** Who is a contact changed; `gone`: the conversation of one that was removed. */
+  /** Who is a contact changed, or a group's conversation is otherwise now; `gone`: the conversation of one that was removed. */
   onContacts?: (gone?: string) => void;
+  /** The owner called the agent in a group: that is for their own conversation, which answers there. */
+  onOwnerCall?: (group: GroupInfo, entry: Entry) => void;
   log: (line: string) => void;
   now?: () => number;
 }
@@ -92,6 +94,28 @@ interface OwnerChat {
 
 type Stranger = Omit<StrangerView, "agent">;
 
+/** One of the groups it is in, as a conversation of its own. */
+export interface GroupInfo {
+  stream: string;
+  bridge: BridgeKind;
+  chat: string;
+  /** A topic in it. */
+  thread?: string;
+  /** What it is called there; absent: not known. */
+  name?: string;
+  mode: GroupMode;
+  /** Who wrote there, but for the owner and the agent: by name. */
+  people: string[];
+  /** When something was last said there. */
+  at?: number;
+}
+
+/** A group that is no longer read: where it was. */
+interface Stopped {
+  stream: string;
+  bindings: Binding[];
+}
+
 export interface Channels {
   /** For `createAgent`: always there, idle without an account, so connecting needs no restart. */
   bridges: readonly Bridge[];
@@ -113,7 +137,7 @@ export interface Channels {
   close(): void;
   /** A bridge could not go on (`RunBridgesOptions.onError`). */
   failed(bridge: string, error: unknown): void;
-  view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[] };
+  view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[]; groups: GroupView[] };
   /** Whose bot (Telegram) or app (Lark) it is here, to tell two agents with one apart. */
   bot(bridge: "telegram" | "lark"): string | null;
   /** The Feishu or Lark app it has, while it has one. */
@@ -122,10 +146,16 @@ export interface Channels {
   contactOf(stream: string): string | null;
   /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
   runOf(stream: Stream): string | null;
-  /** Whether a group has nobody in it but the owner and contacts, as far as can be told: only who wrote there is known. */
+  /** Whether a group is the stream's own: what is said in it is said there. */
   ours(stream: Stream, chat: Binding): boolean;
-  /** Whom one beside the owner's is with; null: with no contact. */
+  /** Whom one beside the owner's is with; null: with nobody it may answer. */
   audience(run: string): Promise<Audience | null>;
+  /** Whether a message in a group waits on the agent; undefined: elsewhere, as any entry (`defaultAwaits`). */
+  awaits(entry: Entry, stream: Stream, reader: string, replied?: Entry): boolean | undefined;
+  /** The groups it reads, newest first. */
+  groups(): GroupInfo[];
+  /** `off`: it is no longer read, until the owner calls the agent there again. */
+  setGroup(stream: string, mode: GroupMode | "off"): Promise<void>;
   /** Whose token it is; refuses one that Telegram does. */
   checkTelegram(token: string): Promise<TelegramAccount>;
   useTelegram(account: TelegramAccount): Promise<void>;
@@ -158,13 +188,19 @@ const NAME_BYTES = 200;
 export function createChannels(o: ChannelsOptions): Channels {
   const now = o.now ?? Date.now;
   const { servers = {} } = o;
-  const book = contacts();
+  // A contact begins a group's conversation as the owner does: by calling the agent there, where it is still read.
+  const book = contacts({ starts: (i) => !isGroup(i) || (toAgent(i.mentions) && !isStopped(i)) });
   let inbox: Inbox | null = null;
   let kit: Agent | null = null;
   let telegram: TelegramAccount | null = null;
   let wechat: WechatAccount | null = null;
   let owners: Partial<Record<BridgeKind, OwnerChat>> = {};
   let strangers: Stranger[] = [];
+  /** Groups that decide themselves whether to answer, by stream; the rest answer when called. */
+  let modes: Record<string, GroupMode> = {};
+  let stopped: Stopped[] = [];
+  /** The groups' streams as they were last seen, and when something was said there. */
+  const seen = new Map<string, { stream: Stream; at?: number }>();
   let lark: LarkKept | null = null;
   /** What the link to the bot carries, until the owner pressed Start. */
   let code: string | null = null;
@@ -313,6 +349,16 @@ export function createChannels(o: ChannelsOptions): Channels {
   });
 
   const keepStrangers = () => o.kv.put("strangers", strangers);
+  /** Someone the agent does not know wrote to it: the owner sees who, and may make them a contact. */
+  const noteStranger = (bridge: BridgeKind, who: Member, said: string) => {
+    const was = strangers.find((s) => s.bridge === bridge && s.id === who.id);
+    strangers = [
+      { bridge, id: who.id, ...(who.name ? { name: who.name } : {}), text: said.slice(0, STRANGER_TEXT), at: now(), times: (was?.times ?? 0) + 1 },
+      ...strangers.filter((s) => s !== was),
+    ].slice(0, STRANGERS);
+    void keepStrangers().catch((e) => o.log(`noting who wrote: ${text(e)}`));
+    o.onChange();
+  };
 
   /** The owner's chat there becomes the one the app shows. */
   const bind = async (bridge: BridgeKind, who: OwnerChat) => {
@@ -372,15 +418,50 @@ export function createChannels(o: ChannelsOptions): Channels {
   /** The owner, or what is no person there. */
   const isOurs = (m: Stream["members"][number]) => m.id === o.owner || m.id === o.agent || m.kind === "system";
   const hasContact = (members: Stream["members"]) => members.some(isContact);
+  const inGroup = (stream: Stream) => stream.bindings.length > 0 && stream.bindings.every(isGroup);
+  const sameChat = (a: { bridge: string; chat: string; thread?: string }, b: { bridge: string; chat: string; thread?: string }) => a.bridge === b.bridge && a.chat === b.chat && a.thread === b.thread;
+  const isStopped = (at: { bridge: string; chat: string; thread?: string }) => stopped.some((x) => x.bindings.some((b) => sameChat(b, at)));
+  const keepGroups = () => o.kv.put("groups", { modes, stopped });
+  const infoOf = ({ stream, at }: { stream: Stream; at?: number }): GroupInfo | null => {
+    const b = stream.bindings[0];
+    if (!b || !isKind(b.bridge)) return null;
+    return {
+      stream: stream.id,
+      bridge: b.bridge,
+      chat: b.chat,
+      ...(b.thread === undefined ? {} : { thread: b.thread }),
+      ...(stream.title ? { name: stream.title } : {}),
+      mode: modes[stream.id] ?? "called",
+      people: stream.members.filter((m) => !isOurs(m)).map((m) => m.name ?? m.id),
+      ...(at === undefined ? {} : { at }),
+    };
+  };
+  const groupsNow = () => [...seen.values()].flatMap((x) => (inGroup(x.stream) ? [infoOf(x)!].filter(Boolean) : [])).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  /** What names the bot: the bridge says it mentions the agent. */
+  const toAgent = (mentions: readonly string[] | undefined) => mentions?.includes(o.agent) ?? false;
   /** Whose each stream was when something was last said in it. */
   const ran = new Map<string, string | null>();
+  // Whose a conversation is goes by where it is, never by who has spoken there: everyone in a group reads what is said in it.
   const runOf = (stream: Stream): string | null => {
-    if (stream.id === o.chat || !stream.bindings.length) return null;
+    if (stream.id === o.chat) return null;
+    // One that is not read any more stays the group's, and wakes nobody.
+    if (stopped.some((x) => x.stream === stream.id)) return runOfGroup(stream.id);
+    if (!stream.bindings.length) return null;
+    if (inGroup(stream)) return runOfGroup(stream.id);
     // A private chat has the id of who is in it.
     const c = book.list().find((c) => stream.bindings.some((b) => c.identities.some((i) => i.bridge === b.bridge && i.id === `${b.bridge}:${b.chat}`)));
     if (c) return runOfContact(c.name);
-    // A group with nobody else in it is the owner's. One with strangers, or with someone who is no contact any more, is nobody's, as is a private chat with them: its run has no audience, and they do not wake the owner's.
-    return stream.bindings.every(isGroup) && stream.members.every(isOurs) ? null : runOfGroup(stream.id);
+    // With someone who is no contact any more: nobody's, so they do not wake the owner's.
+    return runOfGroup(stream.id);
+  };
+
+  /** Someone called the agent in a group: the owner is answered by their own conversation, a stranger only noted. */
+  const calledThere = async (st: Stream, en: Entry) => {
+    const replied = en.replyTo === undefined ? undefined : (await inbox?.history(st.id, { after: en.replyTo - 1, before: en.replyTo + 1, limit: 1 }))?.[0];
+    if (!toAgent(en.mentions) && replied?.author.id !== o.agent) return;
+    const group = infoOf({ stream: st });
+    if (en.author.id === o.owner) return group && o.onOwnerCall?.(group, en);
+    if (!isOurs(en.author) && !isContact(en.author)) noteStranger(en.via as BridgeKind, en.author, en.body.text.trim());
   };
 
   return {
@@ -408,14 +489,19 @@ export function createChannels(o: ChannelsOptions): Channels {
         setTimeout(() => void Promise.all([o.kv.put("lark_code", undefined), bind("lark", { id: input.author.id, chat: input.chat })]).catch((e) => o.log(`linking: ${text(e)}`)));
         return null;
       }
-      if (!alone) return null;
-      const was = strangers.find((s) => s.bridge === bridge && s.id === input.author.id);
-      strangers = [
-        { bridge, id: input.author.id, ...(input.author.name ? { name: input.author.name } : {}), text: said.slice(0, STRANGER_TEXT), at: now(), times: (was?.times ?? 0) + 1 },
-        ...strangers.filter((s) => s !== was),
-      ].slice(0, STRANGERS);
-      void keepStrangers().catch((e) => o.log(`noting who wrote: ${text(e)}`));
-      o.onChange();
+      const group = isGroup({ bridge, chat: input.chat });
+      // A group (or a topic in one) is read once the owner calls the agent there, even after it was stopped: from then on all that is said in it. What came before is not kept.
+      if (group && !toAgent(input.mentions)) return null;
+      if (group && input.author.id === o.owner) {
+        const id = ["group", bridge, input.chat, ...(input.thread === undefined ? [] : [input.thread])].join(":");
+        if (stopped.some((x) => x.stream === id || x.bindings.some((b) => sameChat(b, input)))) {
+          stopped = stopped.filter((x) => x.stream !== id && !x.bindings.some((b) => sameChat(b, input)));
+          void keepGroups().catch((e) => o.log(`keeping the groups: ${text(e)}`));
+        }
+        return { id, kind: "chat", ...(input.chatName ? { title: input.chatName } : {}), members: [{ id: o.agent, kind: "agent" }, { id: o.owner, kind: "person" }], bindings: [] };
+      }
+      // A contact's chats are the contacts' own to begin (`starts`). Anyone else who calls it is noted, in a group as in a private chat.
+      if (!isContact(input.author) && (alone || group)) noteStranger(bridge, input.author, said);
       return null;
     },
 
@@ -452,6 +538,10 @@ export function createChannels(o: ChannelsOptions): Channels {
       lark = (await read<LarkKept>("lark")) ?? null;
       owners = ((await o.kv.get("owners")) as typeof owners | undefined) ?? {};
       strangers = ((await o.kv.get("strangers")) as Stranger[] | undefined) ?? [];
+      const kept = (await o.kv.get("groups")) as { modes?: Record<string, GroupMode>; stopped?: Stopped[] } | undefined;
+      modes = kept?.modes ?? {};
+      stopped = kept?.stopped ?? [];
+      for (const st of await into.inbox.streams(o.agent)) if (inGroup(st)) seen.set(st.id, { stream: st, ...(st.lastAt ? { at: Date.parse(st.lastAt) } : {}) });
       code = ((await o.kv.get("code")) as string | undefined) ?? null;
       larkCode = ((await o.kv.get("lark_code")) as string | undefined) ?? null;
       tg.use(telegram?.token ?? null);
@@ -460,6 +550,11 @@ export function createChannels(o: ChannelsOptions): Channels {
       off = into.inbox.on((e) => {
         if (e.kind === "appended") {
           soon();
+          const { entry: en, stream: st } = e;
+          if (inGroup(st)) {
+            seen.set(st.id, { stream: st, at: Date.parse(en.at) });
+            if (en.via && isKind(en.via) && en.kind === "message") void calledThere(st, en).catch((x) => o.log(`a group: ${text(x)}`));
+          }
           // Whoever writes in a group for the first time is a member from then on: with a contact in it, it is another conversation's.
           const run = runOf(e.stream);
           if (e.stream.bindings.length && ran.get(e.stream.id) !== run) {
@@ -549,24 +644,52 @@ export function createChannels(o: ChannelsOptions): Channels {
           };
         }),
         strangers: strangers.map((s) => ({ agent: o.agent, ...s })),
+        groups: groupsNow().map(({ chat: _, thread, ...g }) => ({ agent: o.agent, ...g, ...(thread === undefined ? {} : { topic: true }) })),
       };
     },
     bot: (bridge) => (bridge === "telegram" ? (telegram?.bot.id ?? null) : (lark?.app.appId ?? null)),
     larkApp: () => lark?.app ?? null,
     contactOf: (stream) => book.of(stream)?.name ?? null,
     runOf,
-    ours: (stream, chat) =>
-      isGroup(chat) &&
-      stream.bindings.some((b) => b.bridge === chat.bridge && b.chat === chat.chat && b.thread === chat.thread) &&
-      stream.members.every((m) => isOurs(m) || isContact(m)),
+    // Everyone there reads it already: who they are decides which conversation it is (`runOf`), not whether it may be said.
+    ours: (stream, chat) => isGroup(chat) && stream.bindings.some((b) => b.bridge === chat.bridge && b.chat === chat.chat && b.thread === chat.thread),
+    awaits(entry, stream, reader, replied) {
+      if (reader !== o.agent || entry.kind !== "message" || !inGroup(stream)) return undefined;
+      // What the owner says there is for their own conversation (`onOwnerCall`); a stranger is read, not answered.
+      if (!isContact(entry.author)) return false;
+      // Everything said in a group comes in: a contact calls the agent by name, or by an answer to what it said (or to an ask for it).
+      const called = toAgent(entry.mentions) || replied?.author.id === reader || replied?.author.kind === "system";
+      return called && defaultAwaits(entry, stream, reader, replied);
+    },
+    groups: groupsNow,
+    async setGroup(stream, mode) {
+      const st = await inbox?.stream(stream);
+      if (!st || !inGroup(st)) throw new Refused("not_found", `no group ${stream}`);
+      if (mode === "off") {
+        stopped = [...stopped.filter((x) => x.stream !== stream), { stream, bindings: st.bindings }];
+        delete modes[stream];
+        seen.delete(stream);
+        // What is said there now goes nowhere: it is no stream's.
+        await inbox!.saveStream({ ...st, bindings: [] });
+      } else if (mode === "self") modes = { ...modes, [stream]: "self" };
+      else delete modes[stream];
+      await keepGroups();
+      o.onContacts?.();
+      o.onChange();
+    },
     async audience(run) {
       const of = audienceIn(run);
       if ("contact" in of) {
         const c = book.list().find((c) => c.name === of.contact);
         return c ? { kind: "contact", name: c.name, description: c.description, agent: c.kind === "agent" } : null;
       }
-      const members = (await inbox?.stream(of.group))?.members.filter((m) => m.id !== o.agent && m.kind !== "system") ?? [];
-      return hasContact(members) ? { kind: "group", stream: of.group, name: members.map((m) => m.name ?? m.id).join("、") } : null;
+      const st = await inbox?.stream(of.group);
+      if (!st || stopped.some((x) => x.stream === st.id)) return null;
+      const members = st.members.filter((m) => m.id !== o.agent && m.kind !== "system");
+      const name = st.title ?? members.map((m) => m.name ?? m.id).join("、");
+      // A group, whoever is in it: what is said there they all read. A private chat, with a contact only.
+      if (inGroup(st)) return { kind: "group", stream: of.group, name, decides: modes[st.id] === "self" };
+      return hasContact(members) ? { kind: "group", stream: of.group, name, decides: false } : null;
     },
 
     async checkTelegram(given) {

@@ -477,6 +477,8 @@ export function createDesk(o: DeskOptions): Desk {
         });
       case "stranger_forget":
         return data(c.agent, (h) => h.channels.forgetStranger(c.bridge, c.id));
+      case "group_mode":
+        return data(c.agent, (h) => h.channels.setGroup(c.stream, c.mode));
       case "peer_continue":
         return live(c.agent, (h) => h.channels.letGoOn(c.name));
       case "plugin_add":

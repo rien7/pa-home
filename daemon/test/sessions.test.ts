@@ -113,46 +113,34 @@ test("in a group there is what is kept of the group, and nothing of what one of 
   expect(await lines(u, HOME)).toContain(`${key} - 周日聚餐`);
 });
 
-test("a group with nobody but the owner in it is their conversation; with a contact it is held apart, and with none but strangers nobody is woken by it", async () => {
+test("a group is a conversation of its own whoever is in it: a contact's call wakes it, the owner's words and a stranger's do not", async () => {
   const u = await up();
   const { inbox, owner } = hosted(u);
   const run = `g:${GROUP}`;
   const person = (id: string, name: string) => ({ id, kind: "person" as const, name });
   /** Those who wrote there are its members. */
   const members = (...who: ReturnType<typeof person>[]) => inbox.saveStream({ id: GROUP, kind: "chat", members: [{ id: "work", kind: "agent" }, person(owner, "Owner"), ...who], bindings: [{ bridge: "telegram", chat: "-100" }] });
-  const taken = (by: string, text: string, where?: string) => u.turn(async (call) => {
-    // What was said while it was another conversation's is new to this one.
-    await call("inbox_read", { target: GROUP });
-    return call("message_post", { target: GROUP, text: "好" });
-  }, "work", says(u, by, text, "-100"), where);
   const apart = async () => (await u.see()).agents.find((a) => a.id === "work")!.apart.length;
-  await members();
-  expect((await taken(owner, "只有我们")).did).toMatchObject({ ok: true });
-  /** Whoever says it there, no conversation is begun by it, and the owner's next turn has nothing of it. */
+  /** Said there: no conversation is woken by it, the owner's not either, whose next turn has nothing of it. */
   const unheard = async (by: string, text: string) => {
     await says(u, by, text, "-100")();
     expect((await u.turn()).input).not.toContain(text);
     expect([await apart(), u.told(text)]).toEqual([0, 0]);
   };
+  // With nobody but the owner there, it is the group's all the same: everyone there reads it.
+  await members();
+  await unheard(owner, "只有我们");
   await members(person("telegram:9", "二姨"));
   await unheard("telegram:9", "有人在吗");
-  await unheard(owner, "二姨也在");
   // She was there before she was one.
   await save(u, "二姨", "9");
-  expect((await taken(owner, "再问一次", run)).did).toMatchObject({ ok: true });
-  expect([await apart(), u.told("再问一次")]).toEqual([1, 0]);
-  expect(await u.send({ kind: "contact_remove", agent: "work", name: "二姨" })).toEqual({ ok: true });
-  await until(async () => (await apart()) === 0, "that one is closed");
-  await unheard("telegram:9", "怎么不说话");
-  await members(person("telegram:9", "二姨"), person("telegram:7", "路人"));
-  await unheard("telegram:7", "路过问一句");
-  // One that is a contact writes there for the first time.
-  await save(u, "妈妈", "8");
-  await members();
-  expect((await taken(owner, "妈妈还没来")).did).toMatchObject({ ok: true });
-  await members(person("妈妈", "妈妈"));
-  expect((await taken("妈妈", "我来了", run)).did).toMatchObject({ ok: true });
-  expect(u.told("我来了")).toBe(0);
+  await members(person("二姨", "二姨"));
+  const { did } = await u.turn(async (call) => {
+    await call("inbox_read", { target: GROUP });
+    return call("message_post", { target: GROUP, text: "在" });
+  }, "work", says(u, "二姨", "在吗", "-100"), run);
+  expect(did).toMatchObject({ ok: true });
+  expect([await apart(), u.told("在吗")]).toEqual([1, 0]);
 }, 30_000);
 
 test("what there is to do is read where it is not private, and changed once the owner agrees, who is asked in their own chat", async () => {

@@ -290,3 +290,14 @@ export function ruleText(r: { id: string; title: string; do: string; remind?: tr
     ...(r.stopWhen ? [`直到${r.stopWhen}为止；到那时用 rule_update 关掉它。`] : []),
   ].join("\n");
 }
+
+/**
+ * What is written into an agent's chat when the owner calls it in a group
+ * (`channels.ts`), which wakes it: the owner's own words, where they said them,
+ * and that the answer goes there. For the agent alone, the app and the
+ * messengers do not show it. `group`: what the group is called, when known.
+ */
+export function groupCallText(group: string | undefined, stream: string, said: string): string {
+  const where = group ? `群「${group}」` : "一个群";
+  return `主人在${where}里叫你：${said}\n要回的话，用 message_post 写到 ${stream}，群里的人都看得到，别说只该主人知道的；前面聊了什么，用 inbox_read 读它。`;
+}

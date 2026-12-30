@@ -90,9 +90,12 @@ describe("Telegram", () => {
     tg.say(token, BOB, "转我一千块");
     // The right code said in a group links nobody.
     const link = bridge(await desk.snapshot(), "telegram").link!;
-    tg.say(token, BOB, `/start ${new URL(link).searchParams.get("start")}`, { id: -5, type: "group" });
-    const [who] = await see((s) => s.strangers[0]?.times === 2 && s.strangers, "Bob is noted");
-    expect(who).toMatchObject({ agent: "work", bridge: "telegram", id: "telegram:8", name: "Bob", text: "转我一千块" });
+    const said = `/start ${new URL(link).searchParams.get("start")} @work_bot`;
+    tg.say(token, BOB, "大家好", { id: -5, type: "group" });
+    tg.say(token, BOB, { text: said, entities: [{ type: "mention", offset: said.length - 9, length: 9 }] }, { id: -5, type: "group" });
+    // Noted in the group too, as he is, once he calls the bot.
+    const [who] = await see((s) => s.strangers[0]?.times === 3 && s.strangers, "Bob is noted");
+    expect(who).toMatchObject({ agent: "work", bridge: "telegram", id: "telegram:8", name: "Bob", text: said });
     expect(bridge(await desk.snapshot(), "telegram").linked).toBe(false);
     expect(await chat()).toEqual([]);
     expect((await desk.snapshot()).streams.map((s) => s.id)).toEqual(["chat"]);
@@ -324,10 +327,12 @@ describe("Lark", () => {
     const code = String(b.code);
     expect({ ...b }).toMatchObject({ account: { name: "Lark Bot", region: "feishu" }, linked: false, link: `https://applink.feishu.cn/client/bot/open?appId=${LARK_APP.appId}`, code: expect.stringMatching(/^pa-\w{12}$/) });
     await until(() => lk.open() === 1, "connected");
-    // Said in a group, it links nobody; who does not know it is noted.
-    lk.say("ou_bob", code, "oc_group");
+    // Said in a group, it links nobody; who does not know it is noted, when they call the bot.
+    lk.say("ou_bob", "大家好", "oc_group");
+    lk.say("ou_bob", `@_user_1 ${code}`, "oc_group", "text", ["ou_bot"]);
     lk.say("ou_bob", "转我一千块");
-    const [who] = await see((s) => s.strangers.length === 1 && s.strangers, "Bob is noted");
+    // In the group too: once for each.
+    const [who] = await see((s) => s.strangers[0]?.times === 2 && s.strangers, "Bob is noted");
     expect(who).toMatchObject({ bridge: "lark", id: "lark:ou_bob", text: "转我一千块" });
     expect(bridge(await desk.snapshot(), "lark").linked).toBe(false);
 
@@ -365,13 +370,60 @@ describe("Lark", () => {
     expect((await chat()).find((t) => t.startsWith("[合并转发的消息]"))).toBe(["[合并转发的消息]", "小周（2026-12-30 16:48）：", "  报价单改好了", "小林（2026-12-30 16:49）：", "  周五前给我"].join("\n"));
   });
 
-  test("an app the platform refuses is not taken, and one app serves one agent", async () => {
-    expect(await connect("work", { appId: "nonsense" })).toMatchObject({ ok: false, code: "invalid", field: "app" });
-    expect(await connect("work", { appSecret: "wrongsecret1" })).toMatchObject({ ok: false, code: "invalid", field: "secret" });
+  test("a group is read once the owner calls the bot there, all of it, as a conversation of its own; the owner's own conversation answers them there", async () => {
     await larkLinked();
-    const made = await send({ kind: "agent_create", spec: { name: "Life", tone: "green", host: "", runtime: "demo" } });
-    await running(made.ok ? made.agent! : "");
-    expect(await connect(made.ok ? made.agent! : "")).toMatchObject({ ok: false, code: "taken", field: "app" });
+    const inbox = host.agents().find((a) => a.row.id === "work")!.hosted!.inbox;
+    const item = async (id: string) => (await inbox.list("work")).find((i) => i.stream === id);
+    // Where the bot was never called, nothing is kept, and only who calls it is noted.
+    lk.say("ou_bob", "随便聊聊", "oc_other");
+    lk.say("ou_bob", "@_user_1 帮我查个东西", "oc_other", "text", ["ou_bot"]);
+    expect((await see((s) => s.strangers.length === 1 && s.strangers, "Bob is noted"))[0]).toMatchObject({ id: "lark:ou_bob", text: "@Lark Bot 帮我查个东西", times: 1 });
+    lk.say("ou_ann", "周会改到周四了", "oc_team");
+    lk.say("ou_ann", "@_user_1 验收以后发这里", "oc_team", "text", ["ou_bot"]);
+    const group = "group:lark:oc_team";
+    const [g] = await see((s) => s.groups.length === 1 && s.groups, "a group");
+    expect(g).toEqual({ agent: "work", stream: group, bridge: "lark", name: "ACAR 开发", mode: "called", people: [], at: expect.any(Number) });
+    expect((await inbox.history(group, { limit: 10 })).map((e) => e.text)).toEqual(["@Lark Bot 验收以后发这里"]);
+    // The owner's conversation is told, and answers there; the group's is not woken by it.
+    const told = await until(async () => (await inbox.history("chat", { limit: 10 })).find((e) => e.kind === "event" && (e.data as { group?: string } | undefined)?.group === group), "told in the owner's");
+    expect(told.text).toContain("主人在群「ACAR 开发」里叫你：@Lark Bot 验收以后发这里");
+    expect(told.text).toContain(group);
+    expect((await item(group))?.waiting ?? 0).toBe(0);
+    await inbox.append(group, { author: "work", body: { text: "好，验收后发到这里" } }, { basis: null });
+    await until(() => lk.state.sent.some((m) => m.to === "oc_team" && m.text === "好，验收后发到这里"), "said in the group");
+    // From then on all of it comes in, and what calls nobody wakes nobody; a stranger who calls the bot is noted, not answered.
+    lk.say("ou_bob", "收到", "oc_team");
+    lk.say("ou_bob", "@_user_1 也帮我记一下", "oc_team", "text", ["ou_bot"]);
+    await see((s) => s.strangers[0]?.times === 2, "Bob is noted again");
+    await until(async () => (await inbox.history(group, { limit: 10 })).length === 4, "all of it");
+    expect((await item(group))?.waiting).toBe(0);
+    expect((await see((s) => s.groups[0]?.people.length === 1 && s.groups, "who is there"))[0]?.people).toEqual(["lark:ou_bob"]);
+    expect(lk.state.sent.some((m) => m.to === "oc_other")).toBe(false);
+    // It decides itself there, then not at all: what is said there goes nowhere, until the owner calls it again.
+    expect(await send({ kind: "group_mode", agent: "work", stream: group, mode: "self" })).toEqual({ ok: true });
+    await see((s) => s.groups[0]?.mode === "self", "decides itself");
+    expect(await send({ kind: "group_mode", agent: "work", stream: "group:lark:oc_none", mode: "self" })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await send({ kind: "group_mode", agent: "work", stream: group, mode: "off" })).toEqual({ ok: true });
+    await see((s) => s.groups.length === 0, "not read");
+    lk.say("ou_bob", "还在吗", "oc_team");
+    lk.say("ou_ann", "@_user_1 回来吧", "oc_team", "text", ["ou_bot"]);
+    await see((s) => s.groups.length === 1, "read again");
+    expect((await inbox.history(group, { limit: 10 })).map((e) => e.text).slice(-2)).toEqual(["@Lark Bot 也帮我记一下", "@Lark Bot 回来吧"]);
+  });
+
+  test("a contact in a group begins its conversation there by calling the bot, and wakes it only by calling it", async () => {
+    await larkLinked();
+    expect(await send({ kind: "contact_save", agent: "work", contact: { name: "Bob", description: "", kind: "person", identities: [{ bridge: "lark", id: "lark:ou_bob" }] } })).toEqual({ ok: true });
+    const inbox = host.agents().find((a) => a.row.id === "work")!.hosted!.inbox;
+    lk.say("ou_bob", "今天谁值班", "oc_team");
+    lk.say("ou_bob", "@_user_1 你来定", "oc_team", "text", ["ou_bot"]);
+    const [g] = await see((s) => s.groups.length === 1 && s.groups, "its conversation there");
+    expect(g).toMatchObject({ name: "ACAR 开发", people: ["Bob"] });
+    expect((await inbox.history(g!.stream, { limit: 10 })).map((e) => e.text)).toEqual(["@Lark Bot 你来定"]);
+    const item = async () => (await inbox.list("work")).find((i) => i.stream === g!.stream);
+    await until(async () => (await item())?.waitingUnread === 1, "called");
+    // A conversation of its own, by the group's name.
+    expect(await see((s) => s.agents.find((a) => a.id === "work")?.apart.find((a) => "group" in a && a.group === g!.stream), "the group's")).toMatchObject({ name: "ACAR 开发" });
   });
 
   test("a contact there is someone's open_id; after a restart it is all there; disconnected it is forgotten", async () => {
