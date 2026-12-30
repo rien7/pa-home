@@ -14,7 +14,8 @@ export const USAGE = `pa-home center
 ${Object.entries(SCOPES).map(([kind, scopes]) => `                                   ${kind.padEnd(8)} ${scopes.join(",")}`).join("\n")}
   principal:revoke --id <id>     its token is good for nothing from now on; its channels stay its own
   channel:release --channel <channel>
-                                 the channel is nobody's: who claims it next has it
+                                 the channel is nobody's: who claims it next has it;
+                                 where it woke somebody is forgotten
   tenant:limits [--daemons <n>] [--apps <n>] [--waiting <bytes>] [--per-minute <n>]
                                  change those given, and show them all
 
@@ -81,6 +82,8 @@ export function cli(words: string[], store: Store, say: (line: string) => void =
           throw new Wrong(`--channel: one of\n${store.channels(tenant).map((c) => `  ${c.channel}  ${names.get(c.principal)}`).join("\n") || "  none is claimed"}`);
         }
         store.changed(tenant, `relay.channel/${channel}`, "delete");
+        const waiting = store.dropWaiting(tenant, channel);
+        if (waiting) store.changed(tenant, `push.wake/${waiting}`, "delete");
       });
       say(`${channel} is nobody's now`);
       return 0;

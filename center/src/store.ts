@@ -4,7 +4,7 @@
 
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Change, Channel, Limits, Page, Principal, PrincipalKind, Scope, Tenant } from "./contract.ts";
+import type { Change, Channel, Limits, Page, Principal, PrincipalKind, Scope, Target, Tenant, Via, Wake, WakeState } from "./contract.ts";
 
 const MIGRATIONS = [
   `create table tenants (
@@ -51,6 +51,27 @@ const MIGRATIONS = [
      primary key (principal, key)
    );
    create index answers_at on answers (at);`,
+  `create table targets (
+     channel text not null references channels (channel),
+     device integer not null,
+     tenant text not null references tenants (id),
+     via text not null,
+     address text not null,
+     text text not null,
+     created_at integer not null,
+     primary key (channel, device)
+   );
+   create table wakes (
+     seq integer primary key autoincrement,
+     id text not null unique,
+     tenant text not null references tenants (id),
+     channel text not null,
+     count integer not null,
+     at integer not null,
+     state text not null
+   );
+   create index wakes_tenant on wakes (tenant, seq);
+   create unique index wakes_waiting on wakes (channel) where state = 'waiting';`,
 ];
 
 /** Those a relay without a center has. */
@@ -69,6 +90,11 @@ type ChannelRow = { tenant: string; channel: string; principal: string; claimed_
 type TenantRow = { id: string; name: string; limits: string; created_at: number };
 type PrincipalRow = { id: string; tenant: string; name: string; kind: PrincipalKind; scopes: string; created_at: number };
 
+type TargetRow = { tenant: string; channel: string; device: number; via: Via; address: string; text: string; created_at: number };
+type WakeRow = Wake & { seq: number };
+
+const targetOf = (r: TargetRow): Target => ({ tenant: r.tenant, channel: r.channel, device: r.device, via: r.via, address: r.address, text: r.text, createdAt: r.created_at });
+const wakeOf = (r: WakeRow): Wake => ({ id: r.id, tenant: r.tenant, channel: r.channel, count: r.count, at: r.at, state: r.state });
 const channelOf = (r: ChannelRow): Channel => ({ tenant: r.tenant, channel: r.channel, principal: r.principal, claimedAt: r.claimed_at, seenAt: r.seen_at });
 const tenantOf = (r: TenantRow): Tenant => ({ id: r.id, name: r.name, limits: { ...LIMITS, ...(JSON.parse(r.limits) as Partial<Limits>) }, createdAt: r.created_at });
 const principalOf = (r: PrincipalRow): Principal => ({ id: r.id, tenant: r.tenant, name: r.name, kind: r.kind, scopes: JSON.parse(r.scopes) as Scope[], createdAt: r.created_at });
@@ -128,9 +154,39 @@ export function openStore(path: string) {
     /** False: it is somebody's, of this tenant or another. A relay knows a channel by its number alone, so there is one of each. */
     claim: (tenant: string, channel: string, principal: string, now: number) =>
       db.query("insert into channels (channel, tenant, principal, claimed_at) values (?, ?, ?, ?) on conflict (channel) do nothing").run(channel, tenant, principal, now).changes === 1,
-    /** False: there is no such channel. */
-    release: (tenant: string, channel: string) => db.query("delete from channels where tenant = ? and channel = ?").run(tenant, channel).changes === 1,
+    /** With where it wakes: who claims it next is not to have that. False: there is no such channel. */
+    release(tenant: string, channel: string): boolean {
+      db.query("delete from targets where tenant = ? and channel = ?").run(tenant, channel);
+      return db.query("delete from channels where tenant = ? and channel = ?").run(tenant, channel).changes === 1;
+    },
     seen: (tenant: string, channel: string, now: number) => void db.query("update channels set seen_at = ? where tenant = ? and channel = ?").run(now, tenant, channel),
+
+    targets: (tenant: string, channel: string) => (db.query("select * from targets where tenant = ? and channel = ? order by device").all(tenant, channel) as TargetRow[]).map(targetOf),
+    setTarget(t: Omit<Target, "createdAt">, now: number): Target {
+      const r = db
+        .query("insert into targets (tenant, channel, device, via, address, text, created_at) values (?, ?, ?, ?, ?, ?, ?) on conflict (channel, device) do update set via = excluded.via, address = excluded.address, text = excluded.text returning *")
+        .get(t.tenant, t.channel, t.device, t.via, t.address, t.text, now) as TargetRow;
+      return targetOf(r);
+    },
+    removeTarget: (tenant: string, channel: string, device: number) => db.query("delete from targets where tenant = ? and channel = ? and device = ?").run(tenant, channel, device).changes,
+
+    addWake(tenant: string, channel: string, count: number, now: number): Wake {
+      const w: Wake = { id: randomUUID(), tenant, channel, count, at: now, state: "waiting" };
+      db.query("insert into wakes (id, tenant, channel, count, at, state) values (?, ?, ?, ?, ?, ?)").run(w.id, tenant, channel, count, now, w.state);
+      return w;
+    },
+    /** Takes away the one that waits, if one does: its id. */
+    dropWaiting: (tenant: string, channel: string) => (db.query("delete from wakes where tenant = ? and channel = ? and state = 'waiting' returning id").get(tenant, channel) as { id: string } | null)?.id ?? null,
+    forgetWakes: (tenant: string, before: number) => void db.query("delete from wakes where tenant = ? and at < ? and state <> 'waiting'").run(tenant, before),
+    wake(tenant: string, id: string): Wake | null {
+      const r = db.query("select * from wakes where tenant = ? and id = ?").get(tenant, id) as WakeRow | null;
+      return r && wakeOf(r);
+    },
+    markWake: (tenant: string, id: string, state: WakeState) => void db.query("update wakes set state = ? where tenant = ? and id = ?").run(state, tenant, id),
+    wakes(tenant: string, after: number, limit: number, waiting = false): Page<Wake> {
+      const rows = db.query(`select * from wakes where tenant = ? and seq > ? ${waiting ? "and state = 'waiting'" : ""} order by seq limit ?`).all(tenant, after, limit + 1) as WakeRow[];
+      return { items: rows.slice(0, limit).map(wakeOf), nextCursor: rows.length > limit ? rows[limit - 1]!.seq : null };
+    },
 
     changed: (tenant: string, uri: string, op: Change["op"]) => void db.query("insert into changes (tenant, uri, op) values (?, ?, ?)").run(tenant, uri, op),
     changes(tenant: string, after: number, limit: number): Page<Change> {

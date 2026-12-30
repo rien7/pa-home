@@ -61,21 +61,25 @@ export interface Grant {
 
 export type Via = "ntfy" | "webpush" | "apns" | "fcm" | "gateway";
 
-/** Where one device of a channel is woken. */
+/** Where a channel's owner is woken: one phone's topic, or whatever else the daemon was given. */
 export interface Target {
   tenant: string;
   channel: string;
-  /** The daemon's number for it. */
+  /** The daemon's own number for this target; it need not be a device the daemon let in. */
   device: number;
+  /** So far only `ntfy` is taken. */
   via: Via;
-  /** A topic, a subscription or a push token. */
+  /** For `ntfy` the address of a topic: `https://<server>/<topic>`. */
   address: string;
+  /** What is shown there, chosen by the daemon's side, with `{count}` for how many things wait. The center puts the number in and reads nothing of it. */
+  text: string;
   createdAt: number;
 }
 
+/** `sent`: every target took it. `failed`: one did not, and is not tried again. */
 export type WakeState = "waiting" | "sent" | "failed";
 
-/** Something waits on a channel. */
+/** Something waits on a channel, or no longer does (`count` 0). At most one of a channel's is `waiting`. */
 export interface Wake {
   id: string;
   tenant: string;
@@ -84,6 +88,12 @@ export interface Wake {
   count: number;
   at: number;
   state: WakeState;
+}
+
+/** A wake to be sent, and where to. */
+export interface Due {
+  wake: Wake;
+  targets: Target[];
 }
 
 export interface Page<T> {
@@ -101,19 +111,21 @@ export interface Operations {
   /** `relay:check`, a command. Written every five minutes at most, and not in the change feed. */
   "relay.channel.seen": { in: { channel: string }; out: Channel };
 
-  // Not served yet: step 4 of docs/center.md.
-  /** `push:target`, a command. */
-  "push.target.set": { in: { channel: string; device: number; via: Via; address: string }; out: Target };
+  // Of these, those with a channel are for the principal that claimed it; to any other it is `not_found`.
+  /** `push:target`, a command. The same `device` again is given the new address and text. */
+  "push.target.set": { in: { channel: string; device: number; via: Via; address: string; text: string }; out: Target };
   /** `push:target`, a command. */
   "push.target.remove": { in: { channel: string; device: number }; out: { removed: number } };
   /** `push:target`, a query. */
   "push.target.list": { in: { channel: string }; out: Target[] };
   /** `push:wake`, a command. It replaces one not yet sent for the same channel. */
   "push.wake.send": { in: { channel: string; count: number }; out: Wake };
-  /** `push:send`, a query. */
+  /** `push:send`, a query: those `waiting`, with their targets. */
+  "push.wake.due": { in: { after?: number; limit?: number }; out: Page<Due> };
+  /** `push:send`, a query: all of the last week, the oldest first. */
   "push.wake.list": { in: { after?: number; limit?: number }; out: Page<Wake> };
-  /** `push:send`, a command. */
-  "push.wake.mark": { in: { id: string; state: WakeState }; out: Wake };
+  /** `push:send`, a command. `not_found` when a newer one took its place; what is marked stays so, and otherwise is a `conflict`. */
+  "push.wake.mark": { in: { id: string; state: Exclude<WakeState, "waiting"> }; out: Wake };
 }
 export type Operation = keyof Operations;
 
@@ -121,7 +133,7 @@ export type Operation = keyof Operations;
 export interface Change {
   /** Only grows; a tenant's own are not one after the other. */
   seq: number;
-  /** `relay.channel/<channel>` */
+  /** `relay.channel/<channel>` or `push.wake/<id>` */
   uri: string;
   op: "create" | "update" | "delete";
 }
