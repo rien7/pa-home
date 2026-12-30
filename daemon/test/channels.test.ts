@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,11 +75,14 @@ describe("Telegram", () => {
     expect((await desk.history("work", "chat")).find((m) => m.text === "整理桌面")).toMatchObject({ author: "owner", person: true, via: "telegram" });
   });
 
-  test("what the owner writes in the app is not repeated by the bot; the answer still reaches them", async () => {
+  test("what the owner writes in the app, and what answers it, stay in the app; what they write in the messenger is answered there", async () => {
     const token = await linked();
     await send({ kind: "text", agent: "work", text: "记住：周五交报告" });
-    await until(() => tg.sent(token).some((m) => m.text === "记下了"), "the answer");
-    expect(tg.sent(token).some((m) => m.text.includes("周五交报告"))).toBe(false);
+    await until(async () => (await chat()).includes("记下了"), "the answer");
+    tg.say(token, ANN, "记住：带伞");
+    await until(async () => (await chat()).filter((t) => t === "记下了").length === 2, "both answered");
+    await until(() => tg.sent(token).length === 1, "answered there");
+    expect(tg.sent(token).map((m) => m.text)).toEqual(["记下了"]);
   });
 
   test("who does not know the code is nobody: noted for the owner, not given to the agent", async () => {
@@ -298,7 +301,7 @@ describe("WeChat", () => {
     expect(await send({ kind: "wechat_code", agent: "work", code: "1" })).toMatchObject({ ok: false, code: "not_found" });
   });
 
-  test("with both, the answer goes where the owner last wrote, once", async () => {
+  test("with both, the answer goes where the owner last wrote, once: written in the app, only there, until they have been away a while", async () => {
     const token = await linked();
     await signIn();
     wx.say("记住：甲");
@@ -306,7 +309,17 @@ describe("WeChat", () => {
     tg.say(token, ANN, "记住：乙");
     await until(() => tg.sent(token).length === 1, "answered in Telegram");
     await send({ kind: "text", agent: "work", text: "记住：丙" });
-    await until(() => tg.sent(token).length === 2, "written in the app, answered in the last one");
+    await until(async () => (await chat()).filter((t) => t === "记下了").length === 3, "answered in the app");
+    // Away for a while: what it says then goes to the messenger they wrote in last.
+    setSystemTime(new Date(Date.now() + 31 * 60_000));
+    try {
+      const inbox = host.agents().find((a) => a.row.id === "work")!.hosted!.inbox;
+      await inbox.append("chat", { author: "work", body: { text: "该出门了" } }, { basis: null });
+      await until(() => tg.sent(token).length === 2, "said in Telegram");
+    } finally {
+      setSystemTime();
+    }
+    expect(tg.sent(token).at(-1)).toMatchObject({ text: "该出门了" });
     expect(wx.state.sent.length).toBe(1);
   });
 });

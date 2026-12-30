@@ -219,7 +219,9 @@ the last 100 of them.
 An agent can also be reached in Telegram (a bot you make with @BotFather), in
 WeChat (a code you scan) and in Feishu or Lark (the bot of an app you make), all
 set up on the 联系人 page. Your own chat there is the same conversation as the
-one in the app; the first time, a link that works once tells a Telegram bot
+one in the app. What answers you goes where you last wrote: written in the app,
+it stays there; after half an hour away from the app, what the agent says goes
+to the messenger you wrote in last. The first time, a link that works once tells a Telegram bot
 which account is yours, and a code you send it tells a Feishu bot.
 
 For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:

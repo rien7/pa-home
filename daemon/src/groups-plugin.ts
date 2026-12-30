@@ -15,7 +15,7 @@ import type { Channels, GroupInfo } from "./channels.ts";
 export const GROUP_MODE = "group_mode";
 
 export interface GroupsPluginOptions {
-  channels: Pick<Channels, "groups" | "setGroup">;
+  channels: Pick<Channels, "groups" | "setGroup" | "bot">;
   owner: string;
   agent: string;
 }
@@ -44,7 +44,11 @@ export function groupsPlugin(o: GroupsPluginOptions): AgentPlugin {
                   id: "groups.list",
                   async blocks() {
                     const all = o.channels.groups();
-                    if (!all.length) return [];
+                    // With a messenger that has groups, and none read yet: what would make one read.
+                    if (!all.length)
+                      return o.channels.bot("telegram") === null && o.channels.bot("lark") === null
+                        ? []
+                        : [{ id: "groups.list", source: "groups", delivery: "stable" as const, text: "You read no group yet. A group is read from when the owner adds you to it, or from when the owner or a contact calls you there (mentions you, or answers what you said); what was said there before is not kept. A group you were in before then is read once you are called there.", summary: "no groups", priority: 50 }];
                     const text = [
                       "The groups you are in and read, each a conversation of its own: there you answer with what may be known to everyone in it. From here you read them (inbox_read, by the stream) and write in them (message_post) when the owner wants something said there; what you write is then known there too. What the owner says to you in one is told you here.",
                       ...all.map(line),
