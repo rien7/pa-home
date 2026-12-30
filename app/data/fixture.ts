@@ -70,6 +70,29 @@ function fieldNotes(): PackageView {
     skills: ["sorting", "summary"],
     instructions: true,
     needs: ["FIELD_KEY"],
+    settings: [{ name: "FIELD_KEY", kind: "secret", required: true }],
+    problems: [],
+  };
+}
+
+/** One with code of its own and settings its code lists the options of. `trusted`: its code was approved. */
+export function codePlugin(trusted = false): PackageView {
+  return {
+    id: "lody",
+    name: "lody",
+    version: "0.1.0",
+    description: "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
+    at: at(20, 11, 0, 27),
+    from: "https://plugins.example.com/index.json",
+    servers: [],
+    skills: [],
+    instructions: true,
+    needs: [],
+    settings: [
+      { name: "LODY_WORKSPACE", label: "Lody workspace", description: "Where sessions are started and watched.", kind: "choice", required: true, options: "code" },
+      { name: "LODY_MACHINE", label: "Default computer", description: "Where a session runs when the agent names none.", kind: "choice", options: "code" },
+    ],
+    code: { entry: "daemon/index.ts", hash: "9d2c41f07ab35e8816c0de5f4b7a2913e6f08d4c5b1a7e3f29c60b8d4e1f7a52", files: ["INSTRUCTIONS.md", "daemon/cli.ts", "daemon/index.ts", "daemon/watch.ts", "plugin.json"], ...(trusted ? { trusted: { by: "owner", at: at(20, 12, 0, 27) } } : {}) },
     problems: [],
   };
 }
@@ -91,6 +114,7 @@ export const usual: Snapshot = {
   now: NOW,
   owner: { id: "owner", name: "我" },
   settings: { notify: true, approvals: "ask", keepRemoved: 7 },
+  pushTargets: [],
   host: { versions: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1" }, startedAt: at(8, 2), home: "/home/owner/.pa-home", timeZone: "Asia/Shanghai", service: { kind: "systemd", on: true } },
   agents: [
     {
@@ -657,15 +681,18 @@ export const pluginsWrong: Snapshot = {
   ],
   packages: [
     { ...fieldNotes(), problems: [{ id: "hooks", kind: "hooks", state: "unsupported", reason: "unsupported" }, { id: "server:old", kind: "mcp", name: "old", state: "failed", reason: "transport_unsupported", detail: "mcp.json: old: transport sse is not supported" }] },
-    { id: "reading-list", name: "reading-list", at: at(20, 10, 0, 27), from: "/home/owner/plugins/reading-list", servers: [], skills: ["reading"], needs: [], problems: [] },
+    { id: "reading-list", name: "reading-list", at: at(20, 10, 0, 27), from: "/home/owner/plugins/reading-list", servers: [], skills: ["reading"], needs: [], settings: [], problems: [] },
+    codePlugin(),
   ],
   uses: [
     { agent: "work", package: "field-notes", on: true, ask: "writes", mounts: on("home:work"), values: ["FIELD_KEY"] },
     { agent: "life", package: "field-notes", on: true, ask: "always", mounts: on("home:life"), values: [] },
     { agent: "life", package: "lost-plugin", on: true, ask: "writes", mounts: on("home:life"), values: [], problem: "gone" },
     { agent: "life", package: "reading-list", on: false, ask: "writes", mounts: on("home:life"), values: [] },
+    { agent: "work", package: "lody", on: true, ask: "writes", mounts: on("home:work"), values: [] },
   ],
   parts: [
+    part({ plugin: "lody", id: "instructions", kind: "instructions" }),
     part({ id: "skill:sorting", kind: "skill", name: "sorting" }),
     part({ id: "instructions", kind: "instructions" }),
     part({ id: "server:web", name: "web", state: "needs_login", login: "none" }),
@@ -1022,5 +1049,14 @@ export const pairing: Snapshot = {
 export const relayed: Snapshot = {
   ...pairing,
   devices: [{ id: 3, name: "家里的 Mac mini", at: at(21, 0, 0, 28), lastAt: at(14, 20), relay: true }, ...pairing.devices],
-  relay: { url: "wss://relay.example.com", key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", state: "open" },
+  relay: { url: "wss://relay.example.com", key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", by: "key", state: "open" },
+};
+/** Let in by a center, and two phones that ring. The topics are made up. */
+export const phones: Snapshot = {
+  ...relayed,
+  relay: { ...relayed.relay!, by: "center" },
+  pushTargets: [
+    { id: 1, via: "ntfy", address: "https://ntfy.sh/synthetic0topic0of0a0fixture0a1f", text: "有 {count} 件事在等你", at: at(20, 5, 0, 26) },
+    { id: 2, via: "ntfy", address: "https://ntfy.example.com/synthetic0topic0of0a0fixture7c2e", text: "有 {count} 件事在等你", device: 2, at: at(9, 30) },
+  ],
 };

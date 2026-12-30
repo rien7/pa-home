@@ -5,7 +5,10 @@
 // here: what one is, it says itself.
 //
 // What a server of one runs on this machine it runs only once the owner looked
-// at it: the approvals are here too, for every agent.
+// at it: the approvals are here too, for every agent. So is the approval of
+// its code (`plugin-code.ts`), which runs in this process: of all its files as
+// they are, by their hash. What is imported is a copy named by that hash
+// (`.code/<hash>`), checked again when it is made.
 
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
@@ -15,8 +18,9 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { TrustStore } from "@rien7/agent/kit";
 import { type LoadedPlugin, loadPlugin, PluginLoadError } from "@rien7/agent/kit/external";
 import { dirSkills } from "@rien7/agent/kit/skills-fs";
-import type { PackageView } from "../../protocol/src/index.ts";
+import type { PackageCode, PackageView } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
+import { entryOf, filesOf, settingsOf } from "./plugin-code.ts";
 import { PLUGIN } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 
@@ -35,7 +39,11 @@ export interface PackageStore {
 
 export function packageStore(db: Database): PackageStore {
   type Raw = { body: string };
-  const open = (r: Raw) => JSON.parse(r.body) as PackageView;
+  // One installed before plugins said what is set for them: what it needs is a secret each.
+  const open = (r: Raw) => {
+    const p = JSON.parse(r.body) as PackageView;
+    return p.settings ? p : { ...p, settings: settingsOf({}, p.needs ?? []) };
+  };
   return {
     list: () => (db.query("select body from packages order by name").all() as Raw[]).map(open),
     get: (name) => {
@@ -52,12 +60,19 @@ export function packageStore(db: Database): PackageStore {
   };
 }
 
+/** Its code as it may be imported now; `problem`: why not. Null: it has none. */
+export type CodeAt = { module: string; hash: string } | { problem: "untrusted" | "changed" | "failed"; detail?: string } | null;
+
 export interface Packages {
   list(): PackageView[];
   /** Where it is; null: it is not here. */
   dir(name: string): string | null;
-  /** Copies the directory in, over the one of that name; `was`: the version that was here. */
-  install(path: string): Promise<{ name: string; version?: string; was?: string }>;
+  /** Its code, approved and as approved. */
+  code(name: string): Promise<CodeAt>;
+  /** Let its code run as it is now (`hash`: what the owner saw), or no longer. */
+  trustCode(name: string, approval: { hash: string; by: string } | null): Promise<void>;
+  /** Copies the directory in, over the one of that name; `was`: the version that was here. `from`: where it came from, when not the directory (a source). */
+  install(path: string, from?: string): Promise<{ name: string; version?: string; was?: string }>;
   remove(name: string): Promise<void>;
   trust: TrustStore;
 }
@@ -108,7 +123,7 @@ async function load(dir: string, env: Record<string, string>): Promise<LoadedPlu
 }
 
 /** What is in the directory, as the owner is shown it. */
-async function look(dir: string, at: number, from: string): Promise<PackageView> {
+async function look(dir: string, at: number, from: string, trust?: TrustStore): Promise<PackageView> {
   const needs = [...new Set((await load(dir, {})).parts.flatMap((p) => p.missing ?? []))].sort();
   // With each value as its name, nothing is missing and one sees where they go.
   const p = await load(dir, Object.fromEntries(needs.map((n) => [n, `\${${n}}`])));
@@ -121,6 +136,16 @@ async function look(dir: string, at: number, from: string): Promise<PackageView>
   for (const d of paths)
     for (const s of await dirSkills(join(dir, d), { onSkip: (folder, reason) => void problems.push({ id: `skill:${folder}`, kind: "skill", name: folder, state: "failed", reason: "skill_invalid", detail: reason }) }).list().catch(() => [])) skills.push(s.name);
   const { description, version, instructions, private: hidden } = p.manifest as typeof p.manifest & { private?: unknown };
+  const manifest = p.manifest as unknown as Record<string, unknown>;
+  const entry = entryOf(manifest);
+  let code: PackageCode | undefined;
+  if (entry && typeof entry === "object") problems.push({ id: "daemon", kind: "code", state: "failed", reason: "code_invalid", detail: entry.problem });
+  else if (entry && !existsSync(join(dir, entry))) problems.push({ id: "daemon", kind: "code", state: "failed", reason: "code_invalid", detail: `there is no ${entry}` });
+  else if (entry) {
+    const { hash, files } = await filesOf(dir);
+    const trusted = await trust?.get(hash);
+    code = { entry, hash, files, ...(trusted ? { trusted } : {}) };
+  }
   return {
     id: p.name,
     name: p.name,
@@ -133,6 +158,8 @@ async function look(dir: string, at: number, from: string): Promise<PackageView>
     ...((instructions || existsSync(join(dir, "INSTRUCTIONS.md"))) && !p.parts.some((x) => x.id === "instructions") ? { instructions: true as const } : {}),
     ...(hidden === true ? { private: true as const } : {}),
     needs,
+    settings: settingsOf(manifest, needs),
+    ...(code ? { code } : {}),
     problems,
   };
 }
@@ -150,11 +177,63 @@ export function createPackages(o: { store: PackageStore; home: string; now?: () 
     return r;
   };
   const dirOf = (name: string) => join(root, name);
+  const codes = join(root, ".code");
+  /** The copy of its files that its hash names, made once; null: the files are not those any more. */
+  const copyOf = async (name: string, hash: string): Promise<string | null> => {
+    const at = join(codes, hash);
+    if (existsSync(at)) return at;
+    const making = `${at}.${randomBytes(4).toString("hex")}`;
+    await mkdir(codes, { recursive: true, mode: 0o700 });
+    try {
+      await copyInto(dirOf(name), making);
+      if ((await filesOf(making)).hash !== hash) return null;
+      await rename(making, at).catch((e) => {
+        if (!existsSync(at)) throw e;
+      });
+      return at;
+    } finally {
+      await rm(making, { recursive: true, force: true });
+    }
+  };
+  /** What is left of copies no plugin has now. */
+  const tidy = async () => {
+    const kept = new Set(o.store.list().flatMap((p) => (p.code ? [p.code.hash] : [])));
+    for (const e of await readdir(codes).catch(() => [] as string[])) if (!kept.has(e)) await rm(join(codes, e), { recursive: true, force: true });
+  };
+  /** The view again, as its approval now is. */
+  const relook = async (name: string) => {
+    const was = o.store.get(name);
+    if (!was?.code) return;
+    const trusted = await o.store.trust.get(was.code.hash);
+    const { trusted: _, ...code } = was.code;
+    o.store.put({ ...was, code: { ...code, ...(trusted ? { trusted } : {}) } });
+  };
   return {
     list: () => o.store.list(),
     dir: (name) => (o.store.get(name) && existsSync(dirOf(name)) ? dirOf(name) : null),
     trust: o.store.trust,
-    install: (given) =>
+    async code(name) {
+      const p = o.store.get(name);
+      if (!p?.code) return null;
+      if (!p.code.trusted || !(await o.store.trust.get(p.code.hash))) return { problem: "untrusted" };
+      try {
+        const at = await copyOf(name, p.code.hash);
+        return at ? { module: join(at, p.code.entry), hash: p.code.hash } : { problem: "changed" };
+      } catch (e) {
+        return { problem: "failed", detail: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    trustCode: (name, approval) =>
+      next(async () => {
+        const p = o.store.get(name);
+        if (!p?.code) throw new Refused("not_found", `${name} has no code`);
+        if (approval) {
+          if (approval.hash !== p.code.hash || (await filesOf(dirOf(name))).hash !== p.code.hash) throw new Refused("changed", "its files are not what was shown");
+          await o.store.trust.put(p.code.hash, { by: approval.by, at: now() });
+        } else await o.store.trust.revoke(p.code.hash);
+        await relook(name);
+      }),
+    install: (given, came) =>
       next(async () => {
         if (!given.trim()) throw new Refused("not_found", "no directory given");
         const from = await realpath(expand(given.trim())).catch(() => null);
@@ -167,7 +246,7 @@ export function createPackages(o: { store: PackageStore; home: string; now?: () 
         await mkdir(join(root, ".new"), { recursive: true, mode: 0o700 });
         try {
           await copyInto(from, join(staging));
-          const view = await look(staging, now(), from);
+          const view = await look(staging, now(), came ?? from, o.store.trust);
           if (view.name !== name) throw new Refused("invalid", "it changed while it was copied");
           const was = o.store.get(name);
           const aside = `${staging}.was`;
@@ -180,6 +259,7 @@ export function createPackages(o: { store: PackageStore; home: string; now?: () 
           }
           o.store.put(view);
           await rm(aside, { recursive: true, force: true });
+          await tidy();
           return { name, ...(view.version ? { version: view.version } : {}), ...(was ? { was: was.version ?? "" } : {}) };
         } finally {
           await rm(staging, { recursive: true, force: true });
@@ -190,6 +270,7 @@ export function createPackages(o: { store: PackageStore; home: string; now?: () 
         if (!o.store.get(name)) throw new Refused("not_found", `no plugin ${name}`);
         o.store.remove(name);
         await rm(dirOf(name), { recursive: true, force: true });
+        await tidy();
       }),
   };
 }

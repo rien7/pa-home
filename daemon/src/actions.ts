@@ -282,6 +282,9 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     case "package_trust":
     case "package_untrust":
       return [{ agent: c.agent, topic: `trust:${c.agent}:${c.package}:${c.name}`, did: { kind: c.kind, package: c.package, server: c.name } }];
+    case "package_code_trust":
+    case "package_code_untrust":
+      return [{ topic: `code:${c.package}`, did: { kind: c.kind, package: c.package } }];
     case "plugin_set": {
       const p = s.plugins.find((x) => x.agent === c.agent && x.name === c.name);
       const ask = c.ask !== undefined && c.ask !== p?.ask;

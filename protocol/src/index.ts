@@ -15,6 +15,7 @@
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //   app ──GET /trust?agent&package&name[&project]▶ daemon (→ TrustView)
+//   app ──GET /options?agent&package&setting&values▶ daemon (→ SettingOptions)
 //   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
 //
 //   device ──POST /pair (Pair)───────▶ daemon   (→ Paired)
@@ -28,8 +29,12 @@
 // Times are epoch milliseconds. Words a person reads are the app's: the
 // daemon sends kinds and states, never copy.
 
+import type { SettingOption } from "./plugin.ts";
+
+export type { SettingOption };
+
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 28;
+export const PROTOCOL = 30;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -61,14 +66,36 @@ export interface DeviceView {
 /**
  * The relay this daemon can be reached through. `connecting`: not tried to its
  * end yet; `key`: it does not take ours; `replaced`: another daemon with this
- * one's key pair answers there; `busy`: it takes no more. All but `open` are tried again.
+ * one's key pair answers there; `taken`: at the center, this one's channel is
+ * another principal's; `busy`: it takes no more. All but `open` are tried again,
+ * `replaced` and `taken` only every few minutes.
  */
 export interface RelayView {
   /** `wss://…` */
   url: string;
   /** This daemon's public key: what a device must know to find it, and to know it is this one. */
   key: string;
-  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "busy";
+  /** What it is let in with: the relay's own key, or a token of the center the relay asks (`docs/center.md`). */
+  by: "key" | "center";
+  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "busy";
+}
+
+/**
+ * Where the owner is woken while no app is open: so far a topic at an ntfy
+ * server. When the number of open asks changes, the center (`RelayView.by`) has
+ * `text` sent there. Whoever knows the address can read what comes and write
+ * there too.
+ */
+export interface PushTargetView {
+  id: number;
+  via: "ntfy";
+  /** `https://<server>/<topic>` */
+  address: string;
+  /** The app's words, with `{count}` where the number goes. */
+  text: string;
+  /** The device (`DeviceView`) it was added from, and with which it goes; absent: the app on this machine. */
+  device?: number;
+  at: number;
 }
 
 export type Tone = "green" | "blue" | "violet";
@@ -631,9 +658,47 @@ export interface PackageView {
   private?: true;
   /** The names of the values it cannot do without. Each agent has its own. */
   needs: string[];
+  /** What the owner sets for each agent that has it, as `plugin.json` says; then what else `needs` names, as secrets. */
+  settings: PluginSetting[];
+  /** Code of its own that runs in the daemon (`plugin.json` `daemon`). */
+  code?: PackageCode;
   /** Parts no agent will have, whatever it is given. */
   problems: { id: string; kind: string; name?: string; state: "failed" | "unsupported"; reason?: string; detail?: string }[];
 }
+
+/**
+ * The code of an installed plugin (`protocol/src/plugin.ts`). It runs in the
+ * daemon, with all the daemon may, once the owner approved these files as
+ * they are (`package_code_trust`); any change to any of them is another hash.
+ */
+export interface PackageCode {
+  /** The module the daemon imports, in the plugin's directory. */
+  entry: string;
+  /** Of every file in the plugin's directory, by path and content. */
+  hash: string;
+  /** Every file in it, by path. */
+  files: string[];
+  /** Approved, by whom and when; absent: it is not run. */
+  trusted?: { by: string; at: number };
+}
+
+/**
+ * Something the owner sets for an agent that has a plugin. `label` and
+ * `description` are the plugin's own words. `secret`: never shown again once
+ * kept. `choice`: one of `options`; `code`: the plugin's code lists them
+ * (`GET /options`).
+ */
+export interface PluginSetting {
+  name: string;
+  label?: string;
+  description?: string;
+  kind: "text" | "secret" | "choice";
+  required?: true;
+  options?: SettingOption[] | "code";
+}
+
+/** What a plugin's code lists for a setting (`GET /options?agent=&package=&setting=`, and `values`: what the owner picked and has not saved, JSON, of the settings that are not secrets). `untrusted`: its code is not approved; `not_running`: the agent does not run it now. */
+export type SettingOptions = { options: SettingOption[] } | { problem: "untrusted" | "not_running" | "failed" | "not_found"; detail?: string };
 
 /** An agent has an installed plugin, or had it: `on` false keeps its values. */
 export interface PackageUse {
@@ -645,6 +710,8 @@ export interface PackageUse {
   mounts: HungOn[];
   /** The names of the values kept; never what they are. */
   values: string[];
+  /** Of those, the ones that are no secret (`PluginSetting.kind` not `secret`), as they are. */
+  shown?: Record<string, string>;
   /** Why the agent goes without it, though it is on. `gone`: it is not installed here. */
   problem?: "gone" | "failed";
   detail?: string;
@@ -1020,11 +1087,21 @@ export interface OfferView {
   api?: string;
   url: string;
 }
+/** A plugin a source has (`package_install` with `source` and `name`): its files are listed in the index, each with its hash. */
+export interface PluginOffer {
+  name: string;
+  version: string;
+  description?: string;
+  /** Where its files are. */
+  url: string;
+}
 /** What a source has now (`GET /extensions`), read when it is asked for. `skipped`: entries nobody can make sense of. */
 export interface SourceView {
   source: string;
   name?: string;
   offers: OfferView[];
+  /** The plugins it has for the daemon (`plugins` in its index). */
+  plugins?: PluginOffer[];
   skipped?: number;
   problem?: { reason: PackageRefused["reason"]; detail: string };
 }
@@ -1164,9 +1241,13 @@ export type Did =
   | { kind: "package_set"; package: string; ask?: AskMode; on?: boolean; values?: true }
   /** One server of it may run, or no longer. */
   | { kind: "package_trust" | "package_untrust"; package: string; server: string }
+  /** Its code may run, or no longer. */
+  | { kind: "package_code_trust" | "package_code_untrust"; package: string }
   | { kind: "device_add" | "device_remove"; device: string }
   /** `relay`: its host. */
   | { kind: "relay_set" | "relay_off"; relay: string }
+  /** `server`: the ntfy server's host, without the topic. */
+  | { kind: "push_target_add" | "push_target_remove"; server: string }
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
@@ -1220,6 +1301,10 @@ export interface Snapshot {
   pairing?: { code: string; expiresAt: number };
   /** Absent: this daemon uses none. */
   relay?: RelayView;
+  /** Oldest first. Without a center they are kept, and nothing is sent. */
+  pushTargets: PushTargetView[];
+  /** The center it is connected by does not take its token for that: none of them is woken. */
+  pushRefused?: true;
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */
@@ -1319,8 +1404,9 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; project?: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string; package?: string; project?: string }
-  /** Copy a plugin directory of the daemon's machine into the daemon's own. One of the same name is replaced, and the agents that have it start again. The result names it. */
+  /** Copy a plugin directory of the daemon's machine into the daemon's own, or one a source has (`SourceView.plugins`). One of the same name is replaced, and the agents that have it start again. The result names it. */
   | { kind: "package_install"; path: string }
+  | { kind: "package_install"; source: string; name: string }
   /** Take it away, from every agent too, with its values and sign-ins. What it kept in the agents' directories stays. */
   | { kind: "package_remove"; package: string }
   /** Give an agent an installed plugin, or change how it has it. `values`: whole; one without a `value` stays as kept. */
@@ -1328,6 +1414,9 @@ export type Command =
   /** Let a server of it run what `TrustView` showed. Refused (`changed`) when that is not what it would run any more. */
   | { kind: "package_trust"; agent: string; package: string; name: string; project?: string; hash: string }
   | { kind: "package_untrust"; agent: string; package: string; name: string; project?: string }
+  /** Let its code run, as `PackageCode` showed it: in every agent that has it, which start again. Refused (`changed`) when the files are not those any more. */
+  | { kind: "package_code_trust"; package: string; hash: string }
+  | { kind: "package_code_untrust"; package: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
   /** Make a code that lets another device in; the one before is no longer good. */
@@ -1335,10 +1424,13 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
-  /** Be reachable through this relay, which takes daemons that have its key. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
+  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the center it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
   | { kind: "relay_set"; url: string; key: string }
   /** No longer; devices that came through it stay known. */
   | { kind: "relay_off" }
+  /** Wake the owner there too (`PushTargetView`). Refused (`invalid`) with `address` or `text`, the one that is none; `taken` when the address is there already. */
+  | { kind: "push_target_add"; address: string; text: string }
+  | { kind: "push_target_remove"; id: number }
   /** Back everything up now. It goes on after the answer (`Snapshot.backup`). */
   | { kind: "backup_make" }
   /** One agent as an archive, running or not; the result says where. */
@@ -1388,7 +1480,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot" | "address" | "text";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

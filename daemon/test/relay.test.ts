@@ -101,7 +101,7 @@ test("a device gets in with a code, and uses the API as it is", async () => {
   expect((await c.ask({ method: "GET", path: "/hello", headers: bearer(token) })).status).toBe(200);
   const s = body<Snapshot>(await c.ask({ method: "GET", path: "/snapshot", headers: bearer(token) }));
   expect(s.devices).toMatchObject([{ name: "My laptop", relay: true }]);
-  expect(s.relay).toEqual({ url: hub!.url, key: relay!.view()!.key, state: "open" });
+  expect(s.relay).toEqual({ url: hub!.url, key: relay!.view()!.key, by: "key", state: "open" });
   const r = await c.ask({ method: "POST", path: "/command", headers: bearer(token), body: bytes({ kind: "owner_update", name: "Sam" } satisfies Command) });
   expect(body<unknown>(r)).toEqual({ ok: true });
   const events = await c.follow({ method: "GET", path: "/events", headers: bearer(token) });

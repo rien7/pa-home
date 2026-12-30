@@ -7,8 +7,10 @@ protocol/  the wire types between daemon and app (pure, no IO)
 daemon/    hosts the agents (kit + oar runtimes) and serves them on 127.0.0.1
 app/       the nsh desktop app; also the Seji design project (app/design)
 relay/     joins a daemon and an app that are not on one network; optional, yours to run
+center/    knows which daemon may open which channel at a relay; optional too
 sealed/    the encrypted channel the two have through it, the same code on both sides
 examples/  a made-up plugin, and an extension that shows its data in the app
+plugins/   plugins to install, with their index: a source the app can be given
 ```
 
 The daemon owns the agents: their inboxes, tasks, journals and reminders. It
@@ -159,6 +161,14 @@ The app can ask a plugin's server things of its own through the daemon
 (`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the
 sign-in and never shows them, and reaches that server's origin only.
 
+A plugin can say what it is set to (`settings` in `plugin.json`: text, a secret,
+or one of a list), and can carry code that runs in the daemon (`"daemon"`): its
+tools answer at once and it tells the agent later, in the conversation a call
+came from, when something it waited for is done. That code can do whatever the
+daemon can, so it runs only once you approved its files, and again after any of
+them changes. `plugins/` is a source of plugins in this repository; Lody's is
+one. How to write one: [docs/plugins.md](docs/plugins.md).
+
 ### Extensions
 
 A service that has a plugin can also have pages in the app, with no line of its
@@ -249,7 +259,10 @@ keeps the tokens it was given in its own storage, unsealed. 设置, 备份 and �
 about one machine at a time; everything else shows all of them.
 
 Instead of a tunnel, both can dial out to a relay you run yourself, which passes
-on what it cannot read: [docs/relay.md](docs/relay.md).
+on what it cannot read: [docs/relay.md](docs/relay.md). The relay lets a daemon in
+by a key they all share, or asks a center, where each has a token of its own
+that can be taken back. With a center a phone can also ring when something waits
+for you, through ntfy: [docs/center.md](docs/center.md#a-phone-that-rings).
 
 An agent can move between them (搬到别的电脑, in its settings). It stops, its
 archive goes through the app to the other daemon in pieces, and it starts there;
@@ -282,7 +295,7 @@ the app after a download, as it is not signed with an Apple Developer ID;
 ## Check
 
 ```sh
-bun run check   # daemon typecheck + tests, the relay's, app typecheck + tests
+bun run check   # daemon typecheck + tests, the relay's and the center's, app typecheck + tests
 ```
 
 Design: `seji hub add app`, then the `desk` page shows the real screens on

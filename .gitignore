@@ -9,6 +9,7 @@ app/bin/
 !signing/open.secret
 # local config and data stay on this machine
 pa.config.json
+.env
 .pa-home/
 *.db
 *.db-*

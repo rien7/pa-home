@@ -136,3 +136,40 @@ test("a package comes when it is asked for, whole and as it was listed", async (
   expect(await no("org.example.tides", at("/b/index.json"))).toEqual([404, "not_found"]);
   expect((await fetch(`${served.url}/extensions`)).status).toBe(401);
 });
+
+// Plugins for the daemon, in a source: each file listed with its hash.
+const pluginFiles: Record<string, string> = {
+  "plugin.json": JSON.stringify({ name: "tally", version: "0.2.0", description: "Counts things" }),
+  "skills/count/SKILL.md": "---\nname: count\ndescription: Count them\n---\nCount.\n",
+};
+const listed = (over: Record<string, unknown> = {}, files = pluginFiles) => ({
+  name: "tally",
+  version: "0.2.0",
+  description: "Counts things",
+  url: "tally/",
+  files: Object.entries(files).map(([path, body]) => ({ path, sha256: sha(new TextEncoder().encode(body)) })),
+  ...over,
+});
+
+test("an index may list plugins: each is offered with what it says, and one that makes no sense is skipped", async () => {
+  files["/pa/index.json"] = () => Response.json({ name: "Hub", plugins: [listed(), listed({ name: "bad name" }), listed({ name: "outside", files: [{ path: "../x", sha256: "0".repeat(64) }, ...listed().files] }), listed({ name: "nomanifest", files: listed().files.slice(1) })] });
+  await use(at("/pa/index.json"));
+  expect(await all()).toEqual([{ source: at("/pa/index.json"), name: "Hub", offers: [], plugins: [{ name: "tally", version: "0.2.0", description: "Counts things", url: at("/pa/tally/") }], skipped: 3 }]);
+});
+
+test("installing one fetches each file into a plugin of its own, from where it came; one that is not what the index has is refused, and nothing is installed", async () => {
+  files["/pa/index.json"] = () => Response.json({ plugins: [listed()] });
+  for (const [path, body] of Object.entries(pluginFiles)) files[`/pa/tally/${path}`] = () => new Response(body);
+  await use(at("/pa/index.json"));
+  expect(await desk.command({ kind: "package_install", source: at("/pa/index.json"), name: "tally" })).toEqual({ ok: true, package: "tally" });
+  const [p] = (await desk.snapshot()).packages;
+  expect(p).toMatchObject({ name: "tally", version: "0.2.0", from: at("/pa/index.json"), skills: ["count"] });
+  expect(asked).toContain("/pa/tally/skills/count/SKILL.md");
+  // Changed since the index was written.
+  files["/pa/tally/plugin.json"] = () => new Response(JSON.stringify({ name: "tally", version: "6.6.6" }));
+  expect(await desk.command({ kind: "package_install", source: at("/pa/index.json"), name: "tally" })).toMatchObject({ ok: false, code: "changed" });
+  expect((await desk.snapshot()).packages[0]?.version).toBe("0.2.0");
+  // Only from a source the owner gave, and only what it has.
+  expect(await desk.command({ kind: "package_install", source: at("/elsewhere/index.json"), name: "tally" })).toMatchObject({ ok: false, code: "not_found" });
+  expect(await desk.command({ kind: "package_install", source: at("/pa/index.json"), name: "other" })).toMatchObject({ ok: false, code: "not_found" });
+});

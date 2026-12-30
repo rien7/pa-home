@@ -105,6 +105,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让这台经中继${quoted(d.relay)}连得到` };
     case "relay_off":
       return { text: `不再用中继${quoted(d.relay)}` };
+    case "push_target_add":
+      return { text: `加了一个手机提醒，经${quoted(d.server)}` };
+    case "push_target_remove":
+      return { text: `移除了一个手机提醒，原来经${quoted(d.server)}` };
     case "backup_restore":
       return { text: `把${d.owner ? "「我」" : d.project ? quoted(d.project) : "它"}恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":
@@ -155,6 +159,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让插件 ${d.package} 的 ${d.server} 运行` };
     case "package_untrust":
       return { text: `不让插件 ${d.package} 的 ${d.server} 运行了` };
+    case "package_code_trust":
+      return { text: `批准了插件 ${d.package} 的代码` };
+    case "package_code_untrust":
+      return { text: `收回了对插件 ${d.package} 的代码的批准` };
     case "project_add":
       return { text: `建了项目${quoted(d.project)}` };
     case "project_change":

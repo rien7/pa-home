@@ -7,9 +7,10 @@ import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
 import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
+import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -29,15 +30,33 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
   }
 }
 
-/** The relay this machine's daemon uses, in a few words. */
-export const relayWord: Record<RelayView["state"], string> = {
+const relayStates: Record<RelayView["state"], string> = {
   connecting: "正在连",
   open: "连着。让进来的设备在哪儿都连得到这台",
   unreachable: "连不上，一直在重试。看看地址对不对，中继开着没有",
   key: "它不认这把钥匙。照中继那边设的重新填一次",
   replaced: "另一个 daemon 顶着这台的身份连在那里。是不是把这台的数据目录整个复制到了别的电脑",
+  taken: "这台在中心那边归了另一个令牌，所以没接上。换回那个令牌；或者在中心用 channel:release 放开，几分钟内会自己接上",
   busy: "它说接不下了，过一会儿再试",
 };
+/** Where a center says who may come in, what is different. */
+const centerStates: Partial<typeof relayStates> = {
+  unreachable: "连不上，一直在重试。看看地址对不对，中继和中心开着没有",
+  key: "中心不认这个令牌，可能已经收回了。在中心给这台另建一个，重新填一次",
+};
+/** The relay this machine's daemon uses, in a few words: what lets it in, and how it goes. */
+export const relayWord = ({ by, state }: Pick<RelayView, "by" | "state">): string => (by === "center" ? `凭中心的令牌 · ${centerStates[state] ?? relayStates[state]}` : `凭中继的钥匙 · ${relayStates[state]}`);
+
+/** What a phone shows while no app is open; the center puts the number in. */
+export const PHONE_TEXT = "有 {count} 件事在等你";
+/** Where a phone is woken, told from others at the same server by how its topic ends. */
+export const phoneWord = (t: Pick<PushTargetView, "address">) => {
+  const { server, topic } = topicOf(t.address);
+  return `${server.replace(/^https?:\/\//, "")} · …${topic.slice(-4)}`;
+};
+/** Why no phone rings now, though there is one; null: it does. */
+export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay" | "pushRefused">): string | null =>
+  s.relay?.by !== "center" ? "没接着中心，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在连不上中心，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在中心另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
 
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };
@@ -992,7 +1011,7 @@ export function partLine(p: PartView): string {
 /** Of one that is private wherever it is hung. */
 export const PRIVATE_FIRST = "挂到哪都默认私密";
 
-const partKind: Partial<Record<string, string>> = { hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
+const partKind: Partial<Record<string, string>> = { code: "代码", hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
 /** What of a plugin nobody will have, whatever it is given. */
 export function partProblem(p: PackageView["problems"][number]): string {
   const what = `${partKind[p.kind] ?? p.kind}${p.name ? ` ${p.name}` : ""}`;
@@ -1001,9 +1020,28 @@ export function partProblem(p: PackageView["problems"][number]): string {
 
 /** What is in a plugin, counted. */
 export function packageHolds(p: PackageView): string {
-  const parts = [p.skills.length ? `${p.skills.length} 个技能` : "", p.servers.length ? `${p.servers.length} 个 MCP 服务器` : "", p.instructions ? "给 agent 的说明" : ""].filter(Boolean);
+  const parts = [p.skills.length ? `${p.skills.length} 个技能` : "", p.servers.length ? `${p.servers.length} 个 MCP 服务器` : "", p.code ? "在 daemon 里运行的代码" : "", p.instructions ? "给 agent 的说明" : ""].filter(Boolean);
   return parts.length ? `带着 ${parts.join("、")}${p.needs.length ? `，要填 ${p.needs.join("、")}` : ""}` : "里面没有这里能用的东西";
 }
+
+/** Its code, in a line: approved, or not yet run. */
+export const codeLine = (p: PackageView, now: number): string =>
+  p.code?.trusted ? `它的代码在 daemon 里运行，${dayWord(p.code.trusted.at, now)} ${hm(p.code.trusted.at)} 批准的` : "它带着代码，要在 daemon 里运行。批准以前不会运行，它的工具也用不了";
+
+/** A setting by the name the plugin gave it. */
+export const settingName = (s: PluginSetting) => s.label ?? s.name;
+
+/** Those it cannot do without and that are not set yet in this agent. */
+export const settingsMissing = (p: PackageView | undefined, u: PackageUse): PluginSetting[] => (p?.settings ?? []).filter((x) => x.required && !u.values.includes(x.name));
+
+/** Why a setting's options are not listed, by what the daemon said. */
+export const optionsWord: Record<Exclude<SettingOptions, { options: unknown }>["problem"] | "no_daemon", string> = {
+  untrusted: "批准它的代码以后才列得出来",
+  not_running: "agent 运行着才列得出来",
+  failed: "没列出来",
+  not_found: "它的代码没有列这一项",
+  no_daemon: "没列出来，daemon 没回话",
+};
 
 export const packageName = (s: Snapshot, id: string) => s.packages.find((p) => p.id === id)?.name ?? hostOf(id)[1];
 
@@ -1095,6 +1133,8 @@ export const installWord: Partial<Record<string, string>> = {
   leads_outside: "里面有个链接指到目录外面",
   too_large: "太大了，最多 300 MB、两万个文件",
   invalid: "这个目录装不了",
+  changed: "下载下来的文件和来源列的不一样，没装",
+  unreachable: "来源连不上，过一会再试",
 };
 
 /** Why a sign-in to a server did not come about, by its code. */

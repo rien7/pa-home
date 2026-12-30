@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
 import { type DeviceStore, deviceStore } from "./devices.ts";
+import { type PushStore, pushStore } from "./push.ts";
 import { type PackageStore, packageStore } from "./packages.ts";
 import { type ProjectStore, projectStore } from "./projects.ts";
 import { DEFAULTS } from "./settings.ts";
@@ -188,6 +189,15 @@ const MIGRATIONS = [
      sealed text not null,
      primary key (project, plugin, agent, name)
    );`,
+  // Where the owner is woken while no app is open.
+  `create table push_targets (
+     id integer primary key autoincrement,
+     via text not null,
+     address text not null unique,
+     text text not null,
+     device integer,
+     at integer not null
+   );`,
 ];
 
 type Raw = {
@@ -251,6 +261,8 @@ export interface Store {
   actions: ActionLog;
   /** The other devices let in. */
   devices: DeviceStore;
+  /** Where the owner is woken. */
+  push: PushStore;
   /** What new agents can start from. */
   templates: TemplateStore;
   /** The plugins installed here, and what the owner let them run. */
@@ -310,6 +322,7 @@ export function openStore(path: string): Store {
     },
     actions,
     devices: deviceStore(db),
+    push: pushStore(db),
     templates: templateStore(db),
     packages: packageStore(db),
     projects,
