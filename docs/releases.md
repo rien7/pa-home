@@ -8,9 +8,10 @@ into the app. nsh does all of this (`nsh/updater`); the address and the public
 key are `updater` in `app/nsh.json`, written when a release is built. A package
 built without them takes no updates and says so in 设置.
 
-Every tag also makes a GitHub release with the packages. Until the update
+Every tag `v*` also makes a GitHub release with the packages. Until the update
 source below is set up, that is all a tag does: the packages take no updates,
-and a newer one is installed by hand.
+and a newer one is installed by hand. Tags `center-*` publish the
+[center](center.md#updated-by-itself), not the app.
 
 ## Once, for updates
 

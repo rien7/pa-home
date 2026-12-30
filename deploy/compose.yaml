@@ -1,0 +1,81 @@
+# The center, a relay that asks it and the push reactor, all of one published
+# image. `auto-deploy.py` starts them and says which image; by hand, APP_IMAGE is
+# in `state.json`. How to begin, and the proxy in front: docs/center.md.
+# The two tokens are in `.env` beside this file. One that is empty: that service
+# is not started.
+name: pa-home-center
+
+x-service: &service
+  image: ${APP_IMAGE:?an image by its digest is expected}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  init: true
+  restart: unless-stopped
+  # What is being sent is finished first.
+  stop_grace_period: 30s
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-health: &health
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 20s
+
+services:
+  center:
+    <<: *service
+    ports: ["127.0.0.1:18788:8788"]
+    volumes: ["data:/data"]
+    networks:
+      default:
+        aliases: [pa-home-center]
+      edge:
+        aliases: [pa-home-center]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8788/healthz"]
+
+  relay:
+    <<: *service
+    command: ["bun", "relay/src/main.ts"]
+    depends_on: [center]
+    ports: ["127.0.0.1:18787:8787"]
+    networks:
+      default:
+      edge:
+        aliases: [pa-home-relay]
+    environment:
+      # Not `center`: on a network shared with others that may be somebody else's.
+      CENTER_URL: http://pa-home-center:8788
+      CENTER_TOKEN: ${RELAY_TOKEN:-}
+      BEHIND_PROXY: "1"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/health"]
+
+  # Nobody calls it, so it is not on the proxy's network.
+  push:
+    <<: *service
+    command: ["bun", "center/src/push.ts"]
+    depends_on: [center]
+    environment:
+      CENTER_URL: http://pa-home-center:8788
+      CENTER_TOKEN: ${PUSH_TOKEN:-}
+      HEALTH_PORT: "8789"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8789/healthz"]
+
+networks:
+  # The proxy's; it is there before this is.
+  edge:
+    external: true
+
+volumes:
+  data:

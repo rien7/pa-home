@@ -117,6 +117,8 @@ export function openStore(path: string) {
     /** All of it or nothing. */
     whole,
     close: () => db.close(),
+    /** Throws when the database cannot be read. Of a table: `select 1` alone does not open the file. */
+    check: () => void db.query("select 1 from tenants limit 1").get(),
 
     tenants: () => (db.query("select * from tenants order by created_at").all() as TenantRow[]).map(tenantOf),
     tenant: (id: string) => tenantOf(db.query("select * from tenants where id = ?").get(id) as TenantRow),

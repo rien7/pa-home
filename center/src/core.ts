@@ -83,6 +83,15 @@ export function serveCore({ store, port, hostname = "0.0.0.0", log = () => {}, n
     async fetch(req) {
       const url = new URL(req.url);
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) return new Response("pa-home center\n");
+      if (req.method === "GET" && url.pathname === "/healthz") {
+        try {
+          store.check();
+          return new Response("ok\n");
+        } catch (e) {
+          log(`/healthz: ${e instanceof Error ? e.message : String(e)}`);
+          return new Response("the database does not answer\n", { status: 503 });
+        }
+      }
       try {
         const name = /^\/v1\/ops\/([a-z.]+)$/.exec(url.pathname)?.[1];
         if (req.method === "POST" && name) return Response.json(await operate(req, name));
