@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import { PROJECT_FIELD, PROTOCOL } from "../../protocol/src/index.ts";
+import { OLDEST_DAEMON, PROJECT_FIELD, PROTOCOL } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
@@ -24,9 +24,9 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
     case "refused":
       return { title: "daemon 不认这个应用", body: "口令和它的对不上：它可能用了另一个数据目录，或者这个端口上是别的程序。" };
     case "daemon_old":
-      return { title: "daemon 该升级了", body: `它说的是协议 ${protocol ?? "?"}，这个应用要 ${PROTOCOL}。升级 daemon 并重启它，这里会自己接上。` };
+      return { title: "daemon 该升级了", body: `它说的是协议 ${protocol ?? "?"}，这个应用要 ${OLDEST_DAEMON} 或更新的。升级 daemon 并重启它，这里会自己接上。` };
     case "app_old":
-      return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，这个应用只懂 ${PROTOCOL}。升级应用再打开。` };
+      return { title: "应用该升级了", body: `daemon 说的是协议 ${protocol ?? "?"}，不再接这个应用的 ${PROTOCOL}。升级应用再打开。` };
   }
 }
 
@@ -75,7 +75,7 @@ export function linkSaid(desk: Pick<Desk, "link" | "protocol" | "starting" | "re
     const word = linkWord("daemon_old", desk.protocol());
     // `missing`: there is none here to put in its place, so it is the owner's to do.
     if (other && other !== "now" && other.why !== "missing") return { ...word, body: `没换成。${other.detail ? "它是这么说的：" : other.why === "same" ? "换过了，在运行的还是旧的那一版。" : "可以再试一次。"}`, ...(other.detail ? { detail: other.detail } : {}) };
-    return desk.replace() ? { ...word, body: `它说的是协议 ${desk.protocol() ?? "?"}，这个应用要 ${PROTOCOL}。换成应用这边的那一版就行，agent 正在做的事会接着做。` } : word;
+    return desk.replace() ? { ...word, body: `它说的是协议 ${desk.protocol() ?? "?"}，这个应用要 ${OLDEST_DAEMON} 或更新的。换成应用这边的那一版就行，agent 正在做的事会接着做。` } : word;
   }
   if (desk.link() !== "down" || !st) return linkWord(desk.link(), desk.protocol());
   if (st === "now") return { title: "正在启动 daemon", body: "agent 都跑在它里面。通常几秒就好。" };

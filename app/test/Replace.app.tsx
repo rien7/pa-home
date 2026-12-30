@@ -3,7 +3,7 @@
 // what becomes of replacing it. What was run and sent is on screen.
 import { mount, signal, Storage, Text, View } from "nsh";
 
-import { type Command, PROTOCOL, type Snapshot } from "../../protocol/src/index.ts";
+import { type Command, OLDEST_DAEMON, PROTOCOL, type Snapshot } from "../../protocol/src/index.ts";
 import { liveDesk } from "../data/desk";
 import { mini, usual } from "../data/fixture";
 import { hostsOf, mergedDesk } from "../data/hosts";
@@ -51,7 +51,7 @@ const at = (daemon: string, more: Partial<Snapshot["host"]> = {}): Snapshot => (
 
 void Storage.getItem("how").then((said) => {
   const how = said ?? "";
-  const here = played(at(how === "newer" ? "1.10.0" : how === "same" ? "1.9.0" : "1.2.0"), how === "protocol" ? PROTOCOL - 1 : PROTOCOL);
+  const here = played(at(how === "newer" ? "1.10.0" : how === "same" ? "1.9.0" : "1.2.0"), how === "protocol" ? OLDEST_DAEMON - 1 : PROTOCOL);
   let settle: (r: Started) => void = () => {};
   const launch = (what: "start" | "restart") => (say(what), new Promise<Started>((r) => (settle = r)));
   const far = played({ ...mini, host: { ...mini.host, versions: { ...mini.host.versions, daemon: "0.1.0" } } });

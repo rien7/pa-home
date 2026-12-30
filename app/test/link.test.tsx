@@ -2,7 +2,8 @@
 // daemon's directory, what it sends, and what it says when they do not match.
 import { expect, open, test } from "nsh/test";
 
-import { PROTOCOL } from "../../protocol/src/index.ts";
+import { behind } from "../data/desk.ts";
+import { OLDEST_DAEMON, PROTOCOL } from "../../protocol/src/index.ts";
 
 const files = (all: Record<string, string>) => ({
   "fs/promises": {
@@ -25,7 +26,7 @@ test("asks with the token from the daemon's directory, where the daemon says it 
 });
 
 test("an older daemon is the one to upgrade; one from before the question too", async () => {
-  const app = await start({ body: { protocol: PROTOCOL - 1 } });
+  const app = await start({ body: { protocol: OLDEST_DAEMON - 1 } });
   await app.waitFor("text:daemon 该升级了");
   const ancient = await start({ status: 404, body: { error: "not found" } });
   await ancient.waitFor("text:daemon 该升级了");
@@ -36,7 +37,7 @@ test("an older daemon is replaced by the app's own, by itself once and then on a
   const ran: string[] = [];
   const app = await open("../App.tsx", {
     clock: {}, width: 1280, height: 900, platform: "macos",
-    network: { "GET http://127.0.0.1:*/hello": { body: { protocol: PROTOCOL - 1 } } },
+    network: { "GET http://127.0.0.1:*/hello": { body: { protocol: OLDEST_DAEMON - 1 } } },
     modules: { ...files({ token: "t-1\n" }), process: { platform: "macos", run: async (command: string, args: string[]) => (ran.push([command, ...args].join(" ")), { code: 1, signal: null, stdout: "it did not come up; see daemon.log\n", stderr: "" }) } },
   });
   await app.waitFor("text:没换成。它是这么说的：");
@@ -47,9 +48,23 @@ test("an older daemon is replaced by the app's own, by itself once and then on a
   expect(app.texts()).toContain("it did not come up; see daemon.log");
 });
 
-test("a newer daemon: the app is the one to upgrade", async () => {
-  const app = await start({ body: { protocol: PROTOCOL + 1 } });
+test("a newer daemon that no longer serves this app: the app is the one to upgrade", async () => {
+  const app = await start({ body: { protocol: PROTOCOL + 2, oldest: PROTOCOL + 1 } });
   await app.waitFor("text:应用该升级了");
+  // One from before it said the oldest it serves serves its own alone.
+  const before = await start({ body: { protocol: PROTOCOL + 1 } });
+  await before.waitFor("text:应用该升级了");
+});
+
+test("they work together across the protocols each still takes", () => {
+  expect(behind(PROTOCOL)).toBe(null);
+  expect(behind(OLDEST_DAEMON)).toBe(null);
+  expect(behind(OLDEST_DAEMON - 1)).toBe("daemon_old");
+  expect(behind(PROTOCOL + 3, PROTOCOL)).toBe(null);
+  expect(behind(PROTOCOL + 3, PROTOCOL + 1)).toBe("app_old");
+  // A daemon from before `oldest` (37) and an app after it.
+  expect(behind(37, undefined, 38)).toBe(null);
+  expect(behind(38, 37, 37)).toBe(null);
 });
 
 test("a daemon that does not come up: its log is read from its file", async () => {
