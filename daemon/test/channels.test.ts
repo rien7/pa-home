@@ -212,8 +212,9 @@ describe("Telegram", () => {
     const m = await until(async () => (await desk.history("work", "chat")).find((x) => x.files?.length), "the file came");
     expect(m.files).toEqual(["../报价 a.txt"]);
     const h = host.agents()[0]!.hosted!;
+    const use = { inbox: h.inbox, stream: "chat" };
     const [entry] = (await h.inbox.history("chat", { limit: 50 })).filter((e) => e.attachments?.length);
-    const path = (await h.channels.files.open!(entry!.attachments![0]!, "work"))!;
+    const path = (await h.channels.files.open!(entry!.attachments![0]!, "work", use))!;
     expect(path.startsWith(join(place.dir, "agents", "work", "files"))).toBe(true);
     expect(readFileSync(path, "utf8")).toBe("bytes of a.txt");
 
@@ -223,7 +224,7 @@ describe("Telegram", () => {
     mkdirSync(join(work, ".ssh"), { recursive: true });
     writeFileSync(join(work, ".ssh", "id"), "SECRET");
     symlinkSync(join(place.dir, "key"), join(work, "link"));
-    const attach = (f: string) => h.channels.files.attach!(f, "work");
+    const attach = (f: string) => h.channels.files.attach!(f, "work", use);
     expect(await attach("out.md")).toMatchObject({ name: "out.md" });
     for (const f of [".env", ".ssh/id", "link", "../agent.db", join(place.dir, "key"), "nowhere"]) expect(await attach(f)).toBeNull();
   });

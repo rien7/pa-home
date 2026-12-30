@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Attachment, Binding, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route, Stream } from "@rien7/agent/inbox";
+import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
@@ -317,9 +317,14 @@ export function createChannels(o: ChannelsOptions): Channels {
     },
 
     files: {
-      async attach(named) {
+      async attach(named, reader, { inbox, run }) {
         const path = sendable(named);
-        return path ? { name: basename(path), uri: pathToFileURL(path).href, size: statSync(path).size } : null;
+        if (!path) return null;
+        const uri = pathToFileURL(path).href;
+        if (run === undefined) return { name: basename(path), uri, size: statSync(path).size };
+        // In a conversation with others, what is in it already, and nothing else of this machine. What came in is named by where it was put, which may be a link to where it is.
+        const kept = pathToFileURL(join(o.files, relative(existsSync(o.files) ? realpathSync(o.files) : o.files, path))).href;
+        return findAttachment(inbox, reader, (a) => a.uri === uri || a.uri === kept);
       },
       open: async (a) => sendable(a.uri),
     },

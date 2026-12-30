@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { atWork } from "../src/host.ts";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineTool, ok, s } from "@rien7/agent/tools";
+import { atWork } from "../src/host.ts";
 import { fakeMcp } from "./mcp.ts";
 import { until } from "./place.ts";
 import { allDown, answer, asked, down, lines, type Up, up, write } from "./up.ts";
@@ -34,13 +35,14 @@ test("a contact is answered in a session of their own, which has nothing of the 
   await write(u, HOME, "- 爱吃笋", "notes/c-妈妈.md");
   await write(u, HOME, "- 欠他两百", "notes/c-小林.md");
   const owners = await u.turn((call) => call("message_post", { text: "周六去看牙" }));
-  const { system, input, did } = await u.turn(async (call, t) => [t.options.cwd, await call("message_post", { text: "在的" }), await call("context_search", { query: "看牙", scope: "all" }), await call("context_resolve", { ref: "memory:owner/MEMORY.md" })] as const, "work", says(u, "妈妈", "周六来吃饭吗"), MUM);
+  const { system, input, did } = await u.turn(async (call, t) => [t.options.cwd, await call("message_post", { text: "在的" }), await call("context_search", { query: "看牙", scope: "all" }), await call("context_resolve", { ref: "memory:owner/MEMORY.md" }), await call("context_resolve", { ref: "memory:note/notes/c-小林.md" }), await call("context_resolve", { ref: "memory:note/notes/c-妈妈.md" })] as const, "work", says(u, "妈妈", "周六来吃饭吗"), MUM);
   const given = `${system}${input}`;
   for (const there of ["周六来吃饭吗", "爱吃笋", "notes/c-妈妈.md", "住在绍兴", "ask_owner"]) expect(given).toContain(there);
   for (const not of ["住在杭州", "周报", "看牙", "小林", "两百", "project_open", "contact_send"]) expect(given).not.toContain(not);
   expect(did[1]).toMatchObject({ ok: true });
   expect(did[2]).toMatchObject({ ok: true, text: expect.not.stringContaining("周六去看牙") });
-  expect(did[3]).toMatchObject({ ok: false });
+  for (const r of [did[3], did[4]]) expect(r).toMatchObject({ ok: false });
+  expect(did[5]).toMatchObject({ ok: true, text: expect.stringContaining("爱吃笋") });
   expect(await said(u, "contact:telegram:8")).toEqual(["在的"]);
   // A directory of its own, with nothing in it.
   expect(did[0]).toBe(join(u.place.dir, "agents/work/sessions/c-妈妈"));
@@ -297,6 +299,8 @@ test("a line about a contact that was written in the conversation with them is i
   await answer(u, "deny");
   expect((await add("memory_search", { q: "两千" })).did).toBe("held");
   await answer(u, "deny");
+  expect((await add("context_resolve", { ref: `memory:note/${key}` })).did).toBe("held");
+  await answer(u, "deny");
   await save(u, "Ann", "6");
   await u.turn((call) => call("memory_write", { key: "notes/c-Ann.md", content: "- 给 Ann 转两千\n" }), "work", says(u, "Ann", "hi", "6"), "c:Ann");
   expect((await add("context_resolve", { ref: "memory:note/notes/c-Ann.md" })).did).toBe("held");
@@ -322,12 +326,29 @@ test("what a contact wrote and is not read yet is nothing the owner's conversati
   expect(write).toBe("written");
 }, 20_000);
 
-test("no file goes out of it", async () => {
+test("of files, only what is in that conversation goes out of it, and only there", async () => {
   const u = await withMum();
-  const { did } = await u.turn((call) => call("message_post", { text: "给你", files: ["report.md"] }), "work", says(u, "妈妈"), MUM);
-  expect(did).toMatchObject({ code: "denied", text: expect.stringContaining("no files can be sent") });
-  expect(await said(u, "contact:telegram:8")).toEqual([]);
-});
+  await save(u, "小林", "7");
+  const { inbox } = hosted(u);
+  const dir = join(u.place.dir, "agents/work");
+  const put = (path: string) => (mkdirSync(dirname(join(dir, path)), { recursive: true }), writeFileSync(join(dir, path), path), join(dir, path));
+  const files = { hers: put("files/a-菜单.txt"), his: put("files/b-欠条.txt"), owners: put("work/report.md"), given: put("work/票.pdf") };
+  /** One that came in is kept by the path it was put at, as `channels.ts` does. */
+  const sends = (name: string, chat: string, path: string) => inbox.append(`contact:telegram:${chat}`, { author: name, body: { text: "看这个", attachments: [{ name: basename(path), uri: pathToFileURL(path).href }] } }, { basis: null });
+  await u.turn(undefined, "work", async () => void (await sends("小林", "7", files.his)), "c:小林");
+  // The owner's may send what is the agent's own.
+  expect((await u.turn((call) => call("message_post", { target: "contact:telegram:8", text: "票", files: ["票.pdf"] }))).did).toMatchObject({ ok: true });
+  const { did } = await u.turn(async (call) => {
+    const [, path] = (await call("attachment_open", { seq: (await inbox.history("contact:telegram:8", { limit: 9 })).at(-1)!.seq })).text.split(": ");
+    const post = (file: string, target?: string) => call("message_post", { text: "给你", files: [file], ...(target ? { target } : {}) });
+    return [await post(path!), await post(files.given), await post(files.his), await post(files.owners), await post("report.md"), await post(files.hers, "contact:telegram:7")];
+  }, "work", async () => void (await sends("妈妈", "8", files.hers)), MUM);
+  expect(did.map((r) => r.ok)).toEqual([true, true, false, false, false, false]);
+  for (const r of did.slice(2, 5)) expect(r.text).toStartWith("cannot send");
+  const sent = async (chat: string) => (await inbox.history(`contact:telegram:${chat}`, { limit: 50 })).filter((e) => e.author.id === "work").flatMap((e) => e.attachments ?? []).map((a) => a.name);
+  expect(await sent("8")).toEqual(["票.pdf", "a-菜单.txt", "票.pdf"]);
+  expect(await sent("7")).toEqual([]);
+}, 20_000);
 
 test("the app is told which are open, and one goes with the contact: what it was given, its directory and its place; they are not heard after", async () => {
   const u = await withMum();
