@@ -9,6 +9,7 @@ app/       the nsh desktop app; also the Seji design project (app/design)
 relay/     joins a daemon and an app that are not on one network; optional, yours to run
 sealed/    the encrypted channel the two have through it, the same code on both sides
 examples/  a made-up plugin, and an extension that shows its data in the app
+plugins/   plugins to install, with their index: a source the app can be given
 ```
 
 The daemon owns the agents: their inboxes, tasks, journals and reminders. It
@@ -155,6 +156,14 @@ path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon
 (`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the
 sign-in and never shows them, and reaches that server's origin only.
+
+A plugin can say what it is set to (`settings` in `plugin.json`: text, a secret,
+or one of a list), and can carry code that runs in the daemon (`"daemon"`): its
+tools answer at once and it tells the agent later, in the conversation a call
+came from, when something it waited for is done. That code can do whatever the
+daemon can, so it runs only once you approved its files, and again after any of
+them changes. `plugins/` is a source of plugins in this repository; Lody's is
+one. How to write one: [docs/plugins.md](docs/plugins.md).
 
 ### Extensions
 

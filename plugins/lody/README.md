@@ -1,0 +1,43 @@
+# Lody
+
+An agent hands work to [Lody](https://github.com/LodyAI/Lody) and goes on: a session is started
+(or given a message), the tool answers at once, and when the session is done the
+agent is told in the conversation it asked from, with the reply.
+
+## What it needs
+
+- The `lody` CLI on the daemon's PATH, signed in. It is run with the daemon's
+  HOME and PATH only.
+- Its code approved, on the plugin's page: it runs in the daemon.
+- For each agent that has it: **Lody workspace** (`LODY_WORKSPACE`), chosen from
+  those the CLI can see, and if you like a **default computer** (`LODY_MACHINE`).
+
+## Tools
+
+| Tool | Does |
+| --- | --- |
+| `lody-start` | Starts a session with a task: computer, local project or repository, Agent Role, title. |
+| `lody-send` | Gives a session a message: queued, or with `steer` into the turn that runs. |
+| `lody-status` | How a session is now. |
+| `lody-read` | Its latest messages. |
+| `lody-cancel` | Cancels the turn it runs. |
+| `lody-list` | What was handed over and is not done. |
+
+`start`, `send` and `cancel` change something and are asked about as you set.
+
+## How it knows a session is done
+
+By Lody's observation of sessions (`lody session observe`, JSON Lines version 1):
+one process follows the workspace while something waits, and each job is looked
+at by itself whenever that process (re)starts, so what ended meanwhile is told
+too. What waits is kept in the agent's data, and is watched again after a
+restart. It tells:
+
+- done, failed or cancelled, how long it took, the link to the session, and the
+  reply (cut at 6000 characters);
+- that the reply is where it stopped, when a steer took its turn over;
+- once, that the session waits for someone to allow something in Lody: that can
+  only be answered there.
+
+Why it failed is not in what the CLI can read; the link shows it in Lody.
+Jobs are kept by workspace: those of another wait until it is chosen again.

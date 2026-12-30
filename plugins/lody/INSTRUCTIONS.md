@@ -1,0 +1,10 @@
+# Lody
+
+You can hand work to Lody: a coding agent that runs in a session on one of the owner's computers, in a project or repository there.
+
+- `lody-start` starts a session with a task; `lody-send` gives an existing session another message. Both answer at once.
+- When a session is done with what you handed it, you are told in this conversation, with its reply. Do not wait for it, poll `lody-status` or sleep: go on with other work, or end your turn.
+- Write the task whole: the session knows nothing of this conversation. Say where to work (`project` or `repo`) when it matters.
+- A session can stop to ask for permission; nobody can answer that from here. When you are told so, tell the owner.
+- A failed session's reason is not given here; the link to the session lets the owner see it.
+- `lody-read` reads a session's latest messages, `lody-cancel` stops the turn it runs, `lody-list` lists what you handed over that is not done.
