@@ -157,6 +157,20 @@ test("a conversation takes the whole screen: the bars are the system's, the fiel
   await app.waitFor("text:工作 PA · 和你的对话");
 });
 
+test("while the keyboard is up, a conversation's field rides on it and the messages above make room, and it goes back down with it", async () => {
+  const app = await day();
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("text:发送");
+  const keyboard = 336;
+  await app.setKeyboardHeight(keyboard);
+  const gap = height(app) - keyboard - foot(app, "text:发送");
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(40);
+  await app.setKeyboardHeight(0);
+  expect(height(app) - insets.bottom - foot(app, "text:发送")).toBeLessThan(40);
+});
+
 test("whose things are shown is asked in the bar, and holds in every tab", async () => {
   const app = await day();
   await who(app, "生活 PA · 有事等你");

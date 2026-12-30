@@ -237,7 +237,8 @@ function Thread(props: ThreadProps) {
     </If>
   );
   return (
-    <View class="flex-1">
+    // On a phone the field rides on the keyboard and the messages above make room, instead of the whole screen being pushed up.
+    <View class="flex-1" style={phone() ? { paddingBottom: "env(keyboard-inset-height)" } : undefined}>
       {/* On a phone the system's bar says whose it is. */}
       <If when={!phone()}>
         <View class="flex-row items-center gap-3" style={{ height: HEAD, paddingHorizontal: padX(), borderBottomWidth: 1, borderColor: token("border") }}>
