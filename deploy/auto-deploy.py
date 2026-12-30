@@ -126,28 +126,27 @@ def fingerprint(root):
     return hashlib.sha256((root / "compose.yaml").read_bytes() + b"\0" + (env.read_bytes() if env.exists() else b"")).hexdigest()
 
 
-def start(root, image, new):
-    """The center, and when it is well what needs it. When one is not, those started here are stopped."""
+def start(root, image):
+    """The center, and when it is well what needs it. One that does not get well is stopped, and only that one. Which run, and which failed."""
     environment = {**os.environ, "APP_IMAGE": image}
     compose = ["docker", "compose", "--project-directory", str(root), "-f", str(root / "compose.yaml")]
-    up = [*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120"]
+    up = [*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", "--no-deps"]
     env = read_env(root)
-    others = [service for service, token in TOKENS.items() if env.get(token)]
-    idle = [service for service in TOKENS if service not in others]
-    # The relay and push from before are left alone until the center is well: who is connected stays so.
-    started = ["center"]
-    try:
-        run(*up, "center", env=environment)
-        if others:
-            # With the image it had, the center was well before, and is not to go down for these.
-            started = [*(["center"] if new else []), *others]
-            run(*up, "--no-deps", *others, env=environment)
-        if idle:
-            run(*compose, "rm", "--stop", "--force", *idle, env=environment)
-    except Exception:
-        run(*compose, "stop", *started, env=environment, check=False)
-        raise
-    return ["center", *others]
+    running, failed = [], []
+    for service in ["center", *TOKENS]:
+        wanted = service == "center" or env.get(TOKENS[service])
+        try:
+            run(*(up if wanted else [*compose, "rm", "--stop", "--force"]), service, env=environment)
+            if wanted:
+                running.append(service)
+        except Exception as error:
+            print(f"{service}: {error}", flush=True)
+            run(*compose, "stop", service, env=environment, check=False)
+            failed.append(service)
+            # The relay and push from before are left alone then: who is connected stays so.
+            if service == "center":
+                break
+    return running, failed
 
 
 def prune(repository, keep):
@@ -167,7 +166,8 @@ def deploy(root, retry=False):
     # Before anything that may fail.
     flush_notification(root, state)
     if state.get("failed") and not retry:
-        raise RuntimeError(f"Revision {state['failed']['revision']} failed; when the reason is gone: auto-deploy.py --retry")
+        which = ", ".join(state["failed"].get("services", [])) or "broken off"
+        raise RuntimeError(f"Revision {state['failed']['revision']} failed ({which}); when the reason is gone: auto-deploy.py --retry")
 
     tag = f"{repository}:production"
     run("docker", "pull", "--quiet", tag)
@@ -184,7 +184,11 @@ def deploy(root, retry=False):
     # Written down first: one that is broken off is not begun again by the timer.
     state["failed"] = {**release, "at": now()}
     write_json(path, state)
-    services = start(root, release["image"], new)
+    services, failed = start(root, release["image"])
+    if failed:
+        state["failed"]["services"] = failed
+        write_json(path, state)
+        raise RuntimeError(f"{', '.join(failed)} did not get healthy; when the reason is gone: auto-deploy.py --retry")
 
     history = state.get("history", [])
     state = {

@@ -453,11 +453,17 @@ sudo journalctl -u pa-home-center-auto-deploy.service -n 50 --no-pager
 ```
 
 **When a release fails.** The center is started first, and the relay and push
-when it is healthy. If one does not get healthy within two minutes, what was
-started is stopped, `state.json` has it under `failed`, and nothing is tried
-again, not even a newer release: the database may have been changed for the new
-version already, so the old one is not simply put back. Look into it
-(`docker compose logs center`; if `current` is missing, take `APP_IMAGE` from
+when it is healthy. One that does not get healthy within two minutes is stopped:
+
+- **the center**: the relay and push stay as they were, with the image from
+  before. The old center is not simply put back, as the database may have been
+  changed for the new version already.
+- **the relay or push**: only that one. The center and the other go on with the
+  new image.
+
+Either way `state.json` has the release under `failed`, with the `services` it
+was, and nothing is tried again, not even a newer release. Look into it
+(`docker compose logs push`, say; the image for `APP_IMAGE` is then under
 `failed`), publish a repaired release if it takes one, and then:
 
 ```sh

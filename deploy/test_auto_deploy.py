@@ -78,14 +78,14 @@ class Deployment(unittest.TestCase):
 
 class Releases(Deployment):
     def test_a_new_release_starts_the_center_and_then_what_needs_it(self):
-        self.assertEqual(self.deploy(), ["up center", "up relay push"])
+        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
         ups = [call for call in self.calls if "up" in call]
         for call in ups:
             self.assertIn("--wait", call)
             self.assertEqual(call[call.index("--pull") + 1], "never")
-        self.assertIn("--no-deps", ups[1])
+            self.assertIn("--no-deps", call)
         self.publish(SECOND, 11)
-        self.assertEqual(self.deploy(), ["up center", "up relay push"])
+        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
         state = self.state
         self.assertEqual((state["current"]["image"], state["current"]["sequence"], state["current"]["services"]), (SECOND, 11, ["center", "relay", "push"]))
         self.assertEqual([x["image"] for x in state["history"]], [FIRST])
@@ -132,53 +132,66 @@ class Failures(Deployment):
     def test_a_center_that_is_not_well_is_stopped_and_not_tried_again(self):
         self.ill = {"center"}
         # The relay and push from before are not touched.
-        self.assertEqual(self.fails("returned non-zero"), ["up center", "stop center"])
-        self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"]), (FIRST, SECOND))
+        self.assertEqual(self.fails("^Not deployed: center did not get healthy"), ["up center", "stop center"])
+        self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"], self.state["failed"]["services"]), (FIRST, SECOND, ["center"]))
         self.ill = set()
-        self.assertEqual(self.fails("--retry"), [])
+        self.assertEqual(self.fails(r"failed \(center\).*--retry"), [])
         # Not a newer one either, nor the one before.
         for image, sequence in ((THIRD, 12), (FIRST, 10)):
             self.publish(image, sequence)
             self.assertEqual(self.fails("--retry"), [])
 
-    def test_when_what_needs_it_is_not_well_all_of_the_release_is_stopped(self):
+    def test_when_only_push_is_not_well_the_center_and_the_relay_go_on(self):
         self.ill = {"push"}
-        self.assertEqual(self.fails("returned non-zero"), ["up center", "up relay push", "stop center relay push"])
-        self.assertEqual(self.state["failed"]["image"], SECOND)
+        self.assertEqual(self.fails("^Not deployed: push did not"), ["up center", "up relay", "up push", "stop push"])
+        self.assertEqual((self.state["current"]["image"], self.state["failed"]["image"], self.state["failed"]["services"]), (FIRST, SECOND, ["push"]))
+        self.assertEqual(self.fails(r"failed \(push\).*--retry"), [])
+
+    def test_when_the_relay_is_not_well_the_center_goes_on_and_push_is_started(self):
+        self.ill = {"relay"}
+        self.assertEqual(self.fails("^Not deployed: relay did not"), ["up center", "up relay", "stop relay", "up push"])
+        self.assertEqual(self.state["failed"]["services"], ["relay"])
+        self.assertEqual(self.fails(r"failed \(relay\).*--retry"), [])
+        self.ill = {"relay", "push"}
+        self.assertEqual(self.fails("relay, push did not", "--retry"), ["up center", "up relay", "stop relay", "up push", "stop push"])
+        self.ill = set()
+        self.deploy("--retry")
+        self.assertEqual(self.state["current"]["services"], ["center", "relay", "push"])
+        self.assertNotIn("failed", self.state)
 
     def test_a_retry_goes_on(self):
         self.ill = {"center"}
-        self.fails("returned non-zero")
-        self.assertEqual(self.fails("returned non-zero", "--retry"), ["up center", "stop center"])
+        self.fails("did not get healthy")
+        self.assertEqual(self.fails("did not get healthy", "--retry"), ["up center", "stop center"])
         self.ill = set()
-        self.assertEqual(self.deploy("--retry"), ["up center", "up relay push"])
+        self.assertEqual(self.deploy("--retry"), ["up center", "up relay", "up push"])
         self.assertEqual(self.state["current"]["image"], SECOND)
         self.assertNotIn("failed", self.state)
         self.assertEqual(self.deploy(), [])
 
     def test_a_retry_starts_the_release_from_before_when_that_is_published_again(self):
         self.ill = {"center"}
-        self.fails("returned non-zero")
+        self.fails("did not get healthy")
         self.ill = set()
         self.publish(FIRST, 10)
-        self.assertEqual(self.deploy("--retry"), ["up center", "up relay push"])
+        self.assertEqual(self.deploy("--retry"), ["up center", "up relay", "up push"])
         self.assertEqual((self.state["current"]["image"], self.state["history"]), (FIRST, []))
 
     def test_one_that_is_broken_off_is_not_begun_again(self):
         with patch.object(module, "start", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.deploy()
-        self.assertEqual(self.fails("--retry"), [])
+        self.assertEqual(self.fails("broken off.*--retry"), [])
 
 
 class Settings(Deployment):
     def test_the_center_runs_alone_until_the_others_have_their_tokens(self):
         self.write(".env", "# RELAY_TOKEN=pac_not-yet\nRELAY_TOKEN=\n")
-        self.assertEqual(self.deploy(), ["up center", "rm relay push"])
+        self.assertEqual(self.deploy(), ["up center", "rm relay", "rm push"])
         self.assertEqual(self.state["current"]["services"], ["center"])
         self.write(".env", "RELAY_TOKEN='pac_relay-secret'\nPUSH_TOKEN=\"\"\n")
         self.assertEqual(self.deploy(), ["up center", "up relay", "rm push"])
         self.write(".env", BOTH)
-        self.assertEqual(self.deploy(), ["up center", "up relay push"])
+        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
         self.assertEqual(self.deploy(), [])
         self.assertEqual(self.state["history"], [])
         self.assertNotIn("secret", self.output.getvalue() + json.dumps(self.state))
@@ -186,18 +199,18 @@ class Settings(Deployment):
     def test_another_compose_file_is_put_to_work_with_the_same_image(self):
         self.deploy()
         self.write("compose.yaml", "services: {center: {}}\n")
-        self.assertEqual(self.deploy(), ["up center", "up relay push"])
+        self.assertEqual(self.deploy(), ["up center", "up relay", "up push"])
 
     def test_a_token_that_does_not_work_out_leaves_the_center_running(self):
         self.write(".env", "")
         self.deploy()
         self.write(".env", BOTH)
         self.ill = {"relay"}
-        self.assertEqual(self.fails("returned non-zero"), ["up center", "up relay push", "stop relay push"])
+        self.assertEqual(self.fails("relay did not"), ["up center", "up relay", "stop relay", "up push"])
         # Taken back, it is what ran before; still it was stopped, so it is started.
         self.write(".env", "")
         self.assertEqual(self.fails("--retry"), [])
-        self.assertEqual(self.deploy("--retry"), ["up center", "rm relay push"])
+        self.assertEqual(self.deploy("--retry"), ["up center", "rm relay", "rm push"])
 
 
 class Lock(Deployment):
@@ -246,7 +259,7 @@ class Notifications(Deployment):
 
     def test_nobody_is_told_of_a_release_that_failed_or_without_a_key(self):
         self.ill = {"push"}
-        self.fails("returned non-zero")
+        self.fails("did not get healthy")
         (self.root / "notify.json").unlink()
         self.ill = set()
         self.deploy("--retry")
