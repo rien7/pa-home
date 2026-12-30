@@ -4,7 +4,7 @@
 // sign-in, or a look at what it runs.
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, Row, Tag, TextField, TextLink, Toggles, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, TextLink, Toggles, type } from "../components";
 import type { AgentView, AskMode, Command, GivenPlugin, HungOn, PackageUse, PackageView, PartView, PluginSetting, ProjectView, SettingOption, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
@@ -24,6 +24,7 @@ type From = { path: string } | { source: string; name: string };
 
 /** `path`: what the field has at first; `code`: whose code is open (design frames). */
 export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; hosts?: Hosts; onRemove: (p: PackageView) => void; send: Send; path?: string; code?: string }) {
+  const screens = itemScreens();
   const path = signal(props.path ?? "");
   const error = signal<string | null>(null);
   const done = signal<string | null>(null);
@@ -59,45 +60,59 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
           const key = () => hostOf(p().id)[0];
           const agents = () => props.agents.filter((a) => hostOf(a.id)[0] === key());
           return (
-            <Row first={i() === 0} top>
-              <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-                <View>
-                  <View class="flex-row items-center gap-2">
-                    <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), flexShrink: 1, numberOfLines: 1 }}>{p().name}</Text>
-                    <If when={p().version}>
-                      <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, numberOfLines: 1 }}>{p().version}</Text>
+            <ItemRow
+              title={p().name}
+              first={i() === 0}
+              acts={[{ label: busy() === p().id ? "正在更新" : "从那里更新", onPress: () => void install(fromOf(p(), props.s), key(), p().id), stay: true }, { label: "移除", tone: "danger", onPress: () => props.onRemove(p()) }]}
+              brief={() => (
+                <View class="flex-1" style={{ minWidth: 0 }}>
+                  <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{[p().name, p().version].filter(Boolean).join(" ")}</Text>
+                  <Text style={{ ...type.caption, color: p().problems.some((x) => x.state === "failed") || (p().code && !p().code!.trusted) ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{p().problems.length ? partProblem(p().problems[0]!) : p().code && !p().code!.trusted ? codeLine(p(), props.s.now) : p().description || packageHolds(p())}</Text>
+                </View>
+              )}
+            >
+              <Row first={i() === 0 || !!screens} top>
+                <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+                  <View>
+                    <View class="flex-row items-center gap-2">
+                      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), flexShrink: 1, numberOfLines: 1 }}>{p().name}</Text>
+                      <If when={p().version}>
+                        <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, numberOfLines: 1 }}>{p().version}</Text>
+                      </If>
+                    </View>
+                    <If when={p().description}>
+                      <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{p().description}</Text>
+                    </If>
+                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
+                    <Each of={p().servers} key={(x) => x.name}>
+                      {(x) => <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${x().name}：${x().at}`}</Text>}
+                    </Each>
+                    <Each of={p().problems} key={(x) => x.id}>
+                      {(x) => <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 3 }}>{partProblem(x())}</Text>}
+                    </Each>
+                  </View>
+                  <If when={p().code}>
+                    <Code p={p()} now={props.s.now} send={props.send} open={props.code === p().id} />
+                  </If>
+                  <If when={agents().length}>
+                    <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>给谁用</Text>
+                    <Toggles
+                      label={`给谁用 ${p().name}`}
+                      items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
+                      on={props.s.uses.filter((u) => u.package === p().id && u.on).map((u) => u.agent)}
+                      onChange={(agent, on) => void props.send({ kind: "package_set", agent, package: p().id, on }, on ? "没给它" : "没停用")}
+                    />
+                  </If>
+                  <View class="flex-row flex-wrap items-center gap-4">
+                    <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Text>
+                    <If when={!screens}>
+                      <TextLink label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
+                      <TextLink label="移除" tone="danger" onPress={() => props.onRemove(p())} />
                     </If>
                   </View>
-                  <If when={p().description}>
-                    <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{p().description}</Text>
-                  </If>
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
-                  <Each of={p().servers} key={(x) => x.name}>
-                    {(x) => <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${x().name}：${x().at}`}</Text>}
-                  </Each>
-                  <Each of={p().problems} key={(x) => x.id}>
-                    {(x) => <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 3 }}>{partProblem(x())}</Text>}
-                  </Each>
                 </View>
-                <If when={p().code}>
-                  <Code p={p()} now={props.s.now} send={props.send} open={props.code === p().id} />
-                </If>
-                <If when={agents().length}>
-                  <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>给谁用</Text>
-                  <Toggles
-                    label={`给谁用 ${p().name}`}
-                    items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
-                    on={props.s.uses.filter((u) => u.package === p().id && u.on).map((u) => u.agent)}
-                    onChange={(agent, on) => void props.send({ kind: "package_set", agent, package: p().id, on }, on ? "没给它" : "没停用")}
-                  />
-                </If>
-                <View class="flex-row flex-wrap items-center gap-4">
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Text>
-                  <TextLink label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
-                  <TextLink label="移除" tone="danger" onPress={() => props.onRemove(p())} />
-                </View>
-              </View>
-            </Row>
+              </Row>
+            </ItemRow>
           );
         }}
       </Each>
@@ -129,53 +144,74 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
   const wants = () => u().on && !u().problem && (servers().some((x) => x.state === "needs_setup") || missing().length > 0);
   const name = () => p()?.name ?? hostOf(u().package)[1];
   const unapproved = () => !!p()?.code && !p()!.code!.trusted;
+  const screens = itemScreens();
+  const turn = (on: boolean) => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on }, on ? "没启用" : "没停用");
   return (
-    <Row first={props.first} top>
-      <View style={{ paddingTop: 4 }}>
-        <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
-      </View>
-      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
-            <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("foreground-secondary") }}>
-              {useLine(u(), parts(), props.agent, hung())}
-            </Text>
-            <If when={p()?.servers.length}>
-              <Notes lines={[hangsLine(props.s, props.agent, u().mounts), ...ownLines(props.s, u().mounts), privateLine(props.s, u().mounts)]} />
+    <ItemRow
+      title={name()}
+      first={props.first}
+      acts={editing() ? [] : [!u().on && !u().problem && { label: "启用", tone: "strong", onPress: () => turn(true), stay: true }, wants() ? { label: "填上", tone: "strong", onPress: () => editing.set(true), stay: true } : { label: "修改", onPress: () => editing.set(true), stay: true }, u().on && { label: "停用", onPress: () => turn(false), stay: true }]}
+      brief={() => (
+        <>
+          <View style={{ paddingTop: 4 }}>
+            <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
+          </View>
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
+            <Text style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{useLine(u(), parts(), props.agent, hung())}</Text>
+          </View>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <View style={{ paddingTop: 4 }}>
+          <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
+        </View>
+        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
+              <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("foreground-secondary") }}>
+                {useLine(u(), parts(), props.agent, hung())}
+              </Text>
+              <If when={p()?.servers.length}>
+                <Notes lines={[hangsLine(props.s, props.agent, u().mounts), ...ownLines(props.s, u().mounts), privateLine(props.s, u().mounts)]} />
+              </If>
+              <If when={u().on && !u().problem}>
+                <Notes lines={[unapproved() ? "它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看" : undefined, missing().length ? `还要设 ${missing().map(settingName).join("、")}` : undefined]} />
+              </If>
+            </View>
+            <If when={!screens && !u().on && !u().problem}>
+              <Button small label="启用" onPress={() => turn(true)} />
             </If>
-            <If when={u().on && !u().problem}>
-              <Notes lines={[unapproved() ? "它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看" : undefined, missing().length ? `还要设 ${missing().map(settingName).join("、")}` : undefined]} />
+            <If when={!screens && wants() && !editing()}>
+              <Button small label="填上" onPress={() => editing.set(true)} />
             </If>
           </View>
-          <If when={!u().on && !u().problem}>
-            <Button small label="启用" onPress={() => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on: true }, "没启用")} />
+          <If when={u().on && u().detail ? u().detail : undefined}>{(d) => <Said text={d()} />}</If>
+          <Each of={servers()} key={(x) => x.id}>
+            {(x) => <ServerPart x={x()} s={props.s} desk={props.desk} send={props.send} />}
+          </Each>
+          <If when={editing()}>
+            <Terms u={u()} p={p()} desk={props.desk} onDone={() => editing.set(false)} />
           </If>
-          <If when={wants() && !editing()}>
-            <Button small label="填上" onPress={() => editing.set(true)} />
+          <If when={!editing()}>
+            <View class="flex-row flex-wrap items-center gap-4">
+              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{askModeWord[u().ask]}</Text>
+              <If when={!screens}>
+                <TextLink label="修改" onPress={() => editing.set(true)} />
+              </If>
+              <If when={!screens && u().on}>
+                <TextLink label="停用" onPress={() => turn(false)} />
+              </If>
+              <If when={p()?.servers.length}>
+                <PrivateLinks s={props.s} mounts={u().mounts} m={{ plugin: "package", agent: u().agent, name: u().package }} name={name()} desk={props.desk} held={props.held} />
+              </If>
+            </View>
           </If>
         </View>
-        <If when={u().on && u().detail ? u().detail : undefined}>{(d) => <Said text={d()} />}</If>
-        <Each of={servers()} key={(x) => x.id}>
-          {(x) => <ServerPart x={x()} s={props.s} desk={props.desk} send={props.send} />}
-        </Each>
-        <If when={editing()}>
-          <Terms u={u()} p={p()} desk={props.desk} onDone={() => editing.set(false)} />
-        </If>
-        <If when={!editing()}>
-          <View class="flex-row flex-wrap items-center gap-4">
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{askModeWord[u().ask]}</Text>
-            <TextLink label="修改" onPress={() => editing.set(true)} />
-            <If when={u().on}>
-              <TextLink label="停用" onPress={() => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on: false }, "没停用")} />
-            </If>
-            <If when={p()?.servers.length}>
-              <PrivateLinks s={props.s} mounts={u().mounts} m={{ plugin: "package", agent: u().agent, name: u().package }} name={name()} desk={props.desk} held={props.held} />
-            </If>
-          </View>
-        </If>
-      </View>
-    </Row>
+      </Row>
+    </ItemRow>
   );
 }
 

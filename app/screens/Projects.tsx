@@ -4,9 +4,9 @@
 // it stands, which the owner and the agents write over each other, what there is
 // to do, its notes, where the owner's own lines are marked, and which plugins
 // hang on it. An agent's own project is under 记忆.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { type ScrollRef, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, PageHead, padX, Tag, TextField, TextLink, Toggles, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, Page, PageHead, phone, Tag, TextField, TextLink, Toggles, type } from "../components";
 import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
@@ -74,7 +74,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
     </ListRow>
   );
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="项目" sub="要做一阵子的事，各有各的笔记和现状；参与的 agent 每次开始都看得到有哪些">
         <If when={!props.form}>
           <Button kind="primary" label="新项目" onPress={props.onNew} />
@@ -110,7 +110,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
           </Card>
         </If>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -144,14 +144,22 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       return r.ok ? `「${name}」回来了` : { failed: `没拿回「${name}」：${refusalWord(r)}` };
     });
   };
+  let page: ScrollRef | undefined;
+  const change = () => {
+    props.onForm({ project: p().id, host: hostOf(p().id)[0], name: p().name, agents: p().agents, cwd: p().cwd ?? "" });
+    // The form is at the top, and on a phone what opens it is at the end.
+    if (phone()) page?.scrollTo({ y: 0, animated: true });
+  };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-      <TextLink label="‹ 项目" onPress={props.onBack} />
+    <Page onScroller={(r) => (page = r)}>
+      <If when={!phone()}>
+        <TextLink label="‹ 项目" onPress={props.onBack} />
+      </If>
       <PageHead title={projectName(p())} sub={sub()}>
-        <If when={!owner()}>
+        <If when={!owner() && !phone()}>
           <View class="flex-row items-center gap-4">
             <If when={!p().archivedAt} else={<Button label="拿回来" onPress={back} />}>
-              <TextLink label="改名字、agent 和目录" onPress={() => props.onForm({ project: p().id, host: hostOf(p().id)[0], name: p().name, agents: p().agents, cwd: p().cwd ?? "" })} />
+              <TextLink label="改名字、agent 和目录" onPress={change} />
               <TextLink label="收起来" onPress={away} />
             </If>
           </View>
@@ -174,7 +182,16 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
           </NotesView>
         )}
       </Each>
-    </Scroll>
+      {/* On a phone, after what it is about. While it is being changed the form has its own. */}
+      <If when={phone() && !owner() && props.form?.project !== p().id}>
+        <View class="gap-2">
+          <If when={!p().archivedAt} else={<Button large label="拿回来" onPress={back} />}>
+            <Button large label="改名字、agent 和目录" onPress={change} />
+            <Button large label="收起来" onPress={away} />
+          </If>
+        </View>
+      </If>
+    </Page>
   );
 }
 

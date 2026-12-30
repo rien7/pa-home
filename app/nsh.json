@@ -103,6 +103,7 @@
         "radius-pill": "999px",
         "height-control-sm": "28px",
         "height-control": "32px",
+        "height-control-lg": "48px",
         "height-row": "52px",
         "width-sidebar": "232px",
         "width-list": "320px",

@@ -17,7 +17,7 @@ export default definePage({
   title: "Week",
   frames: [
     { id: "default", title: "Default (wide: columns)", titleZh: "默认（宽：七列）", category: "state", size: [1240, 460], ...params.frame((p) => <Stage><Week days={days} layout={p.layout as any} /></Stage>) },
-    { id: "list", title: "Below 1200pt: a list by day", titleZh: "窄于 1200pt：按天列表", category: "state", size: [720, 440], render: () => <Stage><Week days={days} /></Stage> },
+    { id: "list", title: "Given less than 840pt: a list by day", titleZh: "自己不到 840pt：按天列表", category: "state", size: [720, 440], render: () => <Stage><Week days={days} /></Stage> },
     { id: "empty", title: "An empty week", titleZh: "这周没有提醒", category: "state", size: [720, 120], render: () => <Stage><Week days={days.map((d) => ({ ...d, items: [] }))} layout="list" /></Stage> },
     {
       id: "worst-case",

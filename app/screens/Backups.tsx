@@ -2,9 +2,9 @@
 // old things are kept; what there is to go back to, everything or one agent or
 // project; and one agent as a file.
 // Going back is held five seconds, and what it replaces is kept.
-import { Clipboard, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { Clipboard, effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, Icon, num, PageHead, padX, Row, Segmented, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Card, CardHead, Choices, Face, Field, Glyph, Icon, itemScreens, num, Page, PageHead, Row, Segmented, TextField, TextLink, type } from "../components";
 import type { BackupView, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import { bytesWord, keepWord } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -15,7 +15,7 @@ import { Failed, Quiet } from "./parts";
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 const when = (at: number, now: number) => `${dayWord(at, now)} ${hm(at)}`;
 
-export function BackupsPage(props: { desk: Desk; onBack: () => void }) {
+export function BackupsPage(props: { desk: Desk; onBack?: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const got = signal<BackupView[] | null | undefined>(undefined);
   const failed = signal<string | null>(null);
@@ -37,9 +37,11 @@ export function BackupsPage(props: { desk: Desk; onBack: () => void }) {
     return r;
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="备份" sub="留一份底，删错了、坏了能找回来；太旧的到时候清掉">
-        <Button label="回设置" onPress={props.onBack} />
+        <If when={props.onBack}>
+          <Button label="回设置" onPress={() => props.onBack?.()} />
+        </If>
       </PageHead>
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
@@ -48,7 +50,7 @@ export function BackupsPage(props: { desk: Desk; onBack: () => void }) {
         <Keep desk={props.desk} s={s()} change={change} />
         <Single desk={props.desk} s={s()} onMade={() => void read()} />
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -61,9 +63,9 @@ function Auto(props: { s: Snapshot; change: (c: Change) => Promise<unknown>; onM
   const copies = () => [...new Set([...COPIES, ...(set() ? [set()!.keep] : [])])].sort((x, y) => x - y);
   const said = () =>
     b().making ? { status: "live" as const, text: "正在备份" }
-    : b().problem ? { status: "failed" as const, text: `${when(b().problem!.at, props.s.now)} 没备份成：${b().problem!.detail}` }
-    : b().last ? { status: "done" as const, text: `上次：${when(b().last!.at, props.s.now)}` }
-    : { status: "held" as const, text: "还没备份过" };
+      : b().problem ? { status: "failed" as const, text: `${when(b().problem!.at, props.s.now)} 没备份成：${b().problem!.detail}` }
+        : b().last ? { status: "done" as const, text: `上次：${when(b().last!.at, props.s.now)}` }
+          : { status: "held" as const, text: "还没备份过" };
   return (
     <Card gap={20}>
       <CardHead title="全部备份" />
@@ -196,40 +198,72 @@ function Archive(props: { b: BackupView; now: number; first: boolean; open: bool
   const b = () => props.b;
   const all = () => b().of === "all";
   const title = () => (all() ? `全部 · ${b().agents.length} 个 agent` : ofWord(b()));
+  const lead = () => <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><If when={b().project} else={<Glyph status="done" size={10} />}><Icon name="projects" /></If></View>}>{(a) => <Face tone={a().tone} mood="idle" size={20} />}</If>;
+  const words = () => (
+    <View class="flex-1" style={{ minWidth: 0 }}>
+      <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
+      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[when(b().at, props.now), bytesWord(b().bytes), b().auto ? "自动的" : ""].filter(Boolean).join(" · ")}</Text>
+    </View>
+  );
+  /** The agents in it, each to take alone. */
+  const each = (dense: boolean) => (
+    <If when={all()}>
+      <View>
+        <Each of={b().agents} key={(a) => a.id}>
+          {(a, i) => (
+            <ActRow title={a().name} first={i() === 0 && dense} dense={dense} acts={[{ label: a().here ? "只恢复它" : "只要它", onPress: () => props.onBack(a()) }]}>
+              <Face tone={a().tone} mood="idle" size={16} />
+              <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{a().name}</Text>
+            </ActRow>
+          )}
+        </Each>
+      </View>
+    </If>
+  );
+  const path = () => (
+    <View selectable>
+      <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{b().path}</Text>
+    </View>
+  );
+  const whole = () => (all() ? "全部恢复" : "恢复它");
+  if (itemScreens())
+    return (
+      <ActRow
+        title="一份备份"
+        first={props.first}
+        acts={[{ label: whole(), tone: "strong", onPress: () => props.onBack() }, !!props.onRemove && { label: "删掉这份", tone: "danger", onPress: () => props.onRemove?.() }]}
+        detail={() => (
+          <View class="gap-3">
+            <Row first>
+              {lead()}
+              {words()}
+            </Row>
+            {each(false)}
+            {path()}
+          </View>
+        )}
+      >
+        {lead()}
+        {words()}
+      </ActRow>
+    );
   return (
     <View>
       <Row first={props.first} onPress={props.onOpen}>
-        <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><If when={b().project} else={<Glyph status="done" size={10} />}><Icon name="projects" /></If></View>}>{(a) => <Face tone={a().tone} mood="idle" size={20} />}</If>
-        <View class="flex-1" style={{ minWidth: 0 }}>
-          <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[when(b().at, props.now), bytesWord(b().bytes), b().auto ? "自动的" : ""].filter(Boolean).join(" · ")}</Text>
-        </View>
+        {lead()}
+        {words()}
         <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 0 }}>{props.open ? "收起来" : "打开"}</Text>
       </Row>
       <If when={props.open}>
         <View class="gap-3" style={{ paddingLeft: 32, paddingBottom: 12 }}>
-          <If when={all()}>
-            <View>
-              <Each of={b().agents} key={(a) => a.id}>
-                {(a, i) => (
-                  <Row first={i() === 0} dense>
-                    <Face tone={a().tone} mood="idle" size={16} />
-                    <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{a().name}</Text>
-                    <TextLink label={a().here ? "只恢复它" : "只要它"} onPress={() => props.onBack(a())} />
-                  </Row>
-                )}
-              </Each>
-            </View>
-          </If>
+          {each(true)}
           <View class="flex-row flex-wrap items-center gap-3">
-            <Button small label={all() ? "全部恢复" : "恢复它"} onPress={() => props.onBack()} />
+            <Button small label={whole()} onPress={() => props.onBack()} />
             <If when={props.onRemove}>
               <TextLink label="删掉这份" onPress={() => props.onRemove!()} />
             </If>
           </View>
-          <View selectable>
-            <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{b().path}</Text>
-          </View>
+          {path()}
         </View>
       </If>
     </View>
@@ -263,11 +297,10 @@ function Single(props: { desk: Desk; s: Snapshot; onMade: () => void }) {
         <View>
           <Each of={props.s.agents} key={(a) => a.id}>
             {(a, i) => (
-              <Row first={i() === 0} dense>
+              <ActRow title={a().name} first={i() === 0} dense acts={[{ label: busy() === a().id ? "正在导出" : "导出", onPress: () => void go(a().id, a().name) }]}>
                 <Face tone={a().tone} mood="idle" size={20} />
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{a().name}</Text>
-                <TextLink label={busy() === a().id ? "正在导出" : "导出"} onPress={() => void go(a().id, a().name)} />
-              </Row>
+              </ActRow>
             )}
           </Each>
         </View>

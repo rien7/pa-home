@@ -3,7 +3,7 @@
 // their fix, and what was filled in stays until you come back.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
+import { ActRow, Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, phone, Segmented, TextField, TextLink, type Tone, type } from "../components";
 import type { AgentField, AgentSpec, ApprovalMode, ModelOption, ModelsView, ModelView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
@@ -247,7 +247,7 @@ export function AgentForm(props: Props) {
             {(r) => (
               <View class="flex-row items-center gap-2">
                 <Text style={{ ...type.caption, color: token("muted-foreground") }}>{nameThen(r().name, stuckWord(r()) ?? "")}</Text>
-                <TextLink label={r().auth?.state === "logged_out" ? "去登录" : "去看看"} onPress={() => props.onRuntime(r().id)} />
+                <TextLink inline label={r().auth?.state === "logged_out" ? "去登录" : "去看看"} onPress={() => props.onRuntime(r().id)} />
               </View>
             )}
           </Each>
@@ -330,14 +330,13 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
         <CardHead title="移除了的" count={s().removed.length} />
         <Each of={s().removed} key={(a) => a.id}>
           {(a, i) => (
-            <Row first={i() === 0}>
+            <ActRow title={a().name} first={i() === 0} acts={[{ label: "拿回来", tone: "strong", onPress: () => void back(a()) }]}>
               <Face tone={a().tone} mood="offline" size={24} />
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
                 <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(a().removedAt, s().now)}${a().to ? `搬去了「${a().to}」，在那边运行 · 这边的旧数据` : "移除 · 数据"}留到 ${dayWord(a().purgeAt, s().now)}`}</Text>
               </View>
-              <TextLink label="拿回来" tone="strong" onPress={() => void back(a())} />
-            </Row>
+            </ActRow>
           )}
         </Each>
         <Failed text={failed()} />
@@ -364,13 +363,12 @@ function Templates(props: { desk: Desk }) {
         <HeldBar held={held} />
         <Each of={s().templates} key={(t) => t.id}>
           {(t, i) => (
-            <Row first={i() === 0}>
+            <ActRow title={t().name} first={i() === 0} acts={[{ label: "删掉", tone: phone() ? "danger" : "plain", onPress: () => remove(t()) }]}>
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{t().name}</Text>
                 <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[runtimeName(s(), t().spec.runtime), t().lines ? `${t().lines} 条记忆` : "", t().plugins.length ? `插件 ${t().plugins.join("、")}` : "", `${dayWord(t().at, s().now)}存的`].filter(Boolean).join(" · ")}</Text>
               </View>
-              <TextLink label="删掉" onPress={() => remove(t())} />
-            </Row>
+            </ActRow>
           )}
         </Each>
       </Card>

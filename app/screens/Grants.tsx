@@ -4,9 +4,9 @@
 // gave it and 收回 (held five seconds, like every change); then what you
 // turned down lately. Calls that would widen what an agent may do are never
 // granted for good, so they never show here.
-import { Scroll, Text, token, View } from "nsh";
+import { Text, token, View } from "nsh";
 
-import { Card, CardHead, col, cols, Expiry, Face, Glyph, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { ActRow, Card, CardHead, col, cols, Expiry, Face, Glyph, num, Page, PageHead, phone, Row, type } from "../components";
 import type { GrantView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, mountThen, refusalLine, refusalWord, refusedAsks } from "../data/words";
@@ -38,7 +38,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
     return n ? `${who}不用问你就能做的 ${n} 件事，和怎么来的；扩大权限的请求每次都要你本人同意，不会出现在这里` : "还没有长期允许的事：每次都会先问你";
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="授权" sub={sub()} />
       <HeldBar held={held} />
       <If when={onAnswer().some((a) => a.decision.state === "open")}>
@@ -66,7 +66,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
             <If when={lasting().length} else={<Quiet text="没有。在询问里选「以后都允许」，会记在这里，随时能收回" />}>
               <Each of={lasting()} key={keyOf}>
                 {(g, i) => (
-                  <Row first={i() === 0} top>
+                  <ActRow title="长期允许" first={i() === 0} top acts={[{ label: "收回", name: phone() ? `收回：${grantWhat(g(), s())}` : undefined, tone: phone() ? "danger" : "plain", onPress: () => revoke(g()) }]}>
                     <View style={{ paddingTop: 2 }}>
                       <Face tone={toneOf(g().agent)} mood="idle" size={24} />
                     </View>
@@ -74,8 +74,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                       <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g(), s())}</Text>
                       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${grantWho(g(), nameOf(g().agent), s())} · ${grantSource(g(), s())}`}</Text>
                     </View>
-                    <TextLink label="收回" onPress={() => revoke(g())} />
-                  </Row>
+                  </ActRow>
                 )}
               </Each>
             </If>
@@ -107,6 +106,6 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
           </Card>
         </View>
       </View>
-    </Scroll>
+    </Page>
   );
 }

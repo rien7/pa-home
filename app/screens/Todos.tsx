@@ -5,7 +5,7 @@
 import { signal, Text, token, View } from "nsh";
 import { Toggle } from "nsh/base";
 
-import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, Tag, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, itemScreens, Tag, TextField, TextLink, type } from "../components";
 import { type Command, type CommandResult, type GivenPlugin, type OnProject, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, authorIn, doesWord, type Hangable, hangable, mountThen, nameThen, ownOff, ownWord, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
@@ -145,7 +145,7 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
     <If
       when={props.editing}
       else={
-        <Row first={props.first} top>
+        <ActRow title="待办" first={props.first} top acts={[{ label: "修改", name: `修改：${t().text}`, onPress: edit }]}>
           <Toggle
             pressed={!!t().doneAt}
             onChange={(e: { pressed: boolean }) => props.onDone(e.pressed)}
@@ -162,8 +162,7 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
             <Text style={{ ...type.body, color: t().doneAt ? token("muted-foreground") : token("foreground") }}>{t().text}</Text>
             <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[props.from, todoLine(t(), authorIn(props.s, "agent"), props.s.now)].filter(Boolean).join(" · ")}</Text>
           </View>
-          <TextLink label="修改" name={`修改：${t().text}`} onPress={edit} />
-        </Row>
+        </ActRow>
       }
     >
       <View class="gap-3" style={{ paddingVertical: 12, borderTopWidth: props.first ? 0 : 1, borderColor: token("border") }}>
@@ -185,8 +184,14 @@ const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "t
 
 /** One plugin, hung or not. `still`: the project is put away, and nothing changes there. */
 function Hung(props: { icon: IconName; name: string; line: string; /** What it has of its own there. */ own?: string; /** That is what is not well. */ off?: boolean; onOwn?: () => void; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
+  const screens = itemScreens();
+  const acts = () => [
+    !!props.onOwn && { label: ownWord(!!props.own), name: nameThen(props.name, ownWord(!!props.own)), onPress: () => props.onOwn?.() },
+    props.on && { label: privateWord(!props.private), name: nameThen(props.name, privateWord(!props.private)), onPress: () => props.onPrivate(!props.private) },
+    !!props.label && { label: props.label, onPress: () => props.onPress?.() },
+  ];
   return (
-    <Row first={props.first}>
+    <ActRow title={props.name} first={props.first} acts={screens && !props.still ? acts() : []}>
       <Icon name={props.icon} />
       {/* What can be done goes under what it is where both do not fit beside each other. */}
       <View class="flex-1 flex-row flex-wrap items-center gap-3" style={{ minWidth: 0 }}>
@@ -200,7 +205,7 @@ function Hung(props: { icon: IconName; name: string; line: string; /** What it h
           <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
           <If when={props.own}>{(t) => <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: props.off ? token("destructive") : token("muted-foreground") }}>{t()}</Text>}</If>
         </View>
-        <If when={!props.still}>
+        <If when={!screens && !props.still}>
           <View class="flex-row flex-wrap items-center gap-3">
             <If when={props.onOwn}>{(go) => <TextLink label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
             <If when={props.on}>
@@ -210,7 +215,7 @@ function Hung(props: { icon: IconName; name: string; line: string; /** What it h
           </View>
         </If>
       </View>
-    </Row>
+    </ActRow>
   );
 }
 

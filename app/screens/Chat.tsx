@@ -7,11 +7,12 @@
 // the message that asked. You talk to an agent in its chat; the others are
 // read here; you can give it files with what you say, sent to the daemon as
 // soon as they are picked and with the message once it goes. History is fetched when one opens and again whenever its latest
-// entry changes. On a phone the list comes first and one opened is a screen of
-// its own.
-import { effect, Picker, type PickedFile, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
+// entry changes. In a narrow window the list comes first and one opened takes
+// its place; on a phone it is a screen of its own, whole, with the tab bar out
+// of the way (`onOpen` leads to it, and `open` is then all this page shows).
+import { effect, keyboardFrame, Picker, type PickedFile, safeArea, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
 
-import { Back, Button, Face, Glyph, Icon, ListRow, Mark, narrow, num, padX, TextField, TextLink, toneFill, type, type Tone } from "../components";
+import { Back, Button, Face, Glyph, Icon, ListRow, Mark, narrow, num, padX, Page, phone, TextField, TextLink, toneFill, type, type Tone } from "../components";
 import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
@@ -22,11 +23,39 @@ const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
 
 type Open = { agent: string; id: string; /** The message led here. */ seq?: number };
 
-export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
+export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On a phone: opens one as a screen. */ onOpen?: (agent: string, id: string) => void; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const streams = () => s().streams.filter((x) => inScope(props.scope, x.agent)).sort((a, b) => (b.latest?.at ?? 0) - (a.latest?.at ?? 0));
   const picked = signal<string | null>(props.open ? `${props.open.agent}/${props.open.id}` : null);
   const open = () => streams().find((x) => keyOf(x) === picked()) ?? streams().find((x) => x.id === "chat") ?? streams()[0] ?? null;
+  const pick = (x: StreamView) => (props.onOpen ? props.onOpen(x.agent, x.id) : picked.set(keyOf(x)));
+  const rows = () => (
+    <Each of={streams()} key={keyOf}>
+      {(x) => (
+        <ListRow selected={!narrow() && !phone() && open() === x()} onPress={() => pick(x())}>
+          <Counterpart stream={x()} agent={agentOf(s(), x().agent)} size={36} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <View class="flex-row items-center gap-2">
+              <Text class="flex-1" style={{ ...type.body, color: token("foreground"), fontWeight: "600", numberOfLines: 1 }}>
+                {props.scope === "all" ? `${agentOf(s(), x().agent)?.name ?? x().agent} · ${streamLabel(x())}` : streamLabel(x())}
+              </Text>
+              <If when={x().latest}>
+                <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(x().latest!.at)}</Text>
+              </If>
+            </View>
+            <View class="flex-row items-center gap-2">
+              <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{x().latest?.text ?? "还没有消息"}</Text>
+              <If when={x().unread}>
+                <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("wait") }}>
+                  <Text style={{ ...type.micro, ...num, fontWeight: "600", color: token("primary-foreground") }}>{x().unread}</Text>
+                </View>
+              </If>
+            </View>
+          </View>
+        </ListRow>
+      )}
+    </Each>
+  );
   // Built where each layout puts them, so a node is never in two places.
   const list = () => (
     <View style={narrow() ? { flex: 1 } : { width: token("width-list"), borderRightWidth: 1, borderColor: token("border") }}>
@@ -36,40 +65,32 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; onTurn?
         </View>
       </If>
       <View class="gap-1" style={{ padding: 12 }}>
-        <Each of={streams()} key={keyOf}>
-          {(x) => (
-            <ListRow selected={!narrow() && open() === x()} onPress={() => picked.set(keyOf(x()))}>
-              <Counterpart stream={x()} agent={agentOf(s(), x().agent)} size={36} />
-              <View class="flex-1" style={{ minWidth: 0 }}>
-                <View class="flex-row items-center gap-2">
-                  <Text class="flex-1" style={{ ...type.body, color: token("foreground"), fontWeight: "600", numberOfLines: 1 }}>
-                    {props.scope === "all" ? `${agentOf(s(), x().agent)?.name ?? x().agent} · ${streamLabel(x())}` : streamLabel(x())}
-                  </Text>
-                  <If when={x().latest}>
-                    <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(x().latest!.at)}</Text>
-                  </If>
-                </View>
-                <View class="flex-row items-center gap-2">
-                  <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{x().latest?.text ?? "还没有消息"}</Text>
-                  <If when={x().unread}>
-                    <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("wait") }}>
-                      <Text style={{ ...type.micro, ...num, fontWeight: "600", color: token("primary-foreground") }}>{x().unread}</Text>
-                    </View>
-                  </If>
-                </View>
-              </View>
-            </ListRow>
-          )}
-        </Each>
+        {rows()}
       </View>
     </View>
   );
-  const toChat = (agent: string) => picked.set(`${agent}/chat`);
+  const toChat = (agent: string) => (props.onOpen ? props.onOpen(agent, "chat") : picked.set(`${agent}/chat`));
+  const nothing = () => <View style={{ padding: padX() }}><Quiet text={agentOf(s(), props.scope)?.state === "starting" ? "正在启动，马上就能说话" : "还没有对话"} /></View>;
   const thread = () => (
-    <If when={open()} else={<View style={{ padding: padX() }}><Quiet text={agentOf(s(), props.scope)?.state === "starting" ? "正在启动，马上就能说话" : "还没有对话"} /></View>}>
+    <If when={open()} else={nothing()}>
       {(st) => <Thread desk={props.desk} stream={st()} at={props.open && keyOf(st()) === `${props.open.agent}/${props.open.id}` ? props.open.seq : undefined} onTurn={props.onTurn} onFix={props.onFix} onChat={() => toChat(st().agent)} />}
     </If>
   );
+  if (phone())
+    return (
+      <If
+        when={props.open}
+        else={
+          <Page>
+            <View style={{ marginHorizontal: -8 }}>
+              <If when={streams().length} else={nothing()}>{rows()}</If>
+            </View>
+          </Page>
+        }
+      >
+        {(o) => <If when={s().streams.find((x) => x.agent === o().agent && x.id === o().id)} else={<Page><Quiet text="这段对话不在了" /></Page>}>{(st) => <Thread desk={props.desk} stream={st()} at={o().seq} onTurn={props.onTurn} onFix={props.onFix} onChat={() => toChat(st().agent)} />}</If>}
+      </If>
+    );
   // Wide: the list beside the one open. Narrow: the list, and one opened is a screen of its own with the way back.
   return (
     <If
@@ -91,6 +112,8 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; onTurn?
   );
 }
 
+/** Of a phone's home indicator, unless the keyboard is over it. */
+const under = () => (phone() && keyboardFrame().height === 0 ? safeArea().bottom : 0);
 /** The list's head and the thread's are one line. */
 const HEAD = 64;
 /** A run: one author, no longer apart than this. */
@@ -214,14 +237,18 @@ function Thread(props: ThreadProps) {
     </If>
   );
   return (
-    <View class="flex-1">
-      <View class="flex-row items-center gap-3" style={{ height: HEAD, paddingHorizontal: padX(), borderBottomWidth: 1, borderColor: token("border") }}>
-        <Counterpart stream={props.stream} agent={agent()} size={32} />
-        <View class="flex-1" style={{ minWidth: 0 }}>
-          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{streamLabel(props.stream)}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${agent()?.name ?? props.stream.agent}${busy() ? " · 正在回复" : ""}`}</Text>
+    // On a phone the field rides on the keyboard and the messages above make room, instead of the whole screen being pushed up.
+    <View class="flex-1" style={phone() ? { paddingBottom: "env(keyboard-inset-height)" } : undefined}>
+      {/* On a phone the system's bar says whose it is. */}
+      <If when={!phone()}>
+        <View class="flex-row items-center gap-3" style={{ height: HEAD, paddingHorizontal: padX(), borderBottomWidth: 1, borderColor: token("border") }}>
+          <Counterpart stream={props.stream} agent={agent()} size={32} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{streamLabel(props.stream)}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${agent()?.name ?? props.stream.agent}${busy() ? " · 正在回复" : ""}`}</Text>
+          </View>
         </View>
-      </View>
+      </If>
       <Scroll ref={(r: ScrollRef) => (log = r)} class="flex-1" contentClass="pt-2 pb-8" contentStyle={{ paddingHorizontal: padX() }}>
         <If when={messages().length} else={<Quiet text="还没有消息" />}>
           <Each of={messages()} key={(m) => m.seq}>
@@ -298,7 +325,7 @@ function Thread(props: ThreadProps) {
         </If>
       </Scroll>
       <If when={isChat()} else={<ReadOnly stream={props.stream} agent={agent()} onChat={props.onChat} />}>
-        <View class="gap-1 justify-center" style={{ minHeight: 64, paddingVertical: 12, paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
+        <View class="gap-1 justify-center" style={{ minHeight: 64, paddingTop: 12, paddingBottom: 12 + under(), paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
           <If
             when={agent() && !agent()!.up}
             else={
@@ -409,7 +436,7 @@ function RunLine(props: { at: number; via?: string; turns: TurnView[]; mine: boo
         {(t) => (
           <View class="flex-row items-center gap-1">
             <Glyph status={turnStatus(t())} size={10} />
-            <TextLink label={handledWord(t())} onPress={() => props.onTurn?.(t().agent, t().id)} />
+            <TextLink inline label={handledWord(t())} onPress={() => props.onTurn?.(t().agent, t().id)} />
           </View>
         )}
       </Each>

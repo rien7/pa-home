@@ -7,9 +7,9 @@ import { Text, token, View } from "nsh";
 import { Row } from "../base/Row";
 import { num, type } from "../theme";
 
-export function Entry(props: { lead?: any; title: string; sub?: string; /** When, said small after the title, never a column of its own. */ at?: string; dim?: boolean; tail?: any; first?: boolean; children?: any }) {
+export function Entry(props: { lead?: any; title: string; sub?: string; /** When, said small after the title, never a column of its own. */ at?: string; dim?: boolean; tail?: any; first?: boolean; /** Opens what it names. */ onPress?: () => void; children?: any }) {
   return (
-    <Row top first={props.first}>
+    <Row top first={props.first} onPress={props.onPress}>
       <If when={props.lead}>
         <View style={{ paddingTop: 3 }}>{props.lead}</View>
       </If>

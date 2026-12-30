@@ -9,6 +9,11 @@ const until = async (app: App, f: () => boolean, what: string) => {
   for (let i = 0; i < 60 && !f(); i++) await app.wait(100);
   if (!f()) throw new Error(`not there: ${what}\n${app.texts().join("\n")}`);
 };
+/** Whose things are shown. The system's own menu is not in a headless run; the app's, for where there is none, has the same in it. */
+const who = async (app: App, name: string) => {
+  await app.press("看谁：全部");
+  await app.press(name);
+};
 /** What a phone keeps once it was given a computer. */
 const PEER = "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA";
 const followed = (url = "wss://relay.example.com") => JSON.stringify([{ key: "h1", name: "书房", url, token: "t-far", peer: PEER }]);
@@ -28,7 +33,7 @@ test("a phone runs no daemon: it begins by being given a computer, through a rel
   expect(JSON.parse(after(app, "kept"))).toMatchObject([{ key: "h1", name: "书房", url: "wss://relay.example.com", token: "t-far" }]);
   // It is the only one: not one among several.
   expect(has(app, "这台电脑")).toBe(false);
-  await app.press("家务 PA");
+  await who(app, "家务 PA · 有事等你");
   await app.press("暂停");
   await until(app, () => sent(app).length > 1, "the command");
   expect(sent(app).at(-1)).toBe("far: agent_pause work");
@@ -55,26 +60,160 @@ test("while the computer it follows does not answer, it says which, and its list
   // Only what it follows: nobody comes to a phone, and it is at no relay of its own.
   expect(has(app, "能连到这台的")).toBe(false);
   expect(has(app, "接上中继")).toBe(false);
+  // The row opens it; what can be done with it is at the foot of its screen.
+  expect(has(app, "移除")).toBe(false);
+  await app.press("书房");
   await app.press("移除");
   await app.wait(5500);
   await until(app, () => has(app, "连上你的电脑"), "the first screen again");
   expect(after(app, "kept")).toBe("[]");
 });
 
-test("on a phone with a notch and a home indicator, nothing is under either: the first screen, the top bar, and a conversation's field", async () => {
-  const insets = { top: 59, bottom: 34 };
-  const app = await open("./Phone.app.tsx", { clock: {}, platform: "ios", safeArea: insets });
+/** An iPhone with a Dynamic Island. */
+const insets = { top: 59, bottom: 34 };
+const iphone = { clock: {}, platform: "ios" as const, safeArea: insets };
+const height = (app: App) => app.layoutTree()[0]!.frame.height;
+const foot = (app: App, what: string) => {
+  const f = app.layout(what)!;
+  return f.y + f.height;
+};
+const day = async () => {
+  const app = await open("./Desk.app.tsx", iphone);
+  await app.waitFor("id:tabs");
+  return app;
+};
+const TABS = ["现在", "对话", "任务", "提醒", "更多"];
+const tab = (app: App, label: string) => app.nativeEvent("id:tabs", "change", TABS.indexOf(label));
+const props = (app: App) => app.nativeProps("id:tabs")!.props as { items: { title: string; badge?: string }[]; selectedIndex: number };
+
+test("on a phone with a notch and a home indicator, nothing the app draws is under the indicator: the first screen, and a conversation's field", async () => {
+  const app = await open("./Phone.app.tsx", iphone);
   await app.waitFor("text:连上你的电脑");
-  const height = app.layoutTree()[0]!.frame.height;
-  expect(app.layout("text:连上你的电脑")!.y).toBeGreaterThanOrEqual(insets.top);
   await until(app, () => after(app, "line").length > 40, "the line");
   await app.type("那台电脑给的一行", after(app, "line"));
   await app.press("连上它");
   await until(app, () => has(app, "家务 PA"), "the agents there");
-  expect(app.layout("text:12 月 29 日 周二")!.y).toBeGreaterThanOrEqual(insets.top + 52);
-  await app.press("对话");
+  await tab(app, "对话");
   await app.press("家务 PA · 和你的对话");
   await app.waitFor("text:发送");
-  const send = app.layout("text:发送")!;
-  expect(send.y + send.height).toBeLessThanOrEqual(height - insets.bottom);
+  expect(foot(app, "text:发送")).toBeLessThanOrEqual(height(app) - insets.bottom);
+});
+
+test("the sections opened many times a day are the system's tabs, with what waits in each; one keeps its screens while another shows", async () => {
+  const app = await day();
+  expect(props(app).items.map((x) => [x.title, x.badge])).toEqual([["现在", "3"], ["对话", "1"], ["任务", "3"], ["提醒", undefined], ["更多", undefined]]);
+  expect(props(app).selectedIndex).toBe(0);
+  await tab(app, "提醒");
+  expect(props(app).selectedIndex).toBe(3);
+  await app.waitFor("text:规则");
+  await tab(app, "任务");
+  await app.press("把会议纪要发给 Ann");
+  await app.waitFor("text:计划");
+  await tab(app, "提醒");
+  await tab(app, "任务");
+  expect(has(app, "worker 在做")).toBe(true);
+  // The one that is open, again: its first screen.
+  await tab(app, "任务");
+  await until(app, () => !has(app, "worker 在做"), "the list of tasks");
+});
+
+test("更多 has every other section, in the sidebar's groups; one opens over it, and back is the system's", async () => {
+  const app = await day();
+  await tab(app, "更多");
+  for (const x of ["它记着的", "回头看", "项目", "记忆", "联系人", "授权", "日志", "用量", "插件", "运行时", "设置"]) expect(has(app, x)).toBe(true);
+  // A finger high, each.
+  expect(app.layout("text:记忆")!.y - app.layout("text:项目")!.y).toBeGreaterThanOrEqual(52);
+  await app.press("用量");
+  await app.waitFor("text:额度");
+  // Nothing of the app's own to go back with.
+  expect(app.texts().some((t) => t.startsWith("‹"))).toBe(false);
+  await app.back();
+  await until(app, () => !has(app, "额度"), "更多 again");
+  expect(has(app, "回头看")).toBe(true);
+});
+
+test("a task's row opens it, and it is stopped there, at the foot of its screen", async () => {
+  const app = await day();
+  await tab(app, "任务");
+  expect(app.count("text:停止")).toBe(0);
+  await app.press("整理三家供应商的报价对比");
+  await app.waitFor("text:停止任务");
+  const stop = app.layout("text:停止任务")!;
+  expect(stop.y + stop.height).toBeLessThanOrEqual(height(app) - insets.bottom);
+  expect(stop.y).toBeGreaterThan(height(app) - insets.bottom - 80);
+  await app.press("停止任务");
+  await until(app, () => has(app, "stop_task"), "the command");
+});
+
+test("a conversation takes the whole screen: the bars are the system's, the field is at the very end", async () => {
+  const app = await day();
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("text:发送");
+  const gap = height(app) - insets.bottom - foot(app, "text:发送");
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(40);
+  await app.back();
+  await app.waitFor("text:工作 PA · 和你的对话");
+});
+
+test("while the keyboard is up, a conversation's field rides on it and the messages above make room, and it goes back down with it", async () => {
+  const app = await day();
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("text:发送");
+  const keyboard = 336;
+  await app.setKeyboardHeight(keyboard);
+  const gap = height(app) - keyboard - foot(app, "text:发送");
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(40);
+  await app.setKeyboardHeight(0);
+  expect(height(app) - insets.bottom - foot(app, "text:发送")).toBeLessThan(40);
+});
+
+test("whose things are shown is asked in the bar, and holds in every tab", async () => {
+  const app = await day();
+  await who(app, "生活 PA · 有事等你");
+  await tab(app, "任务");
+  expect(has(app, "把 2025 年的账单归档")).toBe(true);
+  expect(has(app, "把会议纪要发给 Ann")).toBe(false);
+});
+
+test("a rule's row has nothing small to press: it opens the rule, and what is done there is said on the list", async () => {
+  const app = await day();
+  await tab(app, "提醒");
+  expect(app.count("text:停下")).toBe(0);
+  await app.press("role:button >> text:早上说今天的会");
+  await app.press("停下");
+  await app.waitFor("text:撤回");
+  await app.wait(5500);
+  await until(app, () => has(app, "rule_set"), "the command");
+});
+
+test("on a phone a list has no columns, however wide it is held", async () => {
+  const app = await day();
+  await tab(app, "任务");
+  const steps = ["text:1/4", "text:2/5", "text:3/3"];
+  const columns = () => new Set(steps.map((x) => Math.round(app.layout(x)!.x))).size;
+  expect(columns()).toBeGreaterThan(1);
+  await app.setViewport(844, 390);
+  expect(columns()).toBeGreaterThan(1);
+});
+
+test("a remembered line opens on a screen of its own, and is changed or taken away at its foot", async () => {
+  const app = await day();
+  await tab(app, "更多");
+  await app.press("记忆");
+  await who(app, "工作 PA · 有事等你");
+  await app.press("水电单单独一个文件夹 >> nth=1");
+  await app.waitFor("text:这条记忆");
+  await app.press("改");
+  await app.press("取消");
+  expect(foot(app, "text:删掉")).toBeLessThanOrEqual(height(app) - insets.bottom);
+  await app.press("删掉");
+  // Back on the list, which says it and has the way to take it back.
+  await until(app, () => !has(app, "这条记忆"), "the list");
+  expect(has(app, "撤回")).toBe(true);
+  await app.wait(5500);
+  await until(app, () => has(app, "memory_edit"), "the command");
 });

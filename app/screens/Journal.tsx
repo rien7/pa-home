@@ -4,9 +4,9 @@
 // that came back; a selected turn opens what it read, its steps on a rail and
 // what it said, each the way to that conversation. The other half of the page
 // is the owner's own log (Actions.tsx).
-import { Scroll, signal, Text, token, View } from "nsh";
+import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
-import { Back, Card, CardHead, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, Segmented, TextLink, type } from "../components";
+import { ActRow, Back, Card, CardHead, DayStrip, Face, Fitted, Glyph, ListRow, Meter, narrow, num, Page, PageHead, phone, Segmented, TextLink, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayMarks, dayShort, hm, money, reasonWord, repeated, seconds, streamName, turnResult, turnStatus } from "../data/words";
@@ -24,11 +24,18 @@ const known = (s: Snapshot, agent: string, stream: string) => s.streams.some((x)
 
 type OnStream = (agent: string, id: string, seq: number) => void;
 
-export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; open?: { agent: string; id: string }; onStream?: OnStream }) {
+export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; open?: { agent: string; id: string }; /** On a phone: opens a turn as a screen, and `open` is then all this page shows. */ onOpen?: (agent: string, id: string) => void; onStream?: OnStream }) {
   const mine = signal(!!props.mine);
   const which = () => <Segmented items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
+  const opened = () => props.open && (props.desk.snapshot() as Snapshot).turns.find((t) => keyOf(t) === keyOf(props.open!));
+  if (props.onOpen && props.open)
+    return (
+      <If when={opened()} else={<Page><Quiet text="这一轮不在了" /></Page>}>
+        {(t) => <TurnDetail s={props.desk.snapshot() as Snapshot} t={t()} onStream={props.onStream} />}
+      </If>
+    );
   return (
-    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope} open={props.open} onStream={props.onStream}>{which()}</Turns>}>
+    <If when={mine()} else={<Turns desk={props.desk} scope={props.scope} open={props.open} onOpen={props.onOpen} onStream={props.onStream}>{which()}</Turns>}>
       <ActionList desk={props.desk} scope={props.scope}>
         {which()}
       </ActionList>
@@ -36,7 +43,7 @@ export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; o
   );
 }
 
-function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: string }; onStream?: OnStream; children?: any }) {
+function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: string }; onOpen?: (agent: string, id: string) => void; onStream?: OnStream; children?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const turns = () => s().turns.filter((t) => inScope(props.scope, t.agent));
   const picked = signal<string | null>(props.open ? keyOf(props.open) : null);
@@ -55,80 +62,111 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
     <If
       when={narrow() && picked() && sel()}
       else={
-    <View class="flex-1 flex-row">
-      <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
-        <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}${cost() ? ` · 花了 ${money(cost())}` : ""}` : "agent 每醒来一次，这里记一轮"}>
-          {props.children}
-        </PageHead>
-        <Card gap={12}>
-          <Each of={agents()} key={(a) => a.id}>
-            {(a, i) => (
-              <View class="flex-row items-start gap-3">
-                <View class="flex-row items-center gap-2" style={{ width: 88, paddingTop: 2 }}>
-                  <Face tone={a().tone} mood="idle" size={16} />
-                  <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 1 }}>{a().name}</Text>
-                </View>
-                <View class="flex-1">
-                  <DayStrip marks={dayMarks(s(), a().id).filter((m) => m.status !== "planned")} now={hm(s().now)} from={6} to={24} labels={i() === agents().length - 1} />
-                </View>
-              </View>
-            )}
-          </Each>
-        </Card>
-        <If when={again().length}>
-          <Card gap={0}>
-            <CardHead title="反复没做成" count={again().length > 1 ? `${again().length} 种` : ""} />
-            <Each of={again()} key={(r) => r.shape}>
-              {(r, i) => (
-                <Row first={i() === 0} top>
-                  <View style={{ paddingTop: 4 }}>
-                    <Glyph status="failed" />
+        <View class="flex-1 flex-row">
+          <Page>
+            <PageHead title="日志" sub={turns().length ? `${turns().length} 轮 · 共 ${Math.floor(totalS() / 60)} 分 ${totalS() % 60} 秒${tokens() ? ` · 用量约 ${wan(tokens())} tokens` : ""}${cost() ? ` · 花了 ${money(cost())}` : ""}` : "agent 每醒来一次，这里记一轮"}>
+              {props.children}
+            </PageHead>
+            <Card gap={12}>
+              <Each of={agents()} key={(a) => a.id}>
+                {(a, i) => (
+                  <View class="flex-row items-start gap-3">
+                    <View class="flex-row items-center gap-2" style={{ width: 88, paddingTop: 2 }}>
+                      <Face tone={a().tone} mood="idle" size={16} />
+                      <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 1 }}>{a().name}</Text>
+                    </View>
+                    <View class="flex-1">
+                      <DayStrip marks={dayMarks(s(), a().id).filter((m) => m.status !== "planned")} now={hm(s().now)} from={6} to={24} labels={i() === agents().length - 1} />
+                    </View>
                   </View>
-                  <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                    <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{r().turns[0]!.failure ?? r().shape}</Text>
-                    <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Text>
-                  </View>
-                  <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} mood="idle" size={16} />}</Each>
-                  <TextLink label={kind() === r().shape ? "看全部" : "只看这些"} onPress={() => kind.set(kind() === r().shape ? null : r().shape)} />
-                </Row>
-              )}
-            </Each>
-          </Card>
-        </If>
-        <Card gap={0}>
-          <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
-            <Each of={listed()} key={keyOf}>
-              {(t) => (
-                <ListRow fixed inCard selected={!narrow() && sel() === t()} onPress={() => picked.set(keyOf(t()))}>
-                  <Glyph status={turnStatus(t())} />
-                  <Face tone={agentOf(s(), t().agent)?.tone ?? "blue"} mood="idle" size={16} />
-                  <View class="flex-1" style={{ minWidth: 0 }}>
-                    <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${t().focus.map((f) => streamName(s(), t().agent, f)).join("、") || "没有对象"}`}</Text>
-                  </View>
-                  <If when={!narrow()}>
-                    <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
+                )}
+              </Each>
+            </Card>
+            <If when={again().length}>
+              <Card gap={0}>
+                <CardHead title="反复没做成" count={again().length > 1 ? `${again().length} 种` : ""} />
+                <Each of={again()} key={(r) => r.shape}>
+                  {(r, i) => (
+                    <ActRow title="反复没做成" first={i() === 0} top acts={[{ label: kind() === r().shape ? "看全部" : "只看这些", onPress: () => kind.set(kind() === r().shape ? null : r().shape) }]}>
+                      <View style={{ paddingTop: 4 }}>
+                        <Glyph status="failed" />
+                      </View>
+                      <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+                        <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{r().turns[0]!.failure ?? r().shape}</Text>
+                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Text>
+                      </View>
+                      <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} mood="idle" size={16} />}</Each>
+                    </ActRow>
+                  )}
+                </Each>
+              </Card>
+            </If>
+            <Fitted>
+              {(wide) => (
+                <Card gap={0}>
+                  <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
+                    <Each of={listed()} key={keyOf}>
+                      {(t) => <TurnRow s={s()} t={t()} wide={wide()} share={(t().ms ?? 0) / maxMs()} selected={!narrow() && !props.onOpen && sel() === t()} onPress={() => (props.onOpen ? props.onOpen(t().agent, t().id) : picked.set(keyOf(t())))} />}
+                    </Each>
                   </If>
-                  <If when={!t().abandoned} else={<View style={{ width: narrow() ? 32 : 64 }} />}>
-                    <Meter track={false} width={narrow() ? 32 : 64} value={(t().ms ?? 0) / maxMs()} lead={leadOf(t())} tone={meterTone(t())} />
-                  </If>
-                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : t().abandoned ? "" : "…"}</Text>
-                </ListRow>
+                </Card>
               )}
-            </Each>
+            </Fitted>
+          </Page>
+          <If when={!narrow() && !props.onOpen && sel()}>
+            <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
           </If>
-        </Card>
-      </Scroll>
-      <If when={!narrow() && sel()}>
-        <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
-      </If>
-    </View>
+        </View>
       }
     >
       <View class="flex-1">
         <Back label="日志" onPress={() => picked.set(null)} />
         <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
       </View>
+    </If>
+  );
+}
+
+/** With the room, columns: how many steps, how long as a bar and in seconds. Without, when it was at the end of its first line and the rest one sentence under it. */
+function TurnRow(props: { s: Snapshot; t: TurnView; wide: boolean; /** Of the longest one's time. */ share: number; selected: boolean; onPress: () => void }) {
+  const t = () => props.t;
+  const about = () => t().focus.map((f) => streamName(props.s, t().agent, f)).join("、") || "没有对象";
+  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
+  const result = () => <Text class={props.wide ? undefined : "flex-1"} style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>;
+  return (
+    <If
+      when={props.wide}
+      else={
+        <ListRow inCard selected={props.selected} onPress={props.onPress}>
+          <View style={{ paddingTop: 3 }}>
+            <Glyph status={turnStatus(t())} />
+          </View>
+          <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+            <View class="flex-row items-center gap-2">
+              {result()}
+              <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), flexShrink: 0 }}>{hm(t().startedAt)}</Text>
+            </View>
+            <View class="flex-row items-center gap-2">
+              {face(14)}
+              <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[reasonWord[t().reason], about(), `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "还在进行"].filter(Boolean).join(" · ")}</Text>
+            </View>
+          </View>
+        </ListRow>
+      }
+    >
+      <ListRow fixed inCard selected={props.selected} onPress={props.onPress}>
+        <Glyph status={turnStatus(t())} />
+        {face(16)}
+        <View class="flex-1" style={{ minWidth: 0 }}>
+          {result()}
+          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${about()}`}</Text>
+        </View>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
+        <If when={!t().abandoned} else={<View style={{ width: 64 }} />}>
+          <Meter track={false} width={64} value={props.share} lead={leadOf(t())} tone={meterTone(t())} />
+        </If>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : t().abandoned ? "" : "…"}</Text>
+      </ListRow>
     </If>
   );
 }
@@ -154,7 +192,7 @@ function Exchange(props: { s: Snapshot; t: TurnView; title: string; lines: { str
               <View class="flex-row items-center gap-2">
                 <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${l().ask ? "问你 · " : ""}${streamName(props.s, props.t.agent, l().stream)}`}</Text>
                 <If when={props.onStream && known(props.s, props.t.agent, l().stream)}>
-                  <TextLink label="看对话" onPress={() => props.onStream?.(props.t.agent, l().stream, l().seq)} />
+                  <TextLink inline label="看对话" onPress={() => props.onStream?.(props.t.agent, l().stream, l().seq)} />
                 </If>
               </View>
             </View>
@@ -170,7 +208,7 @@ function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
   const read = () => t().read.map((r) => ({ stream: r.stream, seq: r.to, text: `${r.to - r.from + 1} 条消息` }));
   const posted = () => t().posted.map((p) => ({ stream: p.stream, seq: p.seq, text: p.text || "很早的一条，这里没有原文", ...(p.ask ? { ask: true } : {}) }));
   return (
-    <Scroll style={{ ...(narrow() ? { flex: 1 } : { width: token("width-inspector"), borderLeftWidth: 1 }), borderColor: token("border"), backgroundColor: token("card") }} contentClass="gap-5 px-6 pt-8 pb-10">
+    <Scroll style={{ ...(narrow() || phone() ? { flex: 1 } : { width: token("width-inspector"), borderLeftWidth: 1 }), borderColor: token("border"), backgroundColor: phone() ? token("background") : token("card") }} contentClass="gap-5" contentStyle={{ paddingHorizontal: phone() ? 16 : 24, paddingTop: phone() ? 12 : 32, paddingBottom: 40 + (phone() ? safeArea().bottom : 0) }}>
       <View class="gap-2">
         <View class="flex-row items-center gap-2">
           <Glyph status={turnStatus(t())} />
