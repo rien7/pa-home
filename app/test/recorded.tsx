@@ -18,6 +18,7 @@ const line = (c: Command) =>
   c.kind === "project_status" ? `project_status ${c.project} v${c.version} ${JSON.stringify(c.text)}` :
   c.kind === "plugin_mount" ? `plugin_mount ${c.project} ${c.plugin === "todo" ? c.plugin : `${c.plugin} ${c.agent}/${c.name}`} ${c.on ? "on" : "off"}` :
   c.kind === "mount_set" ? `mount_set ${c.project} ${c.plugin === "todo" || c.plugin === "memory" ? c.plugin : `${c.plugin} ${c.agent}/${c.name}`} ${c.private ? "private" : "open"}` :
+  c.kind === "mount_values" ? `mount_values ${c.project} ${c.plugin} ${c.agent}/${c.name} ${JSON.stringify(c.values)}` :
   c.kind === "todo_add" ? `todo_add ${c.project} ${c.agent ?? c.by} ${c.text}` :
   c.kind === "todo_change" ? `todo_change ${c.project} ${c.todo} v${c.version} ${JSON.stringify({ text: c.text, by: c.by, agent: c.agent, done: c.done })}` :
   c.kind === "todo_remove" ? `todo_remove ${c.project} ${c.todo} v${c.version}` :

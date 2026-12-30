@@ -24,6 +24,10 @@ mount(() => (
         return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, private: p.kind === "owner", agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
       }
       if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", private: p.kind === "owner", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
+      if (c.kind === "mount_values") {
+        if (c.values.some((v) => v.name.includes(" "))) return { result: { ok: false, error: "values", code: "invalid", field: "values" } };
+        return change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || !("name" in m) || m.name !== c.name ? m : { plugin: m.plugin, agent: m.agent, name: m.name, private: m.private, ...(c.values.length ? { own: { names: c.values.map((v) => v.name) } } : {}) })) }));
+      }
       if (c.kind === "mount_set") return change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || ("name" in c && "name" in m && (m.agent !== c.agent || m.name !== c.name)) ? m : { ...m, private: c.private })) }));
       const items = (project: string, f: (all: TodoView[]) => TodoView[]) => change(project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin === "todo" ? { ...m, items: f(m.items) } : m)) }));
       // There is no room for more.

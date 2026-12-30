@@ -173,6 +173,16 @@ const MIGRATIONS = [
      at integer not null,
      primary key (agent, call)
    );`,
+  // What a plugin is given on one project alone: the names plain, the values sealed with the daemon's key.
+  `create table mount_values (
+     project text not null,
+     plugin text not null,
+     agent text not null,
+     name text not null,
+     names text not null,
+     sealed text not null,
+     primary key (project, plugin, agent, name)
+   );`,
 ];
 
 type Raw = {

@@ -4,7 +4,7 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, GivenPlugin, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, NoteBack, StatusBack } from "./memory.ts";
 import { isGiven, mountable, nameOfPlugin, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
@@ -121,6 +121,11 @@ function privateAct(project: string, what: OnProject, on: boolean, projects: Pro
   return { ...(of === undefined ? {} : { agent: of }), topic: `private:${project}:${isGiven(what) ? what.agent : ""}:${what.plugin}:${nameOfPlugin(what)}`, did: { kind: "mount_set", ...its, private: on, ...where }, undo: { kind: "mount_set", project, ...what, private: !on } };
 }
 
+/** A plugin was given values of its own on a project, or none any more. What they were is not kept: that is not taken back. */
+function valuesAct(project: string, { plugin, agent, name }: GivenPlugin, values: string[], projects: ProjectRow[]): Act {
+  return { agent, topic: `values:${project}:${agent}:${plugin}:${name}`, did: { kind: "mount_values", plugin, name, values, ...inProject(project, projects).where } };
+}
+
 /** A name somebody gave, on one line. */
 export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
 
@@ -129,7 +134,7 @@ export const labelOf = (given: unknown): string | undefined => (typeof given ===
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -158,6 +163,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return made.mounted ? [mountAct(c.project, mountable(c)!, c.on, after.projects)] : [];
     case "mount_set":
       return made.mounted ? [privateAct(c.project, onProject(c)!, c.private, after.projects)] : [];
+    case "mount_values":
+      return made.given ? [valuesAct(c.project, c, made.given, after.projects)] : [];
     case "todo_add":
     case "todo_change":
     case "todo_remove": {

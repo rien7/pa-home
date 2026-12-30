@@ -5,6 +5,8 @@
 //
 // A plugin's server is given the values the owner entered for this agent and
 // nothing else of the daemon's; those are sealed, as the hand-given servers'.
+// On a project a plugin may have some of its own (`mounts.ts`): there its
+// servers are started with those over the others, each a part apart.
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -48,11 +50,19 @@ export interface AgentPackagesOptions {
   hangsOn(name: string): HungOn[];
   /** It has it newly, or no more: it hangs where it does by default. */
   unhang(name: string): void;
+  /** Its values of its own on a project; null: they are lost. */
+  own(name: string, project: string): Record<string, string> | null | undefined;
   onChange(): void;
   /** Start the agent again, to have the plugins as they are now. */
   reload(): void;
   log(line: string): void;
   startMs?: number;
+}
+
+/** A server of a plugin; `project`: the one that is for that project alone, with its values. */
+export interface ServerAt {
+  name: string;
+  project?: string;
 }
 
 export interface AgentPackages {
@@ -65,20 +75,22 @@ export interface AgentPackages {
   set(name: string, to: Pick<Extract<Command, { kind: "package_set" }>, "on" | "ask" | "values">): Promise<void>;
   /** It is no longer installed: its values and sign-ins go. */
   drop(name: string): Promise<void>;
-  retry(name: string, server: string): Promise<void>;
-  login(name: string, server: string, redirectUrl: string): Promise<{ url: string; state: string }>;
-  finish(name: string, server: string, given: string): Promise<void>;
-  logout(name: string, server: string): Promise<void>;
-  subject(name: string, server: string): Promise<TrustView>;
-  trust(name: string, server: string, approval: { hash: string; by: string }): Promise<void>;
-  untrust(name: string, server: string): Promise<void>;
+  retry(name: string, server: ServerAt): Promise<void>;
+  login(name: string, server: ServerAt, redirectUrl: string): Promise<{ url: string; state: string }>;
+  finish(name: string, server: ServerAt, given: string): Promise<void>;
+  logout(name: string, server: ServerAt): Promise<void>;
+  subject(name: string, server: ServerAt): Promise<TrustView>;
+  trust(name: string, server: ServerAt, approval: { hash: string; by: string }): Promise<void>;
+  untrust(name: string, server: ServerAt): Promise<void>;
   shapes(): PackageShape[];
   begin(all: readonly PackageShape[]): Promise<void>;
   close(): void;
 }
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const partOf = (name: string, server: string): PartRef => ({ plugin: name, id: `server:${server}` });
+/** As the kit names a server, and the one that is for a project alone. */
+const idOf = (s: ServerAt) => `server:${s.name}${s.project ? `@${s.project}` : ""}`;
+const partOf = (name: string, server: ServerAt): PartRef => ({ plugin: name, id: idOf(server) });
 const MODES: AskMode[] = ["never", "writes", "always"];
 
 /** Whether tools named `<a>-…` and `<b>-…` could be the same. */
@@ -116,13 +128,15 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
   };
   const masked = (name: string, t: string) => {
     let out = t;
-    for (const v of Object.values(opened.get(name) ?? {})) if (v.length >= 4) out = out.replaceAll(v, "•••");
+    const owns = o.hangsOn(name).map((m) => (m.own && o.own(name, m.project)) ?? {});
+    for (const v of [opened.get(name) ?? {}, ...owns].flatMap((x) => Object.values(x))) if (v.length >= 4) out = out.replaceAll(v, "•••");
     return out;
   };
   const load = (dir: string, u: Kept) =>
     loadPlugin(dir, {
       // Never the daemon's own environment: a plugin asks for a value by name, and the owner gives it.
       env: opened.get(u.name) ?? {},
+      mountEnv: (project) => o.own(u.name, project) ?? undefined,
       dataDir: join(o.dir, u.name),
       cache,
       pool: o.pool,
@@ -138,6 +152,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     return s && "url" in s ? s.url : undefined;
   };
   const partsOf = (name: string): PartStatus[] => kit?.plugins().find((p) => p.plugin === name)?.parts ?? [];
+  const partAt = (name: string, server: ServerAt) => partsOf(name).find((p) => p.id === idOf(server));
 
   /** How many servers of a plugin were reached in this run, when it was last too slow. */
   const reached = new Map<string, number>();
@@ -182,6 +197,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
   const view = (agent: string, name: string, p: PartStatus): PartView => {
     const url = urlOf(name, p.name);
     const inIt = url !== undefined && o.signIns.has(url);
+    const alone = `server:${p.name}@`;
     const last = p.state === "failed" && p.name ? said.get(`${name}/${p.name}`)?.trim().split("\n").slice(-6).join("\n") : undefined;
     const detail = masked(name, [p.message, last].filter(Boolean).join("\n")).slice(0, SAID);
     return {
@@ -190,6 +206,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       id: p.id,
       kind: p.kind,
       ...(p.name ? { name: p.name } : {}),
+      ...(p.kind === "mcp" && p.id.startsWith(alone) ? { project: p.id.slice(alone.length) } : {}),
       state: p.state,
       ...(p.reason ? { reason: p.reason } : {}),
       since: p.since,
@@ -206,9 +223,9 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
   };
 
   /** What a person approves, and what may be said to them of it. */
-  const trusting = async <T>(name: string, server: string, f: (k: Agent, part: PartRef) => Promise<T>): Promise<T> => {
+  const trusting = async <T>(name: string, server: ServerAt, f: (k: Agent, part: PartRef) => Promise<T>): Promise<T> => {
     find(name);
-    if (!kit || !partsOf(name).some((p) => p.name === server && p.trustable)) throw new Refused("not_found", `${server} runs nothing to approve now`);
+    if (!kit || !partAt(name, server)?.trustable) throw new Refused("not_found", `${server.name} runs nothing to approve now`);
     try {
       return await f(kit, partOf(name, server));
     } catch (e) {
@@ -280,7 +297,8 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       const mine = (p?.servers ?? []).flatMap((s) => ("url" in s ? [s] : []));
       const elsewhere = new Set([...o.others(), ...[...loaded].flatMap(([n, p]) => (n === name ? [] : p.servers.flatMap((s) => ("url" in s ? [s.url] : []))))].map(canonical));
       for (const s of mine) {
-        o.signIns.drop(partOf(name, s.name));
+        o.signIns.drop(partOf(name, { name: s.name }));
+        for (const m of o.hangsOn(name)) o.signIns.drop(partOf(name, { name: s.name, project: m.project }));
         if (!elsewhere.has(canonical(s.url))) await o.signIns.credentials.delete(canonical(s.url));
       }
       await keep(list.filter((x) => x.name !== name));
@@ -291,26 +309,26 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     },
     async retry(name, server) {
       find(name);
-      const p = partsOf(name).find((x) => x.name === server);
+      const p = partAt(name, server);
       // One the agent goes without now is had by starting again.
       if (broken.has(name) || !p?.reconnectable || p.state === "starting" || p.state === "needs_setup") return o.reload();
-      said.delete(`${name}/${server}`);
+      said.delete(`${name}/${server.name}`);
       // How it went is its state's to say.
       void kit?.reconnect(partOf(name, server)).then(o.onChange, o.onChange);
     },
     async login(name, server, redirectUrl) {
       find(name);
-      if (!kit || !partsOf(name).some((p) => p.name === server && p.loginable)) throw new Refused("not_running", `${server} cannot be signed in to now`);
+      if (!kit || !partAt(name, server)?.loginable) throw new Refused("not_running", `${server.name} cannot be signed in to now`);
       return o.signIns.begin(kit, partOf(name, server), redirectUrl);
     },
     finish: (name, server, given) => o.signIns.finish(kit, partOf(name, server), given),
     async logout(name, server) {
       find(name);
-      const url = urlOf(name, server);
+      const url = urlOf(name, server.name);
       o.signIns.drop(partOf(name, server));
-      if (kit && partsOf(name).some((p) => p.name === server && p.loginable)) await kit.logout(partOf(name, server));
+      if (kit && partAt(name, server)?.loginable) await kit.logout(partOf(name, server));
       else if (url) await o.signIns.credentials.delete(canonical(url));
-      else throw new Refused("not_found", `no server ${server}`);
+      else throw new Refused("not_found", `no server ${server.name}`);
       o.onChange();
     },
     subject: (name, server) =>

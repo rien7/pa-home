@@ -46,6 +46,8 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   expect(word({ kind: "contact_remove", contact: "小林", note: true })).toEqual(["删了联系人「小林」，连同记下的关于对方的事", undefined]);
   expect(word({ kind: "contact_remove", contact: "小林" })[0]).toBe("删了联系人「小林」");
   expect(word({ kind: "mount_set", plugin: "memory", private: false, owner: true })).toEqual(["把「我」的笔记改成了不再私密", undefined]);
+  expect(word({ kind: "mount_values", plugin: "server", name: "tracker", values: ["X-Key", "X-Team"], project: "老房翻新" })).toEqual(["改了「老房翻新」的 tracker 单独用的值", "X-Key、X-Team"]);
+  expect(word({ kind: "mount_values", plugin: "package", name: "field-notes", values: [], owner: true })).toEqual(["让「我」的 field-notes 用回默认的值", undefined]);
   expect(word({ kind: "mount_set", plugin: "server", name: "tracker", private: true, project: "老房翻新" })[0]).toBe("把「老房翻新」的 tracker 设成了私密");
   expect(word({ kind: "revoke_grant", what: "write", project: "老房翻新" })).toEqual(["收回了长期允许的 write", "只在「老房翻新」里有效的"]);
   expect(word({ kind: "revoke_grant", what: "write", home: true, worker: "research" })[1]).toBe("给它的 worker（research）的，只在它自己那里有效的");

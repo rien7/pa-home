@@ -23,7 +23,7 @@ type Form = { project?: string; host: string; name: string; agents: string[] };
 const HERE = "here";
 const membersOf = (s: Snapshot, p: ProjectView) => s.agents.filter((a) => p.agents.includes(a.id));
 
-export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; /** The item of its 待办 that is being changed, at first (a design frame). */ editing?: string; onOpen: (id?: string) => void }) {
+export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; /** What a plugin is given there alone is being filled in, at first (a design frame). */ own?: string; /** The item of its 待办 that is being changed, at first (a design frame). */ editing?: string; onOpen: (id?: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const held = heldChange();
   const form = signal<Form | null>(props.form ? { host: "", name: "", agents: [], ...props.form } : null);
@@ -38,7 +38,7 @@ export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /
   };
   return (
     <If when={open()} else={<List desk={props.desk} hosts={props.hosts} scope={props.scope} held={held} form={form()} onForm={(f) => form.set(f)} onNew={create} onSaved={saved} onOpen={props.onOpen} />}>
-      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} at={props.scope === "all" ? undefined : props.scope} editing={props.editing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
+      {(p) => <ProjectPage desk={props.desk} hosts={props.hosts} p={p()} held={held} writing={props.writing} own={props.own} at={props.scope === "all" ? undefined : props.scope} editing={props.editing} form={form()} onForm={(f) => form.set(f)} onSaved={() => saved()} onBack={() => (form.set(null), props.onOpen())} />}
     </If>
   );
 }
@@ -114,7 +114,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
   );
 }
 
-function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; /** The agent in view, by id. */ at?: string; editing?: string; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
+function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: Held; writing?: boolean; own?: string; /** The agent in view, by id. */ at?: string; editing?: string; form: Form | null; onForm: (f: Form | null) => void; onSaved: () => void; onBack: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
@@ -169,7 +169,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
       </If>
       <Each of={[p().id]} key={(id) => id}>
         {(id) => (
-          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} stands={standsNow(p())} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} />}>
+          <NotesView desk={props.desk} project={id()} summary={notes()} name={writer()} title={projectName(p())} shared={owner() ? "owner" : "project"} stands={standsNow(p())} writing={props.writing} aside={<MountsCard desk={props.desk} p={p()} held={props.held} own={props.own} />}>
             {toDo()}
           </NotesView>
         )}

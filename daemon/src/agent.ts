@@ -80,7 +80,7 @@ export interface HostedAgentOptions {
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
   /** What it works in, and what of its plugins hangs on each. */
-  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang" | "shown" | "shownSpaces" | "shownList">;
+  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang" | "own" | "ownOf" | "loseOwn" | "declare" | "shown" | "shownSpaces" | "shownList">;
   /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, what it was given that can hang on projects, and whose of these a tool is; and policies over every kit call. */
   plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[], whose: PrivateCalls["whose"]) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
@@ -189,19 +189,30 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   const signIns = createSignIns(shared);
   const hangs = (plugin: GivenPlugin["plugin"]) => {
     const of = (name: string): GivenPlugin => ({ plugin, agent: o.id, name });
-    return { on: (name: string) => o.projects.hangsOn(of(name)), unhang: (name: string) => o.projects.unhang(of(name)) };
+    return {
+      on: (name: string) => o.projects.hangsOn(of(name)),
+      unhang: (name: string) => o.projects.unhang(of(name)),
+      own(name: string, project: string) {
+        const own = o.projects.own(project, of(name));
+        return own && own.values;
+      },
+      loseOwn: (name: string) => o.projects.loseOwn(of(name)),
+      declare: (name: string, hidden: boolean) => o.projects.declare(of(name), hidden),
+    };
   };
+  const ofServers = hangs("server");
+  const ofPackages = hangs("package");
   const servers = await createPlugins({
     ...shared,
+    ...ofServers,
     signIns,
     kv: prefixKv(store, "desk/plugins/"),
     // Its tools are listed under its name, as the todos' are under theirs.
     clash: (name) => name === TODO || packages.uses(o.id).some((u) => wouldClash(u.package, name)),
     hangsOn(name) {
-      const mounts = hangs("server").on(name);
-      return { mounts, used: o.projects.reach(o.id).some((p) => mounts.some((m) => m.project === p.id)) };
+      const mounts = ofServers.on(name);
+      return { mounts, used: o.projects.reach(o.id).some((p) => mounts.some((m) => m.project === p.id && !m.own?.lost)) };
     },
-    unhang: hangs("server").unhang,
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
   const packages: AgentPackages = await createAgentPackages({
@@ -211,8 +222,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     installed: o.installed ?? { dir: () => null, trust: memoryTrust() },
     dir: o.kept ?? join(work, "packages"),
     clash: (name) => servers.shapes().some((s) => wouldClash(s.name, name)),
-    hangsOn: hangs("package").on,
-    unhang: hangs("package").unhang,
+    hangsOn: ofPackages.on,
+    unhang: ofPackages.unhang,
+    own: ofPackages.own,
     others: () => servers.shapes().flatMap((s) => (URL.canParse(s.at) ? [s.at] : [])),
     ...(o.tryMs ? { startMs: o.tryMs } : {}),
   });
@@ -236,11 +248,13 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...mcp.map((s) => ({ kit: pluginOf(s.name), m: { plugin: "server" as const, agent: o.id, name: s.name }, plugin: s.plugin })),
     ...more.own.map((p) => ({ kit: p.name, m: { plugin: "package" as const, agent: o.id, name: p.name }, plugin: p })),
   ].map((x) => ({ ...x, plugin: calls.of(x.m, x.plugin) }));
+  /** What it is to be given there cannot be read: it is not used there with what it has elsewhere. */
+  const lost = (project: string, m: GivenPlugin) => o.projects.own(project, m)?.values === null;
   /** Every project there is: what the agent set or began for one keeps its name, whether or not it can still work there. */
   const points = (): MountPoint[] => {
     const mine = o.projects.reach(o.id);
     return [
-      ...mine.map((p) => ({ ...p, plugins: [...LABELLED, ...hanging.filter((x) => o.projects.mounted(p.id, x.m)).map((x) => x.kit)] })),
+      ...mine.map((p) => ({ ...p, plugins: [...LABELLED, ...hanging.filter((x) => o.projects.mounted(p.id, x.m) && !lost(p.id, x.m)).map((x) => x.kit)] })),
       ...o.projects.all().flatMap((p) => (mine.some((x) => x.id === p.id) ? [] : [{ id: p.id, name: o.projects.called(p.id)!, open: false, plugins: [] }])),
     ];
   };
@@ -249,12 +263,13 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     const all = new Map<string, MountPoint & { plugins: string[] }>();
     for (const x of hanging)
       for (const p of o.projects.shown(o.id, x.m)) {
+        if (lost(p.id, x.m)) continue;
         const at = all.get(p.id) ?? { ...p, plugins: [] };
         all.set(p.id, { ...at, plugins: [...at.plugins, x.kit] });
       }
     return [...all.values()];
   };
-  const allPoints = () => JSON.stringify([points(), pointsApart()]);
+  const allPoints = () => JSON.stringify([points(), pointsApart(), o.projects.ownOf(o.id)]);
   let told = allPoints();
 
   const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });

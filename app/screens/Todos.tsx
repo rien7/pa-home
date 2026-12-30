@@ -8,13 +8,15 @@ import { Toggle } from "nsh/base";
 import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, Tag, TextField, TextLink, type } from "../components";
 import { type Command, type CommandResult, type GivenPlugin, type OnProject, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, authorIn, doesWord, hangable, mountThen, nameThen, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
+import { agentOf, authorIn, doesWord, type Hangable, hangable, mountThen, nameThen, ownOff, ownWord, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
 import { type Held, holdPrivate } from "./hold";
+import { OwnValues } from "./OwnValues";
 import { Failed, Quiet } from "./parts";
 
 /** Who does an item: the owner, or an agent by its id. */
 type Doer = { by: TodoBy; agent?: string };
 const keyOf = (x: TodoItem) => `${x.p.id}/${x.t.id}`;
+const ofGiven = (x: Hangable) => `${x.m.plugin}/${x.m.agent}/${x.m.name}`;
 const refused = (r: Extract<CommandResult, { ok: false }>) => (r.code === "too_much" ? "没做完的太多了，先做完或者删掉一些" : r.code === "invalid" ? `最多 ${TODO_MAX} 个字` : refusalWord(r));
 
 export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** The agent whose page it is on: the one meant by `agent 做`, at first. */ at?: string; /** One is being changed, at first (a design frame). */ editing?: string }) {
@@ -182,31 +184,40 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
 const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "todos" }];
 
 /** One plugin, hung or not. `still`: the project is put away, and nothing changes there. */
-function Hung(props: { icon: IconName; name: string; line: string; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
+function Hung(props: { icon: IconName; name: string; line: string; /** What it has of its own there. */ own?: string; /** That is what is not well. */ off?: boolean; onOwn?: () => void; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
   return (
     <Row first={props.first}>
       <Icon name={props.icon} />
-      <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Text style={{ ...type.body, color: props.on ? token("foreground") : token("muted-foreground") }}>{props.name}</Text>
-          <If when={props.private}>
-            <Tag text="私密" />
-          </If>
+      {/* What can be done goes under what it is where both do not fit beside each other. */}
+      <View class="flex-1 flex-row flex-wrap items-center gap-3" style={{ minWidth: 0 }}>
+        <View class="gap-1" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Text style={{ ...type.body, color: props.on ? token("foreground") : token("muted-foreground") }}>{props.name}</Text>
+            <If when={props.private}>
+              <Tag text="私密" />
+            </If>
+          </View>
+          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
+          <If when={props.own}>{(t) => <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: props.off ? token("destructive") : token("muted-foreground") }}>{t()}</Text>}</If>
         </View>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
-      </View>
-      <If when={!props.still}>
-        <If when={props.on}>
-          <TextLink label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
+        <If when={!props.still}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <If when={props.onOwn}>{(go) => <TextLink label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
+            <If when={props.on}>
+              <TextLink label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
+            </If>
+            <If when={props.label}>{(label) => <TextLink label={label()} onPress={props.onPress} />}</If>
+          </View>
         </If>
-        <If when={props.label}>{(label) => <TextLink label={label()} onPress={props.onPress} />}</If>
-      </If>
+      </View>
     </Row>
   );
 }
 
 /** What hangs on a project and what could: pa-home's own plugins, and those of the agents that take part. Its notes are none of them: they are always there. */
-export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
+export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held; /** What one is given there is being filled in, at first (a design frame). */ own?: string }) {
+  /** Of which one, by what `ofGiven` calls it. */
+  const filling = signal<string | null>(props.own ?? null);
   const s = () => props.desk.snapshot() as Snapshot;
   const own = (plugin: OwnPlugin) => props.p.mounts.find((m) => m.plugin === plugin);
   const notes = () => props.p.mounts.find((m) => m.plugin === "memory");
@@ -240,9 +251,14 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
             <Hung icon={x().icon} name={mountThen("", x())} line={under()} on={!!own(x().plugin)} still={!!props.p.archivedAt} private={own(x().plugin)?.private} onPrivate={(to) => hide({ plugin: x().plugin }, to)} label={mountThen(own(x().plugin) ? "卸下" : "挂上", x())} onPress={() => set({ plugin: x().plugin }, !own(x().plugin))} />
           )}
         </Each>
-        <Each of={hangable(s(), props.p)} key={(x) => `${x.m.plugin}/${x.m.agent}/${x.m.name}`}>
+        <Each of={hangable(s(), props.p)} key={ofGiven}>
           {(x) => (
-            <Hung icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} private={x().private} onPrivate={(to) => hide(x().m, to, x().name)} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
+            <>
+              <Hung own={x().ownLine} off={ownOff(x())} onOwn={x().on && filling() !== ofGiven(x()) && (x().takes.more || x().takes.names.length) ? () => filling.set(ofGiven(x())) : undefined} icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} private={x().private} onPrivate={(to) => hide(x().m, to, x().name)} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
+              <If when={x().on && !props.p.archivedAt && filling() === ofGiven(x())}>
+                <OwnValues x={x()} p={props.p} desk={props.desk} onDone={() => filling.set(null)} />
+              </If>
+            </>
           )}
         </Each>
       </View>

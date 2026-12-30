@@ -194,7 +194,7 @@ export function createHost(o: HostOptions): Host {
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
 
-  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, changed() {
+  const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, ...(o.key ? { key: o.key } : {}), changed() {
     for (const e of entries.values()) e.hosted?.projectsChanged();
     changed();
   } });
