@@ -15,6 +15,7 @@
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //   app ──GET /trust?agent&package&name▶ daemon (→ TrustView)
+//   app ──GET /options?agent&package&setting&values▶ daemon (→ SettingOptions)
 //   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
 //
 //   device ──POST /pair (Pair)───────▶ daemon   (→ Paired)
@@ -28,8 +29,12 @@
 // Times are epoch milliseconds. Words a person reads are the app's: the
 // daemon sends kinds and states, never copy.
 
+import type { SettingOption } from "./plugin.ts";
+
+export type { SettingOption };
+
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 25;
+export const PROTOCOL = 26;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -602,9 +607,47 @@ export interface PackageView {
   instructions?: true;
   /** The names of the values it cannot do without. Each agent has its own. */
   needs: string[];
+  /** What the owner sets for each agent that has it, as `plugin.json` says; then what else `needs` names, as secrets. */
+  settings: PluginSetting[];
+  /** Code of its own that runs in the daemon (`plugin.json` `daemon`). */
+  code?: PackageCode;
   /** Parts no agent will have, whatever it is given. */
   problems: { id: string; kind: string; name?: string; state: "failed" | "unsupported"; reason?: string; detail?: string }[];
 }
+
+/**
+ * The code of an installed plugin (`protocol/src/plugin.ts`). It runs in the
+ * daemon, with all the daemon may, once the owner approved these files as
+ * they are (`package_code_trust`); any change to any of them is another hash.
+ */
+export interface PackageCode {
+  /** The module the daemon imports, in the plugin's directory. */
+  entry: string;
+  /** Of every file in the plugin's directory, by path and content. */
+  hash: string;
+  /** Every file in it, by path. */
+  files: string[];
+  /** Approved, by whom and when; absent: it is not run. */
+  trusted?: { by: string; at: number };
+}
+
+/**
+ * Something the owner sets for an agent that has a plugin. `label` and
+ * `description` are the plugin's own words. `secret`: never shown again once
+ * kept. `choice`: one of `options`; `code`: the plugin's code lists them
+ * (`GET /options`).
+ */
+export interface PluginSetting {
+  name: string;
+  label?: string;
+  description?: string;
+  kind: "text" | "secret" | "choice";
+  required?: true;
+  options?: SettingOption[] | "code";
+}
+
+/** What a plugin's code lists for a setting (`GET /options?agent=&package=&setting=`, and `values`: what the owner picked and has not saved, JSON, of the settings that are not secrets). `untrusted`: its code is not approved; `not_running`: the agent does not run it now. */
+export type SettingOptions = { options: SettingOption[] } | { problem: "untrusted" | "not_running" | "failed" | "not_found"; detail?: string };
 
 /** An agent has an installed plugin, or had it: `on` false keeps its values. */
 export interface PackageUse {
@@ -616,6 +659,8 @@ export interface PackageUse {
   mounts: HungOn[];
   /** The names of the values kept; never what they are. */
   values: string[];
+  /** Of those, the ones that are no secret (`PluginSetting.kind` not `secret`), as they are. */
+  shown?: Record<string, string>;
   /** Why the agent goes without it, though it is on. `gone`: it is not installed here. */
   problem?: "gone" | "failed";
   detail?: string;
@@ -991,11 +1036,21 @@ export interface OfferView {
   api?: string;
   url: string;
 }
+/** A plugin a source has (`package_install` with `source` and `name`): its files are listed in the index, each with its hash. */
+export interface PluginOffer {
+  name: string;
+  version: string;
+  description?: string;
+  /** Where its files are. */
+  url: string;
+}
 /** What a source has now (`GET /extensions`), read when it is asked for. `skipped`: entries nobody can make sense of. */
 export interface SourceView {
   source: string;
   name?: string;
   offers: OfferView[];
+  /** The plugins it has for the daemon (`plugins` in its index). */
+  plugins?: PluginOffer[];
   skipped?: number;
   problem?: { reason: PackageRefused["reason"]; detail: string };
 }
@@ -1133,6 +1188,8 @@ export type Did =
   | { kind: "package_set"; package: string; ask?: AskMode; on?: boolean; values?: true }
   /** One server of it may run, or no longer. */
   | { kind: "package_trust" | "package_untrust"; package: string; server: string }
+  /** Its code may run, or no longer. */
+  | { kind: "package_code_trust" | "package_code_untrust"; package: string }
   | { kind: "device_add" | "device_remove"; device: string }
   /** `relay`: its host. */
   | { kind: "relay_set" | "relay_off"; relay: string }
@@ -1284,8 +1341,9 @@ export type Command =
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
   | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; given: string }
   | { kind: "plugin_logout"; agent: string; name: string; package?: string }
-  /** Copy a plugin directory of the daemon's machine into the daemon's own. One of the same name is replaced, and the agents that have it start again. The result names it. */
+  /** Copy a plugin directory of the daemon's machine into the daemon's own, or one a source has (`SourceView.plugins`). One of the same name is replaced, and the agents that have it start again. The result names it. */
   | { kind: "package_install"; path: string }
+  | { kind: "package_install"; source: string; name: string }
   /** Take it away, from every agent too, with its values and sign-ins. What it kept in the agents' directories stays. */
   | { kind: "package_remove"; package: string }
   /** Give an agent an installed plugin, or change how it has it. `values`: whole; one without a `value` stays as kept. */
@@ -1293,6 +1351,9 @@ export type Command =
   /** Let a server of it run what `TrustView` showed. Refused (`changed`) when that is not what it would run any more. */
   | { kind: "package_trust"; agent: string; package: string; name: string; hash: string }
   | { kind: "package_untrust"; agent: string; package: string; name: string }
+  /** Let its code run, as `PackageCode` showed it: in every agent that has it, which start again. Refused (`changed`) when the files are not those any more. */
+  | { kind: "package_code_trust"; package: string; hash: string }
+  | { kind: "package_code_untrust"; package: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
   /** Make a code that lets another device in; the one before is no longer good. */

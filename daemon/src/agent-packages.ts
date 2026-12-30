@@ -5,13 +5,16 @@
 //
 // A plugin's server is given the values the owner entered for this agent and
 // nothing else of the daemon's; those are sealed, as the hand-given servers'.
+// So is its code (`plugin-code.ts`), once approved: the lead has it, its
+// workers do not. What is no secret of those values is shown to the owner.
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, TrustError } from "@rien7/agent/kit";
 import { type LoadedPlugin, loadPlugin, type McpPool } from "@rien7/agent/kit/external";
-import type { AskMode, Command, PackageUse, PartView, TrustView, HungOn } from "../../protocol/src/index.ts";
+import type { AskMode, Command, PackageUse, PartView, SettingOptions, TrustView, HungOn } from "../../protocol/src/index.ts";
 import type { Packages } from "./packages.ts";
+import { type LoadedCode, withCode } from "./plugin-code.ts";
 import { unusableOf } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 import { scrubText } from "./scrub.ts";
@@ -37,7 +40,9 @@ export interface AgentPackagesOptions {
   secrets: SecretStore;
   signIns: SignIns;
   pool: McpPool;
-  installed: Pick<Packages, "dir" | "trust">;
+  installed: Pick<Packages, "dir" | "trust" | "code" | "list">;
+  /** The owner's conversation with it: what a plugin's code tells of no other one goes there. */
+  chat: string;
   /** Where each may keep what is its own. */
   dir: string;
   /** Whether the tools of something else the agent has would get the names of this one's. */
@@ -65,6 +70,9 @@ export interface AgentPackages {
   set(name: string, to: Pick<Extract<Command, { kind: "package_set" }>, "on" | "ask" | "values">): Promise<void>;
   /** It is no longer installed: its values and sign-ins go. */
   drop(name: string): Promise<void>;
+  /** What its code lists for a setting, as it runs in the agent now. */
+  /** `over`: what the owner picked and has not saved yet, of the settings that are not secrets. */
+  options(name: string, setting: string, signal: AbortSignal, over?: Readonly<Record<string, string>>): Promise<SettingOptions>;
   retry(name: string, server: string): Promise<void>;
   login(name: string, server: string, redirectUrl: string): Promise<{ url: string; state: string }>;
   finish(name: string, server: string, given: string): Promise<void>;
@@ -99,6 +107,9 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
   const loaded = new Map<string, LoadedPlugin>();
   const broken = new Map<string, string>();
   const said = new Map<string, string>();
+  /** Its code, set up in the agent; why it is not, when it failed. */
+  const codes = new Map<string, LoadedCode>();
+  const codeBroken = new Map<string, string>();
 
   const keep = async (next: Kept[]) => {
     list = next;
@@ -146,7 +157,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
    * agent up, and one that cannot be set up does not keep it from starting. It
    * then goes without; what the servers were found to have is known the next time.
    */
-  const guarded = (p: LoadedPlugin, own: boolean): AgentPlugin => ({
+  const guarded = (p: AgentPlugin, own: boolean): AgentPlugin => ({
     name: p.name,
     ...(p.about ? { about: p.about } : {}),
     ...(p.runs ? { runs: p.runs } : {}),
@@ -221,6 +232,8 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     async plugins() {
       loaded.clear();
       broken.clear();
+      codes.clear();
+      codeBroken.clear();
       const own: AgentPlugin[] = [];
       const workers: AgentPlugin[] = [];
       for (const u of list) {
@@ -230,7 +243,21 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
           await mkdir(join(o.dir, u.name), { recursive: true, mode: 0o700 });
           const p = await load(dir, u);
           loaded.set(u.name, p);
-          own.push(guarded(p, true));
+          const code = await o.installed.code(u.name);
+          if (code && "problem" in code && code.problem !== "untrusted") codeBroken.set(u.name, code.detail ?? code.problem);
+          const name = u.name;
+          const lead =
+            code && "module" in code
+              ? withCode(p, { name, module: code.module, values: opened.get(name) ?? {}, dir: join(o.dir, name), ask: u.ask, chat: o.chat, log: o.log }, {
+                  loaded: (c) => void (c ? codes.set(name, c) : codes.delete(name)),
+                  failed: (why) => {
+                    codeBroken.set(name, why);
+                    o.log(`plugin ${name}: its code did not start: ${masked(name, why)}`);
+                    o.onChange();
+                  },
+                })
+              : p;
+          own.push(guarded(lead, true));
           workers.push(guarded(p, false));
         } catch (e) {
           broken.set(u.name, text(e));
@@ -245,8 +272,13 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
     },
     uses: (agent) =>
       list.map((u): PackageUse => {
-        const problem = !o.installed.dir(u.name) ? "gone" : u.on && broken.has(u.name) ? "failed" : undefined;
-        return { agent, package: u.name, on: u.on, ask: u.ask, mounts: o.hangsOn(u.name), values: u.values.filter((n) => opened.get(u.name)?.[n] !== undefined), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, broken.get(u.name)!).slice(0, SAID) } : {}) };
+        const why = broken.get(u.name) ?? codeBroken.get(u.name);
+        const problem = !o.installed.dir(u.name) ? "gone" : u.on && why !== undefined ? "failed" : undefined;
+        const values = u.values.filter((n) => opened.get(u.name)?.[n] !== undefined);
+        const settings = o.installed.list().find((p) => p.name === u.name)?.settings ?? [];
+        const plain = values.filter((n) => settings.some((x) => x.name === n && x.kind !== "secret"));
+        const shown = Object.fromEntries(plain.map((n) => [n, opened.get(u.name)![n]!]));
+        return { agent, package: u.name, on: u.on, ask: u.ask, mounts: o.hangsOn(u.name), values, ...(plain.length ? { shown } : {}), ...(problem ? { problem } : {}), ...(problem === "failed" ? { detail: masked(u.name, why!).slice(0, SAID) } : {}) };
       }),
     parts: (agent, live) => (live ? list.filter((u) => u.on).flatMap((u) => partsOf(u.name).map((p) => view(agent, u.name, p))) : []),
     has: (name) => list.some((u) => u.name === name && u.on),
@@ -288,6 +320,19 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       o.unhang(name);
       if (u.on) o.reload();
       o.onChange();
+    },
+    async options(name, setting, signal, over = {}) {
+      if (!list.some((u) => u.name === name)) return { problem: "not_found", detail: `it has no plugin ${name}` };
+      const p = o.installed.list().find((x) => x.name === name);
+      if (!p?.settings.some((x) => x.name === setting && x.options === "code")) return { problem: "not_found", detail: `no setting ${setting} whose options its code lists` };
+      if (!p.code?.trusted) return { problem: "untrusted" };
+      const code = codes.get(name);
+      if (!code) return codeBroken.has(name) ? { problem: "failed", detail: masked(name, codeBroken.get(name)!).slice(0, SAID) } : { problem: "not_running" };
+      // A secret is only ever what was saved.
+      const open = new Set(p.settings.filter((x) => x.kind !== "secret").map((x) => x.name));
+      const picked = Object.fromEntries(Object.entries(over).filter(([k, v]) => open.has(k) && typeof v === "string"));
+      const r = await code.options(setting, { ...(opened.get(name) ?? {}), ...picked }, signal);
+      return "detail" in r && r.detail ? { ...r, detail: masked(name, r.detail) } : r;
     },
     async retry(name, server) {
       find(name);
