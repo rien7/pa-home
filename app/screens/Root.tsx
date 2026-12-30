@@ -1,8 +1,8 @@
 // The whole app: the shell (agents, sections, counts, link state) and the
 // screen the sidebar picked. Navigation is one signal; nothing else is global.
-import { Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
+import { safeArea, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 
-import { AppShell, Button, Choices, Glyph, Meter, num, padX, type ShellSection, type } from "../components";
+import { AppShell, Button, Choices, Glyph, Meter, num, padX, type ShellSection, TextLink, type } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -11,7 +11,7 @@ import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf, mark } from "../data/ids";
 import { moveAgent } from "../data/move";
 import type { Updates } from "../data/update";
-import { agentSub, farWord, linkSaid, moodOf, movedWord, openAsks, partsOff, refusalWord, serversOff, underWay } from "../data/words";
+import { agentSub, farWord, troubleWord, linkSaid, moodOf, movedWord, openAsks, partsOff, refusalWord, serversOff, underWay } from "../data/words";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -26,7 +26,7 @@ import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, ofExtension, type Scope, type Section } from "./parts";
 import { ProjectsPage } from "./Projects";
 import { RemindersPage } from "./Reminders";
-import { HostsPage } from "./Hosts";
+import { FirstHost, HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
 import { RuntimesPage } from "./Runtimes";
 import { SettingsPage } from "./Settings";
@@ -138,8 +138,21 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       { id: "settings", label: "设置", icon: "settings", foot: true },
     ];
   };
+  /** A phone runs no daemon: what it follows is all there is. */
+  const nowhere = () => !!props.hosts && !props.hosts.all().some((h) => !h.key);
+  /** While none of them answers there, their list, to fix or change it. */
+  const listing = signal(false);
+  const waiting = () =>
+    listing() && props.hosts ? (
+      <View class="flex-1" style={{ paddingTop: safeArea().top }}>
+        <HostsPage hosts={props.hosts} onBack={() => listing.set(false)} back="回去" />
+      </View>
+    ) : (
+      <Waiting updates={props.updates} desk={nowhere() ? props.hosts!.all()[0]!.desk : props.desk} far={nowhere() ? props.hosts!.all()[0]!.name : undefined} onHosts={nowhere() ? () => listing.set(true) : undefined} />
+    );
   return (
-    <If when={s()} else={<Waiting updates={props.updates} desk={props.desk} />}>
+    <If when={!nowhere() || props.hosts!.all().length} else={<FirstHost hosts={props.hosts!} />}>
+    <If when={s()} else={waiting()}>
       {(snap) => (
         <View class="flex-1">
           <LinkBar desk={props.desk} />
@@ -256,6 +269,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         </View>
       )}
     </If>
+    </If>
   );
 }
 
@@ -273,8 +287,8 @@ export function Moving(props: { name: string; to: string; share: number }) {
 const HERE = "here";
 
 /** Before the first snapshot: what is being reached, and what to do when it cannot be. `far`: another computer, by name. */
-function Waiting(props: { desk: Desk; updates?: Updates; far?: string }) {
-  const word = (): ReturnType<typeof linkSaid> => (props.far ? { title: props.far, body: farWord[props.desk.link()] } : linkSaid(props.desk));
+function Waiting(props: { desk: Desk; updates?: Updates; far?: string; /** A phone's: the computers it follows, while none answers. */ onHosts?: () => void }) {
+  const word = (): ReturnType<typeof linkSaid> => (props.far ? { title: props.far, body: (props.desk.link() === "down" && props.desk.trouble?.() ? troubleWord[props.desk.trouble()!] : null) ?? farWord[props.desk.link()] } : linkSaid(props.desk));
   const busy = () => props.desk.link() === "connecting" || props.desk.starting() === "now" || props.desk.replacing() === "now";
   return (
     <View class="flex-1 items-center justify-center gap-3" style={{ backgroundColor: token("background"), padding: 32 }} accessibilityLiveRegion="polite">
@@ -301,6 +315,7 @@ function Waiting(props: { desk: Desk; updates?: Updates; far?: string }) {
         )}
       </If>
       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
+      <If when={props.onHosts}>{(open) => <TextLink label="看连着的电脑" onPress={() => open()()} />}</If>
     </View>
   );
 }

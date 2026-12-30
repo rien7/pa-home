@@ -81,6 +81,12 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual, trouble?:
   const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link, trouble);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
+/** A phone: no daemon of its own, only what it follows through a relay. `none`: nothing yet; `down`: the one it follows does not answer. */
+const phone = (state: "none" | "down" | "live") => {
+  const all: HostState[] = state === "none" ? [] : [{ key: "h1", name: "书房", relay: "relay.example.com", desk: { ...fixedDesk(mini, messages, memory, models, null, [], []), url: () => "wss://relay.example.com", ...(state === "down" ? { snapshot: () => null, link: () => "down" as const, trouble: () => "away" as const } : {}) } }];
+  const hosts: Hosts = { all: () => all, add: async () => ({ ok: false, why: "far" }), addByLine: async () => ({ ok: false, why: "away" }), rename: () => {}, remove: () => {} };
+  return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} />);
+};
 const RELAY_STATES = [undefined, "connecting", "open", "unreachable", "key", "replaced", "busy"] as const;
 /** Those that read otherwise where a hub lets it in. */
 const HUB_STATES = ["open", "unreachable", "key", "taken", "hub_old", "hub_new"] as const;
@@ -351,6 +357,9 @@ export default definePage({
     { id: "relay-hub-narrow", title: "The relay · let in by a hub · narrow", titleZh: "中继 · 由 pa-hub 放行 · 窄窗口", size: [390, 1160], category: "state", ...which.frame(() => <RelayStates of={HUB_STATES} by="hub" />) },
     { id: "relay-add", title: "Through a relay · the two forms, and with a hub's token", titleZh: "经中继 · 两张表，和填 pa-hub 令牌时", size: [820, 1290], category: "state", ...which.frame(() => <RelayForms />) },
     { id: "relay-narrow", title: "Computers · through a relay · narrow", titleZh: "电脑 · 经中继 · 窄窗口", size: [390, 1300], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "relay") },
+    { id: "phone-first", title: "A phone · first, given a computer", titleZh: "手机 · 第一次，连上电脑", size: [390, 844], category: "state", ...phone("none") },
+    { id: "phone-away", title: "A phone · the computer does not answer", titleZh: "手机 · 那台电脑没应答", size: [390, 844], category: "state", ...phone("down") },
+    { id: "phone", title: "A phone · following one computer", titleZh: "手机 · 看着一台电脑", size: [390, 844], category: "usage", ...phone("live") },
     { id: "backups", title: "Backups", titleZh: "备份", size: [1280, 1500], category: "usage", ...screen({ section: "backups", scope: "all" }) },
     { id: "backups-own", title: "Backups · by itself, and the last one failed", titleZh: "备份 · 自动的，上次没成", size: [1280, 1500], category: "state", ...screen({ section: "backups", scope: "all" }, "own") },
     { id: "backups-none", title: "Backups · none yet", titleZh: "备份 · 还没有", size: [1280, 1300], category: "state", ...screen({ section: "backups", scope: "all" }, "fresh") },

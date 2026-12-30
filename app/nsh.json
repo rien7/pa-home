@@ -29,6 +29,14 @@
       "bin/linux"
     ]
   },
+  "ios": {
+    "launchScreen": {
+      "background": {
+        "light": "#F6F6F4",
+        "dark": "#141416"
+      }
+    }
+  },
   "capabilities": {
     "network": {
       "http": [

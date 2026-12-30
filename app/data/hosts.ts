@@ -8,7 +8,7 @@ import { computed, signal, Storage, type StorageModule } from "nsh";
 import type { ActionView, Command, CommandResult, HungOn, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
-import { type Desk, liveDesk } from "./desk";
+import { type Desk, liveDesk, noDesk } from "./desk";
 import { type Away, type Elsewhere, hostOf, mark } from "./ids";
 import { type Answer, type Dialed, relayWire, type Wire } from "./wire";
 
@@ -41,7 +41,8 @@ const KEPT = "hosts";
 /** This app's own key pair at relays: made once, when the first is used. */
 const KEY = "relay-key";
 
-export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key: string) => Promise<string | null>; open?: (h: Kept) => Desk; connect?: (url: string) => Promise<Dialed> } = {}): Hosts {
+/** `here`: the daemon on this machine; null on a phone, which runs none and follows only those it was given. */
+export function hostsOf(here: Desk | null, o: { storage?: StorageModule; before?: (key: string) => Promise<string | null>; open?: (h: Kept) => Desk; connect?: (url: string) => Promise<Dialed> } = {}): Hosts {
   const storage = o.storage ?? Storage;
   let own: Promise<KeptKey> | null = null;
   const self = () =>
@@ -98,12 +99,12 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key:
   };
   const JSON_BODY = { "content-type": "application/json" };
   return {
-    all: () => [{ key: "", name: "这台电脑", desk: here }, ...kept().map((h): HostState => (h.peer ? { ...h, relay: h.url.replace(/^wss?:\/\//, "") } : h))],
+    all: () => [...(here ? [{ key: "", name: "这台电脑", desk: here }] : []), ...kept().map((h): HostState => (h.peer ? { ...h, relay: h.url.replace(/^wss?:\/\//, "") } : h))],
     async add({ name, at, code, device }) {
       const url = addressOf(at);
       if (!url) return { ok: false, why: "far" };
       const before = kept().find((h) => h.url === url && !h.peer);
-      if (here.url() === url || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
+      if (here?.url() === url || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
       const r = await pair((body) => fetch(`${url}/pair`, { method: "POST", headers: JSON_BODY, body }) as Promise<Answer>, code, device);
       return "why" in r ? { ok: false, why: r.why } : take(before, name, { url, token: r.token });
     },
@@ -111,7 +112,7 @@ export function hostsOf(here: Desk, o: { storage?: StorageModule; before?: (key:
       const to = readLine(line);
       if (!to) return { ok: false, why: "line" };
       const before = kept().find((h) => h.peer === to.key);
-      if (here.snapshot()?.relay?.key === to.key || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
+      if (here?.snapshot()?.relay?.key === to.key || (before && before.desk.link() !== "refused")) return { ok: false, why: "known" };
       const wire = through(to.relay, to.key);
       const r = await pair((body) => wire.fetch("/pair", { method: "POST", headers: JSON_BODY, body }), to.code, device);
       wire.close();
@@ -184,10 +185,11 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   };
 }
 
-/** The desk of all hosts. What is no agent's (the owner, settings, backups) is this machine's, or the first one's that answered. */
+/** The desk of all hosts. What is no agent's (the owner, settings, backups) is this machine's, or the first one's that answered; with none at all (a phone that follows nothing yet), nobody's. */
 export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
   const all = () => hosts.all();
-  const base = () => (all().find((h) => h.desk.snapshot()) ?? all()[0]!).desk;
+  const none = noDesk();
+  const base = () => (all().find((h) => h.desk.snapshot()) ?? all()[0])?.desk ?? none;
   const deskOf = (key: string) => all().find((h) => h.key === key)?.desk;
   const at = (id: string): [Desk | undefined, string, string] => {
     const [key, there] = hostOf(id);
@@ -251,7 +253,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     }
     if (c.kind === "quota_check" || (c.kind === "runtime_check" && !c.runtime)) {
       const [first] = await Promise.all(all().map((h) => h.desk.command(c)));
-      return first!;
+      return first ?? gone;
     }
     // Who does an item is on the host its project is on.
     const todo = c.kind === "todo_add" || c.kind === "todo_change";
@@ -284,8 +286,8 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     starting: () => base().starting(),
     start: () => base().start(),
     // This machine's, also while it is another that is read.
-    replace: () => base().replace() ?? (all()[0]!.desk.replacing() ? all()[0]!.desk.replace() : null),
-    replacing: () => all()[0]!.desk.replacing(),
+    replace: () => base().replace() ?? (all()[0]?.desk.replacing() ? all()[0]!.desk.replace() : null),
+    replacing: () => all()[0]?.desk.replacing() ?? null,
     command,
     history: async (agent, stream, limit) => {
       const [desk, there, key] = at(agent);

@@ -3,7 +3,7 @@
 // page sits on it as a raised sheet. Below 720pt the sidebar folds into a top
 // bar: the plugin you are on, and scope as faces. What the agents are, the
 // counts, the groups and the footer come from the host; the shell knows no agent.
-import { effect, Scroll, type ScrollRef, Text, token, View } from "nsh";
+import { effect, safeArea, Scroll, type ScrollRef, Text, token, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 
@@ -105,7 +105,7 @@ function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
 
 function Sidebar(props: Props) {
   return (
-    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16, paddingBottom: 16, paddingHorizontal: 12 }}>
+    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16 + safeArea().top, paddingBottom: 16 + safeArea().bottom, paddingHorizontal: 12 }}>
       {/* Agents and plugins scroll when there are many agents; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
         <View class="gap-1">
@@ -150,11 +150,11 @@ function Sidebar(props: Props) {
   );
 }
 
-/** The narrow top bar's frame: the window's own title bar on a desktop that hides the system's, else a bar under a phone's status bar. */
+/** The narrow top bar's frame: the window's own title bar on a desktop that hides the system's, else a bar that runs up under a phone's status bar. */
 function Bar(props: { own: boolean; children: any }) {
   const look = () => ({ height: 52, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") });
   return (
-    <If when={props.own} else={<View class="flex-row items-center gap-3 px-4" style={{ ...look(), marginTop: 44 }}>{props.children}</View>}>
+    <If when={props.own} else={<View class="flex-row items-center gap-3 px-4" style={{ ...look(), height: 52 + safeArea().top, paddingTop: safeArea().top }}>{props.children}</View>}>
       <TitleBar class="items-center gap-3 px-4" style={look()}>
         {props.children}
       </TitleBar>
@@ -252,7 +252,7 @@ export function AppShell(props: Props & { children: any }) {
           <View class="flex-1 flex-row">
             <Sidebar {...props} />
             {/* The page: a sheet on the sidebar's plane, so where you are and what you read are two layers. */}
-            <View class="flex-1" style={{ marginTop: titleBar().height > 0 ? 0 : 8, marginBottom: 8, marginRight: 8, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
+            <View class="flex-1" style={{ marginTop: titleBar().height > 0 ? 0 : 8 + safeArea().top, marginBottom: 8 + safeArea().bottom, marginRight: 8 + safeArea().right, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
               {props.children}
             </View>
           </View>
