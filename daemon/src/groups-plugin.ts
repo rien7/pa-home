@@ -4,9 +4,10 @@
 // here the list of them, and a tool to say how each is to be with.
 //
 // A group that decides itself is woken by what is said there, not only by a
-// call: what comes in a while is put to it at once (the kit's screen), unless
-// it is only the owner's, which their own conversation answers, and the
-// agent's own. Such wakes count as the kit's own (`autoPerHour`).
+// call: what comes in a while is screened (`attention.ts`), and wakes it
+// unless it is only the owner's, which their own conversation answers, and
+// the agent's own, or its judge says otherwise. Such wakes count as the
+// kit's own (`autoPerHour`).
 
 import type { AgentPlugin, TurnScope } from "@rien7/agent/kit";
 import { defineTool, fail, ok, s } from "@rien7/agent/tools";
@@ -16,8 +17,6 @@ export const GROUP_MODE = "group_mode";
 
 export interface GroupsPluginOptions {
   channels: Pick<Channels, "groups" | "setGroup" | "bot">;
-  owner: string;
-  agent: string;
 }
 
 /** Read by the model only. */
@@ -28,13 +27,9 @@ const line = (g: GroupInfo) => {
 };
 
 export function groupsPlugin(o: GroupsPluginOptions): AgentPlugin {
-  const decides = (stream: string) => o.channels.groups().some((g) => g.stream === stream && g.mode === "self");
   return {
     name: "groups",
-    runs: true,
     setup: () => ({
-      classify: (item) => (item.unread > 0 && item.waitingUnread === 0 && decides(item.stream) ? "screen" : undefined),
-      screen: async (items) => items.map(({ entries }) => (entries.some((e) => e.author.id !== o.owner && e.author.id !== o.agent && e.author.kind !== "system") ? "wake" : "skip")),
       run: (r) =>
         r.id !== null
           ? null

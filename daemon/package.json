@@ -1,11 +1,11 @@
 {
   "name": "@pa-home/daemon",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "dependencies": {
     "@botiverse/oar": "0.159.1",
-    "@rien7/agent": "0.22.0"
+    "@rien7/agent": "0.23.0"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

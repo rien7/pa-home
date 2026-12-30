@@ -35,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 34;
+export const PROTOCOL = 35;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -474,6 +474,62 @@ export interface RuleView {
   createdAt: number;
   /** It watches a plugin the agent does not have now: it waits for it. */
   missing?: true;
+}
+
+/** How readily what is judged wakes an agent (`AttentionView`). */
+export type AttentionLevel = "quiet" | "normal" | "eager";
+
+/** How soon what woke an agent wants it, as its judge says. */
+export type AttentionUrgency = "now" | "today" | "later";
+
+/** Something an agent pays attention to, in the owner's words or its own. */
+export interface AttentionConcern {
+  id: string;
+  label: string;
+  /** What falls under it. */
+  about?: string;
+  by: "owner" | "agent";
+}
+
+/**
+ * Where what comes in is put to the judge before the agent is woken for it:
+ * what a plugin's code tells of, which else only its rules see; a group it
+ * reads along in (`GroupView.mode` `self`), which else wakes it whenever
+ * someone else writes there; a contact's own conversation, which else always
+ * does. What the judge lets pass is marked read, and the agent is told so.
+ */
+export type AttentionSource = { kind: "plugin"; plugin: string } | { kind: "group"; stream: string } | { kind: "contact"; contact: string };
+
+/** One judging: of where, and what came of it. `concern`: which it was about, by id. `limit`: too many were asked for lately. */
+export interface AttentionJudged {
+  at: number;
+  source: AttentionSource;
+  outcome: "woke" | "skipped" | "later" | "failed" | "limit";
+  concern?: string;
+  urgency?: AttentionUrgency;
+}
+
+/** What an agent pays attention to, and where (`attention_set`), and the last judgings, newest first. Nothing is judged while it is not `on`, or no judge is set (`Snapshot.judge`). */
+export interface AttentionView {
+  agent: string;
+  on: boolean;
+  level: AttentionLevel;
+  concerns: AttentionConcern[];
+  sources: (AttentionSource & { by: "owner" | "agent" })[];
+  recent: AttentionJudged[];
+}
+
+/** At most so many concerns, and so many sources, an agent has. */
+export const ATTENTION_MAX = { concerns: 20, sources: 50 } as const;
+
+/** Whose judge it is: OpenAI's Decisions, or System One at OpenRouter or at TypeSafe. */
+export type JudgeProvider = "openai" | "openrouter" | "typesafe";
+
+/** What judges for every agent (`judge_set`). Its key is kept, and never shown. Absent `model`, `url`: the provider's own. */
+export interface JudgeView {
+  provider: JudgeProvider;
+  model?: string;
+  url?: string;
 }
 
 /** What a plugin says its code tells of (`plugin.json` `events`), for rules to watch. */
@@ -1295,6 +1351,10 @@ export type Did =
   /** A rule of the agent's, by its title. */
   | { kind: "rule_set"; title: string; on: boolean }
   | { kind: "rule_remove"; title: string }
+  /** What an agent pays attention to, and where, changed; `self`: by the agent. Concerns by label, sources as they were named then. */
+  | { kind: "attention_set"; self?: true; on?: boolean; level?: AttentionLevel; added?: AttentionChange[]; removed?: AttentionChange[] }
+  /** `provider` absent: no judge any more. */
+  | { kind: "judge_set"; provider?: JudgeProvider }
   | ({ kind: "revoke_grant"; what: string; worker?: string; /** It was for the agent's own project alone. */ home?: true } & InProject)
   | { kind: "stop_task"; title: string }
   /** `text` null: the line was removed; `was` null: it is new. `project`: whose notes, by name, when they are not an agent's own; `owner`: the owner's. */
@@ -1350,6 +1410,9 @@ export type Did =
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
+/** A concern, by its label, or a source. */
+export type AttentionChange = { kind: "concern"; label: string } | AttentionSource;
+
 /** A line of the owner's own log (GET /actions, newest first): what they did, and what an agent changed of what they set up (`plugin_mount`). */
 export interface ActionView {
   id: number;
@@ -1381,6 +1444,9 @@ export interface Snapshot {
   turns: TurnView[];
   reminders: ReminderView[];
   rules: RuleView[];
+  attention: AttentionView[];
+  /** Absent: nothing judges, so nothing is put to a judge. */
+  judge?: JudgeView;
   streams: StreamView[];
   memory: MemorySummary[];
   /** The owner's first, then each agent's own, then the others by name. */
@@ -1446,6 +1512,10 @@ export type Command =
   /** A rule of an agent's goes on, or waits (`on: false`) until it is let go on. Refused (`not_found`) for one that is not there or ended. */
   | { kind: "rule_set"; agent: string; rule: string; on: boolean }
   | { kind: "rule_remove"; agent: string; rule: string }
+  /** What an agent pays attention to, and where; what is absent stays. `concerns` whole: one without `id` is new, the owner's. Refused (`invalid`) past `ATTENTION_MAX`, for a source twice or an empty label. */
+  | { kind: "attention_set"; agent: string; on?: boolean; level?: AttentionLevel; concerns?: { id?: string; label: string; about?: string }[]; sources?: AttentionSource[] }
+  /** What judges for every agent; null: nothing does. `key` absent: the one kept stays, refused (`invalid`) when none is, or it was another provider's. */
+  | { kind: "judge_set"; judge: { provider: JudgeProvider; model?: string; url?: string; key?: string } | null }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }
   /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */

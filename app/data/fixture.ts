@@ -519,6 +519,28 @@ export const usual: Snapshot = {
     { agent: "work", id: "rule-meeting", title: "会前提醒", do: "会开始前提醒我，附上上次的纪要", when: { kind: "before", plugin: "calendar", event: "meeting", minutes: 15 }, remind: true, fired: 3, lastAt: at(9, 45), nextAt: at(15, 45), state: "on", project: "p-bids", createdAt: later(-6, 10, 0) },
     { agent: "life", id: "rule-landlord", title: "房东来信", do: "房东来信就把要点和要我做的事告诉我", when: { kind: "event", plugin: "mail", event: "mail" }, match: [{ path: "from", op: "contains", value: "landlord" }], fired: 1, lastAt: later(-2, 19, 0), state: "off", createdAt: later(-9, 21, 0) },
   ],
+  attention: [
+    {
+      agent: "work",
+      on: true,
+      level: "normal",
+      concerns: [
+        { id: "c-bids", label: "供应商报价", about: "报价、改价、截止时间", by: "owner" },
+        { id: "c-ann", label: "Ann 等着的事", by: "agent" },
+      ],
+      sources: [
+        { kind: "group", stream: "group:telegram:-1001002:7", by: "owner" },
+        { kind: "contact", contact: "设计组助理", by: "agent" },
+      ],
+      recent: [
+        { at: at(13, 52), source: { kind: "group", stream: "group:telegram:-1001002:7" }, outcome: "woke", concern: "c-bids", urgency: "today" },
+        { at: at(11, 41), source: { kind: "group", stream: "group:telegram:-1001002:7" }, outcome: "skipped" },
+        { at: at(9, 5), source: { kind: "contact", contact: "设计组助理" }, outcome: "skipped" },
+      ],
+    },
+    { agent: "life", on: false, level: "quiet", concerns: [], sources: [], recent: [] },
+  ],
+  judge: { provider: "openrouter", model: "jev-latest" },
   streams: [
     { agent: "work", id: "chat", kind: "chat", unread: 0, waiting: false, latest: { text: "好，今天下班前给你", at: at(14, 8, 13), author: "work" } },
     { agent: "work", id: "feishu-ann", kind: "dm", title: "飞书 · Ann", unread: 1, waiting: true, latest: { text: "报价表今天能给吗？", at: at(14, 19, 10), author: "ann" } },
@@ -584,6 +606,8 @@ export const fresh: Snapshot = {
   turns: [],
   reminders: [],
   rules: [],
+  attention: [],
+  judge: undefined,
   streams: usual.streams.filter((s) => s.id === "chat").map((s) => ({ ...s, latest: undefined })),
   memory: usual.memory.map((m) => ({ ...m, notes: 0, lines: 0, updatedAt: null, findings: 0 })),
   grants: [],

@@ -20,6 +20,10 @@ mount(() => (
       }
       if (c.kind === "service_set") return { snapshot: { ...s, host: { ...s.host, service: { kind: "systemd", on: c.on } } } };
       if (c.kind === "owner_update") return { snapshot: { ...s, owner: { ...s.owner, name: c.name } } };
+      if (c.kind === "judge_set") {
+        const { judge: _, ...rest } = s;
+        return { snapshot: c.judge ? { ...rest, judge: { provider: c.judge.provider, ...(c.judge.model ? { model: c.judge.model } : {}) } } : rest };
+      }
       return {};
     }}
   />

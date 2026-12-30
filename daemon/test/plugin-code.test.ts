@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
+import { p, scriptedJudge } from "@rien7/agent/judge/testing";
 import type { Command, PackageView, Snapshot } from "../../protocol/src/index.ts";
 import type { HostedAgent } from "../src/agent.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
@@ -48,6 +49,7 @@ const start = () => {
     serve: async () => ({ server: { name: "agent", type: "http", url: "http://127.0.0.1:1/mcp" }, setTools: () => {}, close: async () => {} }),
     key: sealingKey(place.dir),
     tryMs: 2000,
+    judge: () => scriptedJudge(() => ({ wake: p(0.1) })),
   });
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
 };
@@ -313,6 +315,18 @@ describe("what it tells of, for the agent's rules", () => {
     expect(fired).toHaveLength(1);
     expect(fired[0]).toMatchObject({ author: { id: "plugin:tally" }, wake: "auto" });
     await see((s) => s.rules.find((r) => r.id === id && r.fired === 1), "it fired");
+    // What no rule took is the rules' alone, until the plugin is on the list of what is judged, and there is a judge.
+    const screened = async () => (await hosted().inbox.history("chat", { limit: 200 })).filter((e) => e.wake === "screen");
+    expect(await screened()).toEqual([]);
+    expect(await send({ kind: "attention_set", agent: "work", sources: [{ kind: "plugin", plugin: "tally" }] })).toEqual({ ok: true });
+    expect(await call("tally-emit", { event: { kind: "ping", key: "r3", text: "the cat once more", record: { who: "cat" } } })).toMatchObject({ ok: true });
+    expect(await screened()).toEqual([]);
+    expect(await send({ kind: "judge_set", judge: { provider: "typesafe", key: "synthetic-key" } })).toEqual({ ok: true });
+    expect(await call("tally-emit", { event: { kind: "ping", key: "r4", text: "the cat yet again", record: { who: "cat" } } })).toMatchObject({ ok: true });
+    // One a rule took is not judged too.
+    expect(await call("tally-emit", { event: { kind: "ping", key: "r5", text: "the milkman", record: { who: "milkman" } } })).toMatchObject({ ok: true });
+    expect((await screened()).map((e) => [e.author.id, e.kind, e.text])).toEqual([["plugin:tally", "event", "tally 说（ping）：the cat yet again"]]);
+    expect(await send({ kind: "attention_set", agent: "work", sources: [] })).toEqual({ ok: true });
     // Only the agent is told it: the conversation's last line is not it.
     expect((await desk.snapshot()).streams.find((x) => x.agent === "work" && x.id === "chat")?.latest?.text ?? "").not.toContain("规则「Door」");
 
@@ -329,7 +343,7 @@ describe("what it tells of, for the agent's rules", () => {
     expect(removed).toMatchObject({ did: { kind: "rule_remove", title: "Door" }, undo: true });
     expect(await send({ kind: "rule_remove", agent: "work", rule: id })).toMatchObject({ ok: false, code: "not_found" });
     expect(await send({ kind: "action_undo", id: removed.id })).toEqual({ ok: true });
-    await see((s) => s.rules.find((r) => r.id === id && r.fired === 1 && r.state === "on"), "back as it was");
+    await see((s) => s.rules.find((r) => r.id === id && r.fired === 2 && r.state === "on"), "back as it was");
 
     // Without the plugin, it waits for it.
     expect(await give({ on: false })).toMatchObject({ ok: true });

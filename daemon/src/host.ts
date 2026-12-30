@@ -12,7 +12,10 @@ import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
-import { type ActionLog, mountAct, proposedActs } from "./actions.ts";
+import { type ActionLog, attentionAct, mountAct, proposedActs } from "./actions.ts";
+import { createJudges, type JudgeGiven, type Judges } from "./judge.ts";
+import type { Judge } from "@rien7/agent/judge";
+import { randomBytes } from "node:crypto";
 import { ownerAsks } from "./memory.ts";
 import { handedText } from "./approval-text.ts";
 import { APP, CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
@@ -30,7 +33,7 @@ import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
-import { changed as changedSettings, machineZone, ownerNote } from "./settings.ts";
+import { changed as changedSettings, machineZone, ownerNote, quietUntil } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, Store } from "./store.ts";
 import type { TemplateStore } from "./templates.ts";
@@ -76,6 +79,8 @@ export interface HostOptions {
   key?: Uint8Array;
   /** Stand-ins for the messengers' servers. */
   servers?: MessengerServers;
+  /** The judge of what the owner set. Default: the kit's (`judgeOf`). */
+  judge?: (g: JudgeGiven) => Judge;
   /** What a new agent's id ends in. */
   tail?: () => string;
   /** How long a new MCP server is waited for. */
@@ -107,6 +112,8 @@ export interface Host {
   /** What the owner did. */
   actions: ActionLog;
   setSettings(by: SettingsChange): void;
+  /** What judges what comes in for every agent (`attention.ts`). */
+  judges: Judges;
   /** What new agents can start from. */
   templates: TemplateStore;
   /** The plugins of this machine. An agent that has one starts again when it is replaced, and goes without it when it is removed. */
@@ -194,6 +201,8 @@ export function createHost(o: HostOptions): Host {
   let lapse: ReturnType<typeof setTimeout> | undefined;
 
   const packages = createPackages({ store: o.store.packages, home: o.home, now });
+  // Without the daemon's key, one of this run's own: no key outlives it.
+  const judges = createJudges({ get: o.store.get, set: o.store.set, key: o.key ?? randomBytes(32), ...(o.judge ? { make: o.judge } : {}) });
 
   const projects = createProjects({ store: o.store.projects, agents: () => [...entries.values()].map((e) => ({ id: e.row.id, name: e.row.name })), nameOf: (id) => o.store.agent(id)?.name, now, ...(o.key ? { key: o.key } : {}), changed() {
     for (const e of entries.values()) e.hosted?.projectsChanged();
@@ -253,6 +262,12 @@ export function createHost(o: HostOptions): Host {
       ...(serve && o.serve ? { serve: o.serve } : {}),
       about: () => ownerNote(o.store.settings()),
       zone: () => o.store.settings().timeZone ?? machineZone(),
+      judge: () => judges.current(),
+      quietUntil: (at) => quietUntil(o.store.settings(), at),
+      onAttention(was, did) {
+        o.store.actions.add({ ...attentionAct(row.id, was, did, true), at: now(), name: e.row.name });
+        changed();
+      },
       mode: () => e.row.approvals ?? o.store.settings().approvals,
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
       ...(o.key ? { key: o.key } : {}),
@@ -431,6 +446,13 @@ export function createHost(o: HostOptions): Host {
         // While it is there still: what an agent signed in to is read off it.
         for (const e of [...entries.values()]) await next(e, async () => e.hosted?.packages.drop(name));
         await packages.remove(name);
+        changed();
+      },
+    },
+    judges: {
+      ...judges,
+      set(given) {
+        judges.set(given);
         changed();
       },
     },
