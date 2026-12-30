@@ -1,6 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-import { after } from "../data/shop";
+import type { SourceView } from "../../protocol/src/index.ts";
+import type { Desk } from "../data/desk";
+import type { ExtensionHost } from "../data/extensions";
+import { after, shopOf } from "../data/shop";
 
 const AT = "https://example.com/pa-home/index.json";
 const page = async (how = "") => {
@@ -85,4 +88,44 @@ test("sources are added and taken away, and what each has is read again", async 
   expect(app.texts()).toContain("去掉了这个来源，从它装的扩展还在");
   expect(app.texts()).not.toContain("潮汐 0.4.0");
   expect(line(app, "sent").split(" | ").at(-1)).toBe('{"kind":"settings_update","settings":{"sources":["https://example.net/index.json"]}}');
+});
+
+test("an app built on pa-home with an id of its own sees what its sources have for it, and asks for its own build", async () => {
+  const S = "https://example.com/a/index.json";
+  const T = "https://example.com/b/index.json";
+  const views: SourceView[] = [
+    { source: S, offers: [
+      { id: "org.example.tides", name: "潮汐", version: "1.0.0", url: "https://example.com/a/home.nshpkg" },
+      { id: "org.example.tides", name: "潮汐", version: "1.0.0", host: "org.example.center", url: "https://example.com/a/center.nshpkg" },
+      { id: "org.example.stars", name: "星图", version: "1.0.0", host: "com.rien7.pahome", url: "https://example.com/a/stars.nshpkg" },
+    ] },
+    { source: T, offers: [{ id: "org.example.moon", name: "月亮", version: "1.0.0", url: "https://example.com/b/moon.nshpkg" }] },
+  ];
+  const asked: unknown[][] = [];
+  const desk = { extensions: async () => views, extension: async (...a: unknown[]) => (asked.push(a), new ArrayBuffer(8)) } as unknown as Desk;
+  const extended = { went: () => {} } as unknown as ExtensionHost;
+  const engine = { list: () => [], install: async () => ({ id: "org.example.tides", ok: true }), uninstall: async () => {} };
+  const storage = { getItem: async () => null, setItem: async () => {} } as never;
+
+  const center = shopOf(desk, extended, engine, { storage, self: "org.example.center" });
+  await center.look();
+  expect(center.sources()!.map((v) => [v.offers.map((o) => o.url), v.elsewhere ?? 0])).toEqual([
+    [["https://example.com/a/center.nshpkg"], 2],
+    [[], 1],
+  ]);
+  await center.put(S, "org.example.tides");
+  expect(asked.at(-1)).toEqual([S, "org.example.tides", "org.example.center"]);
+
+  // pa-home's own asks as before, so a daemon from before hosts still gives it.
+  const home = shopOf(desk, extended, engine, { storage, self: "com.rien7.pahome" });
+  await home.look();
+  expect(home.sources()![0]!.offers.map((o) => o.id)).toEqual(["org.example.tides", "org.example.stars"]);
+  await home.put(S, "org.example.tides");
+  expect(asked.at(-1)).toEqual([S, "org.example.tides", undefined]);
+});
+
+test("a source whose extensions are all for another app says so", async () => {
+  const app = await open("./Shop.app.tsx", { clock: {}, width: 1280, height: 3400, platform: "macos", storage: { how: "elsewhere" } });
+  await app.waitFor("text:这里的 3 个扩展都是给别的 app 的");
+  expect(app.texts()).not.toContain("潮汐 0.4.0");
 });

@@ -14,7 +14,7 @@
 //   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
 //   POST /file?agent=&size=&from=&id=&name=&type= (a piece) → FileTaken
 //   GET  /extensions                     → SourceView[]
-//   GET  /extension?source=&id=          → the package's bytes
+//   GET  /extension?source=&id=&host=    → the package's bytes (host: the app it is for; none: pa-home)
 //   GET  /trust?agent=&package=&name=[&project=] → TrustView
 //   GET  /options?agent=&package=&setting=[&values=] → SettingOptions (`values`: JSON, picks not saved yet)
 //   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
@@ -175,7 +175,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.extensions(req.signal));
             case "/extension": {
               srv.timeout(req, 0);
-              const r = await desk.extension(q("source"), q("id"), req.signal);
+              const r = await desk.extension(q("source"), q("id"), req.signal, q("host") || undefined);
               return "reason" in r ? json(r, NO_PACKAGE[r.reason]) : new Response(r, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff" } });
             }
             case "/actions":

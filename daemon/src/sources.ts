@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, normalize, sep } from "node:path";
-import type { OfferView, PackageRefused, PluginOffer, SourceView } from "../../protocol/src/index.ts";
+import { type OfferView, PA_HOME_APP, type PackageRefused, type PluginOffer, type SourceView } from "../../protocol/src/index.ts";
 import { scrubText } from "./scrub.ts";
 
 const MAX_INDEX = 1024 * 1024;
@@ -91,15 +91,15 @@ const text = (v: unknown, max: number): string | undefined => (typeof v === "str
 function offerOf(v: unknown, at: URL): Offer | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
-  const [id, version, api] = [text(e.id, 200), text(e.version, 40), text(e.api, 20)];
+  const [id, version, api, host] = [text(e.id, 200), text(e.version, 40), text(e.api, 20), text(e.host, 200)];
   // An id is a directory's name in the app.
-  if (!id || !/^[A-Za-z0-9][\w.-]*$/.test(id) || !version || !/^\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version) || typeof e.url !== "string") return null;
+  if (!id || !/^[A-Za-z0-9][\w.-]*$/.test(id) || (e.host !== undefined && !(host && /^[A-Za-z0-9][\w.-]*$/.test(host))) || !version || !/^\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version) || typeof e.url !== "string") return null;
   if (e.sha256 !== undefined && !(typeof e.sha256 === "string" && /^[0-9a-f]{64}$/i.test(e.sha256))) return null;
   try {
     const url = new URL(e.url, at);
     if (!allowed(url, at)) return null;
     const description = text(e.description, 500);
-    return { id, name: text(e.name, 80) ?? id, version, ...(description ? { description } : {}), ...(api ? { api } : {}), url: url.href, ...(e.sha256 ? { sha256: (e.sha256 as string).toLowerCase() } : {}) };
+    return { id, name: text(e.name, 80) ?? id, version, ...(description ? { description } : {}), ...(api ? { api } : {}), ...(host ? { host } : {}), url: url.href, ...(e.sha256 ? { sha256: (e.sha256 as string).toLowerCase() } : {}) };
   } catch {
     return null;
   }
@@ -154,7 +154,9 @@ async function index(source: string, signal?: AbortSignal): Promise<{ name?: str
   const offers = new Map<string, Offer>();
   for (const x of (extensions ?? []).slice(0, MAX_OFFERS)) {
     const o = offerOf(x, at);
-    if (o && !offers.has(o.id)) offers.set(o.id, o);
+    // Once for each app it is for.
+    const key = `${o?.host ?? PA_HOME_APP} ${o?.id}`;
+    if (o && !offers.has(key)) offers.set(key, o);
   }
   const plugins = new Map<string, Listed>();
   for (const x of (listed ?? []).slice(0, MAX_OFFERS)) {
@@ -176,26 +178,27 @@ export const catalog = (sources: string[], signal?: AbortSignal): Promise<Source
     ),
   );
 
-/** The id a package says it has: its header is JSON after a few bytes. Null: another format, which is nsh's to judge. */
-function idIn(bytes: Uint8Array<ArrayBuffer>): string | null {
+/** The id a package says it has, and the app it is for: its header is JSON after a few bytes. Null: another format, which is nsh's to judge. */
+function idIn(bytes: Uint8Array<ArrayBuffer>): { id: string; host?: string } | null {
   try {
     if (new TextDecoder().decode(bytes.subarray(0, 4)) !== "NSHP") return null;
     const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
-    const { app } = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length))) as { app?: { id?: unknown } };
-    return typeof app?.id === "string" ? app.id : null;
+    const { app, extension } = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length))) as { app?: { id?: unknown }; extension?: { host?: unknown } };
+    return typeof app?.id === "string" ? { id: app.id, ...(typeof extension?.host === "string" ? { host: extension.host } : {}) } : null;
   } catch {
     return null;
   }
 }
 
-/** One of them, as the index has it now. */
-export async function packageFrom(source: string, id: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  const offer = (await index(source, signal)).offers.find((x) => x.id === id);
-  if (!offer) throw new Unread("not_found", `no ${id} there any more`);
+/** One of them, for the app `host` (absent: pa-home), as the index has it now. */
+export async function packageFrom(source: string, id: string, signal: AbortSignal, host = PA_HOME_APP): Promise<Uint8Array<ArrayBuffer>> {
+  const offer = (await index(source, signal)).offers.find((x) => x.id === id && (x.host ?? PA_HOME_APP) === host);
+  if (!offer) throw new Unread("not_found", `no ${id} for ${host} there any more`);
   const { bytes } = await read(offer.url, MAX_PACKAGE, AbortSignal.any([signal, AbortSignal.timeout(PACKAGE_MS)]));
   if (offer.sha256 && createHash("sha256").update(bytes).digest("hex") !== offer.sha256) throw new Unread("damaged", "it is not what the index has a hash of");
   const is = idIn(bytes);
-  if (is && is !== id) throw new Unread("other", `it is ${is}`);
+  if (is && is.id !== id) throw new Unread("other", `it is ${is.id}`);
+  if (is?.host && is.host !== host) throw new Unread("other", `it is for ${is.host}`);
   return bytes;
 }
 

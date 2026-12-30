@@ -27,6 +27,7 @@ const extended = notesExtended(desk, troubled);
 void Storage.getItem("how").then((how) => extended.trade(
   playedShop(desk, extended, {
     kept: (t) => kept.set(t),
+    ...(how === "elsewhere" ? { sources: [{ source: sourced[0]!.source, name: "别的 app 的", offers: sourced[0]!.offers.map((o) => ({ ...o, host: "org.example.center" })) }] } : {}),
     ...(how === "older" ? { refuse: "build 1 is not newer than the installed build 2" } : how === "unsigned" ? { refuse: "signed by key `69c35ed6b4c1b3c9`, which is not trusted" } : how === "fails" ? { fails: "no way" } : how === "damaged" ? { got: { error: "another hash", reason: "damaged" as const } } : {}),
   }),
 ));

@@ -9,9 +9,9 @@ import { serveDesk } from "../src/server.ts";
 import { MAX_PACKAGE, sourceAddress } from "../src/sources.ts";
 import { makePlace, type Place } from "./place.ts";
 
-/** Bytes that begin as an nsh package of this id does. */
-const packed = (id: string): Uint8Array<ArrayBuffer> => {
-  const header = new TextEncoder().encode(JSON.stringify({ app: { id, version: "1.0.0" }, files: [] }));
+/** Bytes that begin as an nsh package of this id does; `host`: the app it is an extension of. */
+const packed = (id: string, host?: string): Uint8Array<ArrayBuffer> => {
+  const header = new TextEncoder().encode(JSON.stringify({ app: { id, version: "1.0.0" }, ...(host ? { extension: { host, api: "1.0" } } : {}), files: [] }));
   const out = new Uint8Array(12 + header.length + 3);
   out.set([0x4e, 0x53, 0x48, 0x50, 2, 0, 1, 0]);
   new DataView(out.buffer).setUint32(8, header.length, true);
@@ -135,6 +135,42 @@ test("a package comes when it is asked for, whole and as it was listed", async (
   // Only from the sources the owner gave.
   expect(await no("org.example.tides", at("/b/index.json"))).toEqual([404, "not_found"]);
   expect((await fetch(`${served.url}/extensions`)).status).toBe(401);
+});
+
+test("a source may list an extension once for each app built on pa-home; each is given to the app it is for", async () => {
+  const [home, center, wrong] = [packed("org.example.tides", "com.rien7.pahome"), packed("org.example.tides", "org.example.center"), packed("org.example.liar", "org.example.elsewhere")];
+  files["/h/index.json"] = index([
+    { id: "org.example.tides", version: "1.0.0", url: "home.nshpkg", sha256: sha(home) },
+    { id: "org.example.tides", version: "1.0.0", host: "org.example.center", url: "center.nshpkg", sha256: sha(center) },
+    // Said twice for one app: the first is it.
+    { id: "org.example.tides", version: "9.0.0", host: "org.example.center", url: "center.nshpkg" },
+    { id: "org.example.liar", version: "1.0.0", host: "org.example.center", url: "wrong.nshpkg" },
+    { id: "org.example.odd", version: "1.0.0", host: "../up", url: "home.nshpkg" },
+  ]);
+  files["/h/home.nshpkg"] = () => new Response(home);
+  files["/h/center.nshpkg"] = () => new Response(center);
+  files["/h/wrong.nshpkg"] = () => new Response(wrong);
+  const source = at("/h/index.json");
+  await use(source);
+  const [view] = await all();
+  expect(view!.offers.map((o) => [o.id, o.version, o.host ?? null])).toEqual([
+    ["org.example.tides", "1.0.0", null],
+    ["org.example.tides", "1.0.0", "org.example.center"],
+    ["org.example.liar", "1.0.0", "org.example.center"],
+  ]);
+  expect(view!.skipped).toBe(2);
+  const bytes = async (r: Response) => [r.status, new Uint8Array(await r.arrayBuffer())];
+  // Without a host, pa-home's: as an app from before hosts asks.
+  expect(await bytes(await take(source, "org.example.tides"))).toEqual([200, home]);
+  expect(await bytes(await get(`/extension?source=${encodeURIComponent(source)}&id=org.example.tides&host=com.rien7.pahome`))).toEqual([200, home]);
+  expect(await bytes(await get(`/extension?source=${encodeURIComponent(source)}&id=org.example.tides&host=org.example.center`))).toEqual([200, center]);
+  const no = async (id: string, host: string) => {
+    const r = await get(`/extension?source=${encodeURIComponent(source)}&id=${id}&host=${host}`);
+    return [r.status, ((await r.json()) as PackageRefused).reason];
+  };
+  expect(await no("org.example.tides", "org.example.none")).toEqual([404, "not_found"]);
+  // A package for another app than it was listed for.
+  expect(await no("org.example.liar", "org.example.center")).toEqual([502, "other"]);
 });
 
 // Plugins for the daemon, in a source: each file listed with its hash.

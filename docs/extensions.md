@@ -64,10 +64,17 @@ anywhere else on https, the packages:
 | `url` | where the package is, resolved against the `index.json`; 32 MB at most |
 | `name`, `description` | shown in the list; optional |
 | `api` | the `extensions.api` it was built for; one this app does not have is not offered; optional |
+| `host` | the id of the app it was built for (`nsh publish --extension --app <that app>`); absent: pa-home's, `com.rien7.pahome`; optional |
 | `sha256` | of the package file; checked after the download; optional |
 
 `sha256` says that the file came whole and as the index has it. It says nothing
 about who wrote either.
+
+nsh runs an extension only in the app it was built for. An app built on pa-home
+with an id of its own (its native parts are its own) runs pa-home's extensions
+only when they were built for it too: a source may list an extension once for
+each app, with the same `id` and each its `host` and `url`, and each app offers
+only what is for it.
 
 ## Getting one
 
