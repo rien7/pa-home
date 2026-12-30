@@ -70,16 +70,29 @@ the plugin works as without it.
   (the plugin shows it as failed, `field_clash`). They are asked about as the owner set for the plugin: `write` ones
   when it is "writes", all when "always". A tool should answer at once; what it
   waits for, it tells later.
-- `api.tell(where, text)` writes in the conversation the call came from (`where`
-  is kept across restarts) and wakes the agent there. The agent reads it as from
-  the plugin, from outside: what it does next is asked about as after reading
-  any outside text. It is not shown as a message in the app, nor sent on to a
-  messenger.
+- `api.tell(where, text, options?)` writes in the conversation the call came
+  from (`where` is kept across restarts) and wakes the agent there. The agent
+  reads it as from the plugin, from outside: what it does next is asked about as
+  after reading any outside text. It is not shown as a message in the app, nor
+  sent on to a messenger. What came from no call goes to `api.owner`, the
+  conversation with the owner. The options (API 1.1):
+  - `wake`: `now` (the default) wakes the agent at once, as a person's message
+    does: an answer it waits for. `auto` wakes it as something that happened,
+    at most six times an hour for all of the agent: what comes of itself, like
+    a rule that fired. `later` wakes nobody: it is there at the agent's next
+    turn. Whatever wakes the agent first takes along what waits.
+  - `key`: it is told once. The same key with the same text is nothing new;
+    with another text `tell` rejects.
+  - `project`: what a call was given as `project`, when the plugin hangs on
+    projects (each call is for one): the agent is told which it is about.
 - `api.store` is its own, in the agent's data, `api.dir` a directory of its own;
   `api.signal` aborts when the agent stops, and `close` is called then.
 - `options` is called in the running agent, with what is set now, at most 15
   seconds; what it throws is shown to the owner (`GET /options`).
 - The agent's workers do not have it.
+- `api.api` is the API's version: a new minor adds, a new major takes away or
+  changes. 1.1 added `api.owner`, the options of `tell` and a call's `project`;
+  a plugin that uses them and may run in a 1.0 daemon looks first.
 - A module that throws or does not load leaves the agent running: the plugin is
   shown as failed, with why.
 

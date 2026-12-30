@@ -242,7 +242,7 @@ export function handedText(project: string, name: string, todo: string): string 
 /** A project to an agent: what the owner calls it, and its tools (`name`). */
 const whereFor = (project: string, name: string) => (project === OWNER ? `「我」（${name}）` : agentOfHome(project) !== null ? `你自己（${name}）` : `「${name}」`);
 
-/** What is written when a reminder is due: its text, and which project it was set for, so that the turn it wakes knows. The owner reads it too. */
+/** Text with the project it is about under it, so that the turn it wakes knows: a reminder that is due, what a plugin's code tells. The owner reads it too. */
 export const reminderText = (text: string, project: string | undefined, name: string | undefined) => (project === undefined ? text : `${text}\n（属于${whereFor(project, name ?? project)}）`);
 
 const FILE: Record<string, string> = { image: "图片", file: "文件", voice: "语音", audio: "音频", video: "视频" };

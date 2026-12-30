@@ -73,6 +73,12 @@ export default function plugin(api) {
       { name: "later", description: "Answers later, where it was called.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, effect: "write",
         run: async (i, c) => { setTimeout(() => api.tell(c.where, "later: " + i.text).catch((e) => api.log(String(e))), 30); return { ok: true, text: "started" }; } },
       { name: "boom", description: "Always fails.", input: { type: "object" }, effect: "read", run: async () => { throw new Error("it broke"); } },
+      { name: "tell", description: "Tells the agent, as it is asked to.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, effect: "read",
+        run: async (i, c) => {
+          const go = () => api.tell(i.owner ? api.owner : c.where, i.text, { ...(i.wake ? { wake: i.wake } : {}), ...(i.key ? { key: i.key } : {}), ...(i.aboutIt && c.project ? { project: c.project } : {}) });
+          if (i.delay) { setTimeout(() => go().catch((e) => api.log(String(e))), i.delay); return { ok: true, text: "soon" }; }
+          try { await go(); return { ok: true, text: "told in " + (c.project ?? "none") }; } catch (e) { return { ok: false, error: e.message }; }
+        } },
     ],
     async options(setting, values) {
       if (values.NOTE === "fail") throw new Error("no rooms today");
@@ -230,6 +236,56 @@ describe("in the agent", () => {
     expect(ask.title).toContain("tally");
     // An event, not a message: the chat shows no line by the plugin.
     expect((await desk.history("work", "chat")).some((m) => m.author.startsWith("plugin:"))).toBe(false);
+  });
+});
+
+describe("how what it tells wakes the agent", () => {
+  const ready = async () => {
+    await install();
+    await give({ ask: "never" });
+    await approve();
+    await has("tally-tell");
+  };
+  const told = async (text: string) => (await hosted().inbox.history("chat", { limit: 200 })).filter((e) => e.author.id === "plugin:tally" && e.text.startsWith(text));
+
+  test("later: it wakes nobody, and is there at the next turn", async () => {
+    await ready();
+    expect(await call("tally-tell", { text: "note: the door", wake: "later", delay: 300 })).toMatchObject({ ok: true });
+    await until(async () => (await told("note: the door")).length, "it is written");
+    const n = inputs.length;
+    await new Promise((r) => setTimeout(r, 800));
+    expect(inputs.length).toBe(n);
+    expect((await told("note: the door"))[0]?.wake).toBe("never");
+    expect(await send({ kind: "text", agent: "work", text: "hello" })).toMatchObject({ ok: true });
+    await until(() => inputs.slice(n).some((i) => i.includes("note: the door")), "the next turn has it");
+  });
+
+  test("auto: it wakes the agent, as something that happened", async () => {
+    await ready();
+    expect(await call("tally-tell", { text: "note: it rang", wake: "auto", delay: 300 })).toMatchObject({ ok: true });
+    await until(() => inputs.some((i) => i.includes("note: it rang")), "it is woken");
+    expect((await told("note: it rang"))[0]?.wake).toBe("auto");
+  });
+
+  test("a key tells once: again with the same text is nothing new, with another it is refused", async () => {
+    await ready();
+    const once = { text: "note: once", key: "k1", wake: "later" };
+    expect(await call("tally-tell", once)).toMatchObject({ ok: true });
+    expect(await call("tally-tell", once)).toMatchObject({ ok: true });
+    expect(await told("note: once")).toHaveLength(1);
+    expect(await call("tally-tell", { ...once, text: "note: other" })).toMatchObject({ ok: false, error: { message: expect.stringContaining("k1") } });
+    expect(await call("tally-tell", { text: "note: x", wake: "soon" })).toMatchObject({ ok: false, error: { message: expect.stringContaining("now, auto or later") } });
+  });
+
+  test("to the owner, about the project the call was for: the agent is told which", async () => {
+    await ready();
+    const r = await call("tally-tell", { text: "note: here", wake: "later", owner: true, aboutIt: true });
+    expect(r).toMatchObject({ ok: true });
+    const project = (r as { text: string }).text.replace("told in ", "");
+    expect(project).not.toBe("none");
+    const [e] = await told("note: here");
+    expect(e?.text).toContain("（属于");
+    expect(e?.data).toEqual({ mount: project });
   });
 });
 
