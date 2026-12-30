@@ -34,7 +34,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 29;
+export const PROTOCOL = 30;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -66,14 +66,36 @@ export interface DeviceView {
 /**
  * The relay this daemon can be reached through. `connecting`: not tried to its
  * end yet; `key`: it does not take ours; `replaced`: another daemon with this
- * one's key pair answers there; `busy`: it takes no more. All but `open` are tried again.
+ * one's key pair answers there; `taken`: at the center, this one's channel is
+ * another principal's; `busy`: it takes no more. All but `open` are tried again,
+ * `replaced` and `taken` only every few minutes.
  */
 export interface RelayView {
   /** `wss://…` */
   url: string;
   /** This daemon's public key: what a device must know to find it, and to know it is this one. */
   key: string;
-  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "busy";
+  /** What it is let in with: the relay's own key, or a token of the center the relay asks (`docs/center.md`). */
+  by: "key" | "center";
+  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "busy";
+}
+
+/**
+ * Where the owner is woken while no app is open: so far a topic at an ntfy
+ * server. When the number of open asks changes, the center (`RelayView.by`) has
+ * `text` sent there. Whoever knows the address can read what comes and write
+ * there too.
+ */
+export interface PushTargetView {
+  id: number;
+  via: "ntfy";
+  /** `https://<server>/<topic>` */
+  address: string;
+  /** The app's words, with `{count}` where the number goes. */
+  text: string;
+  /** The device (`DeviceView`) it was added from, and with which it goes; absent: the app on this machine. */
+  device?: number;
+  at: number;
 }
 
 export type Tone = "green" | "blue" | "violet";
@@ -1226,6 +1248,8 @@ export type Did =
   | { kind: "device_add" | "device_remove"; device: string }
   /** `relay`: its host. */
   | { kind: "relay_set" | "relay_off"; relay: string }
+  /** `server`: the ntfy server's host, without the topic. */
+  | { kind: "push_target_add" | "push_target_remove"; server: string }
   /** Begun; the runtime's job says how it went. */
   | { kind: "runtime"; runtime: string; job: RuntimeJob["kind"] };
 
@@ -1279,6 +1303,10 @@ export interface Snapshot {
   pairing?: { code: string; expiresAt: number };
   /** Absent: this daemon uses none. */
   relay?: RelayView;
+  /** Oldest first. Without a center they are kept, and nothing is sent. */
+  pushTargets: PushTargetView[];
+  /** The center it is connected by does not take its token for that: none of them is woken. */
+  pushRefused?: true;
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */
@@ -1398,10 +1426,13 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
-  /** Be reachable through this relay, which takes daemons that have its key. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
+  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the center it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
   | { kind: "relay_set"; url: string; key: string }
   /** No longer; devices that came through it stay known. */
   | { kind: "relay_off" }
+  /** Wake the owner there too (`PushTargetView`). Refused (`invalid`) with `address` or `text`, the one that is none; `taken` when the address is there already. */
+  | { kind: "push_target_add"; address: string; text: string }
+  | { kind: "push_target_remove"; id: number }
   /** Back everything up now. It goes on after the answer (`Snapshot.backup`). */
   | { kind: "backup_make" }
   /** One agent as an archive, running or not; the result says where. */
@@ -1451,7 +1482,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot" | "address" | "text";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

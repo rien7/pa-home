@@ -132,13 +132,15 @@ function Thread(props: { desk: Desk; stream: StreamView; /** The message to show
                   class="flex-row items-start gap-3"
                   style={{ paddingVertical: 10, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: token("radius-row"), backgroundColor: m().seq === props.at ? token("accent") : "transparent" }}
                 >
-                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, paddingTop: 4 }}>{hm(m().at)}</Text>
                   <If when={m().person} else={<Face tone={agent()?.tone ?? "blue"} mood="idle" size={24} />}>
                     <Mark name={m().author === s().owner.id ? (s().owner.name ?? "你") : m().author} size={24} />
                   </If>
                   <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                     <View class="flex-row items-center gap-3">
-                      <Text class="flex-1" style={{ ...type.caption, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{`${m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}${m().via ? ` · ${bridgeName[m().via as BridgeKind] ?? m().via}` : ""}`}</Text>
+                      <View class="flex-1 flex-row items-center gap-2" style={{ minWidth: 0 }}>
+                        <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground"), numberOfLines: 1, flexShrink: 1 }}>{`${m().author === s().owner.id ? "你" : m().person ? m().author : (agent()?.name ?? m().author)}${m().via ? ` · ${bridgeName[m().via as BridgeKind] ?? m().via}` : ""}`}</Text>
+                        <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(m().at)}</Text>
+                      </View>
                       <If when={turns().get(m().seq)}>
                         {(t) => (
                           <View class="flex-row items-center gap-2" style={{ flexShrink: 0 }}>
@@ -161,7 +163,7 @@ function Thread(props: { desk: Desk; stream: StreamView; /** The message to show
           </Each>
         </If>
         <If when={busy()}>
-          <View class="flex-row items-center gap-2" style={{ paddingLeft: 52, paddingTop: 4 }}>
+          <View class="flex-row items-center gap-2" style={{ paddingLeft: 36, paddingTop: 4 }}>
             <Glyph status="live" size={10} />
             <Text style={{ ...type.caption, color: token("foreground-secondary") }}>正在想怎么回</Text>
           </View>

@@ -7,9 +7,10 @@ import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
 import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
+import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -29,15 +30,33 @@ export function linkWord(link: Link, protocol: number | null): { title: string; 
   }
 }
 
-/** The relay this machine's daemon uses, in a few words. */
-export const relayWord: Record<RelayView["state"], string> = {
+const relayStates: Record<RelayView["state"], string> = {
   connecting: "正在连",
   open: "连着。让进来的设备在哪儿都连得到这台",
   unreachable: "连不上，一直在重试。看看地址对不对，中继开着没有",
   key: "它不认这把钥匙。照中继那边设的重新填一次",
   replaced: "另一个 daemon 顶着这台的身份连在那里。是不是把这台的数据目录整个复制到了别的电脑",
+  taken: "这台在中心那边归了另一个令牌，所以没接上。换回那个令牌；或者在中心用 channel:release 放开，几分钟内会自己接上",
   busy: "它说接不下了，过一会儿再试",
 };
+/** Where a center says who may come in, what is different. */
+const centerStates: Partial<typeof relayStates> = {
+  unreachable: "连不上，一直在重试。看看地址对不对，中继和中心开着没有",
+  key: "中心不认这个令牌，可能已经收回了。在中心给这台另建一个，重新填一次",
+};
+/** The relay this machine's daemon uses, in a few words: what lets it in, and how it goes. */
+export const relayWord = ({ by, state }: Pick<RelayView, "by" | "state">): string => (by === "center" ? `凭中心的令牌 · ${centerStates[state] ?? relayStates[state]}` : `凭中继的钥匙 · ${relayStates[state]}`);
+
+/** What a phone shows while no app is open; the center puts the number in. */
+export const PHONE_TEXT = "有 {count} 件事在等你";
+/** Where a phone is woken, told from others at the same server by how its topic ends. */
+export const phoneWord = (t: Pick<PushTargetView, "address">) => {
+  const { server, topic } = topicOf(t.address);
+  return `${server.replace(/^https?:\/\//, "")} · …${topic.slice(-4)}`;
+};
+/** Why no phone rings now, though there is one; null: it does. */
+export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay" | "pushRefused">): string | null =>
+  s.relay?.by !== "center" ? "没接着中心，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在连不上中心，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在中心另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
 
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };

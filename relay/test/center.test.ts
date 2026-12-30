@@ -130,6 +130,47 @@ test("without the center nobody new gets in, and who is in stays", async () => {
   expect(lines.filter((l) => l.startsWith("bbbbbb: not asked for")).length).toBe(4);
 });
 
+test("one that is there is asked about again: it leaves once it may no more, and its limits are those of now", async () => {
+  start();
+  grant("home", ONE);
+  grant("work", TWO);
+  const [d, w] = [await dial("daemon", ONE, "home"), await dial("daemon", TWO, "work")];
+  await works(d);
+  await works(w);
+  const a = await dial("app", ONE);
+  grants.delete(`home ${ONE}`);
+  grant("work", TWO, "one", { apps: 1 });
+  // A yes still holds.
+  clock += 59_000;
+  await works(d);
+  expect(d.ws.readyState).toBe(WebSocket.OPEN);
+  // While the center is not there, nothing changes; and the log says so once.
+  clock += 10_000;
+  ill = () => new Response("", { status: 502 });
+  const staying = () => lines.filter((l) => l.startsWith("aaaaaa: stays"));
+  await works(d);
+  await until(() => staying().length === 1);
+  clock += 10_000;
+  await works(d);
+  const checks = () => asked.filter((x) => x === "relay.channel.check a").length;
+  await until(() => checks() === 3);
+  await works(d);
+  expect(staying().length).toBe(1);
+  ill = null;
+  clock += 10_000;
+  await works(w);
+  // Whatever it says will do, not only a beat.
+  d.ws.send(frame(KIND.data, 77, new Uint8Array(1)));
+  expect(await d.code()).toBe(CODE.key);
+  expect(await a.code()).toBe(CODE.away);
+  await until(() => asked.filter((x) => x === "relay.channel.check b").length === 2);
+  await works(w);
+  const got = w.got.length;
+  await dial("app", TWO);
+  await until(() => w.got.length > got);
+  expect(await (await dial("app", TWO)).code()).toBe(CODE.busy);
+});
+
 test("a relay the center does not take, or that may not ask, says so in its log and does not blame the daemon", async () => {
   start({}, "wrong");
   grant("home", ONE);

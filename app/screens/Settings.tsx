@@ -1,5 +1,5 @@
 // 设置: what holds for all agents. You (what they call you, your zone, your
-// language), when this app notifies, what agents may do unasked, how the
+// language), when this app notifies and which phones ring, what agents may do unasked, how the
 // daemon starts, where everything is kept, and what versions run. What is
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, Scroll, signal, Text, token, View } from "nsh";
@@ -12,6 +12,7 @@ import type { Updates } from "../data/update";
 import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, refusalWord, runtimeName, settingWord, zones } from "../data/words";
 import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed } from "./parts";
+import { Phones } from "./Phones";
 import { UpdateCard } from "./Update";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
@@ -45,6 +46,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
+        <Phones desk={props.desk} s={s()} onHosts={props.onHosts} />
         <Leave desk={props.desk} s={s()} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
         <Data s={s()} />
         <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
@@ -87,7 +89,7 @@ function You(props: { s: Snapshot; change: (c: Change) => Promise<boolean>; said
     return [{ id: "", label: "跟着对话" }, ...languages, ...(on && !languages.some((l) => l.id === on) ? [{ id: on, label: on }] : [])];
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="你" />
       <Field label="agent 怎么叫你" error={props.nameWrong ? "起个名字，最多 40 个字" : null}>
         <Kept label="agent 怎么叫你" placeholder="你的名字" width={280} value={props.s.owner.name ?? ""} onSave={props.onName} />
@@ -129,7 +131,7 @@ function Notices(props: { s: Snapshot; alerts?: Alerts; change: (c: Change) => P
     return props.change({ quiet: { ...quiet()!, [which]: m ?? -1 } });
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="通知" />
       <Field label="有事等你、额度快用完时" hint="只在你没看着应用的时候弹。应用要开着">
         <View class="gap-2">
@@ -187,7 +189,7 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
     void go().then((t) => props.onFailed(typeof t === "string" ? null : t.failed));
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="批准" />
       <Field label="agent 要跑命令、改文件时" hint={modeWord[on()].body}>
         <Choices label="agent 要跑命令、改文件时" items={MODES.map((id) => ({ id, label: modeWord[id].label }))} value={on()} onChange={(id) => pick(id as ApprovalMode)} />
@@ -216,11 +218,11 @@ function Data(props: { s: Snapshot }) {
   const copy = () => void Clipboard.writeText(props.s.host.home).then((w) => copied.set(w !== "failed"), () => undefined);
   const facts = () => [
     { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台和插件的密钥封好了才存" },
-    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件` },
+    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.pushTargets.length ? "。有几件事在等你，会经中心发给手机提醒用的 ntfy 服务器" : ""}` },
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="数据和隐私" />
       <View>
         <Each of={facts()} key={(f) => f.title}>
@@ -260,7 +262,7 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
     { name: "@botiverse/oar", version: h().versions.oar },
   ];
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="daemon 和版本" />
       <Field label="登录时启动 daemon" hint={atLoginWord(h())}>
         <If when={h().service} else={<Text style={{ ...type.body, color: token("foreground") }}>设不了</Text>}>

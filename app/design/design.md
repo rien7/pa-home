@@ -14,6 +14,7 @@
 ## Scales
 
 - The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center).
+- Every card has one inset, 20; a row that tints on hover reaches past it by its own padding, so the text of every card starts at the same place (user, 2026-12-30).
 - The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center). A field of several lines is a panel: `radius-row` (agent facts, 2026-12-29).
 - Shadows come only from `cardShadow` (in-flow cards) and `floatShadow` (things floating over content); there is no third (round center).
 - Dark mode keeps every hue and lifts the lightness, so each `*-face` still reads at 3:1 or better on its `agent-*` fill (round center).
@@ -28,7 +29,7 @@
 ## Composition
 
 - Overviews sort by tense, in this order: 进行中, 等你, 接下来, 刚才, 有空看看 (round center).
-- Every overview entry has the same shape, `<Entry>`: a lead (time, glyph or face), the text, then the source plugin's `<Icon>`, plus the agent's `<Face>` when the scope is all agents (round center).
+- Every overview entry has the same shape, `<Entry>`: a lead (a glyph or face), the text, then the source plugin's `<Icon>`, plus the agent's `<Face>` when the scope is all agents (round center). A time is never a column of its own: it is said small at the end of the first line, after a message's author, or first in a row's second line (user, 2026-12-30).
 - One `primary` `<Button>` per block, and it only appears on the first open `<AskCard>`, moving down as asks are answered; quieter actions are `<TextLink>` (round center).
 - An answer is held 5 seconds before it is sent (`heldAnswer`), with 撤回; after that it is final, and only a lasting grant can be taken back, with 收回 (round center).
 - An answered `<AskCard>` collapses in place and stays until the page is next opened, so the list never jumps; the 等你 counts drop at once; next time it reads in 刚才 as an `<Entry>` with 你答：and what came of it (round center).
@@ -47,6 +48,8 @@
 - A failure that came back is one row by its kind in 日志, never one per time (agent facts, 2026-12-29).
 - A new measure is a `<Meter>` in a status tone before it is a new drawing; a bar with a track is a share, without one a length to compare rows (round center).
 - Lists inside a card are `<Row>`s split by hairlines; lists that open something are `<ListRow>`s (round center).
+- The sidebar groups its sections by how often they are opened: 现在 对话 任务 提醒 with no heading, then 它记着的, 回头看 and extensions under a heading each, and setup (插件 运行时 设置) small at its foot; wide, the page sits on the sidebar's plane as a raised sheet (`radius`, `floatShadow`), with no hairline between them; on a desktop the app draws its own title bar, so that plane runs up under the window's buttons (user, 2026-12-30).
+- 全部 is drawn with the agents' own faces, side by side, never a mark of its own (user, 2026-12-30).
 - Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).
 
 ## Words

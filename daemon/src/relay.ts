@@ -4,7 +4,10 @@
 // (`sealed/`); inside, its requests go to the API on this machine as they are,
 // with the token that is the device's.
 //
-// `<home>/relay.json` has the relay's address and key, and this daemon's own key
+// Where a center says who may open a channel, the daemon has a token of it in
+// place of the relay's key, and claims its channel there before it dials.
+//
+// `<home>/relay.json` has the relay's address and key (or that token), and this daemon's own key
 // pair. It is the owner's alone (0600), and in no backup: a copy elsewhere would
 // answer in this one's place.
 
@@ -13,6 +16,7 @@ import { join } from "node:path";
 import type { Pair, RelayView } from "../../protocol/src/index.ts";
 import { type Bytes, CODE, codeBody, frame, KIND, unframe } from "../../relay/src/frames.ts";
 import { answer, type Answered, channelOf, type KeptKey, type KeyPair, newKey, openKey, type Pipe, relayAddress, type Service } from "../../sealed/src/index.ts";
+import { type CenterAt, claim, isToken } from "./center.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import { SIGNED_IN } from "./server.ts";
@@ -25,6 +29,8 @@ interface Kept {
 export interface Relay {
   /** Undefined: there is none. */
   view(): RelayView | undefined;
+  /** The center that let it in, while it is connected; null: there is none, or it is not. */
+  center(): CenterAt | null;
   set(url: string, key: string): Promise<void>;
   off(): void;
   on(f: () => void): () => void;
@@ -42,7 +48,7 @@ export interface RelayOptions {
 }
 
 const AGAIN: [number, number] = [1000, 60_000];
-/** Another daemon has the channel: not back at once, or they would push each other out for ever. */
+/** Another daemon has the channel: not back at once, or they would push each other out for ever. One a center gave to another is not to be had by trying; it may be released. */
 const REPLACED_MS = 5 * 60_000;
 const BEAT_MS = 25_000;
 /** How long one not let in yet may take with its code, and how many of them at a time. */
@@ -118,9 +124,13 @@ export function createRelay(o: RelayOptions): Relay {
   let desk: Parameters<Relay["start"]>[0] | null = null;
   let api = () => "";
   let ws: WebSocket | null = null;
+  /** This daemon's channel, once it was dialled for. */
+  let own = "";
   let again: ReturnType<typeof setTimeout> | undefined;
   let beating: ReturnType<typeof setInterval> | undefined;
   let tries = 0;
+  /** Names a claim until it is answered. */
+  let once: string | null = null;
   /** Another number with every connection asked for: what an older one still says is not listened to. */
   let turnNo = 0;
   type Guest = { pipe: ReturnType<typeof inbox>; device: number | null; close(): void };
@@ -205,21 +215,34 @@ export function createRelay(o: RelayOptions): Relay {
       return turn("unreachable");
     }
     if (no !== turnNo) return;
+    own = channel;
+    let over = false;
+    const ended = (now: RelayView["state"], why: string) => {
+      if (over || no !== turnNo) return;
+      over = true;
+      if (now !== state) log(`relay: ${why}`);
+      drop();
+      turn(now);
+      const wait = now === "replaced" || now === "taken" ? REPLACED_MS : Math.min(longest, first * 2 ** Math.min(tries++, 16));
+      // Not all at the same moment after the relay was gone.
+      again = setTimeout(() => void dial(), wait * (0.75 + Math.random() / 2));
+    };
+    if (isToken(key)) {
+      once ??= crypto.randomUUID();
+      const c = await claim({ relay: url, token: key }, channel, once);
+      if (no !== turnNo) return;
+      if (c.got !== "unreachable") once = null;
+      if (c.got !== "ok") return ended(c.got, `${c.got === "taken" ? "its channel is another's at the center" : c.got === "key" ? "the center does not take the token" : "the center is not reached"} (${c.why})`);
+    }
     const socket = new WebSocket(`${url}/v1/daemon?channel=${channel}`, { headers: { authorization: `Bearer ${key}` } } as never);
     socket.binaryType = "arraybuffer";
     ws = socket;
     let heard = Date.now();
-    let over = false;
-    const ended = (code: number) => {
-      if (over || no !== turnNo) return;
-      over = true;
-      const now = code === CODE.key ? "key" : code === CODE.replaced ? "replaced" : code === CODE.busy ? "busy" : "unreachable";
-      if (now !== state) log(`relay: ${now === "key" ? "it does not take the key" : now === "replaced" ? "another daemon with this one's key took the channel" : now === "busy" ? "it takes no more" : `not reached (${code})`}`);
-      drop();
-      turn(now);
-      const wait = code === CODE.replaced ? REPLACED_MS : Math.min(longest, first * 2 ** Math.min(tries++, 16));
-      // Not all at the same moment after the relay was gone.
-      again = setTimeout(() => void dial(), wait * (0.75 + Math.random() / 2));
+    const closed = (code: number) => {
+      if (code === CODE.key) return ended("key", "it does not take the key");
+      if (code === CODE.replaced) return ended("replaced", "another daemon with this one's key took the channel");
+      if (code === CODE.busy) return ended("busy", "it takes no more");
+      ended("unreachable", `not reached (${code})`);
     };
     const send = (m: Bytes) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(m);
@@ -229,11 +252,11 @@ export function createRelay(o: RelayOptions): Relay {
       // Taken in, it may still say no: the first answer to a beat is what counts.
       send(frame(KIND.beat, 0));
       beating = setInterval(() => {
-        if (Date.now() - heard > 2.5 * (o.beatMs ?? BEAT_MS)) return ended(0);
+        if (Date.now() - heard > 2.5 * (o.beatMs ?? BEAT_MS)) return closed(0);
         send(frame(KIND.beat, 0));
       }, o.beatMs ?? BEAT_MS);
     };
-    socket.onclose = (e) => ended(e.code);
+    socket.onclose = (e) => closed(e.code);
     socket.onmessage = (e) => {
       if (no !== turnNo || typeof e.data === "string") return;
       heard = Date.now();
@@ -270,7 +293,8 @@ export function createRelay(o: RelayOptions): Relay {
 
   let off = () => {};
   return {
-    view: () => (kept?.relay ? { url: kept.relay.url, key: kept.self.x, state } : undefined),
+    view: () => (kept?.relay ? { url: kept.relay.url, key: kept.self.x, by: isToken(kept.relay.key) ? "center" : "key", state } : undefined),
+    center: () => (kept?.relay && isToken(kept.relay.key) && state === "open" ? { relay: kept.relay.url, token: kept.relay.key, channel: own } : null),
     async set(url, key) {
       const at = relayAddress(url);
       if (!at) throw new Refused("invalid", "url: wss only, or this machine", "url");
@@ -278,8 +302,10 @@ export function createRelay(o: RelayOptions): Relay {
       kept = { self: kept?.self ?? (await newKey()), relay: { url: at, key: key.trim() } };
       write(kept);
       tries = 0;
+      once = null;
       state = "connecting";
-      await dial();
+      // How it goes is in the view: a center may take its time to answer.
+      void dial();
     },
     off() {
       if (!kept?.relay) throw new Refused("not_found", "there is no relay");

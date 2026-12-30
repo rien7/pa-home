@@ -17,7 +17,7 @@ import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
 import { UpdateNotice } from "./Update";
 import { QuotaNotice } from "./Usage";
-import { Failed, inScope, ofExtension, Quiet, type Scope, type Section, Source, TimeLead } from "./parts";
+import { Failed, inScope, ofExtension, Quiet, type Scope, type Section, Source } from "./parts";
 
 const HELD: Record<string, string> = {
   burst: "消息太密，先攒一攒",
@@ -83,7 +83,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
       </If>
       <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
         {(t, i) => (
-          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t()), `${hm(t().startedAt)} 起`].filter(Boolean).join(" · ")} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
             <If when={stepsOf(t())}>
               {(st) => (
                 <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
@@ -140,14 +140,8 @@ export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
         {(r, i) => (
           <Entry
             first={i() === 0}
-            lead={
-              <View style={{ width: 44 }}>
-                <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{hm(r().at)}</Text>
-                <If when={dayShort(r().at, props.s.now) !== "今天"}>
-                  <Text style={{ ...type.micro, color: token("muted-foreground") }}>{dayShort(r().at, props.s.now)}</Text>
-                </If>
-              </View>
-            }
+            lead={<Glyph status="planned" />}
+            at={dayShort(r().at, props.s.now) === "今天" ? hm(r().at) : `${dayShort(r().at, props.s.now)} ${hm(r().at)}`}
             title={r().title}
             sub={r().sub}
             tail={<Source icon={r().icon} tone={r().agent.tone} scope={props.scope} />}
@@ -193,10 +187,10 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
         <Quiet text="这几个小时没什么事" />
       </If>
       <Each of={lines()} key={(l) => l.key}>
-        {(l, i) => <Entry first={i() === 0} lead={<TimeLead status={l().status} at={hm(l().at)} />} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} />} />}
+        {(l, i) => <Entry first={i() === 0} lead={<Glyph status={l().status} />} at={hm(l().at)} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} />} />}
       </Each>
       <If when={quiet().length}>
-        <Entry first={!lines().length} lead={<TimeLead status="done" at={`${quiet().length} 轮`} />} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} />} />
+        <Entry first={!lines().length} lead={<Glyph status="done" />} at={`${quiet().length} 轮`} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} />} />
       </If>
     </View>
   );

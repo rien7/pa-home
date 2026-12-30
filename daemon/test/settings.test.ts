@@ -150,6 +150,7 @@ test("a store from before the settings is taken over with its agents", () => {
   db.run("drop table mount_values");
   db.run("drop table held_calls");
   db.run("drop table todos");
+  db.run("drop table push_targets");
   db.run("pragma user_version = 1");
   db.close();
   const store = openStore(path);

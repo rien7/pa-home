@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "page": "shell",
+  "moves": [
+    [
+      "pages/shell.tsx",
+      "archive/shell/shell.tsx"
+    ],
+    [
+      "sketches/shell/screens.tsx",
+      "archive/shell/sketches/shell/screens.tsx"
+    ],
+    [
+      "sketches/shell/shells.tsx",
+      "archive/shell/sketches/shell/shells.tsx"
+    ]
+  ],
+  "archivedAt": "2026-12-30T08:37:38.814Z"
+}

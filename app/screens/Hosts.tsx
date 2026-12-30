@@ -61,7 +61,7 @@ function Followed(props: { hosts: Hosts }) {
     });
   };
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="这个应用看着的" count={props.hosts.all().length} />
       <HeldBar held={held} />
       <View>
@@ -195,7 +195,7 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
   const left = () => Math.max(1, Math.ceil(((props.s.pairing?.expiresAt ?? 0) - props.s.now) / 60_000));
   const name = (d: DeviceView) => (d.name === "?" ? "没说名字的设备" : d.name);
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="能连到这台的" count={props.s.devices.length || ""} />
       <HeldBar held={held} />
       <If when={props.s.devices.length} else={<Quiet text="没有别的设备。只有这台电脑上的应用连得上它" />}>
@@ -252,7 +252,7 @@ function Line(props: { line: string }) {
   );
 }
 
-const relayStatus: Record<RelayView["state"], Status> = { open: "done", connecting: "planned", unreachable: "held", busy: "held", key: "failed", replaced: "failed" };
+const relayStatus: Record<RelayView["state"], Status> = { open: "done", connecting: "planned", unreachable: "held", busy: "held", key: "failed", replaced: "failed", taken: "failed" };
 
 /** The relay this machine's daemon is reached through, where the owner runs one. */
 export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. */ open?: boolean }) {
@@ -274,7 +274,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
     const r = await props.desk.command({ kind: "relay_set", url: url(), key: key() });
     if (r.ok) return editing.set(false);
     const field = r.field === "url" || r.field === "key" ? r.field : null;
-    wrong.set({ field, text: field === "url" ? "要一个 wss:// 开头的地址" : field === "key" ? "钥匙至少 32 个字符，中间没有空格" : `没接上：${refusalWord(r)}` });
+    wrong.set({ field, text: field === "url" ? "要一个 wss:// 开头的地址" : field === "key" ? "至少 32 个字符，中间没有空格" : `没接上：${refusalWord(r)}` });
   };
   const off = () => {
     const { desk } = props;
@@ -285,7 +285,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
   };
   const said = (f: "url" | "key") => (wrong()?.field === f ? wrong()!.text : null);
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="中继" />
       <HeldBar held={held} />
       <If
@@ -303,7 +303,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
             </View>
             <View class="flex-1 gap-1" style={{ minWidth: 0 }} accessibilityLiveRegion="polite">
               <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{host()}</Text>
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{relayWord[r().state]}</Text>
+              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{relayWord(r())}</Text>
             </View>
             <If when={!editing()}>
               <View class="flex-row gap-4">
@@ -319,8 +319,8 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
           <Field label="中继的地址" error={said("url")} hint="怎么架一个，见项目里的 docs/relay.md。换了地址，经原来那个连进来的设备要重新加">
             <TextField label="中继的地址" placeholder="wss://relay.example.com" width={320} value={url()} onChange={(v) => url.set(v)} />
           </Field>
-          <Field label="它的钥匙" error={said("key")} hint="架中继时设的 RELAY_KEY。只存在这台的 daemon 里">
-            <TextField secret label="它的钥匙" placeholder="粘贴钥匙" width={320} value={key()} onChange={(v) => key.set(v)} onSubmit={() => void save()} />
+          <Field label="钥匙或令牌" error={said("key")} hint="架中继时设的 RELAY_KEY；中继听中心的，就填中心给这台的令牌，pac_ 开头。只存在这台的 daemon 里">
+            <TextField secret label="钥匙或令牌" placeholder="粘贴到这里" width={320} value={key()} onChange={(v) => key.set(v)} onSubmit={() => void save()} />
           </Field>
           <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />
           <View class="flex-row items-center gap-3">

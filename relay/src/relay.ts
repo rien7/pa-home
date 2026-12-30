@@ -13,7 +13,12 @@ export interface RelayOptions {
   hostname?: string;
   /** What a daemon must carry; not looked at where `authorize` is given. */
   key?: string;
-  /** Says for each daemon whether its token may open this channel; null: it may not. When it throws, the daemon is turned away for now. */
+  /**
+   * Says for each daemon whether its token may open this channel; null: it may
+   * not. When it throws, the daemon is turned away for now. It is asked again
+   * while the daemon is there, every few seconds at most: how long an answer
+   * holds is its own to say. One that is there leaves for a null only.
+   */
   authorize?: (token: string, channel: string) => Promise<Allowed | null>;
   /** Hears of a daemon when it opens its channel and with every beat. */
   seen?: (channel: string) => void;
@@ -43,9 +48,11 @@ const LIMITS: Limits = { daemons: 100, apps: 32, waiting: 4 * 1024 * 1024, perMi
 
 export const MIN_KEY = 32;
 const MINUTE = 60_000;
+/** `authorize` is asked no oftener than this about one that is there. */
+const AGAIN = 10_000;
 
-/** `no`: why it is closed as soon as it is open. */
-type Data = { role: "daemon"; channel: string; no?: number; tenant: string; limits: Limits; apps: Map<number, Socket>; next: number } | { role: "app"; channel: string; conn: number; daemon: Socket | null };
+/** `no`: why it is closed as soon as it is open. `again` asks whether it still may; `askedAt`: when it was last. */
+type Data = { role: "daemon"; channel: string; no?: number; tenant: string; limits: Limits; apps: Map<number, Socket>; next: number; again?: () => Promise<Allowed | null>; askedAt: number; unsure?: true } | { role: "app"; channel: string; conn: number; daemon: Socket | null };
 type Socket = ServerWebSocket<Data>;
 type DaemonData = Extract<Data, { role: "daemon" }>;
 
@@ -109,6 +116,26 @@ export function serveRelay(o: RelayOptions): { url: string; stop(): Promise<void
     daemon.sendBinary(frame(KIND.open, d.conn));
   };
 
+  /** With what it says, not by the clock: one that says nothing is of no use to anybody. */
+  const stillMay = (ws: Socket, d: DaemonData) => {
+    if (!d.again || now() - d.askedAt < AGAIN) return;
+    d.askedAt = now();
+    d.again().then(
+      (a) => {
+        delete d.unsure;
+        if (a) d.limits = a.limits;
+        else {
+          log(`${short(d.channel)}: may not open it any more`);
+          ws.close(CODE.key);
+        }
+      },
+      (e) => {
+        if (!d.unsure) log(`${short(d.channel)}: stays, though it cannot be asked for: ${e instanceof Error ? e.message : String(e)}`);
+        d.unsure = true;
+      },
+    );
+  };
+
   const said = (ws: Socket, message: string | Buffer) => {
     const d = ws.data;
     if (typeof message === "string") return ws.close(1003);
@@ -121,6 +148,7 @@ export function serveRelay(o: RelayOptions): { url: string; stop(): Promise<void
     if (daemons.get(d.channel) !== ws) return;
     const f = unframe(message);
     if (!f) return ws.close(1002);
+    stillMay(ws, d);
     if (f.kind === KIND.beat) {
       o.seen?.(d.channel);
       return void ws.sendBinary(frame(KIND.beat, 0));
@@ -164,12 +192,12 @@ export function serveRelay(o: RelayOptions): { url: string; stop(): Promise<void
       const busy = often(nobody);
       if (busy) return busy;
       const said = req.headers.get("authorization") ?? "";
-      const daemon = (a: Allowed, no?: number) => join({ role, channel, ...(no ? { no } : {}), tenant: a.tenant, limits: a.limits, apps: new Map(), next: 1 });
+      const daemon = (a: Allowed, no?: number, again?: DaemonData["again"]) => join({ role, channel, ...(no ? { no } : {}), ...(again ? { again } : {}), askedAt: now(), tenant: a.tenant, limits: a.limits, apps: new Map(), next: 1 });
       if (!authorize) return daemon(nobody, timingSafeEqual(digest(said), expected) ? undefined : CODE.key);
       const token = /^Bearer (\S+)$/i.exec(said)?.[1];
       if (!token) return daemon(nobody, CODE.key);
       return authorize(token, channel).then(
-        (a) => (a ? (often(a) ?? daemon(a)) : daemon(nobody, CODE.key)),
+        (a) => (a ? (often(a) ?? daemon(a, undefined, () => authorize(token, channel))) : daemon(nobody, CODE.key)),
         (e) => {
           log(`${short(channel)}: not asked for: ${e instanceof Error ? e.message : String(e)}`);
           return daemon(nobody, CODE.away);
