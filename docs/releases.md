@@ -8,7 +8,11 @@ into the app. nsh does all of this (`nsh/updater`); the address and the public
 key are `updater` in `app/nsh.json`, written when a release is built. A package
 built without them takes no updates and says so in 设置.
 
-## Once
+Every tag also makes a GitHub release with the packages. Until the update
+source below is set up, that is all a tag does: the packages take no updates,
+and a newer one is installed by hand.
+
+## Once, for updates
 
 1. **A key pair.** `nsh keygen update` writes `update.pub` and `update.secret`.
    Keep a copy of the secret somewhere safe: without it, installed apps can never
@@ -42,10 +46,17 @@ The upload speaks plain S3, so another store works with its own endpoint.
    ```
 
 `.github/workflows/release.yml` checks the versions, runs `bun run check`, builds
-for Linux (x86_64) and macOS (Apple silicon), then signs and uploads. The jobs
+for Linux (x86_64) and macOS (Apple silicon), then signs and uploads, and makes
+the GitHub release of the tag with `pa-home-<version>-<system>.tar.gz`. The jobs
 that build see no secret. The archives go up first and `latest.json` last; a
 version that is there already is refused. Run by hand (*Run workflow*), it only
 builds, and the packages are kept with the run for a week.
+
+No Mac builds the macOS package: on an ARM64 Linux runner the daemon is compiled
+for macOS, and nsh packages and signs the app in a macOS guest
+([xcodebuild-linux-action-arm64](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64),
+which runs macOS's own programs on Linux). On a Mac, `bun run package` does the
+same by itself.
 
 The first install is by hand: unpack `pa-home-<version>-<system>.tar.gz` from
 the same address where you may write. An app in a place it may not write to

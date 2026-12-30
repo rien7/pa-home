@@ -1,5 +1,6 @@
-# Builds the app for every system it is given to, signs the update manifest and
-# puts all of it where installed apps look. What to set up: docs/releases.md.
+# Builds the app for every system it is given to and puts it in a GitHub release;
+# with an update source set up, it also signs the update manifest and puts all of
+# it where installed apps look. What to set up: docs/releases.md.
 #   a tag v1.2.3    builds and publishes
 #   run by hand     builds only: the packages are kept with the run
 name: Release
@@ -13,24 +14,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   NSH_VERSION: v0.11.1
+  # nsh for macOS, run inside the macOS guest: the sha256 its release gives.
+  NSH_MACOS_SHA256: d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd
   BUN_VERSION: 1.4.3
 
 jobs:
   # No secret comes near what builds and tests.
-  build:
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: ubuntu-24.04, target: linux }
-          # Signed ad hoc: docs/releases.md says what that means.
-          - { os: macos-15, target: macos, args: --sign - }
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,32 +43,90 @@ jobs:
         if: github.ref_type == 'tag'
         run: bun scripts/release.ts check "$GITHUB_REF_NAME"
       - run: bun run check
-        if: matrix.target == 'linux'
       - name: Where this build looks for updates
-        if: github.ref_type == 'tag' || vars.UPDATE_URL != ''
+        if: vars.UPDATE_URL != ''
         run: bun scripts/release.ts configure
         env:
           UPDATE_URL: ${{ vars.UPDATE_URL }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
-      - run: bun run package --target ${{ matrix.target }} ${{ matrix.args }}
-      - name: The app as an archive
-        # For macOS nsh makes one only with an update source; an artifact would lose what may be run.
-        if: matrix.target == 'macos' && github.ref_type != 'tag'
+      - run: bun run package --target linux
+      - name: The archive, named for its version and system
         working-directory: app/.nsh/out
-        run: ls pa-home*.tar.gz || tar -czf pa-home.tar.gz ./*.app
+        run: |
+          f="pa-home-$(jq -r .version ../../nsh.json)-linux-x86_64.tar.gz"
+          [ -f "$f" ] || mv pa-home.tar.gz "$f"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
-          # With an update source, there is one named for its version and system.
-          path: ${{ github.ref_type == 'tag' && 'app/.nsh/out/pa-home-*.tar.gz' || 'app/.nsh/out/pa-home*.tar.gz' }}
+          name: linux
+          path: app/.nsh/out/pa-home-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # macOS without a Mac: the daemon is compiled for it here, and nsh packages and
+  # signs the app (ad hoc: docs/releases.md) in a macOS guest on ARM64 Linux.
+  macos:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: The tag, the app and the daemon say one version
+        if: github.ref_type == 'tag'
+        run: bun scripts/release.ts check "$GITHUB_REF_NAME"
+      - name: Where this build looks for updates
+        if: vars.UPDATE_URL != ''
+        run: bun scripts/release.ts configure
+        env:
+          UPDATE_URL: ${{ vars.UPDATE_URL }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+      - run: bun run package --target macos --daemon-only
+      - name: nsh for macOS, for the guest
+        # In .nsh/, which git ignores; the guest sees the workspace at /work/workspace.
+        run: |
+          mkdir -p .nsh/macos
+          curl -fsSL --retry 5 -o .nsh/macos.tar.gz "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/nsh-macos-arm64.tar.gz"
+          echo "$NSH_MACOS_SHA256  .nsh/macos.tar.gz" | sha256sum -c -
+          tar -xzf .nsh/macos.tar.gz -C .nsh/macos
+      - id: guest
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef # v1
+        with:
+          toolchain-extras-asset: ""
+          timeout: "1800"
+          command: |
+            set -e
+            cd /work/workspace/app
+            ../.nsh/macos/nsh/bin/nsh --version
+            ../.nsh/macos/nsh/bin/nsh package App.tsx --target macos --sign -
+      - if: always() && steps.guest.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.guest.outputs.cleanup }}
+        run: bash "$CLEANUP"
+      - name: The archive, named for its version and system
+        # nsh makes one only with an update source; one made here keeps what may be run.
+        working-directory: app/.nsh/out
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" .
+          f="pa-home-$(jq -r .version ../../nsh.json)-macos-arm64.tar.gz"
+          [ -f "$f" ] || tar -czf "$f" ./*.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: app/.nsh/out/pa-home-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    needs: build
+    needs: [linux, macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,15 +141,22 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - name: Sign and upload
+      - name: Sign, upload and release
         run: |
-          # What the tag says is what the app shows as the news.
+          # What the tag says is what the app shows as the news, and the release too.
           export RELEASE_NOTES="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq 'select(.object.type == "tag").object.sha' | xargs -r -I{} gh api "repos/$GITHUB_REPOSITORY/git/tags/{}" --jq .message)"
           mkdir release
           mv out/pa-home-"${GITHUB_REF_NAME#v}"-*.tar.gz release/
-          bun scripts/release.ts publish release
+          # Where installed apps look, when it is set up; else the release is all.
+          if [ -n "$UPDATE_SIGNING_KEY" ] && [ -n "$UPDATE_URL" ]; then
+            bun scripts/release.ts publish release
+          else
+            echo "::notice::no update source set up (docs/releases.md): the packages go only into the GitHub release"
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "${RELEASE_NOTES:-$GITHUB_REF_NAME}"
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_URL: ${{ vars.UPDATE_URL }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           S3_ENDPOINT: ${{ vars.R2_ENDPOINT }}
