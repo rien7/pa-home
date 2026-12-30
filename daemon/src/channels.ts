@@ -421,6 +421,8 @@ export function createChannels(o: ChannelsOptions): Channels {
         else if (e.kind === "synced" && isKind(e.delivery.bridge)) {
           if (unsent.delete(e.delivery.bridge)) o.onChange();
         } else if (e.kind === "sync_failed" && isKind(e.delivery.bridge)) {
+          // What the platform said is for the log: the app tells only what kind of failure it was.
+          o.log(`${e.delivery.bridge}: a message was not sent (${e.delivery.reason ?? "no reason given"})`);
           unsent.set(e.delivery.bridge, { at: now(), why: codeOf(e.delivery.reason) });
           o.onChange();
         }

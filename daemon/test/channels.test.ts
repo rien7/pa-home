@@ -19,9 +19,11 @@ let desk: Desk;
 let tg: ReturnType<typeof fakeTelegram>;
 let wx: ReturnType<typeof fakeWechat>;
 let lk: ReturnType<typeof fakeLark>;
+/** What the daemon logged. */
+let lines: string[] = [];
 
 const start = () => {
-  host = place.host({ key: sealingKey(place.dir), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url, gapMs: 10 }, lark: { baseUrl: lk.url }, reconnectMs: [20], emptyPollGapMs: 20 } });
+  host = place.host({ key: sealingKey(place.dir), log: (l: string) => void lines.push(l), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url, gapMs: 10 }, lark: { baseUrl: lk.url }, reconnectMs: [20], emptyPollGapMs: 20 } });
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
 };
 const send = (c: Command) => desk.command(c);
@@ -43,6 +45,7 @@ const linked = async (agent = "work", id = 4242) => {
 
 beforeEach(async () => {
   place = makePlace();
+  lines = [];
   tg = fakeTelegram();
   wx = fakeWechat();
   lk = fakeLark();
@@ -335,6 +338,15 @@ describe("Lark", () => {
     expect(await chat()).toContain("记住：带伞");
     expect(await chat()).not.toContain(code);
     expect((await desk.history("work", "chat")).find((m) => m.text === "记住：带伞")).toMatchObject({ author: "owner", via: "lark" });
+  });
+
+  test("what the platform says of a message it does not take is in the log; the app is told it was refused", async () => {
+    await larkLinked();
+    lk.state.refuse = { code: 99991672, msg: "Access denied. One of the following scopes is required: [im:message, im:message:send_as_bot]" };
+    lk.say("ou_ann", "记住：带伞");
+    expect((await see((s) => bridge(s, "lark").unsent, "not sent")).why).toBe("refused");
+    expect(lines.some((l) => l.includes("lark: a message was not sent") && l.includes("im:message:send_as_bot"))).toBe(true);
+    expect(lines.join("\n")).not.toContain(LARK_APP.appSecret);
   });
 
   test("an app the platform refuses is not taken, and one app serves one agent", async () => {
