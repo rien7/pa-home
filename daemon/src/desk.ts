@@ -571,7 +571,7 @@ export function createDesk(o: DeskOptions): Desk {
         push?.changed();
         return;
       case "relay_set": {
-        await mayRelay().set(String(c.url ?? ""), String(c.key ?? ""));
+        await mayRelay().set(String(c.url ?? ""), String(c.key ?? ""), String(c.hub ?? ""));
         note({ at: now(), did: { kind: c.kind, relay: new URL(relay!.view()!.url).host } });
         return;
       }

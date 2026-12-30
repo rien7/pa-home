@@ -33,8 +33,8 @@ or without: `RELAY_KEY=<the key> HOST=127.0.0.1 BEHIND_PROXY=1 bun relay/src/mai
 
 | Variable | |
 |---|---|
-| `RELAY_KEY` | required, unless a center says who may (below) |
-| `CENTER_URL`, `CENTER_TOKEN` | in place of the key: [with a center](#with-a-center) |
+| `RELAY_KEY` | required, unless a hub says who may (below) |
+| `HUB_URL`, `HUB_TOKEN` | in place of the key: [with a hub](#with-a-hub) |
 | `PORT` | 8787 |
 | `HOST` | every address |
 | `BEHIND_PROXY` | `1`: the last `X-Forwarded-For` says who calls, for the limit per address. Only with a proxy in front that sets it: without one, anybody could write it |
@@ -54,21 +54,21 @@ With nginx, pass `Upgrade` and `Connection` on, set `X-Forwarded-For`, and raise
 
 Run one instance: the two ends of a channel must meet in the same process.
 
-## With a center
+## With a hub
 
-With a key, whoever has it opens any channel. A center ([center.md](center.md))
+With a key, whoever has it opens any channel. pa-hub, a hub ([hub.md](hub.md)),
 knows which channel is whose, and the relay can ask it instead. Each daemon then
 has a token of its own, opens only its own channel, and can be shut out without
 the others being given a new key.
 
-The center is `center/` in this repository, a Bun server with one SQLite file.
+The hub is `hub/` in this repository, a Bun server with one SQLite file.
 Make its tenant and who may call it; each command shows a token, once:
 
 ```sh
-export DATABASE_PATH=/var/lib/pa-home/center.db    # the same for the server
-bun center/src/cli.ts init --name me
-bun center/src/cli.ts principal:create --kind service --name relay --scopes relay:check
-bun center/src/cli.ts principal:create --kind daemon --name home --scopes relay:open,push:wake,push:target
+export DATABASE_PATH=/var/lib/pa-home/hub.db    # the same for the server
+bun hub/src/cli.ts init --name me
+bun hub/src/cli.ts principal:create --kind service --name relay --scopes relay:check
+bun hub/src/cli.ts principal:create --kind daemon --name home --scopes relay:open,push:wake,push:target
 ```
 
 (`relay:open` is enough for a daemon that makes no phone ring.)
@@ -77,21 +77,22 @@ Run it beside the relay, which gets the token of the second command and no
 `RELAY_KEY`:
 
 ```sh
-HOST=127.0.0.1 bun center/src/main.ts              # port 8788 unless PORT says otherwise
-CENTER_URL=http://127.0.0.1:8788 CENTER_TOKEN=<the relay's token> \
+HOST=127.0.0.1 bun hub/src/main.ts              # port 8788 unless PORT says otherwise
+HUB_URL=http://127.0.0.1:8788 HUB_TOKEN=<the relay's token> \
   HOST=127.0.0.1 BEHIND_PROXY=1 bun relay/src/main.ts
 ```
 
-With Docker, `center/compose.yml` runs both, and what sends notifications
-([center.md](center.md#run)).
+With Docker, `hub/compose.yml` runs both, and what sends notifications
+([hub.md](hub.md#run)).
 
-Both are behind **one host name**, as a daemon knows one address: the proxy
-tells them apart by path. All of the Caddy configuration:
+Both are best behind **one host name**: a daemon then needs one address, and the
+proxy tells them apart by path. A hub with a name of its own is given as well,
+in the form or with `--hub https://hub.example.com`. All of the Caddy configuration:
 
 ```
 relay.example.com {
-	@center path /v1/ops/* /v1/changes
-	handle @center {
+	@hub path /v1/hello /v1/ops/* /v1/changes
+	handle @hub {
 		reverse_proxy 127.0.0.1:8788
 	}
 	handle {
@@ -103,7 +104,7 @@ relay.example.com {
 On the computer with the agents, 设置 → 电脑 → 中继 → 接上中继 takes
 `wss://relay.example.com` and the daemon's token (`pac_…`) in place of the key;
 so does `pa-homed relay wss://relay.example.com`. The daemon claims its channel
-at the center and dials the relay. Devices are let in as below, and those that
+at the hub and dials the relay. Devices are let in as below, and those that
 came through a relay with a key at the same address find the daemon again.
 
 - **To shut a daemon out**: `principal:revoke --id <id>`. It is off within a
@@ -116,16 +117,16 @@ came through a relay with a key at the same address find the daemon again.
 - **Limits** are the tenant's: `tenant:limits --daemons 10 --per-minute 240`,
   also `--apps` and `--waiting`. Connections that have not shown yet whose they
   are keep to the relay's own.
-- While the center cannot be reached, no new daemon gets in; those that are
+- While the hub cannot be reached, no new daemon gets in; those that are
   connected stay, and so do their devices.
-- The center knows ids and times: which principal has which channel, and when
+- The hub knows ids and times: which principal has which channel, and when
   its daemon was last there; with a phone that rings, also its ntfy topic and how
   many things wait. Nothing of what goes through comes to it.
 
 ## Using it
 
 1. On the computer with the agents: 设置 → 电脑 → 中继 → 接上中继, with
-   `wss://relay.example.com` and the key, or the token of its center. Without an
+   `wss://relay.example.com` and the key, or the token of its hub. Without an
    app there: `pa-homed relay wss://relay.example.com`, which asks for it.
 2. There, 给一个码 (or `pa-homed pair`). Where the relay is connected, it also
    shows a line that begins with `wss://`. Copy all of it.
@@ -137,7 +138,7 @@ not post it anywhere.
 
 A device is shut out where it was let in: 设置 → 电脑 → 收回. It is cut off at
 once. Another relay's address means adding the devices again; another key for
-the same relay, or a center's token in its place, does not.
+the same relay, or a hub's token in its place, does not.
 
 ## What the relay can and cannot do
 
@@ -154,7 +155,7 @@ or cut a connection, as any network can.
 - **A channel's number** (from the daemon's public key) lets one knock. The
   daemon answers devices it knows and, while a code is good, one that brings it.
 - **What is kept where.** The relay: nothing; its log has times and the first
-  letters of channel numbers. The daemon: address, relay's key or center's
+  letters of channel numbers. The daemon: address, relay's key or hub's
   token, and its own key pair in `~/.pa-home/relay.json` (0600), in no backup. Do not copy the
   directory to a second computer and run both: they would push each other off
   the channel, and the app says so. The app: its key pair and tokens in its
@@ -182,8 +183,8 @@ or cut a connection, as any network can.
 
 - **A phone app.** Decided against for now. It would use this channel, and need a
   place for keys, push and a way to scan the line. That a phone rings when
-  something waits is there without one, through a center and ntfy
-  ([center.md](center.md#a-phone-that-rings)).
+  something waits is there without one, through a hub and ntfy
+  ([hub.md](hub.md#a-phone-that-rings)).
 - **Changes instead of whole snapshots.** Each change sends the whole snapshot,
   sealed but not compressed. On a slow line some are skipped, none are late.
 - **Fewer rights for a device** than the app at the computer has.

@@ -1,0 +1,82 @@
+# The hub, a relay that asks it and the push reactor, all of one published
+# image. `auto-deploy.py` starts them and says which image; by hand, APP_IMAGE is
+# in `state.json` and PROXY_NETWORK in `config.json`. How to begin, and the proxy in front: docs/hub.md.
+# The two tokens are in `.env` beside this file. One that is empty: that service
+# is not started.
+name: pa-hub
+
+x-service: &service
+  image: ${APP_IMAGE:?an image by its digest is expected}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  init: true
+  restart: unless-stopped
+  # What is being sent is finished first.
+  stop_grace_period: 30s
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-health: &health
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 20s
+
+services:
+  hub:
+    <<: *service
+    ports: ["127.0.0.1:18788:8788"]
+    volumes: ["data:/data"]
+    networks:
+      default:
+        aliases: [pa-hub]
+      proxy:
+        aliases: [pa-hub]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8788/healthz"]
+
+  relay:
+    <<: *service
+    command: ["bun", "relay/src/main.ts"]
+    depends_on: [hub]
+    ports: ["127.0.0.1:18787:8787"]
+    networks:
+      default:
+      proxy:
+        aliases: [pa-hub-relay]
+    environment:
+      # Not `hub`: on a network shared with others that may be somebody else's.
+      HUB_URL: http://pa-hub:8788
+      HUB_TOKEN: ${RELAY_TOKEN:-}
+      BEHIND_PROXY: "1"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/health"]
+
+  # Nobody calls it, so it is not on the proxy's network.
+  push:
+    <<: *service
+    command: ["bun", "hub/src/push.ts"]
+    depends_on: [hub]
+    environment:
+      HUB_URL: http://pa-hub:8788
+      HUB_TOKEN: ${PUSH_TOKEN:-}
+      HEALTH_PORT: "8789"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8789/healthz"]
+
+networks:
+  # It is there before this is.
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?the name of the proxy's network is expected}
+
+volumes:
+  data:

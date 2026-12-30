@@ -1,4 +1,4 @@
-// What a center keeps, in one SQLite: ids, times and limits. Every row has its
+// What a hub keeps, in one SQLite: ids, times and limits. Every row has its
 // tenant, and what is read for a call is read by its principal's tenant. Of a
 // token only the SHA-256 is kept.
 
@@ -74,7 +74,7 @@ const MIGRATIONS = [
    create unique index wakes_waiting on wakes (channel) where state = 'waiting';`,
 ];
 
-/** Those a relay without a center has. */
+/** Those a relay without a hub has. */
 export const LIMITS: Limits = { daemons: 100, apps: 32, waiting: 4 * 1024 * 1024, perMinute: 120 };
 
 /** What each kind may be given. */
@@ -108,7 +108,7 @@ export function openStore(path: string) {
   const whole = <T>(f: () => T): T => db.transaction(f).immediate();
   whole(() => {
     const { user_version: at } = db.query("pragma user_version").get() as { user_version: number };
-    if (at > MIGRATIONS.length) throw new Error(`${path} is from a newer center`);
+    if (at > MIGRATIONS.length) throw new Error(`${path} is from a newer hub`);
     for (const m of MIGRATIONS.slice(at)) db.exec(m);
     db.exec(`pragma user_version = ${MIGRATIONS.length}`);
   });
@@ -117,6 +117,8 @@ export function openStore(path: string) {
     /** All of it or nothing. */
     whole,
     close: () => db.close(),
+    /** Throws when the database cannot be read. Of a table: `select 1` alone does not open the file. */
+    check: () => void db.query("select 1 from tenants limit 1").get(),
 
     tenants: () => (db.query("select * from tenants order by created_at").all() as TenantRow[]).map(tenantOf),
     tenant: (id: string) => tenantOf(db.query("select * from tenants where id = ?").get(id) as TenantRow),

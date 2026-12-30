@@ -1064,10 +1064,10 @@ export const relayed: Snapshot = {
   devices: [{ id: 3, name: "家里的 Mac mini", at: at(21, 0, 0, 28), lastAt: at(14, 20), relay: true }, ...pairing.devices],
   relay: { url: "wss://relay.example.com", key: "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA", by: "key", state: "open" },
 };
-/** Let in by a center, and two phones that ring. The topics are made up. */
+/** Let in by a hub, and two phones that ring. The topics are made up. */
 export const phones: Snapshot = {
   ...relayed,
-  relay: { ...relayed.relay!, by: "center" },
+  relay: { ...relayed.relay!, by: "hub" },
   pushTargets: [
     { id: 1, via: "ntfy", address: "https://ntfy.sh/synthetic0topic0of0a0fixture0a1f", text: "有 {count} 件事在等你", at: at(20, 5, 0, 26) },
     { id: 2, via: "ntfy", address: "https://ntfy.example.com/synthetic0topic0of0a0fixture7c2e", text: "有 {count} 件事在等你", device: 2, at: at(9, 30) },

@@ -354,6 +354,17 @@ describe("Lark", () => {
     expect(lines.join("\n")).not.toContain(LARK_APP.appSecret);
   });
 
+  test("what the owner forwards as one is in the conversation: who wrote each, and what", async () => {
+    await larkLinked();
+    const at = new Date(2026, 11, 30, 16, 48).getTime();
+    lk.forward("ou_ann", [
+      { name: "小周", text: "报价单改好了", at },
+      { name: "小林", text: "周五前给我", at: at + 60_000 },
+    ]);
+    await until(async () => (await chat()).some((t) => t.startsWith("[合并转发的消息]")), "it");
+    expect((await chat()).find((t) => t.startsWith("[合并转发的消息]"))).toBe(["[合并转发的消息]", "小周（2026-12-30 16:48）：", "  报价单改好了", "小林（2026-12-30 16:49）：", "  周五前给我"].join("\n"));
+  });
+
   test("an app the platform refuses is not taken, and one app serves one agent", async () => {
     expect(await connect("work", { appId: "nonsense" })).toMatchObject({ ok: false, code: "invalid", field: "app" });
     expect(await connect("work", { appSecret: "wrongsecret1" })).toMatchObject({ ok: false, code: "invalid", field: "secret" });

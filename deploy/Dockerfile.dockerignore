@@ -1,0 +1,4 @@
+# Nothing else of the working tree comes near the image.
+*
+!hub/src
+!relay/src

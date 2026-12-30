@@ -1,0 +1,37 @@
+# Builds the image of the hub, the relay and push, and makes it the one that
+# servers run (docs/hub.md, "Updated by itself"). The app's releases have a
+# workflow of their own.
+#   a tag hub-*    of a commit in main: builds and publishes
+name: Publish the hub
+
+on:
+  push:
+    tags: ["hub-*"]
+
+permissions:
+  contents: read
+  packages: write
+
+# One after the other: the later one is what runs.
+concurrency:
+  group: hub-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # With main, to see that the tag is in it.
+          fetch-depth: 0
+          persist-credentials: false
+      - run: deploy/publish.sh
+        env:
+          IMAGE: ghcr.io/rien7/pa-hub
+          RELEASE_TAG: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}

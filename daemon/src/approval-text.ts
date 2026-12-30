@@ -6,7 +6,7 @@
 // held call run, expired, withdrawn), which the owner reads there too. What
 // only the model reads, as a call's result, keeps the kit's words.
 
-import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenger";
+import { type ForwardedMessage, type MessengerText, messengerText } from "@rien7/agent/bridges/messenger";
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
@@ -255,4 +255,24 @@ export const messengerWords: MessengerText = {
   voice: (words) => (words === null ? "[语音，没有转成文字]" : `[语音] ${words}`),
   sticker: (emoji) => (emoji ? `[表情 ${emoji}]` : "[表情]"),
   other: () => "[一条这里显示不了的消息]",
+  forwarded: (messages, more) => (messages === null ? "[合并转发的消息，没能读到]" : forwardedLines(messages, more).join("\n")),
 };
+
+/** A time on this computer's clock, to the minute. */
+const minute = (iso: string) => {
+  const d = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return Number.isNaN(d.getTime()) ? iso : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+
+/** Messages forwarded as one: who and when, then what each said under them. */
+function forwardedLines(messages: ForwardedMessage[], more: number): string[] {
+  const out = ["[合并转发的消息]"];
+  for (const m of messages) {
+    out.push(`${m.name ?? "某人"}${m.at ? `（${minute(m.at)}）` : ""}：`);
+    const body = [...(m.text ? m.text.split("\n") : []), ...m.kept.map((k) => `[${FILE[k] ?? "文件"}]`), ...(m.forwarded ? forwardedLines(m.forwarded, 0) : [])];
+    for (const line of body) out.push(`  ${line}`);
+  }
+  if (more > 0) out.push(`[还有 ${more} 条没写进来]`);
+  return out;
+}

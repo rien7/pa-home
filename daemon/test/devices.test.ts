@@ -17,7 +17,7 @@ let clock = 0;
 async function open() {
   place ??= makePlace();
   const now = () => Date.now() + clock;
-  desk = createDesk({ host: place.host(), runtimes, devices: createDevices({ store: place.store.devices, now }), push: createPush({ store: place.store.push, relay: { center: () => null, on: () => () => {} } }), settleMs: 10, tickMs: 60_000, now });
+  desk = createDesk({ host: place.host(), runtimes, devices: createDevices({ store: place.store.devices, now }), push: createPush({ store: place.store.push, relay: { hub: () => null, on: () => () => {} } }), settleMs: 10, tickMs: 60_000, now });
   served = serveDesk(desk, runtimes, { port: 0, token: "right" });
 }
 async function shut() {

@@ -20,11 +20,11 @@ let place: Place | null = null;
 let desk: Desk | null = null;
 let relay: Relay | null = null;
 let served: ReturnType<typeof serveDesk> | null = null;
-let hub: ReturnType<typeof serveRelay> | null = null;
+let server: ReturnType<typeof serveRelay> | null = null;
 const callers: Caller[] = [];
 const lines: string[] = [];
 
-const openHub = (port = 0) => (hub = serveRelay({ port, hostname: "127.0.0.1", key: KEY }));
+const openServer = (port = 0) => (server = serveRelay({ port, hostname: "127.0.0.1", key: KEY }));
 async function open(beatMs?: number) {
   place ??= makePlace();
   relay = createRelay({ home: place.dir, retry: [20, 60], log: (l) => lines.push(l), ...(beatMs ? { beatMs } : {}) });
@@ -40,8 +40,8 @@ async function shut() {
 }
 afterEach(async () => {
   await shut();
-  await hub?.stop();
-  hub = null;
+  await server?.stop();
+  server = null;
   place?.gone();
   place = null;
   lines.length = 0;
@@ -49,14 +49,14 @@ afterEach(async () => {
 
 const view = async () => (await desk!.snapshot()).relay;
 const stateIs = (s: string) => until(async () => relay!.view()?.state === s, `the relay is ${s}`);
-const set = async (url = hub!.url, key = KEY) => {
+const set = async (url = server!.url, key = KEY) => {
   expect(await desk!.command({ kind: "relay_set", url, key })).toEqual({ ok: true });
 };
 const codes: number[] = [];
 /** An app's connection, as `app/data/relay.ts` makes it. */
 async function dial(self: KeyPair, peer = bytesOf(relay!.view()!.key)!): Promise<Caller> {
   const channel = await channelOf(peer);
-  const ws = new WebSocket(`${hub!.url}/v1/app?channel=${channel}`);
+  const ws = new WebSocket(`${server!.url}/v1/app?channel=${channel}`);
   ws.binaryType = "arraybuffer";
   const got: (Bytes | null)[] = [];
   let wake = () => {};
@@ -93,7 +93,7 @@ const letIn = async (name?: string) => {
 };
 
 test("a device gets in with a code, and uses the API as it is", async () => {
-  openHub();
+  openServer();
   await open();
   await set();
   await stateIs("open");
@@ -101,7 +101,7 @@ test("a device gets in with a code, and uses the API as it is", async () => {
   expect((await c.ask({ method: "GET", path: "/hello", headers: bearer(token) })).status).toBe(200);
   const s = body<Snapshot>(await c.ask({ method: "GET", path: "/snapshot", headers: bearer(token) }));
   expect(s.devices).toMatchObject([{ name: "My laptop", relay: true }]);
-  expect(s.relay).toEqual({ url: hub!.url, key: relay!.view()!.key, by: "key", state: "open" });
+  expect(s.relay).toEqual({ url: server!.url, key: relay!.view()!.key, by: "key", state: "open" });
   const r = await c.ask({ method: "POST", path: "/command", headers: bearer(token), body: bytes({ kind: "owner_update", name: "Sam" } satisfies Command) });
   expect(body<unknown>(r)).toEqual({ ok: true });
   const events = await c.follow({ method: "GET", path: "/events", headers: bearer(token) });
@@ -110,11 +110,11 @@ test("a device gets in with a code, and uses the API as it is", async () => {
   expect((JSON.parse((await events.read())!) as { snapshot: Snapshot }).snapshot.owner.name).toBe("Kim");
   // The relay's key is in what the daemon keeps, and in nothing it says.
   expect(JSON.stringify(s) + lines.join() + JSON.stringify(await desk!.actions())).not.toContain(KEY);
-  expect((await desk!.actions()).map((a) => a.did)).toContainEqual({ kind: "relay_set", relay: new URL(hub!.url).host });
+  expect((await desk!.actions()).map((a) => a.did)).toContainEqual({ kind: "relay_set", relay: new URL(server!.url).host });
 });
 
 test("who is no device gets nothing: not with no code open, not past the code, not with another's token", async () => {
-  openHub();
+  openServer();
   await open();
   await set();
   await stateIs("open");
@@ -140,7 +140,7 @@ test("who is no device gets nothing: not with no code open, not past the code, n
 });
 
 test("a device shut out is cut off at once and not met again; the others stay", async () => {
-  openHub();
+  openServer();
   await open();
   await set();
   await stateIs("open");
@@ -154,7 +154,7 @@ test("a device shut out is cut off at once and not met again; the others stay", 
 });
 
 test("let in again it is one device, and its older token is no longer good", async () => {
-  openHub();
+  openServer();
   await open();
   await set();
   await stateIs("open");
@@ -169,7 +169,7 @@ test("let in again it is one device, and its older token is no longer good", asy
 });
 
 test("the same daemon after a restart, also when the relay was gone for a while", async () => {
-  const { url } = openHub();
+  const { url } = openServer();
   const port = Number(new URL(url).port);
   await open();
   await set();
@@ -178,10 +178,10 @@ test("the same daemon after a restart, also when the relay was gone for a while"
   const { key } = relay!.view()!;
   await shut();
   expect(statSync(join(place!.dir, "relay.json")).mode & 0o777).toBe(0o600);
-  await hub!.stop();
+  await server!.stop();
   await open();
   await stateIs("unreachable");
-  openHub(port);
+  openServer(port);
   await stateIs("open");
   expect(relay!.view()!.key).toBe(key);
   expect((await (await dial(self)).ask({ method: "GET", path: "/hello", headers: bearer(token) })).status).toBe(200);
@@ -201,14 +201,14 @@ test("a relay that is silent is left and dialled again", async () => {
 });
 
 test("a wrong key, a wrong address and no relay are told apart; taken off, nobody is there", async () => {
-  openHub();
+  openServer();
   await open();
   expect(await view()).toBeUndefined();
   expect(await desk!.command({ kind: "relay_set", url: "ws://relay.example.com", key: KEY })).toMatchObject({ ok: false, code: "invalid", field: "url" });
-  expect(await desk!.command({ kind: "relay_set", url: hub!.url, key: "short" })).toMatchObject({ ok: false, code: "invalid", field: "key" });
+  expect(await desk!.command({ kind: "relay_set", url: server!.url, key: "short" })).toMatchObject({ ok: false, code: "invalid", field: "key" });
   expect(await desk!.command({ kind: "relay_off" })).toMatchObject({ ok: false, code: "not_found" });
   expect(existsSync(join(place!.dir, "relay.json"))).toBe(false);
-  await set(hub!.url, "another-synthetic-key-0123456789");
+  await set(server!.url, "another-synthetic-key-0123456789");
   await stateIs("key");
   await set();
   await stateIs("open");

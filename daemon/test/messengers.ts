@@ -191,6 +191,8 @@ export function fakeLark() {
   const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0, /** What a send is answered with instead, while set. */ refuse: null as { code: number; msg: string } | null };
   const sockets = new Set<import("bun").ServerWebSocket<undefined>>();
   const pending = new Map<string, Uint8Array>();
+  /** What each forward holds, as the platform gives it. */
+  const forwards = new Map<string, Json[]>();
   let ids = 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const server: Bun.Server<undefined> = Bun.serve({
@@ -219,6 +221,8 @@ export function fakeLark() {
         state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(text) });
         return json({ code: 0, data: { message_id: `om_out_${ids++}` } });
       }
+      const held = forwards.get(decodeURIComponent(path.split("/").at(-1) ?? ""));
+      if (req.method === "GET" && held) return json({ code: 0, data: { items: held } });
       return json({ code: 0, data: {} });
     },
     websocket: {
@@ -240,15 +244,22 @@ export function fakeLark() {
     state,
     url: `http://localhost:${server.port}`,
     open: () => sockets.size,
+    /** Someone forwards messages to the bot as one, in a chat of their own: who wrote each, and what. */
+    forward(from: string, items: { name: string; text: string; at: number }[]) {
+      // The id `say` gives it, after the event's own.
+      const id = `om_in_${ids + 1}`;
+      forwards.set(id, [{ message_id: id, msg_type: "merge_forward" }, ...items.map((m, i) => ({ message_id: `om_sub_${i}`, msg_type: "text", body: { content: JSON.stringify({ text: m.text }) }, create_time: String(m.at), sender: { id: "ou_x", name: m.name }, upper_message_id: id }))]);
+      this.say(from, "Merged and Forwarded Message", undefined, "merge_forward");
+    },
     /** Someone writes to the bot, in a chat of their own unless `group` says where. */
-    say(from: string, text: string, group?: string) {
+    say(from: string, text: string, group?: string, type = "text") {
       const id = `ev_${ids++}`;
       const event = {
         schema: "2.0",
         header: { event_id: id, event_type: "im.message.receive_v1" },
         event: {
           sender: { sender_id: { open_id: from }, sender_type: "user" },
-          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: "text", content: JSON.stringify({ text }) },
+          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: type, content: JSON.stringify(type === "text" ? { text } : { content: text }) },
         },
       };
       const f = encodeFrame({ seq: 1n, log: 1n, service: 1, method: 1, headers: [["type", "event"], ["message_id", id], ["sum", "1"], ["seq", "0"]], payload: utf8.encode(JSON.stringify(event)) });

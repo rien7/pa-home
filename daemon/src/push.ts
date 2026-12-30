@@ -1,7 +1,7 @@
 // Waking the owner while no app is open: where, and when. What is kept here is
-// where (`push_targets`); a center (docs/center.md) is told that, and how many
+// where (`push_targets`); a hub (docs/hub.md) is told that, and how many
 // asks are open when there are more of them, or none. It sends the rest. Without a
-// center, or while it is not reached, the agents go on and nothing is sent.
+// hub, or while it is not reached, the agents go on and nothing is sent.
 //
 // The number is the one on the app's icon, and the owner's settings hold as
 // they do there: nothing when they want no notices, nothing within their quiet
@@ -9,7 +9,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { PushTargetView, Snapshot } from "../../protocol/src/index.ts";
-import { syncTargets, wake, type Wrong } from "./center.ts";
+import { syncTargets, wake, type Wrong } from "./hub.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import type { Relay } from "./relay.ts";
@@ -37,7 +37,7 @@ export const pushStore = (db: Database): PushStore => ({
   },
 });
 
-/** A topic at an ntfy server, by TLS; in the clear only on this machine. As the center takes it. */
+/** A topic at an ntfy server, by TLS; in the clear only on this machine. As the hub takes it. */
 function topic(said: string): string {
   const u = said.length <= 500 && !/[?#]/.test(said) ? URL.parse(said) : null;
   if (!u || !(u.protocol === "https:" || (u.protocol === "http:" && u.hostname === "127.0.0.1")) || u.username || u.password || !/^\/[A-Za-z0-9_-]{1,64}$/.test(u.pathname)) throw new Refused("invalid", "address: https://<an ntfy server>/<topic> is expected", "address");
@@ -50,7 +50,7 @@ function words(said: string): string {
 
 export interface Push {
   list(): PushTargetView[];
-  /** The center it is connected by does not take the token for this. */
+  /** The hub it is connected by does not take the token for this. */
   refused(): boolean;
   /** That changed. */
   on(f: () => void): () => void;
@@ -65,7 +65,7 @@ export interface Push {
 
 export interface PushOptions {
   store: PushStore;
-  relay: Pick<Relay, "center" | "on">;
+  relay: Pick<Relay, "hub" | "on">;
   log?: (line: string) => void;
   now?: () => number;
   /** How long the number has to stay before it is told. */
@@ -82,9 +82,9 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
   let seen: { count: number; may: boolean; quiet: boolean } | null = null;
   /** The number the owner knows of: only more than that is news, and none. Null: not known, since the daemon began. */
   let told: number | null = null;
-  /** The number still to be told. `once` names it to the center until it has it. */
+  /** The number still to be told. `once` names it to the hub until it has it. */
   let owed: { count: number; once: string } | null = null;
-  /** The center may have other targets than are here. */
+  /** The hub may have other targets than are here. */
   let stale = true;
   let settling: ReturnType<typeof setTimeout> | undefined;
 
@@ -99,7 +99,7 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
   const refusals = new Set<"targets" | "wake">();
   let token = "";
   const listeners = new Set<() => void>();
-  const refused = () => refusals.size > 0 && relay.center() !== null;
+  const refused = () => refusals.size > 0 && relay.hub() !== null;
   const heard = (what: "targets" | "wake", wrong: Wrong | null) => {
     const was = refusals.size;
     if (wrong === null) refusals.delete(what);
@@ -108,7 +108,7 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     return wrong?.why ?? null;
   };
 
-  const targets = async (at: NonNullable<ReturnType<Relay["center"]>>) => {
+  const targets = async (at: NonNullable<ReturnType<Relay["hub"]>>) => {
     if (!stale) return null;
     // Before it begins: one that is added meanwhile makes another round.
     stale = false;
@@ -116,7 +116,7 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     if (wrong !== null) stale = true;
     return heard("targets", wrong);
   };
-  const number = async (at: NonNullable<ReturnType<Relay["center"]>>) => {
+  const number = async (at: NonNullable<ReturnType<Relay["hub"]>>) => {
     const it = owed;
     if (!it) return null;
     const wrong = heard("wake", await wake(at, it.count, it.once));
@@ -140,21 +140,21 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     while (again && !over) {
       again = false;
       wrong = null;
-      const at = relay.center();
+      const at = relay.hub();
       // When it is connected again it is asked for anew.
       if (!at) break;
       const where = await targets(at);
       const many = await number(at);
       wrong = where ?? many;
       if (wrong === null) {
-        if (trouble !== null) log("push: the center has it now");
+        if (trouble !== null) log("push: the hub has it now");
         [trouble, tries] = [null, 0];
       }
     }
     working = false;
     if (wrong === null || over) return;
     // Said once, not with every try.
-    if (wrong !== trouble) log(`push: the center did not take it (${wrong})`);
+    if (wrong !== trouble) log(`push: the hub did not take it (${wrong})`);
     trouble = wrong;
     trying = setTimeout(() => void work(), Math.min(longest, first * 2 ** Math.min(tries++, 16)) * (0.75 + Math.random() / 2));
   };
@@ -196,7 +196,7 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
 
   const offs = [
     relay.on(() => {
-      const at = relay.center();
+      const at = relay.hub();
       if (!at) return;
       // Another may be good for more.
       if (at.token !== token) refusals.clear();

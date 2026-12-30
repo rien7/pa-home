@@ -1,0 +1,12 @@
+[Unit]
+Description=Deploy the published pa-hub
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /etc/pa-hub/auto-deploy.py
+UMask=0077
+TimeoutStartSec=10min
+Nice=10

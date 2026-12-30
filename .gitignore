@@ -1,5 +1,6 @@
 node_modules/
 .nsh/
+__pycache__/
 target/
 # the compiled daemon, made by `bun run package`
 app/bin/

@@ -287,7 +287,7 @@ test("of several while it could not be sent, only the newest goes out", async ()
   expect(await states(t.reactor)).toEqual([[3, "sent"]]);
 });
 
-test("started again it sends nothing that is marked; without the center it waits, and says so once", async () => {
+test("started again it sends nothing that is marked; without the hub it waits, and says so once", async () => {
   const t = tenant();
   await claim(t.daemon);
   await target(t.daemon, local("phone"));
@@ -305,7 +305,7 @@ test("started again it sends nothing that is marked; without the center it waits
   await Bun.sleep(50);
   expect(lines.length).toBeLessThanOrEqual(2);
   core = serveCore({ store, port, hostname: "127.0.0.1" });
-  await until(() => lines.at(-1) === "the center answers again");
+  await until(() => lines.at(-1) === "the hub answers again");
   await wake(t.daemon, 2);
   await settled(t.reactor, 2, "sent");
   expect(got.length).toBe(2);
@@ -329,21 +329,38 @@ test("what was sent and could not be marked is only marked later", async () => {
   expect(got).toEqual(["phone: 1 件事等你"]);
 });
 
+test("it is alive while it goes on asking, answered or not", async () => {
+  let hang = false;
+  const hub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => (hang ? new Promise<Response>(() => {}) : new Response("no", { status: 500 })) });
+  const p = startPush({ url: `http://127.0.0.1:${hub.port}`, token: "x", pollMs: 5, waitMs: 1000, lateMs: 200 });
+  push = p;
+  expect(p.alive()).toBe(false);
+  await until(() => p.alive());
+  hang = true;
+  await until(() => !p.alive());
+  await hub.stop(true);
+});
+
 test("by itself it asks for what it needs, sends, and stops when told", async () => {
   const run = (env: Record<string, string>) => Bun.spawn(["bun", join(import.meta.dir, "../src/push.ts")], { env: { PATH: process.env.PATH!, ...env }, stdout: "pipe", stderr: "pipe" });
   const said = async (env: Record<string, string>) => {
     const p = run(env);
     return [await p.exited, await new Response(p.stderr).text()] as const;
   };
-  const [none, half, odd] = await Promise.all([said({}), said({ CENTER_URL: core.url }), said({ CENTER_URL: core.url, CENTER_TOKEN: "x", POLL_MS: "soon" })]);
+  const [none, half, odd] = await Promise.all([said({}), said({ HUB_URL: core.url }), said({ HUB_URL: core.url, HUB_TOKEN: "x", POLL_MS: "soon" })]);
   expect([none[0], half[0], odd[0]]).toEqual([2, 2, 2]);
-  expect([none[1], half[1], odd[1]]).toEqual([expect.stringContaining("CENTER_URL"), expect.stringContaining("CENTER_TOKEN"), expect.stringContaining("POLL_MS")]);
+  expect([none[1], half[1], odd[1]]).toEqual([expect.stringContaining("HUB_URL"), expect.stringContaining("HUB_TOKEN"), expect.stringContaining("POLL_MS")]);
   const t = tenant();
   await claim(t.daemon);
   await target(t.daemon, local("phone"));
   await wake(t.daemon, 4);
-  const p = run({ CENTER_URL: core.url, CENTER_TOKEN: t.reactor, POLL_MS: "20" });
+  // A port that was free a moment ago.
+  const free = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const { port } = free;
+  await free.stop(true);
+  const p = run({ HUB_URL: core.url, HUB_TOKEN: t.reactor, POLL_MS: "20", HEALTH_PORT: String(port) });
   await settled(t.reactor, 4, "sent");
+  await until(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false));
   p.kill("SIGTERM");
   expect(await p.exited).toBe(0);
   expect(await new Response(p.stdout).text()).not.toContain(t.reactor);

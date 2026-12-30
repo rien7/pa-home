@@ -218,7 +218,7 @@ function Data(props: { s: Snapshot }) {
   const copy = () => void Clipboard.writeText(props.s.host.home).then((w) => copied.set(w !== "failed"), () => undefined);
   const facts = () => [
     { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台和插件的密钥封好了才存" },
-    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.pushTargets.length ? "。有几件事在等你，会经中心发给手机提醒用的 ntfy 服务器" : ""}` },
+    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.pushTargets.length ? "。有几件事在等你，会经 pa-hub 发给手机提醒用的 ntfy 服务器" : ""}` },
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (

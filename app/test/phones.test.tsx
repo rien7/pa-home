@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { newTopic, serverOf, subscribeLink, topicOf } from "../data/phone";
 import { PHONE_TEXT } from "../data/words";
 
-const page = async (how: "none" | "center" | "two" | "refused") => {
+const page = async (how: "none" | "hub" | "two" | "refused") => {
   const app = await open("./Phones.app.tsx", { clock: {}, width: 1280, height: 2600, platform: "macos", storage: { how } });
   await app.waitFor("text:设置");
   await app.press("设置");
@@ -23,14 +23,14 @@ test("a topic is as long as a key, and each kind of phone has its way to it", ()
   expect([subscribeLink(at, "android"), subscribeLink(at, "iphone")]).toEqual(["ntfy://ntfy.example.com/abc?display=pa-home", at]);
 });
 
-test("without a center nothing can be added, and where to connect one is said", async () => {
+test("without a hub nothing can be added, and where to connect one is said", async () => {
   const app = await page("none");
-  expect(has(app, "要先接上中心，才能让手机响")).toBe(true);
+  expect(has(app, "要先接上 pa-hub，才能让手机响")).toBe(true);
   expect(app.texts()).not.toContain("加一个手机提醒");
 });
 
 test("a phone is added with a topic of its own at ntfy.sh, and how to come to it is shown at once", async () => {
-  const app = await page("center");
+  const app = await page("hub");
   await app.press("加一个手机提醒");
   await app.press("加上");
   const [, address, ...text] = sent(app)[0]!.split(" ");
@@ -47,7 +47,7 @@ test("a phone is added with a topic of its own at ntfy.sh, and how to come to it
 });
 
 test("another server is taken as it is typed; one that is none is said at the field, with nothing added", async () => {
-  const app = await page("center");
+  const app = await page("hub");
   await app.press("加一个手机提醒");
   await app.clear("ntfy 服务器");
   await app.type("ntfy 服务器", "https://wrong/path");
@@ -85,7 +85,7 @@ test("without notices no phone rings either, and that is said", async () => {
   expect(app.texts()).toContain("上面选了「不通知」，手机也不会响");
 });
 
-test("a token the center does not take for this is said, and what another needs, until it is taken", async () => {
+test("a token the hub does not take for this is said, and what another needs, until it is taken", async () => {
   const app = await page("refused");
   expect(has(app, "这台的令牌不能发提醒")).toBe(true);
   expect(has(app, "push:wake 和 push:target")).toBe(true);
