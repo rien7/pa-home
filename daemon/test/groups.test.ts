@@ -30,7 +30,7 @@ test("the owner's conversation has the groups it reads, and says how it is with 
 
 test("in a group that decides itself, what is said there is put to it, unless it is only the owner's and its own", async () => {
   const groups: GroupInfo[] = [{ stream: GROUP, bridge: "telegram", chat: "-100", mode: "self", people: [] }, { stream: "group:telegram:-200", bridge: "telegram", chat: "-200", mode: "called", people: [] }];
-  const parts = await groupsPlugin({ channels: { groups: () => groups, setGroup: async () => {} }, owner: "owner", agent: "work" }).setup({} as PluginContext);
+  const parts = await groupsPlugin({ channels: { groups: () => groups, setGroup: async () => {}, bot: () => null }, owner: "owner", agent: "work" }).setup({} as PluginContext);
   const item = (stream: string, unread: number, waitingUnread = 0) => ({ stream, unread, waitingUnread }) as InboxItem;
   expect([item(GROUP, 2), item(GROUP, 2, 1), item(GROUP, 0), item("group:telegram:-200", 2), item("chat", 1)].map((i) => parts.classify?.(i))).toEqual(["screen", undefined, undefined, undefined, undefined]);
   const by = (id: string, kind = "person") => ({ author: { id, kind } }) as ViewEntry;
@@ -42,4 +42,16 @@ test("in a group that decides itself, what is said there is put to it, unless it
     new AbortController().signal,
   );
   expect(verdicts).toEqual(["wake", "skip"]);
+});
+
+test("reading no group yet, the owner's conversation is told what would make one read, once it has a messenger with groups", async () => {
+  const blocks = async (bot: string | null) => {
+    const parts = await groupsPlugin({ channels: { groups: () => [], setGroup: async () => {}, bot: () => bot }, owner: "owner", agent: "work" }).setup({} as PluginContext);
+    const run = await parts.run?.({ id: null } as never);
+    return (await run!.sources![0]!.blocks({} as never)).map((b) => b.text);
+  };
+  expect(await blocks(null)).toEqual([]);
+  const [text] = await blocks("cli_x");
+  expect(text).toContain("You read no group yet");
+  expect(text).toContain("once you are called there");
 });

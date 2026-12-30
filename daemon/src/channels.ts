@@ -41,6 +41,8 @@ const STRANGERS = 20;
 const STRANGER_TEXT = 200;
 /** Sending is tried soon after something is said, and again this often for what waits for its next try. */
 const SYNC_MS = 10_000;
+/** The owner who wrote in the app this long ago is still there: what answers them is read there, not sent to a messenger too. */
+const AT_APP_MS = 30 * 60_000;
 
 /** Stand-ins for the platforms' servers, for tests. */
 export interface MessengerServers {
@@ -530,7 +532,10 @@ export function createChannels(o: ChannelsOptions): Channels {
       if (stream.id !== o.chat || others.length === 0) return others;
       // What the owner says is not said again to them by the bot.
       if (entry.author.id === o.owner) return [];
-      const last = (await recent(100)).find((e) => e.author.id === o.owner && e.via)?.via;
+      // It goes where the owner last wrote: in the app a while ago, only there; else to the messenger they wrote in last.
+      const said = (await recent(100)).filter((e) => e.author.id === o.owner && e.kind === "message");
+      if (said[0] && !said[0].via && Date.parse(entry.at) - Date.parse(said[0].at) < AT_APP_MS) return [];
+      const last = said.find((e) => e.via)?.via;
       return [others.find((b) => b.bridge === last) ?? others[0]!];
     },
 
