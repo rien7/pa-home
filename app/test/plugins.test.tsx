@@ -146,3 +146,11 @@ test("what is pasted is read in the shapes there are, and else left alone", () =
   for (const t of ["npx -y a", "{", "{}", '{"a":1}']) expect(pasted(t)).toBeNull();
   expect(toolName("1 Géant Server!")).toBe("g-ant-server");
 });
+
+test("with no source, pa-home's own source of plugins is added when the owner says so", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("还没有来源。来源是一个网址，那里的 index.json 列着有哪些插件；pa-home 自己的仓库里就有一个");
+  expect(sent(app)).toBe("sent: none");
+  await app.press("加上 pa-home 的插件中心");
+  expect(sent(app)).toBe('sent: settings_update {"sources":["https://raw.githubusercontent.com/rien7/pa-home/main/plugins/index.json"]}');
+});

@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -992,7 +992,7 @@ export function partLine(p: PartView): string {
 /** Of one that is private wherever it is hung. */
 export const PRIVATE_FIRST = "挂到哪都默认私密";
 
-const partKind: Partial<Record<string, string>> = { hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
+const partKind: Partial<Record<string, string>> = { code: "代码", hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
 /** What of a plugin nobody will have, whatever it is given. */
 export function partProblem(p: PackageView["problems"][number]): string {
   const what = `${partKind[p.kind] ?? p.kind}${p.name ? ` ${p.name}` : ""}`;
@@ -1001,9 +1001,28 @@ export function partProblem(p: PackageView["problems"][number]): string {
 
 /** What is in a plugin, counted. */
 export function packageHolds(p: PackageView): string {
-  const parts = [p.skills.length ? `${p.skills.length} 个技能` : "", p.servers.length ? `${p.servers.length} 个 MCP 服务器` : "", p.instructions ? "给 agent 的说明" : ""].filter(Boolean);
+  const parts = [p.skills.length ? `${p.skills.length} 个技能` : "", p.servers.length ? `${p.servers.length} 个 MCP 服务器` : "", p.code ? "在 daemon 里运行的代码" : "", p.instructions ? "给 agent 的说明" : ""].filter(Boolean);
   return parts.length ? `带着 ${parts.join("、")}${p.needs.length ? `，要填 ${p.needs.join("、")}` : ""}` : "里面没有这里能用的东西";
 }
+
+/** Its code, in a line: approved, or not yet run. */
+export const codeLine = (p: PackageView, now: number): string =>
+  p.code?.trusted ? `它的代码在 daemon 里运行，${dayWord(p.code.trusted.at, now)} ${hm(p.code.trusted.at)} 批准的` : "它带着代码，要在 daemon 里运行。批准以前不会运行，它的工具也用不了";
+
+/** A setting by the name the plugin gave it. */
+export const settingName = (s: PluginSetting) => s.label ?? s.name;
+
+/** Those it cannot do without and that are not set yet in this agent. */
+export const settingsMissing = (p: PackageView | undefined, u: PackageUse): PluginSetting[] => (p?.settings ?? []).filter((x) => x.required && !u.values.includes(x.name));
+
+/** Why a setting's options are not listed, by what the daemon said. */
+export const optionsWord: Record<Exclude<SettingOptions, { options: unknown }>["problem"] | "no_daemon", string> = {
+  untrusted: "批准它的代码以后才列得出来",
+  not_running: "agent 运行着才列得出来",
+  failed: "没列出来",
+  not_found: "它的代码没有列这一项",
+  no_daemon: "没列出来，daemon 没回话",
+};
 
 export const packageName = (s: Snapshot, id: string) => s.packages.find((p) => p.id === id)?.name ?? hostOf(id)[1];
 
@@ -1095,6 +1114,8 @@ export const installWord: Partial<Record<string, string>> = {
   leads_outside: "里面有个链接指到目录外面",
   too_large: "太大了，最多 300 MB、两万个文件",
   invalid: "这个目录装不了",
+  changed: "下载下来的文件和来源列的不一样，没装",
+  unreachable: "来源连不上，过一会再试",
 };
 
 /** Why a sign-in to a server did not come about, by its code. */

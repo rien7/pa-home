@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 import { localWire, type Request, type Missing, type Wire } from "./wire";
@@ -52,6 +52,8 @@ export interface Desk {
   /** What a server of an agent's installed plugin would run; null when it cannot be read. */
   /** `project`: of the one that is for that project alone (`PartView.project`). */
   trust(agent: string, plugin: string, name: string, project?: string): Promise<TrustView | null>;
+  /** The options a plugin's code lists for one of its settings, with what was picked and not saved (`over`, no secrets); null when the daemon cannot be asked. */
+  options(agent: string, plugin: string, setting: string, over?: Record<string, string>): Promise<SettingOptions | null>;
   /** What the server of a part answers, asked through the daemon, which adds what lets it in. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk): Promise<Fetched | NotFetched>;
   /** A piece of one of the daemon's archives, and how long all of it is; null when it cannot be read. */
@@ -276,6 +278,14 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return null;
       }
     },
+    async options(agent, plugin, setting, over) {
+      try {
+        const res = await get(`/options?agent=${encodeURIComponent(agent)}&package=${encodeURIComponent(plugin)}&setting=${encodeURIComponent(setting)}${over ? `&values=${encodeURIComponent(JSON.stringify(over))}` : ""}`);
+        return res.ok ? ((await res.json()) as SettingOptions) : null;
+      } catch {
+        return null;
+      }
+    },
     async fetch({ agent, plugin, part }, ask) {
       try {
         const res = await send(`/plugins/${[agent, plugin, part].map(encodeURIComponent).join("/")}/fetch`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
@@ -386,6 +396,14 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
       const command = s.packages.find((p) => p.id === plugin)?.servers.find((x) => x.name === name);
       return command ? { hash: "synthetic", command: "/usr/bin/node", args: ["/home/owner/.pa-home/plugins/field-notes/server.js", "--store", "/home/owner/.pa-home/agents/work/packages/field-notes"], cwd: "/home/owner/.pa-home/plugins/field-notes", env: ["LEDGER_KEY"], files: ["server.js"] } : null;
     },
+    async options(agent, plugin, setting, over) {
+      const p = s.packages.find((x) => x.id === plugin);
+      if (!p?.settings.some((x) => x.name === setting && x.options === "code")) return { problem: "not_found" };
+      if (!p.code?.trusted) return { problem: "untrusted" };
+      if (s.agents.find((a) => a.id === agent)?.state !== "running") return { problem: "not_running" };
+      const picked = { ...s.uses.find((u) => u.agent === agent && u.package === plugin)?.shown, ...over };
+      return fixedOptions[setting]?.(picked) ?? { problem: "failed", detail: `no options for ${setting}` };
+    },
     async fetch() {
       return { error: "nothing answers here", reason: "unreachable" };
     },
@@ -396,7 +414,7 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
       return { ok: false, error: "nothing is kept here" };
     },
     async extensions() {
-      return (s.settings.sources ?? []).map((source) => ({ source, offers: [] }));
+      return (s.settings.sources ?? []).map((source) => ({ source, offers: [], plugins: fixedPlugins(source) }));
     },
     async extension() {
       return { error: "nothing is kept here", reason: "not_found" };
@@ -410,3 +428,16 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     close() {},
   };
 }
+
+/** What a made-up plugin's code lists (`fixture.ts`): workspaces, and the computers of the one picked. */
+const fixedOptions: Record<string, (picked: Record<string, string>) => SettingOptions> = {
+  LODY_WORKSPACE: () => ({ options: [{ value: "ws-team", label: "团队" }, { value: "ws-own", label: "自己的", default: true }] }),
+  LODY_MACHINE: (picked) =>
+    !picked.LODY_WORKSPACE ? { problem: "failed", detail: "Choose LODY_WORKSPACE first." } : picked.LODY_WORKSPACE === "ws-team" ? { options: [{ value: "m-studio", label: "studio" }, { value: "m-build", label: "build (offline)" }] } : { options: [{ value: "m-laptop", label: "laptop" }] },
+};
+
+/** What a made-up source lists of plugins. */
+const fixedPlugins = (source: string) => [
+  { name: "lody", version: "0.2.0", description: "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.", url: new URL("lody/", source).href },
+  { name: "weather", version: "1.0.0", description: "天气：今天和接下来几天", url: new URL("weather/", source).href },
+];

@@ -413,11 +413,17 @@ export function createHost(o: HostOptions): Host {
     },
     packages: {
       ...packages,
-      async install(path) {
-        const made = await packages.install(path);
+      async install(path, from) {
+        const made = await packages.install(path, from);
         for (const e of [...entries.values()]) if (e.hosted?.packages.has(made.name) && !e.row.paused) void next(e, () => (entries.get(e.row.id) === e ? bring(e) : Promise.resolve()));
         changed();
         return made;
+      },
+      async trustCode(name, approval) {
+        await packages.trustCode(name, approval);
+        // Its code is had, or no longer, as each of them starts again.
+        for (const e of [...entries.values()]) if (e.hosted?.packages.has(name) && !e.row.paused) void next(e, () => (entries.get(e.row.id) === e ? bring(e) : Promise.resolve()));
+        changed();
       },
       async remove(name) {
         if (!packages.list().some((p) => p.name === name)) throw new Refused("not_found", `no plugin ${name}`);

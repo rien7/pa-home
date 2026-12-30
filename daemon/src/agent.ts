@@ -24,6 +24,7 @@ import { approvalText, peersText, reminderText } from "./approval-text.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
 import { createPlugins, pluginOf, type Plugins } from "./plugins.ts";
+import { pluginOfMember } from "./plugin-code.ts";
 import type { Packages } from "./packages.ts";
 import { type PrivateCalls, privateCalls } from "./private-calls.ts";
 import type { Projects } from "./projects.ts";
@@ -75,7 +76,7 @@ export interface HostedAgentOptions {
   /** How long a new MCP server is waited for. */
   tryMs?: number;
   /** The plugins of this machine. Absent: there are none. */
-  installed?: Pick<Packages, "dir" | "trust">;
+  installed?: Pick<Packages, "dir" | "trust" | "code" | "list">;
   /** Where the agent's plugins may keep things. */
   kept?: string;
   /** Nothing new is begun now, by it or its workers: what comes in is kept for later. */
@@ -159,8 +160,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     identify: (who) => channels.identify(who),
     route: (input) => channels.route(input),
     deliver: (out) => channels.deliver(out),
-    // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one.
-    awaits: (e, stream, reader, replied) => (e.kind === "event" && e.author.id === APP.id && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
+    // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one. So does what a plugin's code tells it.
+    awaits: (e, stream, reader, replied) => (e.kind === "event" && (e.author.id === APP.id || pluginOfMember(e.author) !== null) && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
   });
   // The chat's members carry the names people go by now.
   const nameChat = async (owner: string | undefined) => {
@@ -223,7 +224,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...shared,
     signIns,
     kv: prefixKv(store, "desk/packages/"),
-    installed: o.installed ?? { dir: () => null, trust: memoryTrust() },
+    installed: o.installed ?? { dir: () => null, trust: memoryTrust(), code: async () => null, list: () => [] },
+    chat: CHAT,
     dir: o.kept ?? join(work, "packages"),
     clash: (name) => servers.shapes().some((s) => wouldClash(s.name, name)),
     hangsOn: ofPackages.on,

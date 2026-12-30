@@ -15,6 +15,7 @@
 //   GET  /extensions                     → SourceView[]
 //   GET  /extension?source=&id=          → the package's bytes
 //   GET  /trust?agent=&package=&name=[&project=] → TrustView
+//   GET  /options?agent=&package=&setting=[&values=] → SettingOptions (`values`: JSON, picks not saved yet)
 //   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
 // One path takes no token: a browser is sent back to it from a sign-in the owner
 // began in the app, and only an address that names that sign-in does anything.
@@ -58,6 +59,18 @@ export interface ServeOptions {
   port: number;
   /** What every call must carry. */
   token: string;
+}
+
+/** What the owner picked and has not saved: names and their values, nothing else. */
+function picksOf(said: string | null): Record<string, string> | undefined {
+  if (!said || said.length > 8192) return undefined;
+  try {
+    const v = JSON.parse(said) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].length <= 1000));
+  } catch {
+    return undefined;
+  }
 }
 
 export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models">, { port, token }: ServeOptions): { url: string; stop(): void } {
@@ -157,6 +170,8 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
               return json(await desk.diagnostics());
             case "/trust":
               return json(await desk.trust(q("agent"), q("package"), { name: q("name"), ...(q("project") ? { project: q("project") } : {}) }));
+            case "/options":
+              return json(await desk.options(q("agent"), q("package"), q("setting"), req.signal, picksOf(url.searchParams.get("values"))));
             case "/install-plan":
               return json(scrubDeep(await runtimes.plan(q("runtime"), q("line") || undefined)));
             case "/models":

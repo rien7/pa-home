@@ -300,4 +300,15 @@ describe("the app asks its server things", () => {
     expect(await ask({ url: "/api/lines" })).toMatchObject({ ok: 409, body: { reason: "not_running" } });
     expect(mcp.state.asked).toEqual([]);
   });
+
+  test("the options of a setting are asked for on the local API, with what was picked", async () => {
+    await install(plugin({ settings: [{ name: "MODE", kind: "choice", options: [{ value: "a", label: "A" }] }] }, null));
+    await set();
+    await see((s) => s.agents[0]?.state === "running" && !!host.agents()[0]?.hosted?.packages.has("field-notes"), "it has it");
+    const options = async (query: string) => (await fetch(`${served.url}/options?agent=work&package=field-notes&${query}`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+    // Its options are its plugin.json's, not its code's.
+    expect(await options(`setting=MODE&values=${encodeURIComponent(JSON.stringify({ MODE: "a" }))}`)).toMatchObject({ problem: "not_found" });
+    expect(await options("setting=MODE&values=not-json")).toMatchObject({ problem: "not_found" });
+    expect((await fetch(`${served.url}/options?agent=work&package=field-notes&setting=MODE`)).status).toBe(401);
+  });
 });
