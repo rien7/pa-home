@@ -255,17 +255,23 @@ export function fakeLark() {
       forwards.set(id, [{ message_id: id, msg_type: "merge_forward" }, ...items.map((m, i) => ({ message_id: `om_sub_${i}`, msg_type: "text", body: { content: JSON.stringify({ text: m.text }) }, create_time: String(m.at), sender: { id: "ou_x", name: m.name }, upper_message_id: id }))]);
       this.say(from, "Merged and Forwarded Message", undefined, "merge_forward");
     },
-    /** Someone writes to the bot, in a chat of their own unless `group` says where; `at`: whom it @s, by open_id (the bot is `ou_bot`). */
-    say(from: string, text: string, group?: string, type = "text", at: string[] = []) {
+    /** Someone adds the bot to a group. */
+    added(from: string, group: string) {
+      this.push("im.chat.member.bot.added_v1", { chat_id: group, operator_id: { open_id: from }, external: false, name: state.chats.get(group) ?? "" });
+    },
+    /** Someone writes to the bot, in a chat of their own unless `group` says where; `at`: whom it @s, by open_id (the bot is `ou_bot`); `topic`: in a topic, by its first message, or `new`: the first. Its id. */
+    say(from: string, text: string, group?: string, type = "text", at: string[] = [], topic?: string) {
+      const message = `om_in_${ids + 1}`;
+      this.push("im.message.receive_v1", {
+        sender: { sender_id: { open_id: from }, sender_type: "user" },
+        message: { message_id: message, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: type, content: JSON.stringify(type === "text" ? { text } : { content: text }), ...(topic ? { thread_id: `omt_${topic}`, ...(topic === "new" ? {} : { root_id: topic }) } : {}), ...(at.length ? { mentions: at.map((open_id, i) => ({ key: `@_user_${i + 1}`, name: open_id === "ou_bot" ? "Lark Bot" : open_id, id: { open_id } })) } : {}) },
+      });
+      return message;
+    },
+    push(type: string, payload: unknown) {
       const id = `ev_${ids++}`;
-      const event = {
-        schema: "2.0",
-        header: { event_id: id, event_type: "im.message.receive_v1" },
-        event: {
-          sender: { sender_id: { open_id: from }, sender_type: "user" },
-          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: type, content: JSON.stringify(type === "text" ? { text } : { content: text }), ...(at.length ? { mentions: at.map((open_id, i) => ({ key: `@_user_${i + 1}`, name: open_id === "ou_bot" ? "Lark Bot" : open_id, id: { open_id } })) } : {}) },
-        },
-      };
+      ids++;
+      const event = { schema: "2.0", header: { event_id: id, event_type: type }, event: payload };
       const f = encodeFrame({ seq: 1n, log: 1n, service: 1, method: 1, headers: [["type", "event"], ["message_id", id], ["sum", "1"], ["seq", "0"]], payload: utf8.encode(JSON.stringify(event)) });
       pending.set(id, f);
       for (const ws of sockets) ws.send(f);

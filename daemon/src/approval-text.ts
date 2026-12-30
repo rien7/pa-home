@@ -256,6 +256,7 @@ export const messengerWords: MessengerText = {
   sticker: (emoji) => (emoji ? `[表情 ${emoji}]` : "[表情]"),
   other: () => "[一条这里显示不了的消息]",
   forwarded: (messages, more) => (messages === null ? "[合并转发的消息，没能读到]" : forwardedLines(messages, more).join("\n")),
+  added: () => "[把你拉进了这个群]",
 };
 
 /** A time on this computer's clock, to the minute. */
