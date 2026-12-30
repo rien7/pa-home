@@ -17,6 +17,7 @@ import { nameOfPlugin, OWN_PLUGINS, pluginNamed } from "./mounts.ts";
 import type { Projects } from "./projects.ts";
 import { OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
+import type { HeldCalls } from "./held-calls.ts";
 import { isOwners, type Todo, type Todos } from "./todos.ts";
 
 /** The domain the tools are listed under; no server of the owner's gets this name. */
@@ -53,6 +54,8 @@ const refused = (e: unknown): ToolResult<never> => {
 
 export interface TodoPluginOptions {
   projects: Projects;
+  /** Its calls that the owner was asked about. */
+  held: HeldCalls;
   agent: string;
   /** What it was given that can hang on projects. */
   given(): GivenPlugin[];
@@ -60,16 +63,18 @@ export interface TodoPluginOptions {
   mounted(project: string, plugin: Mountable, on: boolean): void;
 }
 
-export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPluginOptions): AgentPlugin {
+export function todoPlugin({ projects, held, agent, given: plugins, mounted }: TodoPluginOptions): AgentPlugin {
   /** What it can work in now, with todos. */
   const those = () => projects.reach(agent).filter((p) => p.open && projects.mounted(p.id, TODOS));
   const there = () => `They are in: ${those().map((p) => p.name).join(", ") || "none"}`;
-  const on = async (name: string, f: (todos: Todos) => ToolResult): Promise<ToolResult> => {
-    const p = projects.named(agent, name);
+  const on = async (call: string, name: string, f: (todos: Todos, project: string) => ToolResult): Promise<ToolResult> => {
+    const agreed = held.at(call, name);
+    if (agreed && "gone" in agreed) return fail("denied", agreed.gone);
+    const p = agreed ? { ...agreed, open: true } : projects.named(agent, name);
     if (!p) return fail("not_found", `no project ${name}. ${there()}`, { retry: "fix_input" });
     if (!p.open) return fail("denied", `${p.name} is not open: project_open it first`, { retry: "fix_input" });
     if (!projects.mounted(p.id, TODOS)) return fail("denied", `${TODO} does not hang on ${p.name}: plugin_mount it first. ${there()}`, { retry: "fix_input" });
-    return projects.todos(p.id, f).catch(refused);
+    return projects.todos(p.id, (t) => f(t, p.id)).catch(refused);
   };
   const project = s.string({ min: 1 }).describe(`\`${OWNER}\`, \`home\`, or the name of a project you have open.`);
   const id = s.string({ min: 1 }).describe("As todo_list gives it.");
@@ -78,9 +83,9 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
   const whose = s.string({ min: 1 }).describe("With `by` agent: which one, by name, of those that take part in the project. Without it: you.");
   const line = (t: Todo) => todoLine(t, agent, projects.nameOf);
   /** `f` on the project, with the agent the call names, by id. */
-  const given = <T extends { project: string; by?: TodoBy; agent?: string }>(input: T, f: (todos: Todos, who: { agent?: string }) => ToolResult): Promise<ToolResult> =>
-    on(input.project, (t) => {
-      const who = doerOf(projects, projects.named(agent, input.project)!.id, input);
+  const given = <T extends { project: string; by?: TodoBy; agent?: string }>(call: string, input: T, f: (todos: Todos, who: { agent?: string }) => ToolResult): Promise<ToolResult> =>
+    on(call, input.project, (t, project) => {
+      const who = doerOf(projects, project, input);
       return typeof who === "string" ? fail("invalid_input", who, { retry: "fix_input" }) : f(t, who);
     });
 
@@ -96,11 +101,11 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
         input: s.object({ project: project.optional(), done: s.boolean().optional() }),
         effect: "read",
         idempotent: true,
-        run: async (input) => {
+        run: async (input, c) => {
           const read = (todos: Todos) => ok(todos.all().filter((t) => input.done || !t.doneAt));
           const said: { project: string; todos: Todo[] }[] = [];
           for (const name of input.project === undefined ? those().map((p) => p.name) : [input.project]) {
-            const r = await on(name, read);
+            const r = await on(c.call.id, name, read);
             if (!r.ok) return r;
             said.push({ project: name, todos: r.value as Todo[] });
           }
@@ -112,8 +117,8 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
         description: "Add something to do, in one line that says what is to come of it.",
         input: s.object({ project, text, by, agent: whose.optional() }),
         effect: "write",
-        run: (input) =>
-          given(input, (t, who) => {
+        run: (input, c) =>
+          given(c.call.id, input, (t, who) => {
             const { now } = t.add({ text: input.text, by: input.by, ...who }, agent);
             return ok({ id: now!.id, todo: now! }, `Added:\n${line(now!)}`);
           }),
@@ -124,8 +129,8 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
         input: s.object({ project, id, done: s.boolean().optional(), by: by.optional(), agent: whose.optional(), text: text.optional() }),
         effect: "write",
         idempotent: true,
-        run: (input) =>
-          given(input, (t, who) => {
+        run: (input, c) =>
+          given(c.call.id, input, (t, who) => {
             const was = t.all().find((x) => x.id === input.id);
             if (was && isOwners(was) && ((who.agent !== undefined && who.agent !== was.agent) || (input.text !== undefined && input.text.trim() !== was.text) || (input.by !== undefined && input.by !== was.by))) return fail("denied", "the owner wrote it, so what it says is theirs to change: tell them. You may say that it is done");
             const { now } = t.change(input.id, { ...(input.done === undefined ? {} : { done: input.done }), ...(input.by === undefined ? {} : { by: input.by }), ...who, ...(input.text === undefined ? {} : { text: input.text }) }, agent);
@@ -137,8 +142,8 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
         description: "Remove one that is not to be done any more. What was done is not removed, but said to be done.",
         input: s.object({ project, id }),
         effect: "destructive",
-        run: (input) =>
-          on(input.project, (t) => {
+        run: (input, c) =>
+          on(c.call.id, input.project, (t) => {
             const was = t.all().find((x) => x.id === input.id);
             if (was && isOwners(was)) return fail("denied", "the owner wrote it, so it is theirs to remove: tell them. You may say that it is done");
             t.remove(input.id);
@@ -157,8 +162,10 @@ export function todoPlugin({ projects, agent, given: plugins, mounted }: TodoPlu
       input: s.object({ plugin: s.string({ min: 1 }).describe("`todo`, or one of your MCP servers or plugins, by name."), project: s.string({ min: 1 }).describe("`owner`, `home`, or the name of a project in your list.") }),
       effect: "write",
       idempotent: true,
-      run: async (input): Promise<ToolResult> => {
-        const p = projects.named(agent, input.project);
+      run: async (input, c): Promise<ToolResult> => {
+        const agreed = held.at(c.call.id, input.project);
+        if (agreed && "gone" in agreed) return fail("denied", agreed.gone);
+        const p = agreed ?? projects.named(agent, input.project);
         if (!p) return fail("not_found", `no project ${input.project}. There are: ${projects.reach(agent).map((x) => x.name).join(", ")}`, { retry: "fix_input" });
         const plugin = pluginNamed(input.plugin, plugins());
         if (!plugin) return fail("not_found", `no plugin ${input.plugin} that can hang on a project. There are: ${[...OWN_PLUGINS, ...plugins().map((x) => x.name)].join(", ")}`, { retry: "fix_input" });

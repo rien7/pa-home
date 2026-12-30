@@ -41,6 +41,7 @@ import { type GivenPlugin, type Mountable, type OnProject, STATUS_NOTE, type Tod
 import { theirsIn } from "./memory.ts";
 import { pluginNamed } from "./mounts.ts";
 import { ownTool } from "./own-tools.ts";
+import { type HeldCalls, isApplied } from "./held-calls.ts";
 import { isAudienceNote } from "./contact-notes.ts";
 import { homeOf, OWNER } from "./project-ids.ts";
 import { NOTES, noteOf, type Projects, TODOS } from "./projects.ts";
@@ -116,6 +117,8 @@ interface Seen {
 
 export interface OutsideOptions {
   projects: Projects;
+  /** Its calls that the owner was asked about. */
+  held: HeldCalls;
   agent: string;
   owner: string;
   /** The conversation with the owner. */
@@ -128,7 +131,7 @@ export interface OutsideOptions {
   home(): MemorySpace;
 }
 
-export function outsidePlugin({ projects, agent, owner, chat, given: plugins, whose, home }: OutsideOptions): AgentPlugin {
+export function outsidePlugin({ projects, held, agent, owner, chat, given: plugins, whose, home }: OutsideOptions): AgentPlugin {
   const turns = new Map<string, Seen>();
   /** The last that began; `running`: it is not over. */
   let last: string | undefined;
@@ -300,13 +303,16 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins, wh
       const guard: ToolPolicy<TurnScope> = {
         id: "outside",
         async before(call, tool, scope) {
-          if (tool.effect === "read") return allow;
+          // The owner agreed to it: what may keep it from being done now, its tool says.
+          if (tool.effect === "read" || isApplied(call.id)) return allow;
           const change = await changeOf(call.tool, call.input, scope.mount);
           if (change === null) return allow;
           const from = await judge(ctx, scope);
           const always = typeof change !== "string" && change.kind === "mount" && change.on && change.project === OWNER;
           if (!from.length && !always) return allow;
           if (typeof change === "string") return { deny: change };
+          // A server's call is for its project by the kit's own doing.
+          if (change.kind !== "call") held.keep(call.id, change.project, call.tool === "project_status" ? (await noteOf(await projects.space(change.project), STATUS_NOTE)).text.trim() : undefined);
           return { hold: { reason: from.length ? "this turn has words of others than the owner in it, so they are asked before this is done" : "the owner is asked before anything is hung on what is about them", details: { from, change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
         },
         async after(call, _tool, scope, r) {

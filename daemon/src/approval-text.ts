@@ -10,7 +10,7 @@ import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenge
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
-import { type OwnPlugin, STATUS_NOTE, type TodoState } from "../../protocol/src/index.ts";
+import { type OwnPlugin, PROJECT_FIELD, STATUS_NOTE, type TodoState } from "../../protocol/src/index.ts";
 import { isGiven } from "./mounts.ts";
 import type { From, OutsideHold } from "./outside.ts";
 import { agentOfHome, HOME, OWNER } from "./project-ids.ts";
@@ -129,6 +129,31 @@ const inWhere = (project: string | undefined, called: Called): string => {
   return project === OWNER ? "在「我」里" : `在「${called(project) ?? project}」里`;
 };
 
+/** Why a call the owner agreed to was not done after all: said in the conversation, with the outcome. */
+export const NOT_DONE = {
+  gone: (project: string) => `项目「${project}」已经不在了`,
+  archived: (project: string) => `「${project}」已经收起来了`,
+  left: (project: string) => `agent 已经不参与「${project}」了`,
+  renamed: (was: string, now: string) => `「${was}」现在是另一个项目的名字，原来那个改叫「${now}」了`,
+  written: (project: string) => `「${project}」的现状在问主人之后又改过，先打开看看现在写的是什么`,
+};
+/** The kit does not say why a tool is not to be had for the project it was allowed for, or at all. */
+const NOT_THERE = "它要用在的那个项目收起来了，或者 agent 不再参与，或者那里用不了这个工具了";
+/** These come before anything was done. */
+const BEFORE = new Set(["denied", "invalid_input", "not_found", "conflict"]);
+/** Why it was not done, read off the outcome as the kit gives it; undefined: it was, or it is not known. */
+const notDone = (outcome: string): string | undefined => {
+  if (!outcome.startsWith('{"error":')) return undefined;
+  let e: { code?: string; message?: string; issues?: { path?: string }[] } | undefined;
+  try {
+    e = JSON.parse(outcome).error;
+  } catch {
+    return undefined;
+  }
+  if (!e?.message || !BEFORE.has(e.code ?? "")) return undefined;
+  return e.issues?.some((i) => i.path === PROJECT_FIELD) || e.message.startsWith(`the ${PROJECT_FIELD} it was allowed for`) || e.message.startsWith("there is no tool ") ? NOT_THERE : e.message;
+};
+
 /** What the agents' tools call a project, by id. */
 type Called = (project: string) => string | undefined;
 
@@ -147,7 +172,10 @@ export function approvalText(agentName: string, called: Called): Partial<Approva
     tool: (r) => then(who(r.context), `${callIn(r)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
-    applied: (tool, outcome) => `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}`,
+    applied: (tool, outcome) => {
+      const why = notDone(outcome);
+      return why === undefined ? `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}` : `你允许的 ${toolWords(tool)} 没有执行：${why}`;
+    },
     expired: (tool) => `等你允许的 ${toolWords(tool)} 过期了，没有执行；还需要的话会再问你`,
     withdrawn: (tool, began) => (began ? `${toolWords(tool)} 已经允许并在执行，这时那件事被停下了：它可能已经生效` : `${toolWords(tool)} 没有执行，也不会了：那件事被停下了`),
     answered: (tool, d) => (d === "allow" ? `${toolWords(tool)} 被允许了，可以再调用一次` : `${toolWords(tool)} 被拒绝了`),

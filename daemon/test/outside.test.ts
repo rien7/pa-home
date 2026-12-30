@@ -2,6 +2,7 @@ import type { ScriptedTurn } from "@botiverse/oar/testing";
 import { afterEach, expect, test } from "bun:test";
 import type { Trace } from "@rien7/agent/context/core";
 import type { PluginContext, TurnScope } from "@rien7/agent/kit";
+import { heldCalls } from "../src/held-calls.ts";
 import { type OutsideHold, outsidePlugin } from "../src/outside.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
@@ -476,7 +477,7 @@ const rule = async (u: Up) => {
   let now = "";
   /** Whether the turn's record has its end. */
   const told = { ended: true, /** Something is missing in it. */ partial: false, /** The turn it is of, when not the one that began last. */ of: "", /** It cannot be read. */ fails: false, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
-  const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [], whose: () => undefined, home: () => { throw new Error("not asked for"); } });
+  const plugin = outsidePlugin({ projects: u.host.projects, held: heldCalls(u.host.projects, "work"), agent: "work", owner, chat: "chat", given: () => [], whose: () => undefined, home: () => { throw new Error("not asked for"); } });
   const trace = async () => {
     if (told.fails) throw new Error("it cannot be read");
     const turn = { id: told.of || now, ...(told.partial ? { partial: true } : {}), calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };

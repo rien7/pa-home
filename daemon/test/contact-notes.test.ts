@@ -85,6 +85,33 @@ test("a contact that is removed takes their note along; both are back when that 
   expect(await remove(u, "没有这个人")).toMatchObject({ ok: false, code: "not_found" });
 }, 20_000);
 
+test("a contact and what was kept of them go both or not at all, and the log has nothing of what did not work", async () => {
+  const u = await up();
+  const key = await known(u);
+  const h = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  const now = async () => ({ notes: (await u.desk.memory(HOME)).notes, contacts: (await u.see()).contacts, log: (await u.desk.actions()).length });
+  const before = await now();
+  expect(before.notes.map((n) => n.key)).toContain(key);
+  const { removeContact } = h.channels;
+  h.channels.removeContact = async () => {
+    throw new Error("disk full");
+  };
+  expect(await remove(u, "小林")).toMatchObject({ ok: false });
+  h.channels.removeContact = removeContact;
+  expect(await now()).toEqual(before);
+  // The note cannot be taken.
+  const space = h.memory.space();
+  const { apply } = space;
+  space.apply = async () => {
+    throw new Error("disk full");
+  };
+  expect(await remove(u, "小林")).toMatchObject({ ok: false });
+  space.apply = apply;
+  expect(await now()).toEqual(before);
+  expect(await remove(u, "小林")).toEqual({ ok: true });
+  expect((await did(u))[0]).toEqual(["contact_remove", true, false]);
+});
+
 test("a contact is not back over what was written about one of that name since", async () => {
   const u = await up();
   const key = await known(u);

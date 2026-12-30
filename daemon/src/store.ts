@@ -164,6 +164,15 @@ const MIGRATIONS = [
      private integer not null,
      primary key (project, plugin, agent, name)
    );`,
+  // Which project a held call is for, and where that stood then, of a call that writes it.
+  `create table held_calls (
+     agent text not null,
+     call text not null,
+     project text not null,
+     was text,
+     at integer not null,
+     primary key (agent, call)
+   );`,
 ];
 
 type Raw = {

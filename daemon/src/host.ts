@@ -19,6 +19,7 @@ import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
+import { heldCalls } from "./held-calls.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
 import { outsidePlugin } from "./outside.ts";
@@ -229,6 +230,7 @@ export function createHost(o: HostOptions): Host {
     if (!row.cwd) mkdirSync(cwd, { recursive: true });
     const db = connect(e);
     await projects.ready(row.id);
+    const held = heldCalls(projects, row.id);
     const hosted = await hostAgent({
       id: row.id,
       name: row.name,
@@ -253,14 +255,15 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      spaces: () => projects.spaces(row.id),
+      spaces: held.spaces,
       projects,
       // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
       plugins: (memory, given, whose) => [
-        projectPlugin({ projects, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
-        ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
+        projectPlugin({ projects, held, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+        ownerLinePlugin({ projects, held, agent: row.id, home: () => memory.space(), now }),
         todoPlugin({
           projects,
+          held,
           agent: row.id,
           given,
           mounted(project, plugin, on) {
@@ -268,7 +271,7 @@ export function createHost(o: HostOptions): Host {
             changed();
           },
         }),
-        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space() }),
+        outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space() }),
         ...(use.extra?.plugins ?? []),
       ],
     });

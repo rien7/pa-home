@@ -9,6 +9,7 @@
 
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
+import { kitDefaults } from "@rien7/agent/kit";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
 import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
 import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE, type HungOn, type OnProject } from "../../protocol/src/index.ts";
@@ -78,6 +79,9 @@ export interface ProjectStore {
   /** Nothing is left to tell of it: it is back. */
   back(project: string): void;
   forget(agent: string): void;
+  /** An agent's call is held, for this project (`held-calls.ts`). `was`: where that stands now, when the call writes it. */
+  hold(agent: string, call: string, project: string, was: string | undefined, at: number): void;
+  held(agent: string, call: string): { project: string; was?: string } | undefined;
   /** Whose turn wrote to its notes: a turn's id does not say. */
   wrote(project: string, turn: string, agent: string): void;
   /** That, by turn. */
@@ -101,6 +105,8 @@ const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaul
 /** Where a project stands is written anew as it goes on: two weeks without that, and it may be true no more. Other notes keep for as long as the kit has it. */
 const STATUS_STALE_DAYS = 14;
 const DAY = 86_400_000;
+/** What is known of a held call is kept for longer than the kit runs one on its answer. */
+const HELD_MS = 2 * kitDefaults.approvals.applyMs;
 const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defaultHealthPolicy, staleDaysOf: { [STATUS_NOTE]: STATUS_STALE_DAYS } });
 
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
@@ -222,9 +228,19 @@ export function projectStore(db: Database): ProjectStore {
     forget(agent) {
       db.query("delete from project_open where agent = ?").run(agent);
       db.query("delete from project_agents where agent = ?").run(agent);
+      db.query("delete from held_calls where agent = ?").run(agent);
       mounts.replace(homeOf(agent), []);
       mounts.dropOf(agent);
       todos.replace(homeOf(agent), []);
+    },
+    hold(agent, call, project, was, at) {
+      // Those are over, whatever the owner said.
+      db.query("delete from held_calls where at < ?").run(at - HELD_MS);
+      db.query("insert into held_calls (agent, call, project, was, at) values (?, ?, ?, ?, ?) on conflict (agent, call) do update set project = excluded.project, was = coalesce(excluded.was, was), at = excluded.at").run(agent, call, project, was ?? null, at);
+    },
+    held(agent, call) {
+      const r = db.query("select project, was from held_calls where agent = ? and call = ?").get(agent, call) as { project: string; was: string | null } | null;
+      return r ? { project: r.project, ...(r.was === null ? {} : { was: r.was }) } : undefined;
     },
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
@@ -444,6 +460,9 @@ export interface Projects {
   /** It read that version of its status, of one it has open. */
   read(agent: string, id: string, seen: number): void;
   close(agent: string, id: string): boolean;
+  /** An agent's call is held, for this project; `was`: where that stands now, when the call writes it. */
+  hold(agent: string, call: string, id: string, was?: string): void;
+  held(agent: string, call: string): { project: string; was?: string } | undefined;
   /** Closes what it opened in another context than this one, as that is not in there; without one, all. */
   reset(agent: string, context?: string): void;
   untold(agent: string): { project: string; name: string; why: Shut; at: number }[];
@@ -714,6 +733,8 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     seen: (agent, id) => store.opened(agent).find((x) => x.project === id)?.seen ?? null,
     read: store.saw,
+    hold: (agent, call, id, was) => store.hold(agent, call, id, was, o.now()),
+    held: store.held,
     close(agent, id) {
       const had = store.close(agent, id);
       if (had) o.changed();

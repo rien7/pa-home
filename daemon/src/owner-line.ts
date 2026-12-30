@@ -9,8 +9,9 @@ import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, ToolFailure } from "@rien7/agent/tools";
 import { ASK_OWNER, lineBody } from "./approval-text.ts";
+import { type HeldCalls, isApplied } from "./held-calls.ts";
 import { editMemory, theirsIn } from "./memory.ts";
-import { OWNER } from "./project-ids.ts";
+import { homeOf, OWNER } from "./project-ids.ts";
 import { type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 
@@ -38,19 +39,22 @@ async function lineIn(space: MemorySpace, { key, old, new: to }: Input): Promise
 export interface OwnerLineOptions {
   projects: Projects;
   agent: string;
+  /** Its calls that the owner was asked about. */
+  held: HeldCalls;
   /** The agent's own notes. */
   home(): MemorySpace;
   now(): number;
 }
 
-export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions): AgentPlugin {
-  /** On the notes a call names (undefined: there are none), with nothing else done to them meanwhile. A project need not be open any more once the owner answers. */
-  const on = async <T>(space: string | undefined, f: (space: MemorySpace) => Promise<T>): Promise<T | undefined> => {
-    if (space === undefined) return f(home());
-    const id = space === OWNER ? OWNER : (await projects.list(agent)).find((p) => p.name === space)?.id;
-    return id === undefined ? undefined : projects.inTurn(id, f);
+export function ownerLinePlugin({ projects, held, agent, home, now }: OwnerLineOptions): AgentPlugin {
+  /** On the notes a call names, with nothing else done to them meanwhile. A project need not be open any more once the owner answers. */
+  const on = async <T>(call: string, space: string | undefined, f: (space: MemorySpace, project: string) => Promise<T>): Promise<T | { nowhere: string }> => {
+    if (space === undefined) return f(home(), homeOf(agent));
+    const agreed = held.at(call, space);
+    if (agreed && "gone" in agreed) return { nowhere: agreed.gone };
+    const id = agreed?.id ?? (space === OWNER ? OWNER : (await projects.list(agent)).find((p) => p.name === space)?.id);
+    return id === undefined ? { nowhere: `no space ${space}` } : projects.inTurn(id, (s) => f(s, id));
   };
-  const nowhere = (space: string | undefined) => `no space ${space}`;
 
   const tool = defineTool({
     name: ASK_OWNER,
@@ -63,8 +67,8 @@ export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions
     }),
     effect: "write",
     // Only once the owner agreed: the policy below holds every call.
-    run: async (input) => {
-      const r = await on(input.space, async (space) => {
+    run: async (input, c) => {
+      const r = await on(c.call.id, input.space, async (space) => {
         const line = await lineIn(space, input);
         if (typeof line === "string") return line;
         await editMemory(space, [{ key: input.key, index: line.index, was: line.was, text: line.text }], now());
@@ -72,7 +76,7 @@ export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions
       }).catch((e) => {
         throw e instanceof Refused ? new ToolFailure("conflict", e.message) : e;
       });
-      if (r === undefined) return fail("not_found", nowhere(input.space));
+      if (r !== null && typeof r === "object") return fail("not_found", r.nowhere);
       return r === null ? ok({ key: input.key }, input.new === undefined ? "Removed, as the owner agreed." : "Changed, as the owner agreed.") : fail("conflict", r);
     },
   });
@@ -85,8 +89,10 @@ export function ownerLinePlugin({ projects, agent, home, now }: OwnerLineOptions
         async before(call) {
           if (call.tool !== ASK_OWNER) return allow;
           const input = call.input as Input;
-          const line = await on(input.space, (space) => lineIn(space, input));
-          if (line === undefined || typeof line === "string") return { deny: line ?? nowhere(input.space) };
+          const line = await on(call.id, input.space, async (space, project) => ({ project, line: await lineIn(space, input) }));
+          if ("nowhere" in line) return { deny: line.nowhere };
+          if (typeof line.line === "string") return { deny: line.line };
+          if (!isApplied(call.id)) held.keep(call.id, line.project);
           return { hold: { reason: "the owner wrote it, so it is theirs to change", everyTime: true, apply: "on_answer" } };
         },
       };

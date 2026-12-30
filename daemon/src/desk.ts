@@ -400,11 +400,16 @@ export function createDesk(o: DeskOptions): Desk {
       case "contact_remove":
         return data(c.agent, async (h) => {
           const name = String(c.name);
-          // What was kept of them goes first: should that not work, nothing did.
-          const there = h.channels.view(false).contacts.some((x) => x.name === name);
-          const taken = there ? await takeNote(h.memory.space(), contactNote(name), now()) : undefined;
+          const was = h.channels.view(false).contacts.find((x) => x.name === name);
+          // Both or neither: what was kept of them goes only once they are gone, and they are back when it cannot.
           await h.channels.removeContact(name);
-          return taken && { taken };
+          try {
+            const taken = await takeNote(h.memory.space(), contactNote(name), now());
+            return taken && { taken };
+          } catch (e) {
+            if (was) await h.channels.saveContact({ name, description: was.description, kind: was.kind, identities: was.identities });
+            throw e;
+          }
         });
       case "stranger_forget":
         return data(c.agent, (h) => h.channels.forgetStranger(c.bridge, c.id));
