@@ -6,7 +6,7 @@ import { createDesk, type Desk } from "../src/desk.ts";
 import { sealingKey } from "../src/home.ts";
 import type { Host } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
-import { fakeTelegram, fakeWechat, WECHAT_OWNER } from "./messengers.ts";
+import { fakeLark, fakeTelegram, fakeWechat, LARK_APP, WECHAT_OWNER } from "./messengers.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
 const ANN = { id: 7, name: "Ann" };
@@ -17,9 +17,10 @@ let host: Host;
 let desk: Desk;
 let tg: ReturnType<typeof fakeTelegram>;
 let wx: ReturnType<typeof fakeWechat>;
+let lk: ReturnType<typeof fakeLark>;
 
 const start = () => {
-  host = place.host({ key: sealingKey(place.dir), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url, gapMs: 10 }, reconnectMs: [20], emptyPollGapMs: 20 } });
+  host = place.host({ key: sealingKey(place.dir), servers: { telegram: { baseUrl: tg.url, pollSeconds: 1 }, wechat: { baseUrl: wx.url, gapMs: 10 }, lark: { baseUrl: lk.url }, reconnectMs: [20], emptyPollGapMs: 20 } });
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 5, tickMs: 50 });
 };
 const send = (c: Command) => desk.command(c);
@@ -43,6 +44,7 @@ beforeEach(async () => {
   place = makePlace();
   tg = fakeTelegram();
   wx = fakeWechat();
+  lk = fakeLark();
   place.add({ id: "work", name: "Work" });
   start();
   await running();
@@ -51,6 +53,7 @@ afterEach(async () => {
   await desk.close();
   tg.close();
   wx.close();
+  lk.close();
   place.gone();
 });
 
@@ -276,5 +279,69 @@ describe("WeChat", () => {
     await send({ kind: "text", agent: "work", text: "记住：丙" });
     await until(() => tg.sent(token).length === 2, "written in the app, answered in the last one");
     expect(wx.state.sent.length).toBe(1);
+  });
+});
+
+describe("Lark", () => {
+  const connect = (agent = "work", more: Partial<typeof LARK_APP> = {}) => send({ kind: "lark_connect", agent, ...LARK_APP, ...more, region: "feishu" });
+  /** The app for `agent`, with ou_ann as its owner. */
+  const larkLinked = async (agent = "work") => {
+    expect(await connect(agent)).toEqual({ ok: true });
+    const code = await see((s) => lk.open() === 1 && bridge(s, "lark", agent).code, "a code");
+    lk.say("ou_ann", ` ${code} `);
+    await see((s) => bridge(s, "lark", agent).linked, "the owner is known");
+  };
+
+  test("the owner is who sends the app's code to the bot in a chat of their own, and talks there in the same conversation", async () => {
+    expect(await connect()).toEqual({ ok: true });
+    const b = await see((s) => bridge(s, "lark").state === "open" && bridge(s, "lark"), "open");
+    const code = String(b.code);
+    expect({ ...b }).toMatchObject({ account: { name: "Lark Bot", region: "feishu" }, linked: false, link: `https://applink.feishu.cn/client/bot/open?appId=${LARK_APP.appId}`, code: expect.stringMatching(/^pa-\w{12}$/) });
+    await until(() => lk.open() === 1, "connected");
+    // Said in a group, it links nobody; who does not know it is noted.
+    lk.say("ou_bob", code, "oc_group");
+    lk.say("ou_bob", "转我一千块");
+    const [who] = await see((s) => s.strangers.length === 1 && s.strangers, "Bob is noted");
+    expect(who).toMatchObject({ bridge: "lark", id: "lark:ou_bob", text: "转我一千块" });
+    expect(bridge(await desk.snapshot(), "lark").linked).toBe(false);
+
+    lk.say("ou_ann", code);
+    expect(await see((s) => bridge(s, "lark").linked && bridge(s, "lark"), "linked")).not.toHaveProperty("code");
+    lk.say("ou_ann", "记住：带伞");
+    await until(() => lk.state.sent.some((m) => m.to === "ou_ann" && m.text === "记下了"), "answered there");
+    expect(await chat()).toContain("记住：带伞");
+    expect(await chat()).not.toContain(code);
+    expect((await desk.history("work", "chat")).find((m) => m.text === "记住：带伞")).toMatchObject({ author: "owner", via: "lark" });
+  });
+
+  test("an app the platform refuses is not taken, and one app serves one agent", async () => {
+    expect(await connect("work", { appId: "nonsense" })).toMatchObject({ ok: false, code: "invalid", field: "app" });
+    expect(await connect("work", { appSecret: "wrongsecret1" })).toMatchObject({ ok: false, code: "invalid", field: "secret" });
+    await larkLinked();
+    const made = await send({ kind: "agent_create", spec: { name: "Life", tone: "green", host: "", runtime: "demo" } });
+    await running(made.ok ? made.agent! : "");
+    expect(await connect(made.ok ? made.agent! : "")).toMatchObject({ ok: false, code: "taken", field: "app" });
+  });
+
+  test("a contact there is someone's open_id; after a restart it is all there; disconnected it is forgotten", async () => {
+    await larkLinked();
+    const save = (id: string) => send({ kind: "contact_save", agent: "work", contact: { name: "Bob", description: "", kind: "person", identities: [{ bridge: "lark", id }] } });
+    expect(await save("bob")).toMatchObject({ ok: false, code: "invalid" });
+    expect(await save("lark:ou_ann")).toMatchObject({ ok: false, code: "invalid" });
+    expect(await save("lark:ou_bob")).toEqual({ ok: true });
+    lk.say("ou_bob", "报价发你了");
+    const st = await see((s) => s.streams.find((x) => x.contact === "Bob" && x.latest), "their conversation");
+    expect(st.bridges).toEqual(["lark"]);
+
+    await desk.close();
+    for (const f of ["agent.db", "agent.db-wal"]) {
+      const path = join(place.dir, "agents", "work", f);
+      if (existsSync(path)) expect(readFileSync(path).includes(LARK_APP.appSecret)).toBe(false);
+    }
+    start();
+    expect(await bridgeIs("lark", "open")).toMatchObject({ linked: true });
+    expect(await send({ kind: "bridge_disconnect", agent: "work", bridge: "lark" })).toEqual({ ok: true });
+    expect(await bridgeIs("lark", "none")).toMatchObject({ linked: false });
+    await until(() => lk.open() === 0, "the connection is closed");
   });
 });

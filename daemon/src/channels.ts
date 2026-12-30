@@ -1,12 +1,14 @@
 // The ways to reach one agent from outside the app: its Telegram bot, a bot in
-// the owner's WeChat, and the people and agents it knows there.
+// the owner's WeChat, the bot of a Feishu or Lark app, and the people and
+// agents it knows there.
 //
 // - The owner has one conversation with an agent, wherever they write. Their
 //   chat in a messenger is bound to the app's chat, and what the agent says
 //   goes to the messenger they wrote in last.
 // - Who is the owner in Telegram is settled by a code only the app shows: the
 //   link that carries it opens the bot, and pressing Start there sends it back.
-//   In WeChat it is whoever scanned the code.
+//   In Lark the owner sends the code to the bot themselves. In WeChat it is
+//   whoever scanned the code.
 // - Anyone can find a bot. Who is not a contact is noted down for the owner,
 //   and never reaches the agent.
 // - Tokens are sealed in the agent's own database (`secrets`), with a key that
@@ -20,17 +22,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
+import { type LarkAccount, type LarkBridge, larkBot, larkBridge } from "@rien7/agent/bridges/lark";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
-import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
+import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, LarkRegion, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
 import { type Audience, audienceIn, runOfContact, runOfGroup } from "./sessions.ts";
 import { Refused } from "./refused.ts";
 
-export const BRIDGES = ["telegram", "wechat"] as const satisfies readonly BridgeKind[];
+export const BRIDGES = ["telegram", "wechat", "lark"] as const satisfies readonly BridgeKind[];
 
 /** How many people who wrote without being known are kept, and how much of what they said. */
 const STRANGERS = 20;
@@ -42,6 +45,7 @@ const SYNC_MS = 10_000;
 export interface MessengerServers {
   telegram?: { baseUrl?: string; fetch?: Fetch; pollSeconds?: number };
   wechat?: { baseUrl?: string; cdnUrl?: string; fetch?: Fetch; gapMs?: number };
+  lark?: { baseUrl?: string; fetch?: Fetch };
   reconnectMs?: readonly number[];
   emptyPollGapMs?: number;
 }
@@ -71,6 +75,11 @@ interface TelegramAccount {
   bot: { id: string; username: string | null; name: string | null };
 }
 
+interface LarkKept {
+  app: LarkAccount;
+  bot: { id: string; name: string | null };
+}
+
 /** The owner's own chat on a bridge. */
 interface OwnerChat {
   id: string;
@@ -97,8 +106,8 @@ export interface Channels {
   /** A bridge could not go on (`RunBridgesOptions.onError`). */
   failed(bridge: string, error: unknown): void;
   view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[] };
-  /** Whose bot it is here, to tell two agents with one bot apart. */
-  bot(): string | null;
+  /** Whose bot (Telegram) or app (Lark) it is here, to tell two agents with one apart. */
+  bot(bridge: "telegram" | "lark"): string | null;
   /** Whose conversation a stream is, when it is a contact's. */
   contactOf(stream: string): string | null;
   /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
@@ -110,6 +119,9 @@ export interface Channels {
   /** Whose token it is; refuses one that Telegram does. */
   checkTelegram(token: string): Promise<TelegramAccount>;
   useTelegram(account: TelegramAccount): Promise<void>;
+  /** Whose app it is; refuses one that the platform does. */
+  checkLark(given: { appId: string; appSecret: string; region: LarkRegion }): Promise<LarkKept>;
+  useLark(kept: LarkKept): Promise<void>;
   loginWechat(): Promise<void>;
   enterCode(code: string): void;
   cancelLogin(): void;
@@ -140,8 +152,11 @@ export function createChannels(o: ChannelsOptions): Channels {
   let wechat: WechatAccount | null = null;
   let owners: Partial<Record<BridgeKind, OwnerChat>> = {};
   let strangers: Stranger[] = [];
+  let lark: LarkKept | null = null;
   /** What the link to the bot carries, until the owner pressed Start. */
   let code: string | null = null;
+  /** What the owner sends the Lark bot, until they did. */
+  let larkCode: string | null = null;
   let login: WechatLogin | null = null;
   const unsent = new Map<BridgeKind, { at: number; why: MessengerErrorCode }>();
   let closed = false;
@@ -225,6 +240,13 @@ export function createChannels(o: ChannelsOptions): Channels {
     ...(servers.wechat?.cdnUrl ? { cdnUrl: servers.wechat.cdnUrl } : {}),
     ...(servers.wechat?.fetch ? { fetch: servers.wechat.fetch } : {}),
   });
+  const lk: LarkBridge = larkBridge({
+    ...shared("lark"),
+    account: null,
+    // Who may write is decided by `identify` and `route`.
+    from: "anyone",
+    ...servers.lark,
+  });
 
   const keepStrangers = () => o.kv.put("strangers", strangers);
 
@@ -250,12 +272,17 @@ export function createChannels(o: ChannelsOptions): Channels {
     code = randomBytes(18).toString("base64url");
     await o.kv.put("code", code);
   };
+  /** Typed or pasted into a chat: letters and digits only, and short. */
+  const newLarkCode = async () => {
+    larkCode = `pa-${randomBytes(9).toString("base64url").replace(/[-_]/g, "x")}`;
+    await o.kv.put("lark_code", larkCode);
+  };
 
   let due: ReturnType<typeof setTimeout> | null = null;
   let tick: ReturnType<typeof setInterval> | null = null;
   let running = false;
   const sync = async () => {
-    if (!running || closed || (!telegram && !wechat)) return;
+    if (!running || closed || (!telegram && !wechat && !lark)) return;
     await kit?.sync().catch((e) => o.log(`sending: ${text(e)}`));
   };
   const soon = () => {
@@ -274,8 +301,8 @@ export function createChannels(o: ChannelsOptions): Channels {
     await bind("wechat", { id: `wechat:${account.ownerUserId}`, chat: account.ownerUserId });
   };
 
-  /** Telegram gives a group an id below zero; WeChat has private chats alone. */
-  const isGroup = (b: { bridge: string; chat: string }) => b.bridge === "telegram" && b.chat.startsWith("-");
+  /** Telegram gives a group an id below zero, Lark one of its own (`oc_…`); WeChat has private chats alone. */
+  const isGroup = (b: { bridge: string; chat: string }) => (b.bridge === "telegram" && b.chat.startsWith("-")) || (b.bridge === "lark" && b.chat.startsWith("oc_"));
   /** By their name, or as the stranger they were when they first wrote there. */
   const isContact = (m: { id: string }) => book.list().some((c) => c.name === m.id || c.identities.some((i) => i.id === m.id));
   /** The owner, or what is no person there. */
@@ -293,7 +320,7 @@ export function createChannels(o: ChannelsOptions): Channels {
   };
 
   return {
-    bridges: [tg, wx],
+    bridges: [tg, wx, lk],
     contacts: book,
 
     identify: (who) => (isKind(who.bridge) && owners[who.bridge]?.id === who.id ? { id: o.owner, kind: "person" } : null),
@@ -308,6 +335,11 @@ export function createChannels(o: ChannelsOptions): Channels {
         code = null;
         // After this message is done with: the stream it changes is the inbox's.
         setTimeout(() => void Promise.all([o.kv.put("code", undefined), bind("telegram", { id: input.author.id, chat: input.chat })]).catch((e) => o.log(`linking: ${text(e)}`)));
+        return null;
+      }
+      if (alone && bridge === "lark" && larkCode && said === larkCode) {
+        larkCode = null;
+        setTimeout(() => void Promise.all([o.kv.put("lark_code", undefined), bind("lark", { id: input.author.id, chat: input.chat })]).catch((e) => o.log(`linking: ${text(e)}`)));
         return null;
       }
       if (!alone) return null;
@@ -351,11 +383,14 @@ export function createChannels(o: ChannelsOptions): Channels {
       const read = <T>(key: string) => o.secrets.get(key).catch((e) => void o.log(`${key}: what is kept does not open (${text(e)}); connect it again`)) as Promise<T | undefined>;
       telegram = (await read<TelegramAccount>("telegram")) ?? null;
       wechat = (await read<WechatAccount>("wechat")) ?? null;
+      lark = (await read<LarkKept>("lark")) ?? null;
       owners = ((await o.kv.get("owners")) as typeof owners | undefined) ?? {};
       strangers = ((await o.kv.get("strangers")) as Stranger[] | undefined) ?? [];
       code = ((await o.kv.get("code")) as string | undefined) ?? null;
+      larkCode = ((await o.kv.get("lark_code")) as string | undefined) ?? null;
       tg.use(telegram?.token ?? null);
       wx.use(wechat);
+      lk.use(lark?.app ?? null);
       off = into.inbox.on((e) => {
         if (e.kind === "appended") {
           soon();
@@ -424,6 +459,14 @@ export function createChannels(o: ChannelsOptions): Channels {
             ...more("wechat"),
             ...(status ? { login: { state: status.state, qr: status.qr, code: status.code, problem: status.problem } } : {}),
           },
+          {
+            agent: o.agent,
+            bridge: "lark",
+            state: state(lark, lk.session),
+            ...(lark ? { account: { ...(lark.bot.name ? { name: lark.bot.name } : {}), region: lark.app.region ?? "feishu" } } : {}),
+            ...more("lark"),
+            ...(lark && larkCode && !owners.lark ? { link: `https://applink.${lark.app.region === "lark" ? "larksuite.com" : "feishu.cn"}/client/bot/open?appId=${encodeURIComponent(lark.app.appId)}`, code: larkCode } : {}),
+          },
         ],
         contacts: book.list().map((c) => {
           const usage = c.kind === "agent" ? kit?.peers?.usage(c.name) : null;
@@ -440,7 +483,7 @@ export function createChannels(o: ChannelsOptions): Channels {
         strangers: strangers.map((s) => ({ agent: o.agent, ...s })),
       };
     },
-    bot: () => telegram?.bot.id ?? null,
+    bot: (bridge) => (bridge === "telegram" ? (telegram?.bot.id ?? null) : (lark?.app.appId ?? null)),
     contactOf: (stream) => book.of(stream)?.name ?? null,
     runOf,
     ours: (stream, chat) =>
@@ -477,6 +520,28 @@ export function createChannels(o: ChannelsOptions): Channels {
       tg.use(account.token);
       o.onChange();
     },
+    async checkLark(given) {
+      const app: LarkAccount = { appId: String(given.appId ?? "").trim(), appSecret: String(given.appSecret ?? "").trim(), region: given.region === "lark" ? "lark" : "feishu" };
+      if (!/^cli_\w+$/.test(app.appId)) throw new Refused("invalid", "not an app id", "app");
+      if (!/^\w{8,}$/.test(app.appSecret)) throw new Refused("invalid", "not an app secret", "secret");
+      try {
+        return { app, bot: await larkBot(app, servers.lark) };
+      } catch (e) {
+        if (e instanceof MessengerError && e.code === "disconnected") throw new Refused("invalid", "the platform refused the app", "secret");
+        if (e instanceof MessengerError && e.code === "refused") throw new Refused("invalid", text(e), "bot");
+        throw new Refused("unreachable", text(e));
+      }
+    },
+    async useLark(kept) {
+      // Another app is another bot: the owner has to say who they are there first.
+      if (lark && lark.app.appId !== kept.app.appId) await unbind("lark");
+      await o.secrets.set("lark", kept);
+      lark = kept;
+      unsent.delete("lark");
+      if (!owners.lark) await newLarkCode();
+      lk.use(kept.app);
+      o.onChange();
+    },
     async loginWechat() {
       login?.cancel();
       login = null;
@@ -510,6 +575,7 @@ export function createChannels(o: ChannelsOptions): Channels {
     },
     retry(bridge) {
       if (bridge === "telegram") tg.use(telegram?.token ?? null);
+      else if (bridge === "lark") lk.use(lark?.app ?? null);
       else wx.use(wechat);
       kit?.retryBridge(bridge);
       soon();
@@ -521,6 +587,11 @@ export function createChannels(o: ChannelsOptions): Channels {
         tg.use(null);
         code = null;
         await o.kv.put("code", undefined);
+      } else if (bridge === "lark") {
+        lark = null;
+        lk.use(null);
+        larkCode = null;
+        await o.kv.put("lark_code", undefined);
       } else {
         wechat = null;
         wx.use(null);
@@ -540,7 +611,7 @@ export function createChannels(o: ChannelsOptions): Channels {
       if (spec.kind !== "person" && spec.kind !== "agent") refuse("kind");
       const identities = (spec.identities ?? []).map(({ bridge, id }) => {
         const bare = String(id ?? "").trim().replace(new RegExp(`^${bridge}:`), "");
-        if (!isKind(bridge) || !bare || /\s/.test(bare) || (bridge === "telegram" && !/^\d+$/.test(bare))) refuse(`${bridge} id`);
+        if (!isKind(bridge) || !bare || /\s/.test(bare) || (bridge === "telegram" && !/^\d+$/.test(bare)) || (bridge === "lark" && !/^ou_\w+$/.test(bare))) refuse(`${bridge} id`);
         if (owners[bridge]?.id === `${bridge}:${bare}`) refuse("that is the owner");
         return { bridge, id: `${bridge}:${bare}`, bare };
       });

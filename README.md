@@ -202,10 +202,20 @@ the pace it is used, is said on 现在 and in a notification. Cost is shown
 where the runtime says it. The days are in each agent's `agent.db`,
 the last 100 of them.
 
-An agent can also be reached in Telegram (a bot you make with @BotFather) and in
-WeChat (a code you scan), both set up on the 联系人 page. Your own chat there is
-the same conversation as the one in the app; the first time, a link that works
-once tells a Telegram bot which account is yours. Others reach the agent only
+An agent can also be reached in Telegram (a bot you make with @BotFather), in
+WeChat (a code you scan) and in Feishu or Lark (the bot of an app you make), all
+set up on the 联系人 page. Your own chat there is the same conversation as the
+one in the app; the first time, a link that works once tells a Telegram bot
+which account is yours, and a code you send it tells a Feishu bot.
+
+For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:
+turn on its bot; under events, choose the long connection and add 接收消息
+(`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts);
+grant it to read and send messages as the app (`im:message`,
+`im:message:send_as_bot`, `im:resource` for files, and
+`contact:user.base:readonly` for people's names); publish a version. Then give
+the app's id and secret on the 联系人 page. The daemon dials out to the platform,
+so it needs no address of its own. An app serves one agent. Others reach the agent only
 once you made them its contacts: until then the page shows you what they wrote
 and the agent does not get it. Tokens are kept in `agent.db`, sealed with
 `~/.pa-home/key` (mode 0600); without that file, for example after moving an

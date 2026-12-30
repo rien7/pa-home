@@ -2,10 +2,10 @@
 // and who wrote to it without being known. Your own chat in a messenger is the
 // same conversation as the one here. Each agent has its own messengers and
 // contacts, so with several agents the page repeats per agent.
-import { openUrl, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, openUrl, Scroll, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, Notice, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
-import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, Snapshot, StrangerView } from "../../protocol/src/index.ts";
+import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
 import { ContactNote } from "./ContactNote";
@@ -135,11 +135,11 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
   const row = (b: () => BridgeView, first: () => boolean) => {
     const connected = () => b().state !== "none";
     const act = (): { label: string; press: () => void } | null => {
-      if (opened() === "telegram" && b().bridge === "telegram") return null;
+      if (opened() === b().bridge && b().bridge !== "wechat") return null;
       if (b().bridge === "wechat" && b().login) return null;
-      const begin = b().bridge === "telegram" ? () => opened.set("telegram") : () => void props.send({ kind: "wechat_login", agent: props.agent.id }, "没拿到二维码");
+      const begin = b().bridge === "wechat" ? () => void props.send({ kind: "wechat_login", agent: props.agent.id }, "没拿到二维码") : () => opened.set(b().bridge);
       if (!connected()) return { label: "接上", press: begin };
-      if (b().state === "expired") return { label: b().bridge === "telegram" ? "换口令" : "重新扫码", press: begin };
+      if (b().state === "expired") return { label: { telegram: "换口令", wechat: "重新扫码", lark: "重新接" }[b().bridge], press: begin };
       if (outOfReach(b())) return { label: "马上重试", press: () => void props.send({ kind: "bridge_retry", agent: props.agent.id, bridge: b().bridge }, "没重试") };
       return null;
     };
@@ -164,14 +164,17 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
               </If>
             </View>
             <If when={connected()}>
-              <TextLink label="断开" onPress={() => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，口令也忘掉了`, "没断开")} />
+              <TextLink label="断开" onPress={() => props.hold(`断开「${props.agent.name}」的 ${name()}`, { kind: "bridge_disconnect", agent: props.agent.id, bridge: b().bridge }, `断开了 ${name()}，${b().bridge === "lark" ? "应用的密钥" : "口令"}也忘掉了`, "没断开")} />
             </If>
             <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
           </View>
           <If when={b().bridge === "telegram" && opened() === "telegram"}>
             <TelegramForm desk={props.desk} agent={props.agent} onClose={() => opened.set(null)} />
           </If>
-          <If when={b().state === "open" && opened() !== "telegram" ? b().link : undefined}>{(link) => <LinkStep link={link()} />}</If>
+          <If when={b().bridge === "lark" && opened() === "lark"}>
+            <LarkForm desk={props.desk} agent={props.agent} region={b().account?.region} onClose={() => opened.set(null)} />
+          </If>
+          <If when={b().state === "open" && opened() !== b().bridge ? b().link : undefined}>{(link) => (b().code ? <CodeStep link={link()} code={b().code!} /> : <LinkStep link={link()} />)}</If>
           <If when={b().bridge === "wechat" && b().login}>
             <WechatStep b={b()} send={props.send} />
           </If>
@@ -217,6 +220,92 @@ function TelegramForm(props: { desk: Desk; agent: AgentView; onClose: () => void
       <View class="flex-row items-center gap-4">
         <TextLink label="打开 BotFather" onPress={() => void openUrl("https://t.me/BotFather").catch(() => undefined)} />
         <TextLink label="先不接" onPress={props.onClose} />
+      </View>
+    </View>
+  );
+}
+
+/** A Feishu or Lark app of one's own, with its bot: its id and secret, from the developer console. */
+function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | undefined; onClose: () => void }) {
+  const id = signal("");
+  const secret = signal("");
+  const region = signal<LarkRegion>(props.region ?? "feishu");
+  const error = signal<{ at: "app" | "secret" | "all"; text: string } | null>(null);
+  const at = (x: string) => (error()?.at === x ? error()!.text : null);
+  const busy = signal(false);
+  const platform = () => (region() === "lark" ? "Lark" : "飞书");
+  const go = async () => {
+    if (busy()) return;
+    if (!id().trim()) return error.set({ at: "app", text: "先粘上 App ID" });
+    if (!secret().trim()) return error.set({ at: "secret", text: "先粘上 App Secret" });
+    busy.set(true);
+    const r = await props.desk.command({ kind: "lark_connect", agent: props.agent.id, appId: id().trim(), appSecret: secret().trim(), region: region() });
+    busy.set(false);
+    if (r.ok) {
+      id.set("");
+      secret.set("");
+      return props.onClose();
+    }
+    if (r.code === "taken") return error.set({ at: "app", text: "另一个 agent 在用这个应用，给它单独建一个" });
+    if (r.code === "invalid" && r.field === "app") return error.set({ at: "app", text: "App ID 是 cli_ 开头的那一串" });
+    if (r.code === "invalid" && r.field === "bot") return error.set({ at: "all", text: "这个应用还没有机器人：在「添加应用能力」里加上机器人，发布一个版本再接" });
+    if (r.code === "invalid") return error.set({ at: "secret", text: `${platform()}不认这对 ID 和密钥，检查一下有没有少粘，平台选对了没有` });
+    error.set({ at: "all", text: refusalWord(r) });
+  };
+  const set = (to: () => void) => (to(), error.set(null));
+  return (
+    <View style={{ ...panel(), gap: 16 }}>
+      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个应用：在${platform()}开放平台创建企业自建应用，加上机器人；事件订阅选「长连接」，添加「接收消息」；开通读取和以应用身份发送消息的权限，发布一个版本。然后把凭证里的 App ID 和 App Secret 粘到这里。`}</Text>
+      <Field label="在哪个平台">
+        <Choices label="在哪个平台" items={[{ id: "feishu", label: "飞书" }, { id: "lark", label: "Lark" }]} value={region()} onChange={(v) => set(() => region.set(v as LarkRegion))} />
+      </Field>
+      <Field label="App ID" error={at("app")}>
+        <TextField grow placeholder="cli_…" label="App ID" value={id()} onChange={(v) => set(() => id.set(v))} />
+      </Field>
+      <Field label="App Secret" error={at("secret")} hint="只存在这台电脑上，加了密">
+        <View class="flex-row items-center gap-2">
+          <TextField grow secret placeholder="粘贴 App Secret" label="App Secret" value={secret()} onChange={(v) => set(() => secret.set(v))} onSubmit={() => void go()} />
+          <Button kind="primary" label={busy() ? "正在接" : "接上"} onPress={() => void go()} />
+        </View>
+      </Field>
+      <If when={at("all")}>
+        <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">
+          {at("all")}
+        </Text>
+      </If>
+      <View class="flex-row items-center gap-4">
+        <TextLink label="打开开放平台" onPress={() => void openUrl(region() === "lark" ? "https://open.larksuite.com/app" : "https://open.feishu.cn/app").catch(() => undefined)} />
+        <TextLink label="先不接" onPress={props.onClose} />
+      </View>
+    </View>
+  );
+}
+
+/** The bot works and does not know its owner yet: they send it this, in a chat of their own with it. */
+function CodeStep(props: { link: string; code: string }) {
+  const unopened = signal(false);
+  const copied = signal(false);
+  const open = () =>
+    void openUrl(props.link)
+      .then((o) => unopened.set(!o.opened))
+      .catch(() => unopened.set(true));
+  const copy = () => void Clipboard.writeText(props.code).then((w) => copied.set(w !== "failed"), () => undefined);
+  return (
+    <View style={panel()}>
+      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>还差一步：让它知道哪个是你</Text>
+      <Text style={{ ...type.body, color: token("foreground-secondary") }}>打开和机器人的单聊，把下面这串发给它。谁发这串，它就认谁是你；只能用一次，别发给别人。</Text>
+      <View class="flex-row items-center gap-3">
+        <View selectable>
+          <Text style={{ ...type.read, ...num, color: token("foreground") }}>{props.code}</Text>
+        </View>
+        <TextLink label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />
+      </View>
+      <QrCode text={props.link} label="打开机器人的二维码" />
+      <View class="flex-row items-center gap-3">
+        <Button small kind="primary" label="在飞书里打开" onPress={open} />
+        <If when={unopened()}>
+          <Text style={{ ...type.caption, color: token("destructive") }}>打不开，用手机扫上面的码</Text>
+        </If>
       </View>
     </View>
   );

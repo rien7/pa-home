@@ -145,8 +145,10 @@ export const usual: Snapshot = {
   bridges: [
     { agent: "work", bridge: "telegram", state: "open", connection: { state: "connected", since: at(9, 12) }, account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true },
     off("work", "wechat"),
+    off("work", "lark"),
     off("life", "telegram"),
     { agent: "life", bridge: "wechat", state: "open", connection: { state: "connected", since: at(8, 2) }, linked: true, unsent: { at: at(13, 5), why: "window_closed" } },
+    off("life", "lark"),
   ],
   contacts: [
     { agent: "work", name: "Ann", description: "一起做供应商项目，报价和周会的事", kind: "person", identities: [{ bridge: "telegram", id: "telegram:100200300" }], note: "notes/c-Ann.md" },
@@ -556,7 +558,9 @@ export const contactsLinking: Snapshot = {
     { agent: "work", bridge: "telegram", state: "open", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: false, link: "https://t.me/work_pa_example_bot?start=synthetic-code-0001" },
     { ...off("work", "wechat"), login: { state: "waiting", qr: "https://example.com/wechat/synthetic-code-0002", code: null, problem: null } },
     off("life", "telegram"),
+    { agent: "work", bridge: "lark", state: "open", connection: { state: "connected", since: at(9, 30) }, account: { name: "工作 PA", region: "feishu" }, linked: false, link: "https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001", code: "pa-synthetic0005" },
     { ...off("life", "wechat"), login: { state: "scanned", qr: "https://example.com/wechat/synthetic-code-0003", code: "wrong", problem: null } },
+    off("life", "lark"),
   ],
 };
 
@@ -567,7 +571,9 @@ export const contactsWrong: Snapshot = {
     { agent: "work", bridge: "telegram", state: "expired", account: { name: "工作 PA", username: "work_pa_example_bot" }, linked: true, unsent: { at: at(13, 5), why: "disconnected" } },
     { ...off("work", "wechat"), login: { state: "expired", qr: "https://example.com/wechat/synthetic-code-0004", code: null, problem: null } },
     { agent: "life", bridge: "telegram", state: "open", connection: { state: "down", since: at(14, 19, 40), downSince: at(14, 2), failures: 19, error: "Telegram answered getUpdates with HTTP 502 and no JSON", retryAt: at(14, 20, 40) }, account: { username: "life_pa_example_bot" }, linked: true, unsent: { at: at(14, 3), why: "unavailable" } },
+    { agent: "work", bridge: "lark", state: "expired", account: { name: "工作 PA", region: "feishu" }, linked: true },
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
+    off("life", "lark"),
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
 };

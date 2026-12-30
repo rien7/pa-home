@@ -774,7 +774,7 @@ export function fieldWord(f: AgentField): string {
 /** What an install will do, in a line above its commands. */
 export const planWord = (p: InstallPlanView) => (p.ok ? "会在 daemon 那台电脑上运行它的官方安装程序：" : p.steps?.length ? `${reasonOf(p.reason)}：` : reasonOf(p.reason));
 
-export const bridgeName: Record<BridgeKind, string> = { telegram: "Telegram", wechat: "微信" };
+export const bridgeName: Record<BridgeKind, string> = { telegram: "Telegram", wechat: "微信", lark: "飞书" };
 
 /** Working and yours is done; what needs you waits; the rest is held or not begun. */
 export function bridgeStatus(b: BridgeView): Status {
@@ -798,9 +798,12 @@ export const deafBridges = (s: Snapshot, inScope: (agent: string) => boolean = (
 /** Said on 现在 of one of them. */
 export function deafWord(b: BridgeView, s: Snapshot): string {
   const name = nameThen(agentOf(s, b.agent)?.name ?? b.agent, `的${/^[A-Za-z]/.test(bridgeName[b.bridge]) ? " " : ""}${bridgeName[b.bridge]}`);
-  if (b.state === "expired") return nameThen(name, b.bridge === "telegram" ? "口令失效了，那边的消息收不到" : "登录失效了，那边的消息收不到");
+  if (b.state === "expired") return nameThen(name, `${expiredWord[b.bridge]}，那边的消息收不到`);
   return nameThen(name, `从 ${hm(outOfReach(b)!)} 起连不上，那边的消息收不到`);
 }
+
+/** The platform refused the account. */
+const expiredWord: Record<BridgeKind, string> = { telegram: "口令失效了", wechat: "登录失效了", lark: "应用连不上了" };
 
 /** One line for a messenger: whose bot it is, and whether it works. */
 export function bridgeLine(b: BridgeView, now: number): string {
@@ -814,9 +817,9 @@ export function bridgeLine(b: BridgeView, now: number): string {
   switch (b.state) {
     case "none":
       if (b.login) return "正在接";
-      return b.bridge === "telegram" ? "没接上。要先建一个机器人" : "没接上。用微信扫个码就行";
+      return { telegram: "没接上。要先建一个机器人", wechat: "没接上。用微信扫个码就行", lark: "没接上。要先建一个飞书应用" }[b.bridge];
     case "expired":
-      return with_(b.bridge === "telegram" ? "口令失效了，换一个新的" : "登录失效了，要重新扫码");
+      return with_({ telegram: "口令失效了，换一个新的", wechat: "登录失效了，要重新扫码", lark: "应用连不上了：看看密钥对不对、长连接开了没有" }[b.bridge]);
     case "stopped":
       return with_("agent 停着，这会儿没在收");
     case "trying":
