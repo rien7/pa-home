@@ -35,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 31;
+export const PROTOCOL = 32;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -427,6 +427,61 @@ export interface ReminderView {
   project?: string;
 }
 
+/**
+ * When a rule of an agent's fires (`RuleView`). Times are ms. `daily` is at
+ * `at` ("HH:MM") in the owner's time zone, on `weekdays` (0 is Sunday) or
+ * every day; `event` when a plugin of the agent's says that `event` happened;
+ * `before`, `minutes` before what such an event says will happen.
+ */
+export type RuleWhen =
+  | { kind: "times"; at: number[] }
+  | { kind: "daily"; at: string; weekdays?: number[] }
+  | { kind: "hours"; every: number; from: number }
+  | { kind: "event"; plugin: string; event: string }
+  | { kind: "before"; plugin: string; event: string; minutes: number };
+
+/** What an event's record must be for a rule to fire: the value at `path` (dots between keys). */
+export interface RuleCondition {
+  path: string;
+  op: "eq" | "ne" | "contains" | "regex" | "gt" | "lt" | "in" | "exists";
+  value?: unknown;
+}
+
+/** Something an agent does when a time comes or something happens, set by the agent. The words are the agent's. */
+export interface RuleView {
+  agent: string;
+  id: string;
+  title: string;
+  /** What it does then. */
+  do: string;
+  when: RuleWhen;
+  match?: RuleCondition[];
+  /** It says something to the owner then: a reminder of theirs that comes again. */
+  remind?: true;
+  /** When it stops, as the agent put it. */
+  stopWhen?: string;
+  until?: number;
+  /** How often it fires at most. */
+  count?: number;
+  fired: number;
+  lastAt?: number;
+  /** The next time it fires, where that is known. */
+  nextAt?: number;
+  /** `off`: paused; `ended`: by `until`, `count` or its last time. */
+  state: "on" | "off" | "ended";
+  /** The project it was set for, by id. */
+  project?: string;
+  createdAt: number;
+  /** It watches a plugin the agent does not have now: it waits for it. */
+  missing?: true;
+}
+
+/** What a plugin says its code tells of (`plugin.json` `events`), for rules to watch. */
+export interface PluginEventKind {
+  kind: string;
+  description?: string;
+}
+
 /** The messengers an agent can be reached in. */
 export type BridgeKind = "telegram" | "wechat" | "lark";
 
@@ -668,6 +723,8 @@ export interface PackageView {
   settings: PluginSetting[];
   /** Code of its own that runs in the daemon (`plugin.json` `daemon`). */
   code?: PackageCode;
+  /** What its code tells of, for rules to watch (`plugin.json` `events`). */
+  events?: PluginEventKind[];
   /** Parts no agent will have, whatever it is given. */
   problems: { id: string; kind: string; name?: string; state: "failed" | "unsupported"; reason?: string; detail?: string }[];
 }
@@ -1210,6 +1267,9 @@ export interface TodoState {
 export type Did =
   /** In the app or a messenger. `choice` is the label they picked. */
   | { kind: "answer"; title: string; choice?: string; text?: string; lasting?: true }
+  /** A rule of the agent's, by its title. */
+  | { kind: "rule_set"; title: string; on: boolean }
+  | { kind: "rule_remove"; title: string }
   | ({ kind: "revoke_grant"; what: string; worker?: string; /** It was for the agent's own project alone. */ home?: true } & InProject)
   | { kind: "stop_task"; title: string }
   /** `text` null: the line was removed; `was` null: it is new. `project`: whose notes, by name, when they are not an agent's own; `owner`: the owner's. */
@@ -1295,6 +1355,7 @@ export interface Snapshot {
   tasks: TaskView[];
   turns: TurnView[];
   reminders: ReminderView[];
+  rules: RuleView[];
   streams: StreamView[];
   memory: MemorySummary[];
   /** The owner's first, then each agent's own, then the others by name. */
@@ -1355,6 +1416,9 @@ export type Command =
   /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. An agent it is given to is told, as with `todo_add`. */
   | { kind: "todo_change"; project: string; todo: string; version: number; text?: string; by?: TodoBy; agent?: string; done?: boolean }
   | { kind: "todo_remove"; project: string; todo: string; version: number }
+  /** A rule of an agent's goes on, or waits (`on: false`) until it is let go on. Refused (`not_found`) for one that is not there or ended. */
+  | { kind: "rule_set"; agent: string; rule: string; on: boolean }
+  | { kind: "rule_remove"; agent: string; rule: string }
   /** What the agents call the owner. */
   | { kind: "owner_update"; name: string }
   /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */

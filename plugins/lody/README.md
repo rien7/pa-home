@@ -10,13 +10,15 @@ agent is told in the conversation it asked from, with the reply.
   HOME and PATH only.
 - Its code approved, on the plugin's page: it runs in the daemon.
 - For each agent that has it: **Lody workspace** (`LODY_WORKSPACE`), chosen from
-  those the CLI can see, and if you like a **default computer** (`LODY_MACHINE`).
+  those the CLI can see, and if you like a **default computer** (`LODY_MACHINE`)
+  and the **agent on it** (`LODY_AGENT`, such as Claude Code or Codex: needed
+  when that computer has several).
 
 ## Tools
 
 | Tool | Does |
 | --- | --- |
-| `lody-start` | Starts a session with a task: computer, local project or repository, Agent Role, title. |
+| `lody-start` | Starts a session with a task: computer, agent, local project or repository, Agent Role, title. |
 | `lody-send` | Gives a session a message: queued, or with `steer` into the turn that runs. |
 | `lody-status` | How a session is now. |
 | `lody-read` | Its latest messages. |

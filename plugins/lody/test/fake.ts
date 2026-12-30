@@ -81,6 +81,12 @@ export function fakeLody() {
               { id: "ws-c", name: "", slug: "gamma", isDefault: false },
             ],
           };
+        case "agent-config list":
+          return {
+            ok: true,
+            items: args[args.indexOf("--machine") + 1] === "m-1" ? [{ id: "ac-claude", name: "Claude Code", machineId: "m-1" }, { id: "ac-codex", name: "Codex", machineId: "m-1" }] : [],
+            hasMore: false,
+          };
         case "machine list":
           return {
             ok: true,
@@ -173,14 +179,16 @@ export function fakeApi(o: { values?: Record<string, string>; store?: PluginStor
   const told: { where: string; text: string }[] = [];
   const logged: string[] = [];
   const api: PluginApi = {
-    api: "1.0",
+    api: "1.2",
     agent: "agent-1",
     values: o.values ?? { LODY_WORKSPACE: "ws-b" },
     dir: "/nowhere",
     store: o.store ?? memoryStore(),
     log: (l) => void logged.push(l),
     signal: stop.signal,
+    owner: "owner" as Where,
     tell: async (where, text) => void told.push({ where, text }),
+    emit: async () => {},
   };
   return { api, told, logged, stop: () => stop.abort() };
 }

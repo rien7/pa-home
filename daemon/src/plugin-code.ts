@@ -10,7 +10,11 @@
 // - its tools are the plugin's, `<plugin>-<tool>`, hung on projects as its
 //   servers are; the owner's ask for the plugin holds for them;
 // - what it tells the agent is written by a member of its own, `plugin:<name>`,
-//   and counts as from outside where that is judged (`outside.ts`);
+//   and counts as from outside where that is judged (`outside.ts`); it wakes
+//   the agent at once, or as something that happened (the kit's `auto`: a few
+//   times an hour), or not;
+// - what it tells of (`emit`) goes to the agent's rules (`rules.ts`), which
+//   fire as they say;
 // - one that fails to load, or is slow, leaves the agent without it, never
 //   without the rest (`agent-packages.ts`).
 // Workers do not have it: what it tells goes to the conversation a call came
@@ -23,8 +27,9 @@ import { pathToFileURL } from "node:url";
 import type { Member } from "@rien7/agent/inbox";
 import { type AgentPlugin, type KeyValue, type PluginParts, postAs, type TurnScope } from "@rien7/agent/kit";
 import { check, fail, fromStandard, holdWhen, ok, type Tool } from "@rien7/agent/tools";
-import type { AskMode, PluginSetting, SettingOption, SettingOptions } from "../../protocol/src/index.ts";
-import type { InputSchema, PluginApi, PluginCode, PluginTool, ToolOutcome, Where } from "../../protocol/src/plugin.ts";
+import type { AskMode, PluginEventKind, PluginSetting, SettingOption, SettingOptions } from "../../protocol/src/index.ts";
+import type { InputSchema, PluginApi, PluginCode, PluginTool, TellOptions, ToolOutcome, Where } from "../../protocol/src/plugin.ts";
+import { reminderText } from "./approval-text.ts";
 import { scrubText } from "./scrub.ts";
 
 /** The member a plugin's code writes as. */
@@ -34,6 +39,8 @@ export const memberOf = (plugin: string): Member => ({ id: `${CODE_MEMBER}${plug
 export const pluginOfMember = (m: Pick<Member, "id" | "kind">): string | null => (m.kind === "system" && m.id.startsWith(CODE_MEMBER) ? m.id.slice(CODE_MEMBER.length) || null : null);
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** How long a key `tell` is given may be. */
+const MAX_KEY = 200;
 const TOOL = /^[a-z0-9_]{1,40}$/;
 const MAX_SETTINGS = 40;
 const MAX_OPTIONS = 500;
@@ -74,6 +81,21 @@ export function settingsOf(manifest: Record<string, unknown>, needs: readonly st
     out.push({ name, kind, ...(label ? { label } : {}), ...(description ? { description } : {}), ...(s.required === true ? { required: true as const } : {}), ...(options ? { options } : {}) });
   }
   for (const n of needs) if (!out.some((x) => x.name === n)) out.push({ name: n, kind: "secret", required: true });
+  return out;
+}
+
+const KIND = /^[a-z0-9][a-z0-9_.:-]{0,59}$/;
+
+/** The kinds a plugin says its code tells of (`plugin.json` `events`); one it says twice, or wrongly, is left out. */
+export function eventsOf(manifest: Record<string, unknown>): PluginEventKind[] {
+  const out: PluginEventKind[] = [];
+  for (const v of Array.isArray(manifest.events) ? manifest.events.slice(0, 50) : []) {
+    const e = (v ?? {}) as Record<string, unknown>;
+    const kind = typeof e.kind === "string" ? e.kind : "";
+    if (!KIND.test(kind) || out.some((x) => x.kind === kind)) continue;
+    const description = typeof e.description === "string" && e.description.trim() ? e.description.trim().slice(0, 500) : undefined;
+    out.push({ kind, ...(description ? { description } : {}) });
+  }
   return out;
 }
 
@@ -144,7 +166,7 @@ export function toolOf(prefix: string, t: PluginTool): Tool<TurnScope> {
     run: async (input, c) => {
       let r: ToolOutcome;
       try {
-        r = await t.run(input as Record<string, unknown>, { where: whereOf(c.scope.stream ?? ""), signal: c.signal });
+        r = await t.run(input as Record<string, unknown>, { where: whereOf(c.scope.stream ?? ""), signal: c.signal, ...(c.scope.mount === undefined ? {} : { project: c.scope.mount }) });
       } catch (e) {
         return fail("internal", errorText(e));
       }
@@ -152,6 +174,17 @@ export function toolOf(prefix: string, t: PluginTool): Tool<TurnScope> {
       return fail("unavailable", String(r?.error ?? "it failed"), r?.retry ? { retry: "later" } : { retry: "never" });
     },
   });
+}
+
+/** What `tell` was given, checked: a plugin's code is not typed. */
+function tellOptions(o: TellOptions | undefined): TellOptions {
+  if (o === undefined || o === null) return {};
+  if (typeof o !== "object") throw new Error("tell's options are an object");
+  const { wake, key, project } = o;
+  if (wake !== undefined && wake !== "now" && wake !== "auto" && wake !== "later") throw new Error(`wake is now, auto or later, not ${JSON.stringify(wake)}`);
+  if (key !== undefined && (typeof key !== "string" || !key || key.length > MAX_KEY)) throw new Error(`a key is a string of 1 to ${MAX_KEY} characters`);
+  if (project !== undefined && (typeof project !== "string" || !project)) throw new Error("a project is what a call was given as one");
+  return { ...(wake === undefined ? {} : { wake }), ...(key === undefined ? {} : { key }), ...(project === undefined ? {} : { project }) };
 }
 
 /** What it keeps, in the agent's kv. */
@@ -172,6 +205,8 @@ export interface CodeSpec {
   ask: AskMode;
   /** Where a call without a conversation of its own is answered. */
   chat: string;
+  /** What it tells of goes to the agent's rules (\`rules.ts\`); absent: the agent has none. */
+  emit?(event: unknown): Promise<void>;
   log(line: string): void;
 }
 
@@ -194,19 +229,30 @@ export function withCode(base: AgentPlugin, o: CodeSpec, hooks: { loaded(code: L
       const stop = new AbortController();
       ctx.signal.addEventListener("abort", () => stop.abort(), { once: true });
       const api: PluginApi = {
-        api: "1.0",
+        api: "1.2",
         agent: ctx.agent,
         values: { ...o.values },
         dir: o.dir,
         store: storeOf(ctx.kv("code")),
         log: (line) => o.log(`plugin ${o.name}: ${String(line)}`),
         signal: stop.signal,
-        async tell(where, said) {
+        owner: whereOf(o.chat),
+        async emit(event) {
           if (stop.signal.aborted) throw new Error("the agent stopped");
+          if (!o.emit) throw new Error("this agent has no rules to tell");
+          await o.emit(event);
+        },
+        async tell(where, said, options) {
+          if (stop.signal.aborted) throw new Error("the agent stopped");
+          const { wake, key, project } = tellOptions(options);
           const stream = streamOf(where) ?? o.chat;
           if (!(await ctx.inbox.stream(stream))) throw new Error("that conversation is not there");
-          // An event: for the agent, not said to anyone, nor sent to a messenger (`agent.ts` has it wait for the agent).
-          await postAs(ctx.inbox, stream, memberOf(o.name), { text: String(said) }, undefined, { kind: "event" });
+          const text = project === undefined ? String(said) : reminderText(String(said), project, ctx.mounts?.name(project));
+          // An event: for the agent, not said to anyone, nor sent to a messenger. Told now, `agent.ts` has it wait for the agent as a message would; else it says how it wakes.
+          await postAs(ctx.inbox, stream, memberOf(o.name), { text, ...(project === undefined ? {} : { data: { mount: project } }) }, key === undefined ? undefined : `${CODE_MEMBER}${o.name}:${key}`, {
+            kind: "event",
+            ...(wake === "auto" ? { wake: "auto" as const } : wake === "later" ? { wake: "never" as const } : {}),
+          });
         },
       };
       try {

@@ -19,7 +19,8 @@ gives it to agents. `plugins/lody` is one with code and settings;
     { "name": "MODE", "kind": "choice", "options": [{ "value": "fast", "label": "Fast", "default": true }, { "value": "careful", "label": "Careful" }] },
     { "name": "NOTE", "kind": "text" },
     { "name": "TOKEN", "kind": "secret", "required": true }
-  ]
+  ],
+  "events": [{ "kind": "meeting", "description": "A meeting on the owner's calendar, with when it begins." }]
 }
 ```
 
@@ -33,6 +34,9 @@ gives it to agents. `plugins/lody` is one with code and settings;
   secrets, and of a secret only that it is set.
 - `daemon`: a module in the directory (`.ts`, `.js`, `.mts`, `.mjs`), whose
   default export is a `Plugin` (`protocol/src/plugin.ts`).
+- `events`: what its code tells of with `api.emit`, for the agent's rules to
+  watch (below). A `kind` is lowercase letters, digits and `_.:-`; the
+  `description` is read by the agent, so it says what the record holds.
 
 ## Code
 
@@ -65,21 +69,69 @@ Approving and taking it back are in the 日志. Until it is approved the rest of
 the plugin works as without it.
 
 - Its tools are the agent's as `<plugin>-<name>` and hang on projects as its
-  servers do. They are asked about as the owner set for the plugin: `write` ones
+  servers do. So no input may have a field called `project`: that is the
+  parameter a call names its project with, and a tool that has one is left out
+  (the plugin shows it as failed, `field_clash`). They are asked about as the owner set for the plugin: `write` ones
   when it is "writes", all when "always". A tool should answer at once; what it
   waits for, it tells later.
-- `api.tell(where, text)` writes in the conversation the call came from (`where`
-  is kept across restarts) and wakes the agent there. The agent reads it as from
-  the plugin, from outside: what it does next is asked about as after reading
-  any outside text. It is not shown as a message in the app, nor sent on to a
-  messenger.
+- `api.tell(where, text, options?)` writes in the conversation the call came
+  from (`where` is kept across restarts) and wakes the agent there. The agent
+  reads it as from the plugin, from outside: what it does next is asked about as
+  after reading any outside text. It is not shown as a message in the app, nor
+  sent on to a messenger. What came from no call goes to `api.owner`, the
+  conversation with the owner. The options (API 1.1):
+  - `wake`: `now` (the default) wakes the agent at once, as a person's message
+    does: an answer it waits for. `auto` wakes it as something that happened,
+    at most six times an hour for all of the agent: what comes of itself, like
+    a rule that fired. `later` wakes nobody: it is there at the agent's next
+    turn. Whatever wakes the agent first takes along what waits.
+  - `key`: it is told once. The same key with the same text is nothing new;
+    with another text `tell` rejects.
+  - `project`: what a call was given as `project`, when the plugin hangs on
+    projects (each call is for one): the agent is told which it is about.
+- `api.emit({ kind, key, text, at?, record?, gone? })` tells of something that
+  happened, or will (API 1.2): the agent's rules that watch that kind fire
+  (below). It wakes nobody of itself. `key` is the thing in the plugin's terms
+  (an event's id): told again by it, it is that one as it is now, and a rule
+  of the event fires again only when something of it changed; `gone: true`
+  says it is no more. `at` (ms) is when it will be, for a rule that fires so
+  long before; `record` (JSON, up to 20000 characters) is what a rule's
+  conditions are tried on; `text` is what the agent reads. A kind that
+  `events` does not name is refused. What is told of is kept a week, what
+  says when it will be until a day after that.
 - `api.store` is its own, in the agent's data, `api.dir` a directory of its own;
   `api.signal` aborts when the agent stops, and `close` is called then.
 - `options` is called in the running agent, with what is set now, at most 15
   seconds; what it throws is shown to the owner (`GET /options`).
 - The agent's workers do not have it.
+- `api.api` is the API's version: a new minor adds, a new major takes away or
+  changes. 1.1 added `api.owner`, the options of `tell` and a call's `project`;
+  1.2 added `api.emit` and `events`. A plugin that uses them and may run in an
+  older daemon looks first.
 - A module that throws or does not load leaves the agent running: the plugin is
   shown as failed, with why.
+
+## Rules
+
+An agent sets rules with its own tools (`rule_create`, `rule_update`,
+`rule_remove`, `rule_list`, and `rule_events` and `rule_test` to see what its
+plugins tell of and try one first). A rule fires
+- at times (`times`), at a time of day in the owner's zone on some weekdays
+  (`daily`), or every so many hours (`hours`);
+- when a plugin tells of an event of a kind (`event`), or so many minutes
+  before what it tells of will begin (`before`), where conditions on its
+  `record` hold (`eq`, `ne`, `contains`, `regex`, `gt`, `lt`, `in`, `exists`
+  on a path of keys).
+
+It may end at a time, after so many times, or when the agent sees that what it
+was told to wait for is so. When one fires, a line in the conversation it was
+set in says which and what to do; it wakes the agent as something that
+happened (as `tell`'s `auto`), or at once when it is a reminder of the
+owner's. What a plugin told of is in it as the plugin's, from outside. A time
+that passed while the agent was down fires once when it is back; `before` only
+while what it is before has not begun. The 提醒 page lists the rules, with their
+next times in the week; the owner pauses one, lets it go on or removes it,
+and can undo each in the 日志.
 
 ## A source of plugins
 

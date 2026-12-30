@@ -1,4 +1,4 @@
-// The API pa-home gives to a plugin's code, version 1.0 (`docs/plugins.md`).
+// The API pa-home gives to a plugin's code, version 1.2 (`docs/plugins.md`).
 // A plugin names a module in its `plugin.json` (`"daemon": "daemon/index.ts"`);
 // once the owner approved its files, the daemon imports it in each agent that
 // has the plugin, and calls its default export with this object:
@@ -28,10 +28,59 @@ export interface PluginTool {
   name: string;
   /** For the model: what it does, when to use it. */
   description: string;
+  /** No field called `project`: pa-home calls a plugin's tools for one of its projects with a parameter of that name, and leaves out a tool whose input has one (its plugin shows why). */
   input: InputSchema;
   /** `read`: changes nothing anywhere; the owner's ask for the plugin goes by this. */
   effect: "read" | "write";
-  run(input: Record<string, unknown>, call: { where: Where; signal: AbortSignal }): Promise<ToolOutcome>;
+  run(input: Record<string, unknown>, call: ToolCall): Promise<ToolOutcome>;
+}
+
+/** Of a call of one of its tools. */
+export interface ToolCall {
+  where: Where;
+  signal: AbortSignal;
+  /** The project the call is for, when the plugin hangs on projects: hand it to `tell`. Opaque. (1.1) */
+  project?: string;
+}
+
+/**
+ * How what it tells wakes the agent (1.1).
+ * - `now` (the default): at once, as a person's message does; for an answer
+ *   the agent waits for.
+ * - `auto`: as something that happened: at most a few times an hour (the
+ *   kit's `autoPerHour`, for all of the agent); for what comes of itself, a
+ *   rule that fired.
+ * - `later`: not at all: it is there when the agent next runs.
+ */
+export type Wake = "now" | "auto" | "later";
+
+export interface TellOptions {
+  wake?: Wake;
+  /** Told once: the same key again, with the same text, is not told again; with another text it is refused. */
+  key?: string;
+  /** The project it is about (`ToolCall.project`): the agent is told which. */
+  project?: string;
+}
+
+/**
+ * Something that happened, or will, that its code tells of (1.2): what an
+ * agent's rules watch (\`plugin.json\` \`events\` says which kinds there are).
+ * Told again by the same key, it is that one as it is now: a rule of the
+ * event fires again only when something of it changed.
+ */
+export interface Happening {
+  /** One of those \`plugin.json\` \`events\` names. */
+  kind: string;
+  /** What it is, in the plugin's own terms (an id); at most 200 characters. */
+  key: string;
+  /** What the agent reads of it. Not needed with \`gone\`. */
+  text?: string;
+  /** When it will be, ms: a rule may fire so long before. */
+  at?: number;
+  /** What a rule's conditions are tried on: JSON, at most 20000 characters of it. */
+  record?: Record<string, unknown>;
+  /** It is no more (an event taken off a calendar): nothing fires before it. */
+  gone?: true;
 }
 
 /** One of a setting's options. `default`: chosen when nothing is yet. */
@@ -51,7 +100,7 @@ export interface PluginStore {
 
 export interface PluginApi {
   /** The API's version. */
-  api: "1.0";
+  api: "1.2";
   /** The id of the agent it is in. */
   agent: string;
   /** What the owner set for this agent, by the names in `settings` (and those `mcp.json` asks for). */
@@ -63,11 +112,20 @@ export interface PluginApi {
   log(line: string): void;
   /** Aborts when the agent stops: stop what runs then. */
   signal: AbortSignal;
+  /** The conversation with the owner: where to tell what came from no call. (1.1) */
+  owner: Where;
   /**
-   * Tell the agent something where a call came from: it is woken, and reads
-   * it as from this plugin. Rejects when that conversation is not there.
+   * Tell the agent something where a call came from: it is woken as `wake`
+   * says, and reads it as from this plugin. Rejects when that conversation is
+   * not there, and for a key used with other text.
    */
-  tell(where: Where, text: string): Promise<void>;
+  tell(where: Where, text: string, options?: TellOptions): Promise<void>;
+  /**
+   * Tell of something that happened, or will (1.2): the agent's rules that
+   * watch it fire. Nothing wakes the agent of itself. Rejects for a kind
+   * \`plugin.json\` does not name, and for what is not as \`Happening\` says.
+   */
+  emit(event: Happening): Promise<void>;
 }
 
 export interface PluginCode {

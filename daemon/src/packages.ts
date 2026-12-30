@@ -20,7 +20,7 @@ import { type LoadedPlugin, loadPlugin, PluginLoadError } from "@rien7/agent/kit
 import { dirSkills } from "@rien7/agent/kit/skills-fs";
 import type { PackageCode, PackageView } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
-import { entryOf, filesOf, settingsOf } from "./plugin-code.ts";
+import { entryOf, eventsOf, filesOf, settingsOf } from "./plugin-code.ts";
 import { PLUGIN } from "./plugins.ts";
 import { Refused } from "./refused.ts";
 
@@ -160,6 +160,7 @@ async function look(dir: string, at: number, from: string, trust?: TrustStore): 
     needs,
     settings: settingsOf(manifest, needs),
     ...(code ? { code } : {}),
+    ...(code && eventsOf(manifest).length ? { events: eventsOf(manifest) } : {}),
     problems,
   };
 }

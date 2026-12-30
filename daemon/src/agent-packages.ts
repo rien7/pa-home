@@ -45,6 +45,8 @@ export interface AgentPackagesOptions {
   installed: Pick<Packages, "dir" | "trust" | "code" | "list">;
   /** The owner's conversation with it: what a plugin's code tells of no other one goes there. */
   chat: string;
+  /** What a plugin's code tells of, for the agent's rules. */
+  emit?(plugin: string, event: unknown): Promise<void>;
   /** Where each may keep what is its own. */
   dir: string;
   /** Whether the tools of something else the agent has would get the names of this one's. */
@@ -265,7 +267,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
           const name = u.name;
           const lead =
             code && "module" in code
-              ? withCode(p, { name, module: code.module, values: opened.get(name) ?? {}, dir: join(o.dir, name), ask: u.ask, chat: o.chat, log: o.log }, {
+              ? withCode(p, { name, module: code.module, values: opened.get(name) ?? {}, dir: join(o.dir, name), ask: u.ask, chat: o.chat, ...(o.emit ? { emit: (e: unknown) => o.emit!(name, e) } : {}), log: o.log }, {
                   loaded: (c) => void (c ? codes.set(name, c) : codes.delete(name)),
                   failed: (why) => {
                     codeBroken.set(name, why);

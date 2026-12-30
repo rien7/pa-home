@@ -34,6 +34,8 @@ import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
 import { noteOfRun, sessions } from "./sessions.ts";
 import { TODO } from "./todo-plugin.ts";
+import { createRules, RULE_MEMBER, RULES, type Rules } from "./rules.ts";
+import { machineZone } from "./settings.ts";
 
 export const CHAT = "chat";
 
@@ -41,7 +43,7 @@ export const CHAT = "chat";
 export const APP: Member = { id: "app", kind: "system", name: "app" };
 
 /** The kit's plugins that file what they begin under a project, wherever that is. */
-const LABELLED = ["reminders", "crew"];
+const LABELLED = ["reminders", "crew", RULES];
 /** What the field that names a project says of itself; read by the model. */
 const ABOUT_FIELD = "The project it is for, by name: `owner` (what is about the owner), `home` (your own), or one you have open.";
 
@@ -84,6 +86,8 @@ export interface HostedAgentOptions {
   resting?: () => boolean;
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
+  /** The owner's time zone, now. Absent: this machine's. */
+  zone?: () => string;
   /** What it works in, and what of its plugins hangs on each. */
   projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang" | "own" | "ownOf" | "loseOwn" | "declare" | "shown" | "shownSpaces" | "shownList">;
   /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, what it was given that can hang on projects, and whose of these a tool is; and policies over every kit call. */
@@ -100,6 +104,8 @@ export interface HostedAgent {
   crew: CrewPlugin;
   journal: JournalPlugin;
   reminders: ReminderStore;
+  /** What it does of itself when a time comes or something happens. */
+  rules: Rules;
   memory: MemoryPlugin;
   approvals: InboxApprover;
   /** The messengers and people it can be reached by. */
@@ -161,8 +167,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     identify: (who) => channels.identify(who),
     route: (input) => channels.route(input),
     deliver: (out) => channels.deliver(out),
-    // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one. So does what a plugin's code tells it.
-    awaits: (e, stream, reader, replied) => (e.kind === "event" && (e.author.id === APP.id || pluginOfMember(e.author) !== null) && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
+    // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one. So does what a plugin's code tells it, and what a rule of its says.
+    awaits: (e, stream, reader, replied) => (e.kind === "event" && (e.author.id === APP.id || e.author.id === RULE_MEMBER.id || pluginOfMember(e.author) !== null) && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
   });
   // The chat's members carry the names people go by now.
   const nameChat = async (owner: string | undefined) => {
@@ -221,9 +227,25 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     },
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
   });
+  const rules: Rules = createRules({
+    inbox,
+    kv: prefixKv(store, "desk/rules/"),
+    chat: CHAT,
+    zone: o.zone ?? machineZone,
+    // Those it has on, by what their code says it tells of.
+    kinds: () =>
+      packages.uses(o.id).flatMap((u) => {
+        const events = u.on && u.problem !== "gone" ? o.installed?.list().find((p) => p.name === u.package)?.events : undefined;
+        return events?.length ? [{ plugin: u.package, events }] : [];
+      }),
+    called: o.projects.called,
+    onChange: shared.onChange,
+    log: shared.log,
+  });
   const packages: AgentPackages = await createAgentPackages({
     ...shared,
     signIns,
+    emit: (plugin, event) => rules.emit(plugin, event),
     kv: prefixKv(store, "desk/packages/"),
     installed: o.installed ?? { dir: () => null, trust: memoryTrust(), code: async () => null, list: () => [] },
     chat: CHAT,
@@ -342,7 +364,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every((chat) => known(chat) || channels.ours(stream, chat)),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
-    plugins: [rest, notes, remind, team, choices, turns, channels.contacts, peers, ...hosts, ...hanging.map((x) => x.plugin)],
+    plugins: [rest, notes, remind, rules.plugin, team, choices, turns, channels.contacts, peers, ...hosts, ...hanging.map((x) => x.plugin)],
     ...(apart ? { runs: apart.runs } : {}),
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
@@ -377,6 +399,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     crew: team,
     journal: turns,
     reminders: due,
+    rules,
     memory: notes,
     approvals,
     passed: own.passed,

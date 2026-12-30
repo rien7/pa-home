@@ -510,6 +510,11 @@ export const usual: Snapshot = {
     { agent: "work", id: "r3", at: later(1, 9, 0), text: "周会：带上报价对比", stream: "chat" },
     { agent: "life", id: "r4", at: later(4, 20, 0), text: "给妈妈打电话", stream: "chat", project: "owner" },
   ],
+  rules: [
+    { agent: "work", id: "rule-brief", title: "早上说今天的会", do: "看一眼今天的日历，把会和要准备的东西说给我", when: { kind: "daily", at: "08:30", weekdays: [1, 2, 3, 4, 5] }, fired: 12, lastAt: at(8, 30), nextAt: later(1, 8, 30), state: "on", createdAt: later(-20, 9, 0) },
+    { agent: "work", id: "rule-meeting", title: "会前提醒", do: "会开始前提醒我，附上上次的纪要", when: { kind: "before", plugin: "calendar", event: "meeting", minutes: 15 }, remind: true, fired: 3, lastAt: at(9, 45), nextAt: at(15, 45), state: "on", project: "p-bids", createdAt: later(-6, 10, 0) },
+    { agent: "life", id: "rule-landlord", title: "房东来信", do: "房东来信就把要点和要我做的事告诉我", when: { kind: "event", plugin: "mail", event: "mail" }, match: [{ path: "from", op: "contains", value: "landlord" }], fired: 1, lastAt: later(-2, 19, 0), state: "off", createdAt: later(-9, 21, 0) },
+  ],
   streams: [
     { agent: "work", id: "chat", kind: "chat", unread: 0, waiting: false, latest: { text: "好，今天下班前给你", at: at(14, 8, 13), author: "work" } },
     { agent: "work", id: "feishu-ann", kind: "dm", title: "飞书 · Ann", unread: 1, waiting: true, latest: { text: "报价表今天能给吗？", at: at(14, 19, 10), author: "ann" } },
@@ -573,6 +578,7 @@ export const fresh: Snapshot = {
   tasks: [],
   turns: [],
   reminders: [],
+  rules: [],
   streams: usual.streams.filter((s) => s.id === "chat").map((s) => ({ ...s, latest: undefined })),
   memory: usual.memory.map((m) => ({ ...m, notes: 0, lines: 0, updatedAt: null, findings: 0 })),
   grants: [],
