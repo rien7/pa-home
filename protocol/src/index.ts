@@ -14,7 +14,7 @@
 //   app ──GET /archive?path&from────▶ daemon   (→ a piece of one of its archives)
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
-//   app ──GET /trust?agent&package&name▶ daemon (→ TrustView)
+//   app ──GET /trust?agent&package&name[&project]▶ daemon (→ TrustView)
 //   app ──GET /options?agent&package&setting&values▶ daemon (→ SettingOptions)
 //   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
 //
@@ -34,7 +34,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 26;
+export const PROTOCOL = 29;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -204,13 +204,26 @@ export type OwnPlugin = "todo";
 export type MountView = { private: boolean } & (
   | ({ plugin: "memory" } & Omit<MemorySummary, "agent">)
   | { plugin: "todo"; items: TodoView[]; more: number }
-  | GivenPlugin
+  | (GivenPlugin & OwnValues)
 );
 
 /** Where one of an agent's plugins hangs: a project, by id, and whether it is private there (`MountView`). */
-export interface HungOn {
+export interface HungOn extends OwnValues {
   project: string;
   private: boolean;
+}
+
+/** What it is given on that project alone (`mount_values`). Absent: what the agent has it with. */
+export interface OwnValues {
+  own?: {
+    /** The names of its values there; never what they are. What is not among them is as everywhere else. */
+    names: string[];
+    /** They cannot be read, or were for a server at another place: until they are given again it is not used there. */
+    lost?: true;
+    /** `server`: how its connection there stands, while there is one. A package's are parts (`PartView.project`). */
+    state?: PluginState;
+    detail?: string;
+  };
 }
 
 /** One of an agent's servers (`PluginView`), or a plugin installed for it (`PackageUse`), by name. */
@@ -255,6 +268,8 @@ export interface ProjectView {
   mounts: MountView[];
   /** An agent has it open now (which: `AgentView.projects`). `owner` and `home` always are. */
   open: boolean;
+  /** The directory that workers sent for it work in, as the owner wrote it. Only of a `project`; absent: the agent's own. */
+  cwd?: string;
   /** The owner put it away: no agent sees it. Only of a `project`. */
   archivedAt?: number;
   /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. `confirmed`: when the owner last said that it is still so, if that was after it was written. `stale`: nobody wrote it anew or said so for this many days, so many that it may be true no more; not there while it is not. */
@@ -387,7 +402,10 @@ export interface ReminderView {
 }
 
 /** The messengers an agent can be reached in. */
-export type BridgeKind = "telegram" | "wechat";
+export type BridgeKind = "telegram" | "wechat" | "lark";
+
+/** Whose platform a Lark app is on: Feishu's (China) or Lark's. */
+export type LarkRegion = "feishu" | "lark";
 
 /** Why a message could not be sent there (`MessengerErrorCode`). */
 export type UnsentReason = "disconnected" | "window_closed" | "refused" | "unavailable";
@@ -419,11 +437,14 @@ export interface BridgeView {
   state: "none" | "trying" | "open" | "expired" | "stopped";
   /** How the connection stands, whatever the account's `state`. Absent: there is nothing to connect. */
   connection?: BridgeConnection;
-  account?: { name?: string; username?: string };
+  /** `region`: Lark's, where the app is. */
+  account?: { name?: string; username?: string; region?: LarkRegion };
   /** The owner's own chat there is known: it is the same conversation as the app's. */
   linked: boolean;
-  /** Telegram, not linked yet: opens the bot with the code that says who the owner is. Works once. */
+  /** Not linked yet. Telegram: opens the bot with the code that says who the owner is; works once. Lark: opens a chat with the bot. */
   link?: string;
+  /** Lark, not linked yet: what the owner sends the bot, in a chat of their own with it, to say who they are. Works once. */
+  code?: string;
   /** WeChat: a sign-in under way, or the last one that came to nothing. */
   login?: {
     state: "waiting" | "scanned" | "confirmed" | "expired" | "cancelled" | "failed";
@@ -500,6 +521,8 @@ export interface PluginSpec {
   ask: AskMode;
   /** A client registered with the server's sign-in beforehand, where it registers none itself. */
   client?: { id: string; secret?: string };
+  /** It is private wherever it hangs, unless the owner says otherwise there (`mount_set`). */
+  private?: boolean;
 }
 
 /**
@@ -523,6 +546,8 @@ export interface PluginView {
   on: boolean;
   /** The projects it hangs on: its tools are used for one of them at a time. One that is put away counts, and is of no use until it is back. */
   mounts: HungOn[];
+  /** As with `PluginSpec`. */
+  private?: true;
   /** Names of its tools that cannot be used, for they have a field called as the one that says which project a call is for (`PROJECT_FIELD`). */
   unusable?: string[];
   client?: string;
@@ -568,6 +593,8 @@ export interface PartView {
   kind: string;
   /** The part's own: a server's, a skill's. */
   name?: string;
+  /** It is the server with the values one project has of its own (`OwnValues`): one more of that `name`. */
+  project?: string;
   state: PartState;
   /** The kit's `PartReason`. */
   reason?: string;
@@ -605,6 +632,8 @@ export interface PackageView {
   servers: { name: string; kind: "command" | "url"; at: string }[];
   skills: string[];
   instructions?: true;
+  /** Its `plugin.json` says `"private": true`: as with `PluginSpec`. */
+  private?: true;
   /** The names of the values it cannot do without. Each agent has its own. */
   needs: string[];
   /** What the owner sets for each agent that has it, as `plugin.json` says; then what else `needs` names, as secrets. */
@@ -1155,11 +1184,13 @@ export type Did =
   /** The owner said that it still stands so. */
   | { kind: "project_status_confirm"; project: string; text: string }
   /** What changed of it: its name (`was`), or who takes part, by name. */
-  | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
+  | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[]; /** Where its workers work; absent in it: the agent's own directory. */ cwd?: { was?: string; now?: string } }
   /** `self`: the agent the line is about did it, by itself. */
   | ({ kind: "plugin_mount"; on: boolean; self?: true } & ({ plugin: OwnPlugin } | { plugin: "server" | "package"; name: string }) & InProject)
   /** Whether what hangs on a project is private there. */
   | ({ kind: "mount_set"; private: boolean } & ({ plugin: OwnPlugin | "memory" } | { plugin: "server" | "package"; name: string }) & InProject)
+  /** A plugin was given values of its own on a project, by name; none: it has there what it has everywhere again. */
+  | ({ kind: "mount_values"; plugin: "server" | "package"; name: string; values: string[] } & InProject)
   | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy; /** By name. */ agent?: string } & InProject)
   | ({ kind: "todo_change"; was: TodoState; now: TodoState } & InProject)
   | { kind: "owner_update"; was?: string; name: string }
@@ -1265,8 +1296,8 @@ export type Command =
   | { kind: "project_status"; project: string; text: string; version: number }
   /** The owner says that it still stands as it was written `at` (`ProjectView.status`). Nothing is written, and no agent is told. Refused (`changed`) when it was written anew since, `not_found` when nothing is written. */
   | { kind: "project_status_confirm"; project: string; at: number }
-  /** A new project (the result names it), or another name and other agents for the one named. Refused (`taken`) when another has the name. An agent that no longer takes part has it closed. */
-  | { kind: "project_save"; project?: string; name: string; agents: string[] }
+  /** A new project (the result names it), or another name, other agents and another directory for the one named (`cwd` absent: none). Refused (`taken`) when another has the name, `invalid` when a new `cwd` is no directory there. An agent that no longer takes part has it closed. */
+  | { kind: "project_save"; project?: string; name: string; agents: string[]; cwd?: string }
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
   | { kind: "project_archive"; project: string }
   | { kind: "project_restore"; project: string }
@@ -1274,6 +1305,8 @@ export type Command =
   | ({ kind: "plugin_mount"; project: string; on: boolean } & Mountable)
   /** What hangs on a project, or its notes, is private there (`MountView`), or not. Refused (`not_found`) when it does not hang there. */
   | ({ kind: "mount_set"; project: string; private: boolean } & OnProject)
+  /** What a plugin is given on that project alone, over what the agent has it with: environment or headers of a server, the values of a package. `values`: whole; one without a `value` stays as kept, and none at all: as everywhere else. Refused (`not_found`) when it does not hang there. */
+  | ({ kind: "mount_values"; project: string; values: { name: string; value?: string }[] } & GivenPlugin)
   /** Something to do, where `todo` hangs on the project (else refused, `not_found`). `agent`: with `by: "agent"`, and only then, which one: it takes part in the project (else refused, `invalid`), and is told, which wakes it. */
   | { kind: "todo_add"; project: string; text: string; by: TodoBy; agent?: string }
   /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. An agent it is given to is told, as with `todo_add`. */
@@ -1309,6 +1342,8 @@ export type Command =
   | { kind: "agent_restore"; agent: string }
   /** Give the agent a Telegram bot, or another one. Refused (`invalid`, `token`) when Telegram does not take the token, `taken` when another agent here has the bot. */
   | { kind: "telegram_connect"; agent: string; token: string }
+  /** Give the agent a Feishu or Lark app's bot, or another one. Refused (`invalid`; `app`, `secret`, or `bot` when the app has no bot turned on) when the platform does not take it, `taken` when another agent here has the app. */
+  | { kind: "lark_connect"; agent: string; appId: string; appSecret: string; region: LarkRegion }
   /** Begin a sign-in to WeChat; it goes on as the bridge's `login`. */
   | { kind: "wechat_login"; agent: string }
   /** The number the owner's phone shows. */
@@ -1334,13 +1369,13 @@ export type Command =
   | { kind: "plugin_set"; agent: string; name: string; ask?: AskMode; on?: boolean }
   /** Take it away, with its values and its sign-in. */
   | { kind: "plugin_remove"; agent: string; name: string }
-  /** Connect to it now. Here and in the next three `package` names the plugin the server `name` is of; absent: the owner gave the agent that server by hand. */
-  | { kind: "plugin_retry"; agent: string; name: string; package?: string }
+  /** Connect to it now. Here and in the next three `package` names the plugin the server `name` is of, and `project` the part of it that is for that project (`PartView.project`); no `package`: the owner gave the agent that server by hand. */
+  | { kind: "plugin_retry"; agent: string; name: string; package?: string; project?: string }
   /** Begin a sign-in: the answer's `open` is the page for the browser. `say`: what the browser shows at the end. */
-  | { kind: "plugin_login"; agent: string; name: string; package?: string; say: { done: string; failed: string } }
+  | { kind: "plugin_login"; agent: string; name: string; package?: string; project?: string; say: { done: string; failed: string } }
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
-  | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; given: string }
-  | { kind: "plugin_logout"; agent: string; name: string; package?: string }
+  | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; project?: string; given: string }
+  | { kind: "plugin_logout"; agent: string; name: string; package?: string; project?: string }
   /** Copy a plugin directory of the daemon's machine into the daemon's own, or one a source has (`SourceView.plugins`). One of the same name is replaced, and the agents that have it start again. The result names it. */
   | { kind: "package_install"; path: string }
   | { kind: "package_install"; source: string; name: string }
@@ -1349,8 +1384,8 @@ export type Command =
   /** Give an agent an installed plugin, or change how it has it. `values`: whole; one without a `value` stays as kept. */
   | { kind: "package_set"; agent: string; package: string; on?: boolean; ask?: AskMode; values?: { name: string; value?: string }[] }
   /** Let a server of it run what `TrustView` showed. Refused (`changed`) when that is not what it would run any more. */
-  | { kind: "package_trust"; agent: string; package: string; name: string; hash: string }
-  | { kind: "package_untrust"; agent: string; package: string; name: string }
+  | { kind: "package_trust"; agent: string; package: string; name: string; project?: string; hash: string }
+  | { kind: "package_untrust"; agent: string; package: string; name: string; project?: string }
   /** Let its code run, as `PackageCode` showed it: in every agent that has it, which start again. Refused (`changed`) when the files are not those any more. */
   | { kind: "package_code_trust"; package: string; hash: string }
   | { kind: "package_code_untrust"; package: string }
@@ -1413,8 +1448,8 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
  */
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
-/** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";
+/** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

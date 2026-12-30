@@ -46,6 +46,7 @@ test("a line says who wrote it; one an agent was made with says that", () => {
 test("what a turn did with projects is told in the app's words", () => {
   const did = (...tools: string[]) => turnResult(turn(...tools.map((tool) => ({ tool, summary: "报价 is open." }))));
   expect(did("project_open")).toBe("打开了项目");
+  expect(did("project_propose")).toBe("提议建一个项目");
   expect(did("mcp__agent__project_open", "mcp__agent__project_open")).toBe("打开了 2 个项目");
   expect(did("project_open", "project_status", "project_close")).toBe("写了现状");
   expect(did("project_close")).toBe("做了 1 步");

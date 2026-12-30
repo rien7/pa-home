@@ -11,8 +11,8 @@ export interface SignIns {
   /** Reads whether someone signed in to these, for `has`. */
   know(urls: readonly string[]): Promise<void>;
   has(url: string): boolean;
-  /** Begins one: the page to open, and what names it. */
-  begin(kit: Agent, part: PartRef, redirectUrl: string): Promise<{ url: string; state: string }>;
+  /** Begins one: the page to open, and what names it. `at`: the part the kit signs in to for it, where that is another. */
+  begin(kit: Agent, part: PartRef, redirectUrl: string, at?: PartRef): Promise<{ url: string; state: string }>;
   /** Where the browser was sent back to. */
   finish(kit: Agent | null, part: PartRef, given: string): Promise<void>;
   /** One under way, or how it ended. */
@@ -57,9 +57,9 @@ export function createSignIns(o: { secrets: SecretStore; onChange(): void }): Si
       for (const url of urls.map(canonical)) (await credentials.get(url).catch(() => undefined)) ? known.add(url) : known.delete(url);
     },
     has: (url) => known.has(canonical(url)),
-    async begin(kit, part, redirectUrl) {
+    async begin(kit, part, redirectUrl, at = part) {
       try {
-        const begun = await kit.login(part, { redirectUrl });
+        const begun = await kit.login(at, { redirectUrl });
         under.set(key(part), begun);
         o.onChange();
         return begun;

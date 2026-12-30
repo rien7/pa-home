@@ -9,7 +9,7 @@ import type { AgentView, AskMode, Command, GivenPlugin, HungOn, PackageUse, Pack
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { hostOf, mark } from "../data/ids";
-import { askModeWord, codeLine, dayWord, hangsLine, hangsOn, hm, installWord, nameThen, optionsWord, packageHolds, partLine, partProblem, placeName, pluginStatus, privateLine, privateWord, refusalWord, settingName, settingsMissing, signInWord, sourceWord, unusableLine, useLine, useStatus } from "../data/words";
+import { askModeWord, dayWord, hangsLine, hangsOn, hm, installWord, nameThen, ownLines, packageHolds, partLine, partName, partProblem, placeName, pluginStatus, PRIVATE_FIRST, privateLine, privateWord, refusalWord, signInWord, unusableLine, useLine, useStatus, codeLine, optionsWord, settingName, settingsMissing, sourceWord } from "../data/words";
 import { type Held, holdPrivate } from "./hold";
 import { Quiet } from "./parts";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
@@ -71,7 +71,7 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
                   <If when={p().description}>
                     <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{p().description}</Text>
                   </If>
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{packageHolds(p())}</Text>
+                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
                   <Each of={p().servers} key={(x) => x.name}>
                     {(x) => <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${x().name}：${x().at}`}</Text>}
                   </Each>
@@ -142,7 +142,7 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
               {useLine(u(), parts(), props.agent, hung())}
             </Text>
             <If when={p()?.servers.length}>
-              <Notes lines={[hangsLine(props.s, props.agent, u().mounts), privateLine(props.s, u().mounts)]} />
+              <Notes lines={[hangsLine(props.s, props.agent, u().mounts), ...ownLines(props.s, u().mounts), privateLine(props.s, u().mounts)]} />
             </If>
             <If when={u().on && !u().problem}>
               <Notes lines={[unapproved() ? "它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看" : undefined, missing().length ? `还要设 ${missing().map(settingName).join("、")}` : undefined]} />
@@ -157,7 +157,7 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
         </View>
         <If when={u().on && u().detail ? u().detail : undefined}>{(d) => <Said text={d()} />}</If>
         <Each of={servers()} key={(x) => x.id}>
-          {(x) => <ServerPart x={x()} desk={props.desk} send={props.send} />}
+          {(x) => <ServerPart x={x()} s={props.s} desk={props.desk} send={props.send} />}
         </Each>
         <If when={editing()}>
           <Terms u={u()} p={p()} desk={props.desk} onDone={() => editing.set(false)} />
@@ -205,14 +205,14 @@ function Said(props: { text: string }) {
 }
 
 /** One server of a plugin, and what it waits for. */
-function ServerPart(props: { x: PartView; desk: Desk; send: Send }) {
+function ServerPart(props: { x: PartView; s: Snapshot; desk: Desk; send: Send }) {
   const x = () => props.x;
-  const at = () => ({ agent: x().agent, package: x().plugin, name: x().name! });
+  const at = () => ({ agent: x().agent, package: x().plugin, name: x().name!, ...(x().project ? { project: x().project } : {}) });
   const signIn = signingIn(props.desk);
   const seen = signal<TrustView | null>(null);
   const unread = signal(false);
   const look = async () => {
-    const t = await props.desk.trust(x().agent, x().plugin, x().name!);
+    const t = await props.desk.trust(x().agent, x().plugin, x().name!, x().project);
     seen.set(t);
     unread.set(!t);
   };
@@ -236,7 +236,7 @@ function ServerPart(props: { x: PartView; desk: Desk; send: Send }) {
       <View class="flex-row flex-wrap items-center gap-2">
         <Glyph status={pluginStatus(x())} size={10} />
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 }}>
-          <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{`${x().name}：${partLine(x())}`}</Text>
+          <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("foreground-secondary") }}>{`${partName(props.s, x())}：${partLine(x())}`}</Text>
           <Notes lines={[unusableLine(x())]} />
         </View>
         <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>

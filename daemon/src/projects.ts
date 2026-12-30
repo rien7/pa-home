@@ -17,6 +17,8 @@ import { memoryView, notesBrief, type NotesBrief } from "./memory.ts";
 import { isGiven, type KeptMounts, type MountStore, mountStore, nameOfPlugin } from "./mounts.ts";
 import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
+import { seal, unseal } from "./seal.ts";
+import { notDir } from "./spec.ts";
 import { cleanName } from "./templates.ts";
 import { isOwners, type Todo, todoMount, type Todos, todosIn, type TodoStore, todoStore } from "./todos.ts";
 
@@ -43,6 +45,8 @@ export interface ProjectRow {
   /** Removed agents too: they may be taken back. */
   agents: string[];
   at: number;
+  /** The directory that workers sent for it work in, as the owner wrote it. */
+  cwd?: string;
   archivedAt?: number;
   /** When the owner last said that it still stands as it is written. */
   confirmedAt?: number;
@@ -59,7 +63,7 @@ export interface ProjectStore {
   all(): ProjectRow[];
   /** Null: the name is taken. */
   add(p: ProjectRow): boolean;
-  set(id: string, name: string, agents: string[]): boolean;
+  set(id: string, name: string, agents: string[], cwd?: string): boolean;
   archive(id: string, at: number | null): void;
   confirm(id: string, at: number | null): void;
   /** What an agent has open, the one opened first first. `seen`: the version of its status the agent knows. */
@@ -157,7 +161,7 @@ function handOut(space: MemorySpace): Handed {
 }
 
 export function projectStore(db: Database): ProjectStore {
-  type Raw = { id: string; name: string; at: number; archived_at: number | null; confirmed_at: number | null };
+  type Raw = { id: string; name: string; at: number; archived_at: number | null; confirmed_at: number | null; cwd: string | null };
   const agentsOf = (id: string) => (db.query("select agent from project_agents where project = ? order by rowid").all(id) as { agent: string }[]).map((r) => r.agent);
   const named = (id: string, agents: string[]) => {
     db.query("delete from project_agents where project = ?").run(id);
@@ -198,16 +202,16 @@ export function projectStore(db: Database): ProjectStore {
   return {
     mounts,
     todos,
-    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}), ...(r.confirmed_at ? { confirmedAt: r.confirmed_at } : {}) })),
+    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.cwd ? { cwd: r.cwd } : {}), ...(r.archived_at ? { archivedAt: r.archived_at } : {}), ...(r.confirmed_at ? { confirmedAt: r.confirmed_at } : {}) })),
     add: (p) =>
       db.transaction(() => {
-        const { changes } = db.query("insert into projects (id, name, at, archived_at, confirmed_at) values (?, ?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null, p.confirmedAt ?? null);
+        const { changes } = db.query("insert into projects (id, name, at, archived_at, confirmed_at, cwd) values (?, ?, ?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null, p.confirmedAt ?? null, p.cwd ?? null);
         if (changes) named(p.id, p.agents);
         return changes === 1;
       })(),
-    set: (id, name, agents) =>
+    set: (id, name, agents, cwd) =>
       db.transaction(() => {
-        const { changes } = db.query("update or ignore projects set name = ? where id = ?").run(name, id);
+        const { changes } = db.query("update or ignore projects set name = ?, cwd = ? where id = ?").run(name, cwd ?? null, id);
         if (changes) named(id, agents);
         return changes === 1;
       })(),
@@ -369,10 +373,11 @@ function alike(a: KeptProject, b: KeptProject): boolean {
     JSON.stringify([
       p.name,
       [...p.agents].sort(),
+      p.cwd ?? null,
       p.archivedAt ?? null,
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
-      p.mounts.map((m) => JSON.stringify([m.plugin, ...(isGiven(m) ? [m.agent, m.name] : []), m.on ?? null, m.private ?? null])).sort(),
+      p.mounts.map((m) => JSON.stringify([m.plugin, ...(isGiven(m) ? [m.agent, m.name] : []), m.on ?? null, m.private ?? null, m.own?.names ?? null, m.own?.sealed ?? null])).sort(),
       p.todos.map((t) => JSON.stringify([t.id, t.text, t.by, t.agent ?? null, t.at, t.from ?? null, t.doneAt ?? null])).sort(),
     ]);
   return of(a) === of(b);
@@ -393,6 +398,12 @@ export interface ConfirmedBack {
   now: number | null;
 }
 
+/** The values a plugin has of its own on a project; null: they do not open any more. */
+export interface OwnAt {
+  names: string[];
+  values: Record<string, string> | null;
+}
+
 /** A project as an agent has it. */
 export interface Reached {
   id: string;
@@ -407,7 +418,9 @@ export interface Projects {
   /** What each agent has open, by id. */
   opened(agent: string): string[];
   /** `project` absent: a new one. Returns its id. */
-  save(p: { project?: string; name: string; agents: string[] }): string;
+  save(p: { project?: string; name: string; agents: string[]; cwd?: string }): string;
+  /** One more agent takes part. */
+  join(id: string, agent: string): void;
   archive(id: string): void;
   restore(id: string): void;
   /** The owner says that it still stands as it was written `at`; gives the first line of that. */
@@ -430,6 +443,16 @@ export interface Projects {
   setPrivate(id: string, what: OnProject, on: boolean): Promise<boolean>;
   /** The projects something an agent was given hangs on, of those it takes part in: put away too. */
   hangsOn(plugin: GivenPlugin): HungOn[];
+  /** What it is given there and nowhere else; undefined: it is as everywhere. */
+  own(id: string, plugin: GivenPlugin): OwnAt | undefined;
+  /** Gives it that, in place of what it had: one without a value stays as kept, none at all is as everywhere. Returns their names; null: nothing changed. */
+  setOwn(id: string, plugin: GivenPlugin, values: { name: string; value?: string }[]): Promise<string[] | null>;
+  /** It is another server now: those it had, wherever, were not for that. */
+  loseOwn(plugin: GivenPlugin): void;
+  /** Another text when anything of an agent's that is given on a project changed. */
+  ownOf(agent: string): string;
+  /** A server of an agent's is private by default, or not. */
+  declare(plugin: GivenPlugin, hidden: boolean): void;
   /** The agent has it no more, or has it newly: it hangs where it does by default. */
   unhang(plugin: GivenPlugin): void;
   /** Changes what there is to do in one, or reads it: refused (`not_found`) where `todo` does not hang on it. One after another, as with the notes. */
@@ -499,8 +522,9 @@ export interface Named {
   name: string;
 }
 
-export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => Named[]; /** Also of one that was removed. */ nameOf: (agent: string) => string | undefined; now: () => number; changed: () => void }): Projects {
+export function createProjects(o: { store: ProjectStore; /** Those that are not removed. */ agents: () => Named[]; /** Also of one that was removed. */ nameOf: (agent: string) => string | undefined; now: () => number; changed: () => void; /** Seals what plugins are given on a project. Absent: one of this run's own. */ key?: Uint8Array }): Projects {
   const { store } = o;
+  const key = o.key ?? crypto.getRandomValues(new Uint8Array(32));
   const get = (id: string) => store.all().find((p) => p.id === id);
   const need = (id: string): ProjectRow => {
     const p = get(id);
@@ -563,6 +587,14 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     const home = agentOfHome(id);
     return o.agents().filter((a) => (home === null ? id === OWNER || need(id).agents.includes(a.id) : a.id === home));
   };
+  const sealedAs = (id: string, m: GivenPlugin) => JSON.stringify([id, m.plugin, m.agent, m.name]);
+  const ownAt = (id: string, m: GivenPlugin): OwnAt | undefined => {
+    const own = mounts.own(id, m);
+    if (!own) return undefined;
+    const text = unseal(key, sealedAs(id, m), own.sealed);
+    return { names: own.names, values: text === null ? null : (JSON.parse(text) as Record<string, string>) };
+  };
+  const placesOf = (m: GivenPlugin) => [OWNER, homeOf(m.agent), ...store.all().flatMap((p) => (p.agents.includes(m.agent) ? [p.id] : []))].filter((id) => mounts.has(id, m));
   const restOf = (id: string): KeptRest => ({ mounts: mounts.kept(id), todos: todos.all(id) });
   const putRest = (id: string, r: KeptRest) => {
     mounts.replace(id, r.mounts);
@@ -609,7 +641,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       const open = new Set(ids.flatMap(opened));
       const others = await Promise.all(
         store.all().map(
-          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id, p.confirmedAt)) }),
+          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id, p.confirmedAt)) }),
         ),
       );
       const all: ProjectView[] = [
@@ -624,20 +656,30 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     all: () => store.all(),
     opened,
-    save({ project, name: given, agents }) {
+    save({ project, name: given, agents, cwd: at }) {
       const name = cleanName(given);
       const here = o.agents().map((a) => a.id);
       const wrong = !Array.isArray(agents) || agents.some((a) => !here.includes(a));
       if (wrong) throw new Refused("invalid", "agents: one of them is not here", "agents");
       const was = project === undefined ? null : need(project);
+      const cwd = typeof at === "string" && at.trim() ? at.trim() : undefined;
+      // One that was there and is not now does not keep the rest from being changed.
+      const no = cwd && cwd !== was?.cwd ? notDir(cwd) : null;
+      if (no) throw new Refused("invalid", `cwd: ${no}`, "cwd");
       // Those that were removed are not the owner's to see here, and still take part if they come back.
       const all = [...agents, ...(was?.agents.filter((a) => !here.includes(a)) ?? [])];
       const id = was?.id ?? `p-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join("")}`;
-      if (!(was ? store.set(id, name, all) : store.add({ id, name, agents: all, at: o.now() }))) throw new Refused("taken", `there is a project ${name}`, "name");
+      if (!(was ? store.set(id, name, all, cwd) : store.add({ id, name, agents: all, at: o.now(), ...(cwd ? { cwd } : {}) }))) throw new Refused("taken", `there is a project ${name}`, "name");
       const left = was?.agents.filter((a) => !all.includes(a)) ?? [];
       if (left.length) store.shut(id, "left", o.now(), left);
       o.changed();
       return id;
+    },
+    join(id, agent) {
+      const p = need(id);
+      if (p.agents.includes(agent)) return;
+      store.set(id, p.name, [...p.agents, agent], p.cwd);
+      o.changed();
     },
     archive(id) {
       if (need(id).archivedAt) return;
@@ -690,10 +732,41 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         there(id);
         if (!hangs(id, what)) throw new Refused("not_found", `${nameOfPlugin(what)} does not hang on it`);
         const would = mounts.isPrivate(id, what) !== on;
-        if (would) mounts.setPrivate(id, what, on);
+        mounts.setPrivate(id, what, on);
         return would;
       }),
-    hangsOn: (plugin) => [OWNER, homeOf(plugin.agent), ...store.all().flatMap((p) => (p.agents.includes(plugin.agent) ? [p.id] : []))].filter((id) => mounts.has(id, plugin)).map((project) => ({ project, private: mounts.isPrivate(project, plugin) })),
+    hangsOn: (plugin) =>
+      placesOf(plugin).map((project) => {
+        const own = ownAt(project, plugin);
+        return { project, private: mounts.isPrivate(project, plugin), ...(own ? { own: { names: own.names, ...(own.values ? {} : { lost: true as const }) } } : {}) };
+      }),
+    own: ownAt,
+    ownOf: mounts.ownOf,
+    setOwn: (id, plugin, given) =>
+      after(id, async () => {
+        there(id);
+        if (!hangs(id, plugin)) throw new Refused("not_found", `${plugin.name} does not hang on it`);
+        const was = ownAt(id, plugin);
+        const values: Record<string, string> = {};
+        for (const v of given) {
+          const n = String(v.name ?? "").trim();
+          const value = v.value || was?.values?.[n];
+          if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(n) || n in values || (value !== undefined && typeof value !== "string")) throw new Refused("invalid", "values: a name that cannot be one, or twice", "values");
+          if (value !== undefined) values[n] = value;
+        }
+        const names = Object.keys(values);
+        if (was ? was.values && Bun.deepEquals(was.values, values) : !names.length) return null;
+        mounts.setOwn(id, plugin, names.length ? { names, sealed: seal(key, sealedAs(id, plugin), JSON.stringify(values)) } : undefined);
+        return names;
+      }),
+    loseOwn(plugin) {
+      mounts.loseOwn(plugin);
+      o.changed();
+    },
+    declare(plugin, hidden) {
+      mounts.declare(plugin, hidden);
+      o.changed();
+    },
     unhang(plugin) {
       mounts.drop(plugin);
       o.changed();
@@ -779,7 +852,9 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       return { owner: await kept(OWNERS), projects };
     },
     async bring(all, save, done) {
-      for (const p of all) {
+      for (const { cwd, ...given } of all) {
+        // Another machine's directory may not be here.
+        const p: KeptProject = { ...given, ...(typeof cwd === "string" && !notDir(cwd) ? { cwd } : {}) };
         const { revisions: _, lines: __, writers: ___, mounts: ____, todos: _____, ...row } = p;
         if (p.id !== OWNER && !get(p.id)) {
           let name = "";
@@ -806,7 +881,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
           await store.replace(p.id, fill(p), () => {
             fillRest(p);
             if (p.id === OWNER) return;
-            name = named(p.name, (name) => store.set(p.id, name, p.agents));
+            name = named(p.name, (name) => store.set(p.id, name, p.agents, p.cwd));
             store.archive(p.id, p.archivedAt ?? null);
             store.confirm(p.id, p.confirmedAt ?? null);
             if (!p.archivedAt) store.back(p.id);

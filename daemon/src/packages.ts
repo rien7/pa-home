@@ -135,7 +135,7 @@ async function look(dir: string, at: number, from: string, trust?: TrustStore): 
   const skills: string[] = [];
   for (const d of paths)
     for (const s of await dirSkills(join(dir, d), { onSkip: (folder, reason) => void problems.push({ id: `skill:${folder}`, kind: "skill", name: folder, state: "failed", reason: "skill_invalid", detail: reason }) }).list().catch(() => [])) skills.push(s.name);
-  const { description, version, instructions } = p.manifest;
+  const { description, version, instructions, private: hidden } = p.manifest as typeof p.manifest & { private?: unknown };
   const manifest = p.manifest as unknown as Record<string, unknown>;
   const entry = entryOf(manifest);
   let code: PackageCode | undefined;
@@ -156,6 +156,7 @@ async function look(dir: string, at: number, from: string, trust?: TrustStore): 
     servers: p.servers.map((s) => ("url" in s ? { name: s.name, kind: "url", at: s.url } : { name: s.name, kind: "command", at: [s.command, ...(s.args ?? [])].map((w) => word(w.replaceAll(dir, "."))).join(" ") })),
     skills,
     ...((instructions || existsSync(join(dir, "INSTRUCTIONS.md"))) && !p.parts.some((x) => x.id === "instructions") ? { instructions: true as const } : {}),
+    ...(hidden === true ? { private: true as const } : {}),
     needs,
     settings: settingsOf(manifest, needs),
     ...(code ? { code } : {}),

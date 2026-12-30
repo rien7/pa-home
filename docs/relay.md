@@ -33,7 +33,8 @@ or without: `RELAY_KEY=<the key> HOST=127.0.0.1 BEHIND_PROXY=1 bun relay/src/mai
 
 | Variable | |
 |---|---|
-| `RELAY_KEY` | required |
+| `RELAY_KEY` | required, unless a center says who may (below) |
+| `CENTER_URL`, `CENTER_TOKEN` | in place of the key: [with a center](#with-a-center) |
 | `PORT` | 8787 |
 | `HOST` | every address |
 | `BEHIND_PROXY` | `1`: the last `X-Forwarded-For` says who calls, for the limit per address. Only with a proxy in front that sets it: without one, anybody could write it |
@@ -52,6 +53,25 @@ With nginx, pass `Upgrade` and `Connection` on, set `X-Forwarded-For`, and raise
 `proxy_read_timeout` above a minute. `GET /health` answers 200.
 
 Run one instance: the two ends of a channel must meet in the same process.
+
+## With a center
+
+With a key, whoever has it opens any channel. A center ([center.md](center.md))
+knows which channel is whose, and the relay can ask it instead: give it
+`CENTER_URL` and `CENTER_TOKEN`, the token of a principal with the scope
+`relay:check`, and no `RELAY_KEY`, which is not looked at then.
+
+- A daemon carries a token of its own in place of the key, and opens only the
+  channel it claimed at the center. Another daemon's token does not push it off.
+- The limits below are then each tenant's, as the center has them. Connections
+  that have not shown yet whose they are keep to the relay's own.
+- A yes from the center holds for a minute. While the center cannot be reached,
+  no new daemon gets in; those that are connected stay, and so do their devices.
+- The relay tells the center that a daemon is there, and nothing of what goes
+  through.
+
+The app and the daemon do not claim a channel by themselves yet, so for now a
+relay for them takes the key.
 
 ## Using it
 

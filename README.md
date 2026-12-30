@@ -7,6 +7,7 @@ protocol/  the wire types between daemon and app (pure, no IO)
 daemon/    hosts the agents (kit + oar runtimes) and serves them on 127.0.0.1
 app/       the nsh desktop app; also the Seji design project (app/design)
 relay/     joins a daemon and an app that are not on one network; optional, yours to run
+center/    knows which daemon may open which channel at a relay; optional too, and not used by the daemon yet
 sealed/    the encrypted channel the two have through it, the same code on both sides
 examples/  a made-up plugin, and an extension that shows its data in the app
 plugins/   plugins to install, with their index: a source the app can be given
@@ -140,7 +141,9 @@ updates it. Each agent that has it gives it its own values for the `${NAME}`s in
 `mcp.json`, and a directory to keep things in (`${PLUGIN_DATA}`,
 `packages/<name>` in the agent's). Of the daemon's environment it gets nothing.
 A server that is a program on this machine runs only once you looked at what it
-is, and is asked about again when any of that changes. Installed plugins are not
+is, and is asked about again when any of that changes. With `"private": true` in
+its `plugin.json` it is private on every project it hangs on, unless you open it
+there. Installed plugins are not
 in a backup: an agent brought back elsewhere says which it misses.
 
 An agent can also have an MCP server by itself: a command, or a URL, with a
@@ -150,8 +153,9 @@ have them as well. A session carries one line for each server or plugin, not its
 tools: the agent opens the one it needs, and each tool in it is still asked
 about and allowed by itself. Each hangs on projects: on the agent's own at first,
 and on others from a project's page or by the agent itself; its tools are used
-for one project at a time, one that is open. The values they are given and the sign-ins are sealed with
-the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
+for one project at a time, one that is open. A project can give one values of its
+own, a key of another account say, on its page: what is left empty is as
+everywhere else. All these values and the sign-ins are sealed with the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
 path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon
 (`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the
@@ -211,10 +215,20 @@ the pace it is used, is said on 现在 and in a notification. Cost is shown
 where the runtime says it. The days are in each agent's `agent.db`,
 the last 100 of them.
 
-An agent can also be reached in Telegram (a bot you make with @BotFather) and in
-WeChat (a code you scan), both set up on the 联系人 page. Your own chat there is
-the same conversation as the one in the app; the first time, a link that works
-once tells a Telegram bot which account is yours. Others reach the agent only
+An agent can also be reached in Telegram (a bot you make with @BotFather), in
+WeChat (a code you scan) and in Feishu or Lark (the bot of an app you make), all
+set up on the 联系人 page. Your own chat there is the same conversation as the
+one in the app; the first time, a link that works once tells a Telegram bot
+which account is yours, and a code you send it tells a Feishu bot.
+
+For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:
+turn on its bot; under events, choose the long connection and add 接收消息
+(`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts);
+grant it to read and send messages as the app (`im:message`,
+`im:message:send_as_bot`, `im:resource` for files, and
+`contact:user.base:readonly` for people's names); publish a version. Then give
+the app's id and secret on the 联系人 page. The daemon dials out to the platform,
+so it needs no address of its own. An app serves one agent. Others reach the agent only
 once you made them its contacts: until then the page shows you what they wrote
 and the agent does not get it. Tokens are kept in `agent.db`, sealed with
 `~/.pa-home/key` (mode 0600); without that file, for example after moving an
@@ -278,7 +292,7 @@ the app after a download, as it is not signed with an Apple Developer ID;
 ## Check
 
 ```sh
-bun run check   # daemon typecheck + tests, the relay's, app typecheck + tests
+bun run check   # daemon typecheck + tests, the relay's and the center's, app typecheck + tests
 ```
 
 Design: `seji hub add app`, then the `desk` page shows the real screens on

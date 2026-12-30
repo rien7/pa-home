@@ -23,6 +23,7 @@ import { type Machine, thisMachine } from "./machine.ts";
 import { isGiven, mountable, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import { PLUGIN } from "./plugins.ts";
+import type { ServerAt } from "./agent-packages.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, pluginFrom, Unread } from "./sources.ts";
@@ -83,7 +84,7 @@ export interface Desk {
   /** What the owner did, newest first. */
   actions(): Promise<ActionView[]>;
   /** What a server of an agent's plugin would run. */
-  trust(agent: string, plugin: string, name: string): Promise<TrustView>;
+  trust(agent: string, plugin: string, server: ServerAt): Promise<TrustView>;
   /** Sends a request to the server of a part of an agent's plugin. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk, signal: AbortSignal): Promise<Fetched | FetchRefused>;
   /** What a plugin's code lists for a setting of it, in one agent. */
@@ -176,8 +177,8 @@ export function createDesk(o: DeskOptions): Desk {
       agents.map(({ row: { id, name } }) => ({ id, name, notes: parts.flatMap((p) => p.memory).find((m) => m.agent === id) })),
       o.host.owner().name ?? "",
       (id) => parts.flatMap((p) => [
-        ...p.plugins.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "server" as const, agent: x.agent, name: x.name, private: m.private }))),
-        ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private }))),
+        ...p.plugins.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "server" as const, agent: x.agent, name: x.name, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
+        ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
     return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
@@ -256,11 +257,11 @@ export function createDesk(o: DeskOptions): Desk {
     });
 
   /** For what can hang on a project: of what an agent was given, only while it has it. */
-  const withIt = <T>(m: OnProject, f: () => Promise<T>): Promise<T> =>
+  const withIt = <T>(m: OnProject, f: (h?: HostedAgent) => Promise<T>): Promise<T> =>
     isGiven(m)
       ? data(m.agent, async (h) => {
           if (!h.given().some((x) => x.plugin === m.plugin && x.name === m.name)) throw new Refused("not_found", `the agent has no ${m.plugin} ${m.name}`);
-          return f();
+          return f(h);
         })
       : f();
 
@@ -271,7 +272,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** Sign-ins under way, by what names them in the address the browser comes back to. */
-  const signIns = new Map<string, { agent: string; name: string; package?: string; say: { done: string; failed: string } }>();
+  const signIns = new Map<string, { agent: string; name: string; package?: string; project?: string; say: { done: string; failed: string } }>();
 
   const mayPair = (): Devices => {
     if (!devices) throw new Refused("unsupported", "no other device can be let in here");
@@ -332,7 +333,7 @@ export function createDesk(o: DeskOptions): Desk {
     return { agent: await o.host.create(spec, (h) => begin(h, start, from, now())), was };
   };
 
-  const finish = (h: HostedAgent, of: { name: string; package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of.name, given) : h.servers.finish(of.name, given));
+  const finish = (h: HostedAgent, of: ServerAt & { package?: string }, given: string) => (of.package ? h.packages.finish(of.package, of, given) : h.servers.finish(of.name, given));
 
   /** What the owner did to an item: an agent is told of one that is now its to do, and was not before. */
   const handed = (project: string, todo: TodoBack) => {
@@ -342,7 +343,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -389,6 +390,18 @@ export function createDesk(o: DeskOptions): Desk {
         if (!m) throw new Refused("unsupported", `${c.plugin} does not hang on projects`);
         return withIt(m, async () => ({ mounted: await o.host.projects.setPrivate(String(c.project), m, c.private === true) }));
       }
+      case "mount_values": {
+        const m = mountable(c);
+        if (!m || !isGiven(m)) throw new Refused("unsupported", `${c.plugin} takes no values`);
+        return withIt(m, async (h) => {
+          const values = Array.isArray(c.values) ? c.values : [];
+          if (m.plugin === "server") h?.servers.checkOwn(m.name, values);
+          const names = await o.host.projects.setOwn(String(c.project), m, values);
+          if (!names) return;
+          if (m.plugin === "server") h?.servers.ownChanged(m.name, String(c.project));
+          return { given: names };
+        });
+      }
       case "todo_add":
         return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.add(c)));
       case "todo_change":
@@ -399,9 +412,17 @@ export function createDesk(o: DeskOptions): Desk {
         return data(c.agent, async (h) => {
           const account = await h.channels.checkTelegram(String(c.token ?? ""));
           // Two agents on one bot would take each other's messages.
-          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot() === account.bot.id);
+          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot("telegram") === account.bot.id);
           if (other) throw new Refused("taken", `${other.row.name} has that bot`, "token");
           await h.channels.useTelegram(account);
+        });
+      case "lark_connect":
+        return data(c.agent, async (h) => {
+          const kept = await h.channels.checkLark({ appId: String(c.appId ?? ""), appSecret: String(c.appSecret ?? ""), region: c.region === "lark" ? "lark" : "feishu" });
+          // Two agents on one app would take each other's messages: the platform gives each to one connection.
+          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot("lark") === kept.app.appId);
+          if (other) throw new Refused("taken", `${other.row.name} has that app`, "app");
+          await h.channels.useLark(kept);
         });
       case "wechat_login":
         return data(c.agent, (h) => h.channels.loginWechat());
@@ -442,19 +463,19 @@ export function createDesk(o: DeskOptions): Desk {
       case "plugin_remove":
         return data(c.agent, (h) => h.servers.remove(c.name));
       case "plugin_retry":
-        return live(c.agent, (h) => (c.package ? h.packages.retry(c.package, c.name) : h.servers.retry(c.name)));
+        return live(c.agent, (h) => (c.package ? h.packages.retry(c.package, c) : h.servers.retry(c.name)));
       case "plugin_login":
         return live(c.agent, async (h) => {
           const back = o.callback?.() ?? "http://127.0.0.1/callback";
-          const begun = await (c.package ? h.packages.login(c.package, c.name, back) : h.servers.login(c.name, back));
-          for (const [state, s] of signIns) if (s.agent === c.agent && s.name === c.name && s.package === c.package) signIns.delete(state);
-          signIns.set(begun.state, { agent: c.agent, name: c.name, ...(c.package ? { package: c.package } : {}), say: { done: String(c.say?.done ?? ""), failed: String(c.say?.failed ?? "") } });
+          const begun = await (c.package ? h.packages.login(c.package, c, back) : h.servers.login(c.name, back));
+          for (const [state, s] of signIns) if (s.agent === c.agent && s.name === c.name && s.package === c.package && s.project === c.project) signIns.delete(state);
+          signIns.set(begun.state, { agent: c.agent, name: c.name, ...(c.package ? { package: c.package } : {}), ...(c.project ? { project: c.project } : {}), say: { done: String(c.say?.done ?? ""), failed: String(c.say?.failed ?? "") } });
           return { open: begun.url };
         });
       case "plugin_login_finish":
         return live(c.agent, (h) => finish(h, c, String(c.given ?? "").trim()));
       case "plugin_logout":
-        return data(c.agent, (h) => (c.package ? h.packages.logout(c.package, c.name) : h.servers.logout(c.name)));
+        return data(c.agent, (h) => (c.package ? h.packages.logout(c.package, c) : h.servers.logout(c.name)));
       case "package_install": {
         const { name, was } = "source" in c ? await installFrom(String(c.source ?? ""), String(c.name ?? "")) : await o.host.packages.install(String(c.path ?? ""));
         return { package: name, ...(was === undefined ? {} : { was }) };
@@ -473,9 +494,9 @@ export function createDesk(o: DeskOptions): Desk {
           if (was) shown.set(c.agent, { ...was, uses: h.packages.uses(c.agent) });
         });
       case "package_trust":
-        return live(c.agent, (h) => h.packages.trust(c.package, c.name, { hash: String(c.hash ?? ""), by: owner() }));
+        return live(c.agent, (h) => h.packages.trust(c.package, c, { hash: String(c.hash ?? ""), by: owner() }));
       case "package_untrust":
-        return live(c.agent, (h) => h.packages.untrust(c.package, c.name));
+        return live(c.agent, (h) => h.packages.untrust(c.package, c));
       case "owner_update":
         return o.host.setOwnerName(String(c.name ?? ""));
       case "settings_update":
@@ -597,10 +618,10 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, taken, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, taken, status, stands, mounted, given, todo, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {
@@ -666,7 +687,7 @@ export function createDesk(o: DeskOptions): Desk {
     piece: (path, from) => backups.piece(path, from),
     take: (p) => backups.take(p),
     actions: async () => scrubActions(o.host.actions.list()),
-    trust: (agent, plugin, name) => live(agent, (h) => h.packages.subject(plugin, name)),
+    trust: (agent, plugin, server) => live(agent, (h) => h.packages.subject(plugin, server)),
     async options(agent, plugin, setting, signal, over) {
       try {
         return await live(agent, (h) => h.packages.options(plugin, setting, signal, over));

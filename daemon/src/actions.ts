@@ -4,7 +4,7 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, GivenPlugin, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, NoteBack, StatusBack } from "./memory.ts";
 import { isGiven, mountable, nameOfPlugin, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
@@ -121,6 +121,32 @@ function privateAct(project: string, what: OnProject, on: boolean, projects: Pro
   return { ...(of === undefined ? {} : { agent: of }), topic: `private:${project}:${isGiven(what) ? what.agent : ""}:${what.plugin}:${nameOfPlugin(what)}`, did: { kind: "mount_set", ...its, private: on, ...where }, undo: { kind: "mount_set", project, ...what, private: !on } };
 }
 
+/** A plugin was given values of its own on a project, or none any more. What they were is not kept: that is not taken back. */
+function valuesAct(project: string, { plugin, agent, name }: GivenPlugin, values: string[], projects: ProjectRow[]): Act {
+  return { agent, topic: `values:${project}:${agent}:${plugin}:${name}`, did: { kind: "mount_values", plugin, name, values, ...inProject(project, projects).where } };
+}
+
+/** A project was made, or its name, agents or directory changed. */
+function savedActs(a: ProjectRow | undefined, b: ProjectRow, nameOf: (agent: string) => string | undefined): Act[] {
+  const topic = `project:${b.id}`;
+  if (!a) return [{ topic, did: { kind: "project_add", project: b.name } }];
+  // By the names they have now; of one that is gone there is nothing to say.
+  const names = (ids: string[]) => ids.flatMap((x) => nameOf(x) ?? []);
+  const joined = names(b.agents.filter((x) => !a.agents.includes(x)));
+  const left = names(a.agents.filter((x) => !b.agents.includes(x)));
+  const cwd = a.cwd === b.cwd ? undefined : { ...(a.cwd ? { was: a.cwd } : {}), ...(b.cwd ? { now: b.cwd } : {}) };
+  if (a.name === b.name && !joined.length && !left.length && !cwd) return [];
+  const did = { kind: "project_change" as const, project: b.name, ...(a.name === b.name ? {} : { was: a.name }), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(cwd ? { cwd } : {}) };
+  return [{ topic, did, undo: { kind: "project_save", project: b.id, name: a.name, agents: a.agents.filter((x) => nameOf(x)), ...(a.cwd ? { cwd: a.cwd } : {}) } }];
+}
+
+/** One was put away, or taken back. */
+const awayActs = (a: ProjectRow | undefined, b: ProjectRow): Act[] =>
+  !a?.archivedAt === !b.archivedAt ? [] : [{ topic: `project:${b.id}`, did: { kind: b.archivedAt ? "project_archive" : "project_restore", project: b.name }, undo: { kind: b.archivedAt ? "project_restore" : "project_archive", project: b.id } }];
+
+/** What came of an agent's proposal that the owner agreed to (`project-propose.ts`). */
+export const proposedActs = (was: ProjectRow | null, now: ProjectRow, nameOf: (agent: string) => string | undefined): Act[] => [...(was ? awayActs(was, now) : []), ...savedActs(was ?? undefined, now, nameOf)];
+
 /** A name somebody gave, on one line. */
 export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
 
@@ -129,7 +155,7 @@ export const labelOf = (given: unknown): string | undefined => (typeof given ===
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -158,6 +184,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return made.mounted ? [mountAct(c.project, mountable(c)!, c.on, after.projects)] : [];
     case "mount_set":
       return made.mounted ? [privateAct(c.project, onProject(c)!, c.private, after.projects)] : [];
+    case "mount_values":
+      return made.given ? [valuesAct(c.project, c, made.given, after.projects)] : [];
     case "todo_add":
     case "todo_change":
     case "todo_remove": {
@@ -172,22 +200,12 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     case "project_save": {
       const id = c.project ?? made.project;
       const [a, b] = [was, after].map((x) => x.projects.find((p) => p.id === id));
-      if (!b) return [];
-      const topic = `project:${b.id}`;
-      if (!a) return [{ topic, did: { kind: "project_add", project: b.name } }];
-      // By the names they have now; of one that is gone there is nothing to say.
-      const names = (ids: string[]) => ids.flatMap((x) => after.row(x)?.name ?? []);
-      const joined = names(b.agents.filter((x) => !a.agents.includes(x)));
-      const left = names(a.agents.filter((x) => !b.agents.includes(x)));
-      if (a.name === b.name && !joined.length && !left.length) return [];
-      const did = { kind: "project_change" as const, project: b.name, ...(a.name === b.name ? {} : { was: a.name }), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}) };
-      return [{ topic, did, undo: { kind: c.kind, project: b.id, name: a.name, agents: a.agents.filter((x) => after.row(x)) } }];
+      return b ? savedActs(a, b, (x) => after.row(x)?.name) : [];
     }
     case "project_archive":
     case "project_restore": {
       const [a, b] = [was, after].map((x) => x.projects.find((p) => p.id === c.project));
-      if (!b || !a?.archivedAt === !b.archivedAt) return [];
-      return [{ topic: `project:${b.id}`, did: { kind: c.kind, project: b.name }, undo: { kind: c.kind === "project_archive" ? "project_restore" : "project_archive", project: b.id } }];
+      return b ? awayActs(a, b) : [];
     }
     case "owner_update": {
       const { name } = was.owner;
@@ -223,6 +241,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind } }];
     case "telegram_connect":
       return [{ agent: c.agent, did: { kind: "bridge_connect", bridge: "telegram" } }];
+    case "lark_connect":
+      return [{ agent: c.agent, did: { kind: "bridge_connect", bridge: "lark" } }];
     case "bridge_disconnect":
       return [{ agent: c.agent, did: { kind: c.kind, bridge: c.bridge } }];
     case "contact_save":

@@ -14,6 +14,17 @@ const refuse = (field: AgentField, why: string): never => {
   throw new Refused("invalid", `${field}: ${why}`, field);
 };
 
+/** Why it is no directory to work in, as a person writes one; null: it is one. */
+export function notDir(path: string): string | null {
+  if (!path.startsWith("/") && path !== "~" && !path.startsWith("~/")) return "not an absolute path";
+  try {
+    if (statSync(expand(path)).isDirectory()) return null;
+  } catch {
+    // Not there.
+  }
+  return "no such directory";
+}
+
 /** The settings, trimmed and whole; throws `invalid` with the field that is not. */
 export function cleanSpec(given: AgentSpec): AgentSpec {
   if (!given || typeof given !== "object") return refuse("name", "no settings");
@@ -31,16 +42,8 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   const serviceTier = text("serviceTier", given.serviceTier);
   if (serviceTier.length > 40 || serviceTier === "default") refuse("serviceTier", serviceTier === "default" ? "the standard tier is none" : "too long");
   const cwd = text("cwd", given.cwd);
-  if (cwd) {
-    if (!cwd.startsWith("/") && cwd !== "~" && !cwd.startsWith("~/")) refuse("cwd", "not an absolute path");
-    let dir = false;
-    try {
-      dir = statSync(expand(cwd)).isDirectory();
-    } catch {
-      // Not there.
-    }
-    if (!dir) refuse("cwd", "no such directory");
-  }
+  const wrong = cwd ? notDir(cwd) : null;
+  if (wrong) refuse("cwd", wrong);
   const n = given.maxWorkers;
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
   const mode = given.approvals;

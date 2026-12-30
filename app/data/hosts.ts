@@ -179,7 +179,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
     uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(hung) })),
     // The servers given by hand are no plugin of a host's.
-    parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin) })),
+    parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin), ...at(p.project) })),
     usage: of(s.usage),
   };
 }
@@ -265,11 +265,11 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
       : todo ? { ...c, project: there, ...(c.agent === undefined ? {} : { agent: hostOf(c.agent)[1] }) }
-      : (c.kind === "plugin_mount" || c.kind === "mount_set") && (c.plugin === "server" || c.plugin === "package") ? { ...c, project: hostOf(c.project)[1], agent: there, ...(c.plugin === "package" ? { name: hostOf(c.name)[1] } : {}) }
+      : (c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values") && (c.plugin === "server" || c.plugin === "package") ? { ...c, project: hostOf(c.project)[1], agent: there, ...(c.plugin === "package" ? { name: hostOf(c.name)[1] } : {}) }
+      : "agent" in c && "package" in c && c.package ? ({ ...c, agent: there, package: hostOf(c.package)[1], ...("project" in c && c.project ? { project: hostOf(c.project)[1] } : {}) } as Command)
       : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }
-      : "agent" in c && "package" in c && c.package ? ({ ...c, agent: there, package: hostOf(c.package)[1] } as Command)
       : "agent" in c ? ({ ...c, agent: there } as Command)
       : ({ ...c, runtime: there } as Command);
     const r = await desk.command(sent);
@@ -308,9 +308,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [desk, there] = at(runtime);
       return desk?.models(there, cwd) ?? null;
     },
-    trust: async (agent, plugin, name) => {
+    trust: async (agent, plugin, name, project) => {
       const [desk, there] = at(agent);
-      return desk?.trust(there, hostOf(plugin)[1], name) ?? null;
+      return desk?.trust(there, hostOf(plugin)[1], name, project && hostOf(project)[1]) ?? null;
     },
     options: async (agent, plugin, setting, over) => {
       const [desk, there] = at(agent);

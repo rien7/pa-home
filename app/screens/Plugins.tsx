@@ -10,7 +10,7 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { pasted } from "../data/mcp";
-import { askModeWord, hangsLine, hangsOn, pluginLine, pluginStatus, privateLine, refusalWord, signInWord, unusableLine } from "../data/words";
+import { askModeWord, hangsLine, hangsOn, ownLines, pluginLine, pluginStatus, PRIVATE_FIRST, privateLine, refusalWord, signInWord, unusableLine } from "../data/words";
 import { Notes, PackageRow, Packages, PrivateLinks } from "./Packages";
 import { Extensions } from "./Shop";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
@@ -20,10 +20,10 @@ import { Failed, inScope, Quiet, type Scope } from "./parts";
 type Send = (c: Command, not: string) => Promise<boolean>;
 /** `kept`: a value is there and is not shown; typing gives another. */
 type Value = { name: string; value: string; kept?: boolean };
-export type PluginForm = { agent: string; /** Changing one: its name stays. */ was?: string; name: string; at: string; values: Value[]; ask: AskMode; client: string; clientSecret: string; /** The server wants a client registered beforehand. */ wantsClient?: boolean };
+export type PluginForm = { agent: string; /** Changing one: its name stays. */ was?: string; name: string; at: string; values: Value[]; ask: AskMode; client: string; clientSecret: string; /** Wherever it hangs. */ private: boolean; /** The server wants a client registered beforehand. */ wantsClient?: boolean };
 
-const blank = (agent: string): PluginForm => ({ agent, name: "", at: "", values: [], ask: "writes", client: "", clientSecret: "" });
-const formOf = (p: PluginView, wantsClient = false): PluginForm => ({ agent: p.agent, was: p.name, name: p.name, at: p.at, values: p.values.map((name) => ({ name, value: "", kept: true })), ask: p.ask, client: p.client ?? "", clientSecret: "", wantsClient });
+const blank = (agent: string): PluginForm => ({ agent, name: "", at: "", values: [], ask: "writes", client: "", clientSecret: "", private: false });
+const formOf = (p: PluginView, wantsClient = false): PluginForm => ({ agent: p.agent, was: p.name, name: p.name, at: p.at, values: p.values.map((name) => ({ name, value: "", kept: true })), ask: p.ask, client: p.client ?? "", clientSecret: "", private: !!p.private, wantsClient });
 
 export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Extended; scope: Scope; /** What is open at first (a design frame). */ form?: PluginForm }) {
   const s = () => props.desk.snapshot() as Snapshot;
@@ -151,7 +151,7 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
               {pluginLine(p(), hung())}
             </Text>
             <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
-            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), privateLine(props.s, p().mounts), unusableLine(p())]} />
+            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), ...ownLines(props.s, p().mounts), privateLine(props.s, p().mounts), unusableLine(p())]} />
           </View>
           <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         </View>
@@ -173,7 +173,7 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
           <SignIn at={at()} unopened={signIn.unopened()} onOpen={() => void signIn.show(p().signIn!.url)} desk={props.desk} />
         </If>
         <View class="flex-row flex-wrap items-center gap-4">
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{askModeWord[p().ask]}</Text>
+          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[askModeWord[p().ask], ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
           <TextLink label="修改" onPress={() => props.onEdit()} />
           <If when={p().on}>
             <TextLink label="停用" onPress={() => void props.send({ kind: "plugin_set", agent: p().agent, name: p().name, on: false }, "没停用")} />
@@ -219,6 +219,7 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
       at: f().at.trim(),
       values: values.map((v) => ({ name: v.name.trim(), ...(v.value ? { value: v.value } : {}) })),
       ask: f().ask,
+      ...(f().private ? { private: true } : {}),
       ...(url() && f().client.trim() ? { client: { id: f().client.trim(), ...(f().clientSecret ? { secret: f().clientSecret } : {}) } } : {}),
     };
     busy.set(true);
@@ -256,6 +257,9 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
       </Field>
       <Field label="用它之前">
         <Choices label="用它之前" items={ASKS.map((id) => ({ id, label: askModeWord[id] }))} value={f().ask} onChange={(id) => set({ ask: id as AskMode })} />
+      </Field>
+      <Field label="挂到项目上时" hint="私密的话，agent 读过外来的内容以后要用它往里写，会先问你；跟别人聊的时候也用不到它。每个项目里还能单独改">
+        <Choices label="挂到项目上时" items={[{ id: "open", label: "平常" }, { id: "private", label: "默认私密" }]} value={f().private ? "private" : "open"} onChange={(id) => set({ private: id === "private" })} />
       </Field>
       <If when={url() && (f().wantsClient || f().client)}>
         <Field label="登录用的客户端" hint={`这个服务器不自动登记。在它的网站上建一个应用，回调地址填 ${props.desk.url()}/signed-in，把 ID 和密钥贴过来（没给密钥就空着）`}>
