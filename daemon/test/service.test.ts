@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cli } from "../src/cli.ts";
-import { holdHome, joinPath, runningDaemon, selfCommand, shellPath, writeLaunch } from "../src/instance.ts";
+import { holdHome, joinPath, loginShell, runningDaemon, selfCommand, shellPath, writeLaunch } from "../src/instance.ts";
 import { logPath, openLog } from "../src/log.ts";
 import { LABEL, LABEL_BEFORE, launchdPlist, type Service, service, systemdUnit } from "../src/service.ts";
 import { serveRelay } from "../../relay/src/relay.ts";
@@ -101,6 +101,29 @@ test("the login shell's PATH comes after what is there; a shell that says nothin
   expect(joinPath("/bin", null)).toBe("/bin");
   expect(await shellPath("/bin/sh")).toContain("/");
   expect(await shellPath("/nowhere/sh")).toBe(null);
+});
+
+test("the login shell's PATH is taken when it is said, past what a profile prints and leaves running", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pa-shell-"));
+  try {
+    // A profile that says a PATH of its own, then starts something that keeps the output open.
+    const shell = join(dir, "sh");
+    writeFileSync(shell, `#!/bin/sh\necho PATH=/from/the/profile\nPATH=/from/the/shell:/usr/bin:/bin\nexport PATH\nsh -c "$2"\nsleep 30 &\n`, { mode: 0o755 });
+    const started = Date.now();
+    expect(await shellPath(shell, 10_000)).toBe("/from/the/shell:/usr/bin:/bin");
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // One that never ends gives what it said before the time is up.
+    writeFileSync(shell, `#!/bin/sh\nPATH=/slow:/usr/bin:/bin\nexport PATH\nsh -c "$2"\nexec sleep 30\n`, { mode: 0o755 });
+    expect(await shellPath(shell, 1_000)).toBe("/slow:/usr/bin:/bin");
+    // Without SHELL (as the app starts the daemon), the one passwd names; on a Mac, Directory Services', else zsh.
+    writeFileSync(join(dir, "passwd"), "root:x:0:0::/root:/bin/sh\nowner:x:501:20::/home/owner:/usr/bin/fish\nnobody:x:65534:65534::/:\n");
+    expect(loginShell(501, join(dir, "passwd"), "linux")).toBe("/usr/bin/fish");
+    expect(loginShell(65534, join(dir, "passwd"), "linux")).toBe(undefined);
+    expect(loginShell(501, join(dir, "nowhere"), "darwin", () => "/opt/homebrew/bin/fish")).toBe("/opt/homebrew/bin/fish");
+    expect(loginShell(501, join(dir, "nowhere"), "darwin", () => undefined)).toBe("/bin/zsh");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the log is the owner's alone and does not grow without end", () => {

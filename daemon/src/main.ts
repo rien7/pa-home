@@ -56,7 +56,9 @@ if (!demo) {
     process.exit(0);
   }
   writeLaunch(home);
-  process.env.PATH = joinPath(process.env.PATH, await shellPath());
+  const shell = await shellPath();
+  if (shell === null) log(`the login shell (${process.env.SHELL ?? "none named"}) gave no PATH: runtimes are looked for on ${process.env.PATH ?? "no PATH"}`);
+  process.env.PATH = joinPath(process.env.PATH, shell);
   // Said before it ends: a service has no terminal to say it on.
   process.on("uncaughtException", (e) => {
     log(`stopped by an error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
