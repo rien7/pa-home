@@ -226,6 +226,25 @@ test("one that cannot say whether it is signed in is asked for its models", asyn
   await until(async () => (await desk.snapshot()).agents[0]?.state === "running", "it runs");
 });
 
+test("a model says the levels of thinking and the service tiers it takes, and which it uses by itself", async () => {
+  const { at, runtime } = fake({
+    listModels: async () =>
+      ({
+        kind: "ok",
+        models: [
+          { id: "big", effortLevels: ["low", "medium", "high"], effortDetails: [{ id: "low", displayName: "Low", description: "quick" }], defaultEffort: "medium", serviceTiers: ["default", "priority"], serviceTierDetails: [{ id: "priority", displayName: "Fast" }], defaultServiceTier: "default" },
+          { id: "small", effortLevels: [], serviceTiers: [] },
+        ],
+      }) as never,
+  });
+  start(runtime);
+  at.found = program();
+  expect(await runtimes.models("tool")).toEqual({
+    ok: true,
+    models: [{ id: "big", efforts: [{ id: "low", name: "Low" }, { id: "medium" }, { id: "high" }], effort: "medium", tiers: [{ id: "priority", name: "Fast" }] }, { id: "small" }],
+  });
+});
+
 test("models are asked once for a while; a failure is asked again", async () => {
   let asked = 0;
   const { at, runtime } = fake({

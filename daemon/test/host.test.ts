@@ -89,6 +89,42 @@ describe("making and changing an agent", () => {
     expect((await view("work"))?.name).toBe("Office");
   });
 
+  test("how hard it thinks and its service tier open its sessions; a change of them starts it again", async () => {
+    const opened: { effort?: string; serviceTier?: string }[] = [];
+    start({
+      runtime: (_id, agent) => {
+        const r = demoRuntime(agent, 30);
+        // What the daemon asks of oar is kept; the scripted runtime takes no effort, so it opens without.
+        const session: typeof r.session = (i, { effort, ...options }, c) => (opened.push({ effort, serviceTier: options.serviceTier }), r.session(i, options, c));
+        return { runtime: { ...r, session }, extra: demoTools() };
+      },
+    });
+    const made = await send({ kind: "agent_create", spec: spec({ model: "m-1", effort: " high ", serviceTier: "fast" }) });
+    const id = made.ok ? made.agent! : "";
+    expect(await inState(id, "running")).toMatchObject({ model: "m-1", effort: "high", serviceTier: "fast" });
+    await send({ kind: "text", agent: id, text: "在吗" });
+    const done = async () => (await desk.snapshot()).turns.filter((t) => t.agent === id && t.outcome === "completed").length;
+    await until(async () => (await done()) > 0, "it answers");
+    expect(opened.at(-1)).toEqual({ effort: "high", serviceTier: "fast" });
+
+    const was = host.agents()[0]!.hosted;
+    expect(await send({ kind: "agent_update", agent: id, version: 1, spec: spec({ model: "m-1", effort: "low" }) })).toEqual({ ok: true });
+    await host.idle();
+    const now = await inState(id, "running");
+    expect(now?.effort).toBe("low");
+    expect(now?.serviceTier).toBeUndefined();
+    expect(host.agents()[0]!.hosted).not.toBe(was);
+    const before = opened.length;
+    const answered = await done();
+    await send({ kind: "text", agent: id, text: "还在吗" });
+    await until(async () => opened.length > before && (await done()) > answered, "it answers again");
+    expect(opened.at(-1)).toEqual({ effort: "low", serviceTier: undefined });
+
+    // `default` is the standard tier, which is no tier to ask for.
+    const r = await send({ kind: "agent_update", agent: id, version: 2, spec: spec({ serviceTier: "default" }) });
+    expect(r.ok ? null : [r.code, r.field]).toEqual(["invalid", "serviceTier"]);
+  });
+
   test("a new face or host name is only shown: no restart", async () => {
     place.add({ id: "work", name: "Work" });
     start();

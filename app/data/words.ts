@@ -749,6 +749,14 @@ export function jobWord(j: RuntimeJob): string {
 /** After a model's name: whose it is, or that it is what the runtime takes by itself. */
 export const modelNote = (m: ModelView) => [m.default ? "它的默认" : "", m.provider ?? ""].filter(Boolean).join(" · ") || undefined;
 
+const EFFORTS: Record<string, string> = { none: "不思考", minimal: "最少", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高" };
+/** A level of thinking, by the runtime's id; one this does not know, by the runtime's name for it. */
+export const effortWord = (id: string, name?: string) => EFFORTS[id] ?? name ?? id;
+
+const TIERS: Record<string, string> = { fast: "快速", priority: "优先", flex: "弹性" };
+/** A service tier, by the runtime's id; one this does not know, by the runtime's name for it. */
+export const tierWord = (id: string, name?: string) => TIERS[id] ?? name ?? id;
+
 /** What a field of an agent's settings takes. */
 export function fieldWord(f: AgentField): string {
   switch (f) {

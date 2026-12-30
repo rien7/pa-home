@@ -95,6 +95,8 @@ export function report(s: Snapshot, log: LogLine[], clean = cleaner(s)): string 
         agent: label(a.id),
         runtime: a.runtime,
         model: a.model,
+        effort: a.effort,
+        serviceTier: a.serviceTier,
         state: a.state,
         up: a.up,
         problem: a.problem && { kind: a.problem.kind, detail: said(a.problem.detail) },

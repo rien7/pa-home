@@ -173,6 +173,9 @@ const MIGRATIONS = [
      at integer not null,
      primary key (agent, call)
    );`,
+  // How hard an agent thinks, and the service tier it asks for.
+  `alter table agents add column effort text;
+   alter table agents add column service_tier text;`,
 ];
 
 type Raw = {
@@ -182,6 +185,8 @@ type Raw = {
   host: string;
   runtime: string;
   model: string | null;
+  effort: string | null;
+  service_tier: string | null;
   cwd: string | null;
   max_workers: number | null;
   approvals: AgentSpec["approvals"] | null;
@@ -202,6 +207,8 @@ const rowOf = (r: Raw): AgentRow => ({
   host: r.host,
   runtime: r.runtime,
   ...(r.model ? { model: r.model } : {}),
+  ...(r.effort ? { effort: r.effort } : {}),
+  ...(r.service_tier ? { serviceTier: r.service_tier } : {}),
   ...(r.cwd ? { cwd: r.cwd } : {}),
   ...(r.max_workers ? { maxWorkers: r.max_workers } : {}),
   ...(r.approvals ? { approvals: r.approvals } : {}),
@@ -257,7 +264,7 @@ export function openStore(path: string): Store {
       db.run(`pragma user_version = ${v + 1}`);
     })();
 
-  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null];
+  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null, a.effort ?? null, a.serviceTier ?? null];
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
   const actions = actionLog(db);
@@ -276,11 +283,11 @@ export function openStore(path: string): Store {
     },
     add: (a) =>
       void db
-        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, approvals, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, approvals, effort, service_tier, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(a.id, ...spec(a), a.dir, a.paused ? 1 : 0, a.createdAt),
     update: (id, version, a) =>
       db
-        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
+        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, effort = ?, service_tier = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
         .run(...spec(a), id, version).changes === 1,
     setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
     setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ?, moved_to = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, r?.to ?? null, id),
