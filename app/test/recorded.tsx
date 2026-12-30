@@ -30,6 +30,8 @@ export function Recorded(props: { snapshot: Snapshot; /** By project. */ memory?
   const desk = {
     ...fixedDesk(props.snapshot, messages, props.memory ?? memory, models, diagnostics, actions, backups),
     snapshot: () => now(),
+    // As it is now: its code may have been approved meanwhile.
+    options: (agent: string, plugin: string, setting: string, over?: Record<string, string>) => fixedDesk(now()).options(agent, plugin, setting, over),
     async command(c: Command) {
       sent.set([...sent(), c]);
       const did = props.apply?.(c, now());

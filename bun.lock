@@ -15,7 +15,7 @@
     },
     "daemon": {
       "name": "@pa-home/daemon",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@botiverse/oar": "0.159.1",
         "@rien7/agent": "0.17.0",

@@ -3,14 +3,23 @@
 // fetches it, and a package once it is asked for; who made one is nobody's to
 // say here. What is checked: it came whole, when the index has a hash for it,
 // and it is the extension it was listed as.
+//
+// An index may list plugins for the daemon too (`docs/plugins.md`): each a
+// directory, its files listed one by one with their hashes. They are fetched
+// into a directory of their own, each checked, none outside it.
 
-import { createHash } from "node:crypto";
-import type { OfferView, PackageRefused, SourceView } from "../../protocol/src/index.ts";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, normalize, sep } from "node:path";
+import type { OfferView, PackageRefused, PluginOffer, SourceView } from "../../protocol/src/index.ts";
 import { scrubText } from "./scrub.ts";
 
 const MAX_INDEX = 1024 * 1024;
 export const MAX_PACKAGE = 32 * 1024 * 1024;
 const MAX_OFFERS = 500;
+/** Of one plugin: how many files, and how much in all. */
+const MAX_PLUGIN_FILES = 2_000;
+export const MAX_PLUGIN = 64 * 1024 * 1024;
 const INDEX_MS = 20_000;
 const PACKAGE_MS = 5 * 60_000;
 const REDIRECTS = 5;
@@ -96,10 +105,42 @@ function offerOf(v: unknown, at: URL): Offer | null {
   }
 }
 
-async function index(source: string, signal?: AbortSignal): Promise<{ name?: string; offers: Offer[]; skipped: number }> {
+type Listed = PluginOffer & { files: { path: string; sha256: string; exec?: true }[] };
+
+/** A path inside a plugin's directory, as `/` joins it; null: it leads out, or is none. */
+const pathIn = (p: unknown): string | null => {
+  if (typeof p !== "string" || !p || p.length > 300 || p.includes("\\") || p.startsWith("/")) return null;
+  const n = normalize(p).split(sep).join("/");
+  return n.startsWith("..") || n.split("/").some((x) => x === ".." || x === "." || x === "" || x === ".git") ? null : n;
+};
+
+function pluginOf(v: unknown, at: URL): Listed | null {
+  if (!v || typeof v !== "object") return null;
+  const e = v as Record<string, unknown>;
+  const [name, version] = [text(e.name, 100), text(e.version, 40)];
+  if (!name || !/^[A-Za-z0-9][\w.-]*$/.test(name) || !version || !/^\d+(\.\d+)*([-+][\w.+-]*)?$/.test(version) || typeof e.url !== "string" || !Array.isArray(e.files)) return null;
+  const files: Listed["files"] = [];
+  for (const f of e.files.slice(0, MAX_PLUGIN_FILES + 1)) {
+    const { path, sha256, exec } = (f ?? {}) as Record<string, unknown>;
+    const p = pathIn(path);
+    if (!p || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(sha256) || files.some((x) => x.path === p)) return null;
+    files.push({ path: p, sha256: sha256.toLowerCase(), ...(exec === true ? { exec: true as const } : {}) });
+  }
+  if (!files.length || files.length > MAX_PLUGIN_FILES || !files.some((f) => f.path === "plugin.json")) return null;
+  try {
+    const url = new URL(e.url.endsWith("/") ? e.url : `${e.url}/`, at);
+    if (!allowed(url, at)) return null;
+    const description = text(e.description, 500);
+    return { name, version, ...(description ? { description } : {}), url: url.href, files };
+  } catch {
+    return null;
+  }
+}
+
+async function index(source: string, signal?: AbortSignal): Promise<{ name?: string; offers: Offer[]; plugins: Listed[]; skipped: number }> {
   const until = AbortSignal.timeout(INDEX_MS);
   const { bytes, at } = await read(source, MAX_INDEX, signal ? AbortSignal.any([signal, until]) : until);
-  type Said = { name?: unknown; extensions?: unknown } | null;
+  type Said = { name?: unknown; extensions?: unknown; plugins?: unknown } | null;
   const said = ((): Said => {
     try {
       return JSON.parse(new TextDecoder().decode(bytes)) as Said;
@@ -108,14 +149,20 @@ async function index(source: string, signal?: AbortSignal): Promise<{ name?: str
       return null;
     }
   })();
-  if (!said || !Array.isArray(said.extensions)) throw new Unread("invalid", "not an index.json with `extensions`");
+  const [extensions, listed] = [said?.extensions, said?.plugins];
+  if (!said || (!Array.isArray(extensions) && !Array.isArray(listed)) || (extensions !== undefined && !Array.isArray(extensions)) || (listed !== undefined && !Array.isArray(listed))) throw new Unread("invalid", "not an index.json with `extensions` or `plugins`");
   const offers = new Map<string, Offer>();
-  for (const x of said.extensions.slice(0, MAX_OFFERS)) {
+  for (const x of (extensions ?? []).slice(0, MAX_OFFERS)) {
     const o = offerOf(x, at);
     if (o && !offers.has(o.id)) offers.set(o.id, o);
   }
+  const plugins = new Map<string, Listed>();
+  for (const x of (listed ?? []).slice(0, MAX_OFFERS)) {
+    const o = pluginOf(x, at);
+    if (o && !plugins.has(o.name)) plugins.set(o.name, o);
+  }
   const name = text(said.name, 80);
-  return { ...(name ? { name } : {}), offers: [...offers.values()], skipped: said.extensions.length - offers.size };
+  return { ...(name ? { name } : {}), offers: [...offers.values()], plugins: [...plugins.values()], skipped: (extensions?.length ?? 0) - offers.size + ((listed?.length ?? 0) - plugins.size) };
 }
 
 /** What each of them has; one that cannot be read says why. */
@@ -123,7 +170,7 @@ export const catalog = (sources: string[], signal?: AbortSignal): Promise<Source
   Promise.all(
     sources.map((source) =>
       index(source, signal).then(
-        ({ name, offers, skipped }): SourceView => ({ source, ...(name ? { name } : {}), offers: offers.map(({ sha256: _, ...o }) => o), ...(skipped ? { skipped } : {}) }),
+        ({ name, offers, plugins, skipped }): SourceView => ({ source, ...(name ? { name } : {}), offers: offers.map(({ sha256: _, ...o }) => o), ...(plugins.length ? { plugins: plugins.map(({ files: _, ...p }) => p) } : {}), ...(skipped ? { skipped } : {}) }),
         (e): SourceView => ({ source, offers: [], problem: { reason: e instanceof Unread ? e.reason : "unreachable", detail: scrubText(e) } }),
       ),
     ),
@@ -150,4 +197,32 @@ export async function packageFrom(source: string, id: string, signal: AbortSigna
   const is = idIn(bytes);
   if (is && is !== id) throw new Unread("other", `it is ${is}`);
   return bytes;
+}
+
+/**
+ * A plugin of it, as the index has it now: its files, each checked, in a new
+ * directory under `into`. The caller installs it from there and takes it away.
+ */
+export async function pluginFrom(source: string, name: string, into: string, signal: AbortSignal): Promise<string> {
+  const listed = (await index(source, signal)).plugins.find((x) => x.name === name);
+  if (!listed) throw new Unread("not_found", `no ${name} there any more`);
+  const dir = join(into, `${name}-${randomBytes(4).toString("hex")}`);
+  const until = AbortSignal.any([signal, AbortSignal.timeout(PACKAGE_MS)]);
+  let total = 0;
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    for (const f of listed.files) {
+      const url = new URL(f.path.split("/").map(encodeURIComponent).join("/"), listed.url);
+      if (!allowed(url, new URL(listed.url)) || !url.href.startsWith(listed.url)) throw new Unread("invalid", `${f.path} is not under ${listed.url}`);
+      const { bytes } = await read(url.href, MAX_PLUGIN - total, until);
+      total += bytes.length;
+      if (createHash("sha256").update(bytes).digest("hex") !== f.sha256) throw new Unread("damaged", `${f.path} is not what the index has a hash of`);
+      await mkdir(dirname(join(dir, f.path)), { recursive: true, mode: 0o700 });
+      await writeFile(join(dir, f.path), bytes, { mode: f.exec ? 0o700 : 0o600 });
+    }
+    return dir;
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true });
+    throw e;
+  }
 }

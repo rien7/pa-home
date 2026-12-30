@@ -4,7 +4,10 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, PushTargetView, Snapshot, SourceView, TrustView, HungOn, OnProject } from "../../protocol/src/index.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, SettingOptions, Snapshot, SourceView, TrustView, HungOn, OnProject, PushTargetView } from "../../protocol/src/index.ts";
 import { answerAsk, askAt } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
@@ -24,7 +27,7 @@ import type { ServerAt } from "./agent-packages.ts";
 import type { Push } from "./push.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
-import { catalog, packageFrom, Unread } from "./sources.ts";
+import { catalog, packageFrom, pluginFrom, Unread } from "./sources.ts";
 import { Refused } from "./refused.ts";
 import type { TodoBack } from "./todos.ts";
 import type { Runtimes } from "./runtimes.ts";
@@ -88,6 +91,8 @@ export interface Desk {
   trust(agent: string, plugin: string, server: ServerAt): Promise<TrustView>;
   /** Sends a request to the server of a part of an agent's plugin. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk, signal: AbortSignal): Promise<Fetched | FetchRefused>;
+  /** What a plugin's code lists for a setting of it, in one agent. */
+  options(agent: string, plugin: string, setting: string, signal: AbortSignal, over?: Record<string, string>): Promise<SettingOptions>;
   /** What the sources of extensions have. */
   extensions(signal: AbortSignal): Promise<SourceView[]>;
   /** The package of one of them. */
@@ -239,6 +244,19 @@ export function createDesk(o: DeskOptions): Desk {
     return doing;
   };
   /** With the agent itself, while it runs. */
+  /** A plugin a source the owner gave has, installed from where it came. */
+  const installFrom = async (source: string, name: string) => {
+    if (!o.host.settings().sources?.includes(source)) throw new Refused("not_found", "no such source");
+    const into = await mkdtemp(join(tmpdir(), "pa-home-plugin-"));
+    try {
+      const dir = await pluginFrom(source, name, into, AbortSignal.timeout(10 * 60_000)).catch((e) => {
+        throw e instanceof Unread ? new Refused(e.reason === "not_found" ? "not_found" : e.reason === "damaged" ? "changed" : e.reason === "invalid" || e.reason === "other" || e.reason === "too_large" ? "invalid" : "unreachable", e.message) : e;
+      });
+      return await o.host.packages.install(dir, source);
+    } finally {
+      await rm(into, { recursive: true, force: true });
+    }
+  };
   const live = <T>(id: string, f: (h: HostedAgent) => Promise<T>): Promise<T> =>
     data(id, (h) => {
       if (!o.host.agents().find((a) => a.row.id === id)?.live) throw new Refused("not_running", `agent ${id} is not running`);
@@ -471,9 +489,13 @@ export function createDesk(o: DeskOptions): Desk {
       case "plugin_logout":
         return data(c.agent, (h) => (c.package ? h.packages.logout(c.package, c) : h.servers.logout(c.name)));
       case "package_install": {
-        const { name, was } = await o.host.packages.install(String(c.path ?? ""));
+        const { name, was } = "source" in c ? await installFrom(String(c.source ?? ""), String(c.name ?? "")) : await o.host.packages.install(String(c.path ?? ""));
         return { package: name, ...(was === undefined ? {} : { was }) };
       }
+      case "package_code_trust":
+        return o.host.packages.trustCode(String(c.package ?? ""), { hash: String(c.hash ?? ""), by: owner() });
+      case "package_code_untrust":
+        return o.host.packages.trustCode(String(c.package ?? ""), null);
       case "package_remove":
         return o.host.packages.remove(String(c.package ?? ""));
       case "package_set":
@@ -688,6 +710,13 @@ export function createDesk(o: DeskOptions): Desk {
     take: (p) => backups.take(p),
     actions: async () => scrubActions(o.host.actions.list()),
     trust: (agent, plugin, server) => live(agent, (h) => h.packages.subject(plugin, server)),
+    async options(agent, plugin, setting, signal, over) {
+      try {
+        return await live(agent, (h) => h.packages.options(plugin, setting, signal, over));
+      } catch (e) {
+        return { problem: e instanceof Refused && e.code === "not_running" ? "not_running" : "not_found", detail: scrubText(e) };
+      }
+    },
     async fetch({ agent, plugin, part }, ask, signal) {
       try {
         // Read to its end while the agent stays open: its sign-in may be renewed on the way.

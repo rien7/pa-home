@@ -1,0 +1,38 @@
+{
+  "name": "pa-home",
+  "extensions": [],
+  "plugins": [
+    {
+      "name": "lody",
+      "version": "0.1.0",
+      "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
+      "url": "lody/",
+      "files": [
+        {
+          "path": "INSTRUCTIONS.md",
+          "sha256": "b427355bd360928c9bc400e05d151d736dda6dbd84f25734f686c4d23dcb452d"
+        },
+        {
+          "path": "README.md",
+          "sha256": "bb17d22c393db04fa17f3b753f1b5e838dcaadd4ef093cd5bc797dff52a58928"
+        },
+        {
+          "path": "daemon/cli.ts",
+          "sha256": "ea8de3a166022bfb2057f95d8ed7fb355307fcc159d3b471926ef12f5f772825"
+        },
+        {
+          "path": "daemon/index.ts",
+          "sha256": "d8564ca2bc98e464b021703a3884cda56ce181d2e836cbed22d860cfaad1475d"
+        },
+        {
+          "path": "daemon/watch.ts",
+          "sha256": "47b03f14581b3b4f071f3949b19877e714fd5ce8a499a44c5665fbc7c8792fb7"
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "7644306538a4ed6b12bf98a2f828e0c321fecf76e4fb8ac324a7dad04a9d8406"
+        }
+      ]
+    }
+  ]
+}

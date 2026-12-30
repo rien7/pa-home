@@ -33,7 +33,9 @@
 //   not come through the kit, so not through this rule either.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
 //   kit gives them and none of its own have. What the server says of itself
-//   (that it does not reach outside) is not gone by.
+//   (that it does not reach outside) is not gone by. So do those of a plugin's
+//   code, and what that code tells the agent (`plugin-code.ts`) is from it:
+//   an entry by its member, in the turn's conversations or what it was given.
 // - Tools the runtime has itself: read off its record of the turn. Known are
 //   those that only read and write here (`LOCAL`); every other one counts, so
 //   also the shell, which can fetch anything, and one nobody here knows. What
@@ -55,6 +57,7 @@ import { homeOf, OWNER } from "./project-ids.ts";
 import { NOTES, noteOf, type Projects, TODOS } from "./projects.ts";
 import { stateOf, type Todo } from "./todos.ts";
 import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
+import { pluginOfMember } from "./plugin-code.ts";
 
 /** Who or what it is from. `background`: something the runtime left running. `unknown`: a line of notes that nobody is known to have written. */
 export interface From {
@@ -193,7 +196,21 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
   const readStream = async (ctx: PluginContext, t: Seen, id: string) => {
     if (id === chat) return;
     const s = await ctx.inbox.stream(id);
-    for (const m of s?.members ?? []) if (isOther(m)) add(t, fromOf(s, m));
+    for (const m of s?.members ?? []) {
+      const code = pluginOfMember(m);
+      if (code) add(t, { kind: "tool", name: code });
+      else if (isOther(m)) add(t, fromOf(s, m));
+    }
+  };
+  /** What a plugin's code told in what the turn was given of the owner's conversation: the rest of it is the owner's and the agent's. */
+  const readTold = async (ctx: PluginContext, t: Seen, spans: TurnScope["read"]) => {
+    for (const r of spans ?? []) {
+      if (r.stream !== chat || r.to < r.from) continue;
+      for (const e of await ctx.inbox.history(chat, { after: r.from - 1, before: r.to + 1, limit: Math.min(500, r.to - r.from + 1) })) {
+        const code = pluginOfMember(e.author);
+        if (code) add(t, { kind: "tool", name: code });
+      }
+    }
   };
   const readEntry = async (ctx: PluginContext, t: Seen, ref: string) => {
     if (!ref.startsWith(ENTRY)) return;
@@ -248,6 +265,7 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
     const all = new Map<string, From>();
     const t = turnOf(scope.turn);
     for (const s of new Set([...(scope.read ?? []).map((r) => r.stream), ...t.focus])) await readStream(ctx, t, s);
+    await readTold(ctx, t, scope.read);
     // Not known is not nothing.
     if ((await ran(ctx, scope.turn, t)) === "none") add(t, NOT_KNOWN);
     // What is unread in its other conversations is not told here.

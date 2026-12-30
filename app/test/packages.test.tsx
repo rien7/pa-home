@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { usual } from "../data/fixture";
+import { codePlugin, usual } from "../data/fixture";
 import { useLine, useStatus } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 2600, platform: "macos" as const };
@@ -40,11 +40,12 @@ test("an installed plugin is made private where it hangs; one of skills alone ha
 test("a directory is installed, updated from where it was, and a wrong one is told why", async () => {
   const app = await page();
   await app.type("插件的目录", "/nowhere");
-  await app.press("装上");
+  // The first is of one the source has.
+  await app.press("装上 >> nth=1");
   expect(app.texts()).toContain("没装上：那台电脑上没有这个目录");
   await app.clear("插件的目录");
   await app.type("插件的目录", "~/plugins/field-notes");
-  await app.press("装上");
+  await app.press("装上 >> nth=1");
   expect(app.texts()).toContain("「field-notes」装好了，挑一下给谁用");
   await app.press("从那里更新 >> nth=0");
   expect(sent(app)).toBe("sent: package_install /nowhere | package_install ~/plugins/field-notes | package_install /home/owner/plugins/field-notes");
@@ -87,4 +88,67 @@ test("removing one is held, and can be taken back", async () => {
   await app.wait(5200);
   expect(sent(app)).toBe("sent: package_remove field-notes");
   expect(app.texts()).toContain("移除了「field-notes」，填过的值和登录也删了；它在各个 agent 那里存的东西还在");
+});
+
+test("a plugin's code runs once its files were approved, and the approval is taken back as plainly", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("带着 在 daemon 里运行的代码、给 agent 的说明");
+  expect(app.texts()).toContain("它带着代码，要在 daemon 里运行。批准以前不会运行，它的工具也用不了");
+  await app.press("lody 看看它的代码");
+  expect(app.texts()).toContain("INSTRUCTIONS.md、daemon/cli.ts、daemon/index.ts、daemon/watch.ts、plugin.json");
+  expect(app.texts()).toContain(codePlugin().code!.hash);
+  await app.press("批准");
+  expect(app.texts().some((t) => t.startsWith("它的代码在 daemon 里运行，"))).toBe(true);
+  await app.press("lody 收回批准");
+  expect(sent(app)).toBe(`sent: package_code_trust lody ${codePlugin().code!.hash} | package_code_untrust lody`);
+  expect(app.texts()).toContain("它带着代码，要在 daemon 里运行。批准以前不会运行，它的工具也用不了");
+});
+
+test("a setting is picked from what its code lists, and what depends on it is listed again", async () => {
+  const app = await page("工作 PA");
+  expect(app.texts()).toContain("还要设 Lody workspace");
+  expect(app.texts()).toContain("它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看");
+  await app.press("填上");
+  expect(app.texts()).toContain("批准它的代码以后才列得出来");
+  await app.press("lody 看看它的代码");
+  await app.press("批准");
+  // Listed now; the one the code says first is picked, and the computers of it are listed.
+  await app.wait(50);
+  expect(app.texts()).toContain("自己的");
+  expect(app.texts()).toContain("laptop");
+  await app.press("团队");
+  await app.wait(50);
+  expect(app.texts()).toContain("build (offline)");
+  expect(app.texts()).not.toContain("laptop");
+  await app.press("studio");
+  await app.press("存下");
+  expect(sent(app)).toBe(`sent: package_code_trust lody ${codePlugin().code!.hash} | package_set work lody {"ask":"writes","values":[{"name":"LODY_WORKSPACE","value":"ws-team"},{"name":"LODY_MACHINE","value":"m-studio"}]}`);
+  expect(app.texts()).not.toContain("还要设 Lody workspace");
+});
+
+test("a computer is not set when it need not be; why the list is not there is said", async () => {
+  const app = await page("工作 PA");
+  await app.press("lody 看看它的代码");
+  await app.press("批准");
+  await app.press("填上");
+  await app.wait(50);
+  await app.press("不设");
+  await app.press("存下");
+  expect(sent(app)).toContain(`package_set work lody {"ask":"writes","values":[{"name":"LODY_WORKSPACE","value":"ws-own"}]}`);
+  // Saved: what it is set to is picked again, and the computers of it are listed.
+  await app.press("修改 >> nth=1");
+  await app.wait(50);
+  expect(app.texts()).toContain("laptop");
+});
+
+test("what the sources have is installed and updated from there; one refused says why", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("插件中心");
+  expect(app.texts()).toContain("weather 1.0.0");
+  await app.press("weather 装上");
+  expect(app.texts()).toContain("没装上：下载下来的文件和来源列的不一样，没装");
+  await app.press("lody 更新到 0.2.0");
+  expect(app.texts()).toContain("「lody」换成现在的样子了。它带着代码，批准以后才会运行");
+  await app.press("从那里更新 >> nth=2");
+  expect(sent(app)).toBe("sent: package_install https://plugins.example.com/index.json weather | package_install https://plugins.example.com/index.json lody | package_install https://plugins.example.com/index.json lody");
 });

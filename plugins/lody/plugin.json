@@ -1,0 +1,23 @@
+{
+  "name": "lody",
+  "version": "0.1.0",
+  "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
+  "daemon": "daemon/index.ts",
+  "settings": [
+    {
+      "name": "LODY_WORKSPACE",
+      "label": "Lody workspace",
+      "description": "Where sessions are started and watched. The lody CLI on the daemon's computer must be signed in to it.",
+      "kind": "choice",
+      "required": true,
+      "options": "code"
+    },
+    {
+      "name": "LODY_MACHINE",
+      "label": "Default computer",
+      "description": "Where a session runs when the agent names none. Left empty, Lody chooses.",
+      "kind": "choice",
+      "options": "code"
+    }
+  ]
+}
