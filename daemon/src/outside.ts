@@ -102,8 +102,8 @@ interface Seen {
   focus: readonly string[];
   /** What the runtime did in it is being read, as it ends. */
   ending?: Promise<Ran>;
-  /** The same, and once more now that it is over. */
-  over?: Promise<unknown>;
+  /** Whether all of that is known: by that reading and, once it is over, by one more. */
+  whole?: Promise<boolean>;
   parent?: string;
 }
 
@@ -196,6 +196,9 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
     return turn.ended ? "ended" : "some";
   };
 
+  /** One of the readings has to have the turn's end; one that failed might have had more. */
+  const isWhole = (readings: (Ran | undefined)[]) => readings.includes("ended") && !readings.includes("failed");
+
   const judge = async (ctx: PluginContext, scope: TurnScope): Promise<From[]> => {
     const all = new Map<string, From>();
     const t = turnOf(scope.turn);
@@ -207,7 +210,10 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
       const x = turns.get(id);
       // One that is not known, or not from its beginning, may have had anything in it.
       if (!x?.begun) all.set("tool/", { kind: "tool", name: "" });
-      await x?.over;
+      let known: boolean | undefined;
+      // The turn may be read once more while this waits: then it is that which counts.
+      for (let w: Seen["whole"]; w !== x?.whole; ) known = await (w = x!.whole);
+      if (known === false) all.set("tool/", NOT_KNOWN);
       for (const [k, from] of x?.from ?? []) all.set(k, from);
     }
     return [...all.values()];
@@ -335,11 +341,13 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
               // What the runtime told before this is in it. There is a record of one turn only: later it may be another's.
               const t = turnOf(e.turn.id);
               t.ending = ran(ctx, e.turn.id, t).catch(() => "failed");
+              // It stays at that when the turn's end is never told, as when the kit could not save it.
+              t.whole = t.ending.then((r) => isWhole([r]));
             } else if (e.kind === "turn_ended") {
-              // Until now it may have told more, of a tool or that something is missing. Of another turn by now: that says nothing of this one. One of the two has to have its end.
+              // Until now it may have told more, of a tool or that something is missing. Of another turn by now: that says nothing of this one.
               const { id } = e.end.turn;
               const t = turnOf(id);
-              t.over = Promise.all([t.ending, ran(ctx, id, t).catch(() => "failed")]).then((all) => void ((all.includes("ended") && !all.includes("failed")) || add(t, NOT_KNOWN)));
+              t.whole = Promise.all([t.ending, ran(ctx, id, t).catch((): Ran => "failed")]).then(isWhole);
             }
           },
         },

@@ -53,13 +53,15 @@ export default function activate(home: PaHome) {
       draft.set("");
       await read(s()!);
     };
-    const remove = (n: Note) =>
+    const remove = (n: Note) => {
+      const at = s()!;
       held.start(`删掉「${n.text}」`, async () => {
-        const res = await home.fetch(s()!, `/field-notes/notes/${n.id}`, { method: "DELETE" }).catch(() => null);
+        const res = await home.fetch(at, `/field-notes/notes/${n.id}`, { method: "DELETE" }).catch(() => null);
         if (!res?.ok) return `没删掉「${n.text}」`;
-        await read(s()!);
+        await read(at);
         return `删掉了「${n.text}」`;
       });
+    };
     const sort = async () => {
       const r = await home.send(s()!.agent, "把还没写地方的野外笔记整理一下");
       told.set(r.ok ? "跟它说了，做完会告诉你" : "没说成，它现在没在运行");

@@ -576,7 +576,7 @@ export function createDesk(o: DeskOptions): Desk {
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     async memory(project) {
       const agent = agentOfHome(project);
-      return agent === null ? memoryView(project, await o.host.projects.space(project), o.host.projects.writer(project)) : data(agent, (h) => memoryView(project, h.memory.space()));
+      return agent === null ? o.host.projects.view(project) : data(agent, (h) => memoryView(project, h.memory.space()));
     },
     async pair(code, name, key) {
       try {

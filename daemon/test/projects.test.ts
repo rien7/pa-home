@@ -1038,12 +1038,16 @@ test("the owner says that it still stands as it is written: it is old again two 
   expect(await confirm(b, 0, "owner")).toMatchObject({ ok: false, code: "not_found" });
   expect(await status(b)).toEqual(old);
   const before = await b.desk.memory(id);
+  /** Of what there is to look at in its notes: how many, and which. */
+  const found = async (u: Up) => [(await u.see()).projects.find((p) => p.id === id)!.mounts.find((m) => m.plugin === "memory")!.findings, (await u.desk.memory(id)).findings.map((f) => [f.kind, f.path, f.days])];
+  expect(await found(b)).toEqual([1, [["stale", "notes/status.md", 40]]]);
   const from = Date.now();
   expect(await confirm(b, old.at)).toEqual({ ok: true });
   const said = await status(b);
   expect(said).toEqual({ text: "等三月开工", at: old.at, confirmed: said.confirmed! });
   expect(said.confirmed).toBeGreaterThanOrEqual(from);
   expect((await b.desk.memory(id)).notes).toEqual(before.notes);
+  expect(await found(b)).toEqual([0, []]);
   expect((await b.desk.actions())[0]).toMatchObject({ did: { kind: "project_status_confirm", project: "报价", text: "等三月开工" } });
   const { system, input } = await b.turn();
   expect(`${system}${input}`).not.toMatch(/confirm|still stands/);
@@ -1054,11 +1058,13 @@ test("the owner says that it still stands as it is written: it is old again two 
   later.query("update projects set confirmed_at = confirmed_at - ? where id = ?").run(13 * DAY, id);
   const c = await up(place);
   expect((await status(c)).stale).toBeUndefined();
+  expect(await found(c)).toEqual([0, []]);
   await down(c);
   later.query("update projects set confirmed_at = confirmed_at - ? where id = ?").run(2 * DAY, id);
   later.close();
   const d = await up(place);
   expect(await status(d)).toMatchObject({ stale: 15, confirmed: expect.any(Number) });
+  expect(await found(d)).toEqual([1, [["stale", "notes/status.md", 15]]]);
   // Written anew, what was said of the one before says nothing.
   const { version } = (await d.desk.memory(id)).notes.find((n) => n.key === "notes/status.md")!;
   await d.send({ kind: "project_status", project: id, version, text: "开工了" });
@@ -1070,6 +1076,8 @@ test("what the owner said of it goes into a backup, and is as it was when it is 
   const u = await up();
   const id = await u.make("报价");
   await u.send({ kind: "project_status", project: id, version: 0, text: "等三月开工" });
+  await u.turn((call) => call("project_open", { project: "报价" }));
+  const never = (await u.host.projects.keep()).projects;
   const status = async () => (await u.see()).projects.find((p) => p.id === id)!.status!;
   await Bun.sleep(5);
   await u.send({ kind: "project_status_confirm", project: id, at: (await status()).at });
@@ -1079,7 +1087,21 @@ test("what the owner said of it goes into a backup, and is as it was when it is 
   await Bun.sleep(5);
   await u.send({ kind: "project_status_confirm", project: id, at: said.at });
   expect((await status()).confirmed).toBeGreaterThan(said.confirmed!);
-  await u.host.projects.bring(projects, async () => "", () => {});
+  // Nothing else is another: it is not replaced, and stays open where it is.
+  const did: string[] = [];
+  const bring = (all: typeof projects) => u.host.projects.bring(all, async (p) => (did.push(`saved ${p.name}`), ""), (b) => void did.push(`brought ${b.name}`));
+  await bring(projects);
   await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.confirmed === said.confirmed, "it is as it was");
   expect(await status()).toEqual(said);
+  await bring(never);
+  await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.confirmed === undefined, "nobody said it by then");
+  expect(did).toEqual([]);
+  expect(u.host.projects.untold("work")).toEqual([]);
+  expect(u.host.projects.seen("work", id)).not.toBeNull();
+  // With the notes it comes back too.
+  await u.send({ kind: "project_status", project: id, version: (await u.desk.memory(id)).notes.find((n) => n.key === "notes/status.md")!.version, text: "开工了" });
+  await bring(projects);
+  await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.text === "等三月开工", "it is replaced");
+  expect(did).toEqual(["saved 报价", "brought 报价"]);
+  expect((await status()).confirmed).toBe(said.confirmed);
 });

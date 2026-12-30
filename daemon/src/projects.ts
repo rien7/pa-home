@@ -11,8 +11,8 @@ import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
 import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
-import { type MemorySummary, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
-import { notesBrief, type NotesBrief } from "./memory.ts";
+import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { memoryView, notesBrief, type NotesBrief } from "./memory.ts";
 import { isGiven, type KeptMounts, type MountStore, mountStore } from "./mounts.ts";
 import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
@@ -336,14 +336,13 @@ const TODOS: Mountable = { plugin: "todo" };
 /** What is about the owner, as one of them. */
 export const OWNERS: ProjectRow = { id: OWNER, name: "", agents: [], at: 0 };
 
-/** Whether two say the same, whatever order they came in. */
+/** Whether two say the same, whatever order they came in. Not when the owner last said that it still stands: that is put back without replacing anything. */
 function alike(a: KeptProject, b: KeptProject): boolean {
   const of = (p: KeptProject) =>
     JSON.stringify([
       p.name,
       [...p.agents].sort(),
       p.archivedAt ?? null,
-      p.confirmedAt ?? null,
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
       p.mounts.map((m) => JSON.stringify(isGiven(m) ? [m.plugin, m.agent, m.name, m.on] : [m.plugin, m.on])).sort(),
@@ -410,6 +409,8 @@ export interface Projects {
   home(agent: string): KeptRest;
   /** Puts it back; `f` is done with it, while nothing else changes it. */
   bringHome<T>(agent: string, kept: KeptRest, f: () => Promise<T>): Promise<T>;
+  /** The notes of one that is no agent's own, as they are shown. */
+  view(id: string): Promise<MemoryView>;
   /** An agent's turn wrote to them. */
   wrote(id: string, turn: string, agent: string): void;
   /** The agent whose turn it was; undefined: not known. */
@@ -459,12 +460,19 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   const { mounts, todos } = store;
   /** What is there of pa-home's own, `notes` being its notes in brief. */
   const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, TODOS) ? [todoMount(todos.all(id))] : [])];
+  /** When the owner said that what was written `at` still stands. Written anew since, it was said of what is not there any more. */
+  const confirmedOf = (at: number, said: number | undefined) => (said !== undefined && said > at ? said : undefined);
+  /** For how many days nobody wrote it anew (`old`) or said that it still stands, when that is long. */
+  const staleOf = (at: number, old: number | undefined, said: number | undefined) => {
+    const confirmed = confirmedOf(at, said);
+    const days = old === undefined || confirmed === undefined ? old : Math.min(old, Math.floor((o.now() - confirmed) / DAY));
+    return days !== undefined && days >= STATUS_STALE_DAYS ? days : undefined;
+  };
   /** Where one stands, as it is shown; `old`: for how many days it was not written anew, when that is long. */
   const standing = (text: string, at: number, old: number | undefined, said: number | undefined): ProjectView["status"] => {
-    // Written anew since, it was said of what is not there any more.
-    const confirmed = said !== undefined && said > at ? said : undefined;
-    const stale = old === undefined || confirmed === undefined ? old : Math.min(old, Math.floor((o.now() - confirmed) / DAY));
-    return { text, at, ...(confirmed === undefined ? {} : { confirmed }), ...(stale !== undefined && stale >= STATUS_STALE_DAYS ? { stale } : {}) };
+    const confirmed = confirmedOf(at, said);
+    const stale = staleOf(at, old, said);
+    return { text, at, ...(confirmed === undefined ? {} : { confirmed }), ...(stale === undefined ? {} : { stale }) };
   };
   const notesOf = async (id: string, confirmedAt?: number) => {
     const space = await store.space(id);
@@ -474,7 +482,14 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     const { agent: _, ...notes } = summary;
     const s = await statusOf(space);
     const text = firstLine(s.text, SHOWN_CHARS);
-    return { mounts: mountsOf(id, notes), ...(text ? { status: standing(text, s.at, stale.get(STATUS_NOTE), confirmedAt) } : {}) };
+    const old = stale.get(STATUS_NOTE);
+    // What the owner said still stands is nothing to look at.
+    const settled = old !== undefined && staleOf(s.at, old, confirmedAt) === undefined;
+    return { mounts: mountsOf(id, settled ? { ...notes, findings: notes.findings - 1 } : notes), ...(text ? { status: standing(text, s.at, old, confirmedAt) } : {}) };
+  };
+  const writer = (id: string) => {
+    const by = store.writers(id);
+    return (turn: string) => (Object.hasOwn(by, turn) ? by[turn] : undefined);
   };
   const queues = new Map<string, Promise<unknown>>();
   const after = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
@@ -636,9 +651,17 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       store.wrote(id, turn, agent);
       o.changed();
     },
-    writer(id) {
-      const by = store.writers(id);
-      return (turn) => (Object.hasOwn(by, turn) ? by[turn] : undefined);
+    writer,
+    async view(id) {
+      const v = await memoryView(id, await known(id), writer(id));
+      const at = v.notes.find((n) => n.key === STATUS_NOTE)?.updatedAt ?? 0;
+      const said = get(id)?.confirmedAt;
+      const findings = v.findings.flatMap((f) => {
+        if (f.kind !== "stale" || f.path !== STATUS_NOTE) return [f];
+        const days = staleOf(at, f.days, said);
+        return days === undefined ? [] : [{ ...f, days }];
+      });
+      return { ...v, findings };
     },
     async ready(agent) {
       await Promise.all([OWNER, ...opened(agent)].map((id) => store.space(id)));
@@ -690,7 +713,10 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         // Not written to from here on: what is saved is all there was.
         const did = await inTurn(p.id, () => store.still(p.id, async (): Promise<Brought | null> => {
           const now = await kept(get(p.id) ?? OWNERS);
-          if (alike(now, p)) return null;
+          if (alike(now, p)) {
+            if (now.confirmedAt !== p.confirmedAt) store.confirm(p.id, p.confirmedAt ?? null);
+            return null;
+          }
           // Nothing was written about the owner yet: there is nothing to lose.
           const was = p.id === OWNER && !now.revisions.length && !now.todos.length && !now.mounts.length ? undefined : await save(now);
           let name = p.name;

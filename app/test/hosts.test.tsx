@@ -193,6 +193,20 @@ test("settings are one computer's at a time", async () => {
   expect(sent(app)).toEqual(['here: settings_update {"timeZone":"Asia/Tokyo"}', 'h1: settings_update {"timeZone":"Asia/Tokyo"}']);
 });
 
+test("what is held for one computer goes to that one when another is picked", async () => {
+  const app = await page();
+  await app.press("设置");
+  await app.press("直接放行");
+  await app.press("家里的 Mac mini");
+  expect(sent(app)).toEqual(['here: settings_update {"approvals":"allow"}']);
+  await app.press("备份");
+  await app.press("30 天 >> nth=0");
+  expect(app.texts()).toContain("5 秒后清掉 30 天以前的对话");
+  await app.press("这台电脑");
+  expect(sent(app).at(-1)).toBe('h1: settings_update {"keepMessages":30}');
+  expect(sent(app)).toHaveLength(2);
+});
+
 test("one that cannot be reached is said, and its agents stay without their buttons", async () => {
   const app = await page([{ ...MINI, url: "http://127.0.0.1:4399" }]);
   expect(app.texts()).toContain("家里的 Mac mini · 连不上");

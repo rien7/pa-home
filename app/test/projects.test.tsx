@@ -419,3 +419,29 @@ test("they say it on the project's page too, where it then says when they did", 
   // The words are as they were.
   expect(app.texts()).toContain("水电改完，等周四验收");
 });
+
+test("who leaves the page before the hold is over meant it: it goes then, once; what was taken back does not", async () => {
+  const at = (id: string) => projectsUntouched.projects.find((p) => p.id === id)!.status!.at;
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("撤回");
+  await app.press("去看看「老房翻新」");
+  expect(sent(app)).toBe("sent: none");
+  await app.press("现在 >> nth=0");
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("去看看「老房翻新」");
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+  expect(app.texts()).not.toContain("可能过时");
+  await app.wait(5200);
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+});
+
+test("what is held on a project's page is of that project, also when it goes as another is opened", async () => {
+  const at = (id: string) => projectsUntouched.projects.find((p) => p.id === id)!.status!.at;
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("去看看「老房翻新」");
+  await app.press("现状还是这样");
+  await app.press("‹ 项目");
+  await app.press("供应商年审");
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+});

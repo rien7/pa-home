@@ -495,11 +495,14 @@ const rule = async (u: Up) => {
     },
     /** It is on its way, and has not begun. */
     sending: (id: string) => run({ kind: "turn_starting", turn: { id, focus: [], reason: "person" } }),
+    /** Its end is not told yet; it never is when the kit cannot save it. */
+    ending: (id: string) => run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } }),
+    told: (id: string) => run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null }),
     /** `between`: what happens while what comes next is being settled. */
-    end: (id: string, between?: () => void) => {
-      run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } });
+    end(id: string, between?: () => void) {
+      this.ending(id);
       between?.();
-      run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null });
+      this.told(id);
     },
     read: (id: string, target: string) => guard!.after!({ id: "c", tool: "inbox_read", input: { target } } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
     recalled: (id: string, ref: string) => guard!.after!({ id: "c", tool: "context_resolve", input: { ref } } as never, { effect: "read" } as never, scope(id), { ok: true, value: { ref } } as never),
@@ -570,6 +573,48 @@ test("what is recorded of a turn while it ends counts for the one that goes on w
   expect(await after((r) => Object.assign(r, { of: "t9", calls: ["WebFetch"], partial: true }))).toEqual([]);
   // What cannot be read may have had more.
   expect(await after((r) => (r.fails = true))).toEqual([UNKNOWN]);
+});
+
+test("a turn whose end is never told counts by what was read of it as it ended", async () => {
+  const u = await up();
+  const after = async (was: object) => {
+    const r = await rule(u);
+    Object.assign(r, { slow: true, ...was });
+    r.begin("t1");
+    r.ending("t1");
+    Object.assign(r, { slow: false, calls: [], ended: true, fails: false, of: "" });
+    r.begin("t2", { parent: "t1" });
+    return r.add("t2");
+  };
+  expect(await after({})).toEqual([]);
+  // It is waited for.
+  expect(await after({ calls: ["WebFetch"] })).toEqual([{ kind: "tool", name: "WebFetch" }]);
+  expect(await after({ ended: false })).toEqual([UNKNOWN]);
+  expect(await after({ of: "t9" })).toEqual([UNKNOWN]);
+  expect(await after({ fails: true })).toEqual([UNKNOWN]);
+});
+
+test("the end of a turn may be in the later of the two readings, also when the first is being waited for", async () => {
+  const u = await up();
+  const r = await rule(u);
+  r.ended = false;
+  r.begin("t1");
+  r.end("t1", () => (r.ended = true));
+  r.begin("t2", { parent: "t1" });
+  expect(await r.add("t2")).toEqual([]);
+
+  const s = await rule(u);
+  Object.assign(s, { ended: false, slow: true });
+  s.begin("t1");
+  s.ending("t1");
+  s.begin("t2", { parent: "t1" });
+  Object.assign(s, { ended: true, slow: false });
+  const asked = s.add("t2");
+  await Bun.sleep(1);
+  // Told only now, and with a call the first did not have.
+  Object.assign(s, { of: "t1", calls: ["WebFetch"], slow: true });
+  s.told("t1");
+  expect(await asked).toEqual([{ kind: "tool", name: "WebFetch" }]);
 });
 
 test("what a turn read is still known to it after calls of many other turns", async () => {

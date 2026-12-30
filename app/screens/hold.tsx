@@ -1,7 +1,9 @@
 // A change held five seconds before it goes, with 撤回: the same hold an
 // answer has, for changes the owner makes on a plugin page (a note's line, a
 // grant taken back). `send` runs when the hold ends and says what came of it.
-import { cleanup, signal, Text, token, View } from "nsh";
+// Whoever leaves the page before that did not take it back: it goes then, so
+// `send` is to do what was asked where it was asked, whatever is open by now.
+import { cleanup, signal, Text, token, untracked, View } from "nsh";
 
 import { Meter, TextLink, type } from "../components";
 import type { Desk } from "../data/desk";
@@ -21,7 +23,12 @@ export function heldChange(hold = 5): Held {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
   };
-  cleanup(stop);
+  cleanup(() => {
+    stop();
+    const send = waiting;
+    waiting = undefined;
+    if (send) untracked(() => void send());
+  });
   const start = (what: string, send: () => Promise<string>) => {
     stop();
     // The one before it was asked for too: it goes now.
