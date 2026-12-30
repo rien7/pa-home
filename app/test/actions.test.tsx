@@ -12,6 +12,10 @@ test("a line says what was done, and what it was before", () => {
 });
 
 test("a project's status and one that is back from a backup are told by its name", () => {
+  const moved = (cwd: { was?: string; now?: string }) => didWord({ kind: "project_change", project: "报价", cwd }, usual).detail;
+  expect(moved({ now: "~/a" })).toBe("worker 改到 ~/a 干活");
+  expect(moved({ was: "~/a", now: "~/b" })).toBe("worker 改到 ~/b 干活，原来在 ~/a");
+  expect(moved({ was: "~/b" })).toBe("worker 不再在 ~/b 干活，回到 agent 自己的目录");
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "新的" }, usual)).toEqual({ text: "改了「报价」的现状", detail: "新的" });
   expect(didWord({ kind: "project_status_confirm", project: "报价", text: "等报价" }, usual)).toEqual({ text: "说「报价」的现状还是这样", detail: "等报价" });
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "" }, usual)).toEqual({ text: "清空了「报价」的现状", detail: "旧的" });

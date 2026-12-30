@@ -176,6 +176,8 @@ const MIGRATIONS = [
   // How hard an agent thinks, and the service tier it asks for.
   `alter table agents add column effort text;
    alter table agents add column service_tier text;`,
+  // The directory that workers sent for a project work in.
+  "alter table projects add column cwd text;",
 ];
 
 type Raw = {
