@@ -43,7 +43,7 @@ export function cleaner(s: Snapshot, more: { userHome?: string; user?: string } 
   s.removed.forEach((a) => (put(a.id, "removed-agent"), put(a.name, "removed-agent")));
   s.templates.forEach((t) => put(t.name, "a-template"));
   // The one about the owner and the agents' own have names put above and below.
-  s.projects.forEach((p) => p.kind === "project" && put(p.name, "a-project"));
+  s.projects.forEach((p) => p.kind === "project" && (put(p.name, "a-project"), put(p.cwd, "a-directory")));
   s.devices.forEach((d) => put(d.name, "a-device"));
   put(s.owner.name, "the-owner");
   s.contacts.forEach((c, i) => put(c.name, `contact-${i + 1}`));

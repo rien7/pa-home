@@ -126,9 +126,10 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
             const shown = text.length > ENTRY_CHARS ? `${text.slice(0, ENTRY_CHARS)}\n… (cut: ${text.length} characters in all)` : text;
             projects.open(agent, p.id, now.version, p.context);
             const toDo = todo.length ? [`To do:\n${todo.map((t) => todoLine(t, agent, projects.nameOf)).join("\n")}`] : [];
-            const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.`;
+            const cwd = projects.all().find((x) => x.id === p.id)?.cwd;
+            const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.${cwd ? ` The workers you send for it work in ${cwd}.` : ""}`;
             return ok(
-              { project: p.name, plugins: mounted, todo, entry: text, status: now.text, notes: others },
+              { project: p.name, plugins: mounted, ...(cwd ? { cwd } : {}), todo, entry: text, status: now.text, notes: others },
               [`${p.name} is open. Its notes: the memory tools with space "${p.name}". ${hangs}`, ...toDo, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),
             );
           } catch (e) {

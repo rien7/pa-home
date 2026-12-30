@@ -134,14 +134,35 @@ test("a new project needs a name of its own and an agent, and opens when it is m
   await app.press("建好");
   expect(sent(app)).toContain("project_save - 供应商年审二 [life]");
   // Its page is there, with nobody having it open.
-  expect(app.texts()).toContain("改名字和 agent");
+  expect(app.texts()).toContain("改名字、agent 和目录");
   expect(app.texts()).not.toContain("新项目");
+});
+
+test("it is given a directory for its workers, which is said on its page, and taken from it", async () => {
+  const app = await start();
+  await app.press("老房翻新");
+  expect(app.texts().some((t) => t.includes("干活"))).toBe(false);
+  await app.press("改名字、agent 和目录");
+  await app.type("目录", "~/nowhere");
+  await app.press("存下");
+  expect(app.texts()).toContain("要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起");
+  await app.press("算了");
+  await app.press("改名字、agent 和目录");
+  await app.type("目录", "~/reno");
+  await app.press("存下");
+  expect(sent(app)).toContain("project_save p-move 老房翻新 [life,work] in ~/reno");
+  expect(app.texts().some((t) => t.endsWith(" · worker 在 ~/reno 干活"))).toBe(true);
+  // It stays as it is when something else is changed.
+  await app.press("改名字、agent 和目录");
+  await app.type("名字", "二期");
+  await app.press("存下");
+  expect(sent(app)).toContain("project_save p-move 老房翻新二期 [life,work] in ~/reno");
 });
 
 test("its name and agents are changed; it is put away after a hold, and taken back", async () => {
   const app = await start();
   await app.press("老房翻新");
-  await app.press("改名字和 agent");
+  await app.press("改名字、agent 和目录");
   await app.type("名字", "二期");
   await app.press("谁参与：工作 PA");
   await app.press("存下");
@@ -379,7 +400,7 @@ test("one that no longer takes part is given nothing new, and keeps what it has"
   await app.type("加一件待办", "选门把手");
   await app.press("agent 做");
   await app.press("生活 PA");
-  await app.press("改名字和 agent");
+  await app.press("改名字、agent 和目录");
   await app.press("谁参与：生活 PA");
   await app.press("存下");
   expect(sent(app)).toContain("project_save");

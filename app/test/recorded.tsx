@@ -14,7 +14,7 @@ const line = (c: Command) =>
   c.kind === "plugin_add" || c.kind === "plugin_update" ? `${c.kind} ${c.agent} ${JSON.stringify(c.plugin)}` :
   c.kind === "plugin_login" ? `plugin_login ${c.agent} ${c.package ? `${c.package}/` : ""}${c.name}` :
   c.kind === "package_set" && (c.values || c.ask) ? `package_set ${c.agent} ${c.package} ${JSON.stringify({ ask: c.ask, values: c.values })}` :
-  c.kind === "project_save" ? `project_save ${c.project ?? "-"} ${c.name} [${c.agents.join(",")}]` :
+  c.kind === "project_save" ? `project_save ${c.project ?? "-"} ${c.name} [${c.agents.join(",")}]${c.cwd ? ` in ${c.cwd}` : ""}` :
   c.kind === "project_status" ? `project_status ${c.project} v${c.version} ${JSON.stringify(c.text)}` :
   c.kind === "plugin_mount" ? `plugin_mount ${c.project} ${c.plugin === "todo" ? c.plugin : `${c.plugin} ${c.agent}/${c.name}`} ${c.on ? "on" : "off"}` :
   c.kind === "mount_set" ? `mount_set ${c.project} ${c.plugin === "todo" || c.plugin === "memory" ? c.plugin : `${c.plugin} ${c.agent}/${c.name}`} ${c.private ? "private" : "open"}` :

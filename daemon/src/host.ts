@@ -200,6 +200,11 @@ export function createHost(o: HostOptions): Host {
   } });
 
   const exportsDir = join(o.home, "exports");
+  /** Where workers sent for a project work, when the owner gave it a directory. */
+  const dirOfProject = (id: string | undefined) => {
+    const dir = id === undefined ? undefined : projects.all().find((p) => p.id === id)?.cwd;
+    return dir && expand(dir);
+  };
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
 
   /** Stops it and lets go of its data, once nothing reads it any more. */
@@ -242,7 +247,7 @@ export function createHost(o: HostOptions): Host {
       owner: o.store.owner(),
       runtime: use.runtime,
       installation,
-      sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
+      sessionOptions: (conversation, project) => ({ cwd: dirOfProject(project) ?? cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
       about: () => ownerNote(o.store.settings()),

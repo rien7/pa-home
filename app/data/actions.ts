@@ -156,7 +156,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "project_change":
       return {
         text: `改了项目${quoted(d.project)}`,
-        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : ""].filter(Boolean).join("\n"),
+        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : "", d.cwd ? (d.cwd.now ? `worker 改到 ${d.cwd.now} 干活${d.cwd.was ? `，原来在 ${d.cwd.was}` : ""}` : `worker 不再在 ${d.cwd.was} 干活，回到 agent 自己的目录`) : ""].filter(Boolean).join("\n"),
       };
     case "project_status":
       return { text: `${d.text ? "改了" : "清空了"}${quoted(d.project)}的现状`, detail: d.text || d.was };

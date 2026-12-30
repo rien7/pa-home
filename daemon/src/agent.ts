@@ -49,7 +49,8 @@ export interface HostedAgentOptions {
   owner: { id: string; name?: string };
   runtime: Runtime;
   installation: AvailableInstallation;
-  sessionOptions(conversation: string): SessionOptions;
+  /** `project`: the one it is a worker's task for. */
+  sessionOptions(conversation: string, project?: string): SessionOptions;
   /** One database for what outlives the process; absent: memory. */
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
@@ -301,7 +302,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       runtime: o.runtime,
       installation: o.installation,
       declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
-      sessionOptions: o.sessionOptions,
+      sessionOptions: (conversation, meta) => o.sessionOptions(conversation, (meta?.task as { mount?: string } | undefined)?.mount),
       serverName: SERVER,
       ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
     }),

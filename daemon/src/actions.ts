@@ -179,9 +179,10 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       const names = (ids: string[]) => ids.flatMap((x) => after.row(x)?.name ?? []);
       const joined = names(b.agents.filter((x) => !a.agents.includes(x)));
       const left = names(a.agents.filter((x) => !b.agents.includes(x)));
-      if (a.name === b.name && !joined.length && !left.length) return [];
-      const did = { kind: "project_change" as const, project: b.name, ...(a.name === b.name ? {} : { was: a.name }), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}) };
-      return [{ topic, did, undo: { kind: c.kind, project: b.id, name: a.name, agents: a.agents.filter((x) => after.row(x)) } }];
+      const cwd = a.cwd === b.cwd ? undefined : { ...(a.cwd ? { was: a.cwd } : {}), ...(b.cwd ? { now: b.cwd } : {}) };
+      if (a.name === b.name && !joined.length && !left.length && !cwd) return [];
+      const did = { kind: "project_change" as const, project: b.name, ...(a.name === b.name ? {} : { was: a.name }), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(cwd ? { cwd } : {}) };
+      return [{ topic, did, undo: { kind: c.kind, project: b.id, name: a.name, agents: a.agents.filter((x) => after.row(x)), ...(a.cwd ? { cwd: a.cwd } : {}) } }];
     }
     case "project_archive":
     case "project_restore": {
