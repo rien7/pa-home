@@ -1087,7 +1087,7 @@ test("what the owner said of it goes into a backup, and is as it was when it is 
   await Bun.sleep(5);
   await u.send({ kind: "project_status_confirm", project: id, at: said.at });
   expect((await status()).confirmed).toBeGreaterThan(said.confirmed!);
-  // Nothing else is another: it is not replaced, and stays open where it is.
+  // Nothing else is another: it is told of, but not saved or replaced, and stays open where it is.
   const did: string[] = [];
   const bring = (all: typeof projects) => u.host.projects.bring(all, async (p) => (did.push(`saved ${p.name}`), ""), (b) => void did.push(`brought ${b.name}`));
   await bring(projects);
@@ -1095,6 +1095,9 @@ test("what the owner said of it goes into a backup, and is as it was when it is 
   expect(await status()).toEqual(said);
   await bring(never);
   await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.confirmed === undefined, "nobody said it by then");
+  expect(did.splice(0)).toEqual(["brought 报价", "brought 报价"]);
+  // As it is already: nothing to tell.
+  await bring(never);
   expect(did).toEqual([]);
   expect(u.host.projects.untold("work")).toEqual([]);
   expect(u.host.projects.seen("work", id)).not.toBeNull();
@@ -1104,4 +1107,45 @@ test("what the owner said of it goes into a backup, and is as it was when it is 
   await u.shows((s) => s.projects.find((p) => p.id === id)?.status?.text === "等三月开工", "it is replaced");
   expect(did).toEqual(["saved 报价", "brought 报价"]);
   expect((await status()).confirmed).toBe(said.confirmed);
+});
+
+test("a restore that changes only when the owner said so is in the log, and is undone there: nothing is saved, and no agent hears of it", async () => {
+  const u = await up();
+  const id = await u.make("报价");
+  await u.send({ kind: "project_status", project: id, version: 0, text: "等三月开工" });
+  await u.turn((call) => call("project_open", { project: "报价" }));
+  const status = async () => (await u.see()).projects.find((p) => p.id === id)!.status!;
+  const confirm = async () => {
+    await Bun.sleep(5);
+    expect(await u.send({ kind: "project_status_confirm", project: id, at: (await status()).at })).toEqual({ ok: true });
+    return (await status()).confirmed!;
+  };
+  const none = await u.backups.make();
+  const first = await confirm();
+  const one = await u.backups.make();
+  const second = await confirm();
+  const archives = async () => (await u.backups.list()).length;
+  const had = await archives();
+  const restore = async (path: string) => {
+    expect(await u.send({ kind: "backup_restore", path, agents: [], settings: true })).toEqual({ ok: true });
+    return (await u.desk.actions())[0]!;
+  };
+  const undo = (x: { id: number }) => u.send({ kind: "action_undo", id: x.id });
+
+  for (const [path, then] of [[one, first], [none, undefined]] as const) {
+    const did = await restore(path);
+    expect((await status()).confirmed).toBe(then);
+    expect(did).toMatchObject({ did: { kind: "backup_restore", project: "报价" }, undo: true });
+    expect(await undo(did)).toEqual({ ok: true });
+    expect((await status()).confirmed).toBe(second);
+  }
+  // Said again since: that stands.
+  const did = await restore(one);
+  const third = await confirm();
+  expect(await undo(did)).toMatchObject({ ok: false, code: "changed" });
+  expect((await status()).confirmed).toBe(third);
+
+  expect(await archives()).toBe(had);
+  expect(u.host.projects.untold("work")).toEqual([]);
+  expect(u.host.projects.seen("work", id)).not.toBeNull();
 });

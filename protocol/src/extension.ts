@@ -114,7 +114,7 @@ export interface Held {
   pending: () => { what: string; left: number; seconds: number } | null;
   /** Follows. What came of the last one. */
   note: () => string | null;
-  /** `what` finishes "5 秒后…" (`删掉「…」`); `send` does it when the time is over, or when the page is left before that, and says what came of it: take what it is about before `start`, as `scope` may be another by then. */
+  /** `what` finishes "5 秒后…" (`删掉「…」`); `send` does it when the time is over, or when the page is left before that, and says what came of it (shown on top of the next page when this one is gone). Take what it is about before `start`, as `scope` may be another by then. */
   start: (what: string, send: () => Promise<string>) => void;
   undo: () => void;
 }

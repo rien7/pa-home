@@ -66,11 +66,13 @@ export function RuntimeList(props: { desk: Desk; first?: string; /** Nothing sai
     if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
     return r.ok;
   };
-  const logout = (r: RuntimeView) =>
-    held.start(`退出 ${r.name} 的登录`, async () => {
-      const got = await props.desk.command({ kind: "runtime_logout", runtime: r.id });
-      return got.ok ? `在退出 ${r.name} 的登录` : `没退出：${refusalWord(got)}`;
+  const logout = ({ id, name }: RuntimeView) => {
+    const { desk } = props;
+    held.start(`退出 ${name} 的登录`, async () => {
+      const got = await desk.command({ kind: "runtime_logout", runtime: id });
+      return got.ok ? `在退出 ${name} 的登录` : { failed: `没退出：${refusalWord(got)}` };
     });
+  };
 
   const row = (r: () => RuntimeView, first: () => boolean) => (
     <RuntimeRow

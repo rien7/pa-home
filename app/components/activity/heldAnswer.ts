@@ -3,6 +3,9 @@
 // saying what was taken back; when the hold runs out the host's `send` gets the
 // answer, and the host reports what became of it through `settle`. Nothing
 // reaches the agent before the hold ends, so undo needs no protocol.
+// Whoever leaves within the hold has sent nothing, unlike with `heldChange`:
+// an answer may allow something, and unsent it does no harm, as the question
+// is still there, waiting.
 import { cleanup, signal } from "nsh";
 
 import { type AskAnswer, type AskOption } from "./AskCard";

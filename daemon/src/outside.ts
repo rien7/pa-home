@@ -341,7 +341,10 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
               // What the runtime told before this is in it. There is a record of one turn only: later it may be another's.
               const t = turnOf(e.turn.id);
               t.ending = ran(ctx, e.turn.id, t).catch(() => "failed");
-              // It stays at that when the turn's end is never told, as when the kit could not save it.
+              // It stays at that when the turn's end is never told: the kit tells it after it saved the turn, and that threw.
+              // Nobody has to wait for it here. A turn that goes on from this one (the only ones with a `parent`) begins once
+              // this one is settled: told, or never to be. One the runtime begins by itself may come before, and has no parent.
+              // `turn-order.test.ts` holds the kit to that.
               t.whole = t.ending.then((r) => isWhole([r]));
             } else if (e.kind === "turn_ended") {
               // Until now it may have told more, of a tool or that something is missing. Of another turn by now: that says nothing of this one.

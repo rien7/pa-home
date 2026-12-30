@@ -445,3 +445,52 @@ test("what is held on a project's page is of that project, also when it goes as 
   await app.press("供应商年审");
   expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
 });
+
+test("a change that went as its page was left says on the next one that it did not work, until that is read; one that worked says nothing", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("去看看「供应商年审」");
+  expect(sent(app)).toContain("project_status_confirm p-move");
+  expect(app.texts()).not.toContain("知道了");
+  await app.press("现状还是这样");
+  await app.press("日志");
+  expect(app.texts()).toContain("「记下「供应商年审」的现状还是这样」没做成");
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  // On whatever page.
+  await app.press("授权");
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  await app.press("知道了");
+  expect(app.texts()).not.toContain("没记下：刚有人写了新的，先看看新的");
+});
+
+test("so does one that was under way as the page was left, and one that broke in the app; where the page is still there, it says so itself", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("项目 >> nth=0");
+  await app.press("老房翻新 >> nth=0");
+  await app.press("收起来");
+  await app.wait(5200);
+  expect(app.texts()).toContain("「收起「老房翻新」」没做成：应用里出错了，再试一次");
+  expect(app.texts()).not.toContain("知道了");
+  await app.press("收起来");
+  await app.press("日志");
+  expect(app.texts()).toContain("「收起「老房翻新」」没做成");
+  expect(app.texts()).toContain("应用里出错了，再试一次");
+  await app.press("知道了");
+  await app.press("项目 >> nth=0");
+  await app.press("国庆去云南");
+  await app.press("拿回来");
+  await app.wait(5200);
+  await app.press("日志");
+  expect(app.texts()).not.toContain("知道了");
+  await app.wait(1000);
+  expect(app.texts()).toContain("「拿回「国庆去云南」」没做成");
+});
+
+test("one that gives way to the next goes, and says that it did not work", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「供应商年审」的现状还是这样");
+  await app.press("「老房翻新」的现状还是这样");
+  expect(app.texts()).toContain("「记下「供应商年审」的现状还是这样」没做成");
+  await app.wait(5200);
+  expect(app.texts()).toContain("记下了，「老房翻新」的现状还是这样");
+});

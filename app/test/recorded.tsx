@@ -22,7 +22,7 @@ const line = (c: Command) =>
   c.kind === "todo_remove" ? `todo_remove ${c.project} ${c.todo} v${c.version}` :
   c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.project} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
-export function Recorded(props: { snapshot: Snapshot; /** By project. */ memory?: Record<string, MemoryView>; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {
+export function Recorded(props: { snapshot: Snapshot; /** By project. */ memory?: Record<string, MemoryView>; /** What the daemon would do: the next snapshot, and what it answers, `later`: after so many ms. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult; later?: number } }) {
   const sent = signal<Command[]>([]);
   const now = signal(props.snapshot);
   const desk = {
@@ -32,6 +32,7 @@ export function Recorded(props: { snapshot: Snapshot; /** By project. */ memory?
       sent.set([...sent(), c]);
       const did = props.apply?.(c, now());
       if (did?.snapshot) now.set(did.snapshot);
+      if (did?.later) await new Promise((r) => setTimeout(r, did.later));
       return did?.result ?? { ok: true as const };
     },
   };

@@ -37,16 +37,20 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
     if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
     return r.ok;
   };
-  const remove = (p: PluginView) =>
+  const remove = (p: PluginView) => {
+    const { desk } = props;
     held.start(`移除「${p.name}」`, async () => {
-      const r = await props.desk.command({ kind: "plugin_remove", agent: p.agent, name: p.name });
-      return r.ok ? `移除了「${p.name}」，它的密钥和登录也删了` : `没移除「${p.name}」：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "plugin_remove", agent: p.agent, name: p.name });
+      return r.ok ? `移除了「${p.name}」，它的密钥和登录也删了` : { failed: `没移除「${p.name}」：${refusalWord(r)}` };
     });
-  const uninstall = (p: PackageView) =>
+  };
+  const uninstall = (p: PackageView) => {
+    const { desk } = props;
     held.start(`移除插件「${p.name}」`, async () => {
-      const r = await props.desk.command({ kind: "package_remove", package: p.id });
-      return r.ok ? `移除了「${p.name}」，填过的值和登录也删了；它在各个 agent 那里存的东西还在` : `没移除「${p.name}」：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "package_remove", package: p.id });
+      return r.ok ? `移除了「${p.name}」，填过的值和登录也删了；它在各个 agent 那里存的东西还在` : { failed: `没移除「${p.name}」：${refusalWord(r)}` };
     });
+  };
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <PageHead title="插件" sub="给 agent 接上别的本事：装一个插件，或者直接接一个 MCP 服务器。每个 agent 各用各的，它派出去的 worker 也能用；用在哪些项目里，在项目页里挂" />

@@ -289,11 +289,13 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
 function Templates(props: { desk: Desk }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const held = heldChange();
-  const remove = (t: TemplateView) =>
+  const remove = (t: TemplateView) => {
+    const { desk } = props;
     held.start(`删掉模板「${t.name}」`, async () => {
-      const r = await props.desk.command({ kind: "template_remove", template: t.id });
-      return r.ok ? `删掉了模板「${t.name}」。照它建的 agent 不受影响` : `没删成：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "template_remove", template: t.id });
+      return r.ok ? `删掉了模板「${t.name}」。照它建的 agent 不受影响` : { failed: `没删成：${refusalWord(r)}` };
     });
+  };
   return (
     <If when={s().templates.length || held.note()}>
       <Card gap={0}>

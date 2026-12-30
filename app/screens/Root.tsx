@@ -21,7 +21,7 @@ import { Home } from "./Home";
 import { GrantsPage } from "./Grants";
 import { JournalPage } from "./Journal";
 import { counted, ExtensionPage } from "./Extensions";
-import { HeldBar, heldChange } from "./hold";
+import { HeldBar, heldChange, LeftBehind } from "./hold";
 import { MemoryPage } from "./Memory";
 import { inScope, LinkBar, ofExtension, type Scope, type Section } from "./parts";
 import { ProjectsPage } from "./Projects";
@@ -37,7 +37,7 @@ import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 export type { Section };
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean; /** What came of changes whose page was left, at first (a design frame). */ behind?: Parameters<typeof LeftBehind>[0]["first"] };
 
 /** The pages of 设置, about one computer at a time. */
 const OF_ONE = ["settings", "diagnostics", "backups"];
@@ -76,10 +76,9 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const several = () => (props.hosts?.all().length ?? 1) > 1;
   /** Whose settings are open, by the host's key. */
   const setting = signal("");
-  const hostAt = (key: string) => props.hosts?.all().find((h) => h.key === key) ?? props.hosts?.all()[0];
-  const picked = () => hostAt(setting());
+  const picked = () => props.hosts?.all().find((h) => h.key === setting()) ?? props.hosts?.all()[0];
   /** One computer's own desk, when there are several; else the one there is. */
-  const one = (key: string) => (several() ? hostAt(key)!.desk : props.desk);
+  const one = () => (several() ? picked()!.desk : props.desk);
   /** Above the first agent of a computer, and that it is out of reach. */
   const groupOf = (id: string) => {
     if (!several()) return undefined;
@@ -94,7 +93,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const remove = (id: string, name: string) =>
     held.start(`移除「${name}」`, async () => {
       const r = await props.desk.command({ kind: "agent_remove", agent: id });
-      if (!r.ok) return `没移除「${name}」：${refusalWord(r)}`;
+      if (!r.ok) return { failed: `没移除「${name}」：${refusalWord(r)}` };
       if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: nav().section === "agent" ? "now" : nav().section, task: undefined });
       return `移除了「${name}」。${s()!.settings.keepRemoved} 天内能在「新 agent」那里拿回来`;
     });
@@ -115,7 +114,8 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       const r = await moveAgent(from, to, { id: hostOf(id)[1], state }, (share) => moving.set({ name, to: to.name, share }));
       moving.set(null);
       if (r.ok) go({ section: "now", scope: mark(to.key, r.id) });
-      return movedWord(r, name, to.name, from.name);
+      const word = movedWord(r, name, to.name, from.name);
+      return r.ok ? word : { failed: word };
     });
   };
   const sections = (snap: Snapshot): ShellSection[] => {
@@ -158,6 +158,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 <HeldBar held={held} />
               </View>
             </If>
+            <LeftBehind first={props.nav?.behind} />
             <If when={moving()}>
               {(m) => (
                 <View style={{ paddingHorizontal: padX(), paddingTop: 16 }}>
@@ -230,18 +231,18 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 <Choices label="哪台电脑" items={props.hosts!.all().map((h) => ({ id: h.key || HERE, label: h.name }))} value={picked()!.key || HERE} onChange={(id) => setting.set(id === HERE ? "" : id)} />
               </View>
             </If>
-            {/* A page each: what is typed, read and held for one is not the other's, also as it goes for the other's. */}
+            {/* A page each: what is typed and read for one is not the other's. */}
             <Each of={OF_ONE.includes(section()) ? [setting()] : []} key={(k) => k}>
-              {(k) => (
-              <If when={one(k()).snapshot()} else={<Waiting updates={props.updates} desk={one(k())} far={several() && picked()!.key ? picked()!.name : undefined} />}>
+              {() => (
+              <If when={one().snapshot()} else={<Waiting updates={props.updates} desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
                 <If when={section() === "settings"}>
-                  <SettingsPage desk={one(k())} alerts={props.alerts} updates={props.updates} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
+                  <SettingsPage desk={one()} alerts={props.alerts} updates={props.updates} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
                 </If>
                 <If when={section() === "backups"}>
-                  <BackupsPage desk={one(k())} onBack={() => go({ section: "settings" })} />
+                  <BackupsPage desk={one()} onBack={() => go({ section: "settings" })} />
                 </If>
                 <If when={section() === "diagnostics"}>
-                  <DiagnosticsPage desk={one(k())} scope={several() ? "all" : nav().scope} onBack={() => go({ section: "settings" })} />
+                  <DiagnosticsPage desk={one()} scope={several() ? "all" : nav().scope} onBack={() => go({ section: "settings" })} />
                 </If>
               </If>
               )}

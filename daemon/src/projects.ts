@@ -356,6 +356,14 @@ export interface Brought {
   id: string;
   name: string;
   was?: string;
+  /** All that was another: when the owner last said that it still stands. Nothing was replaced. */
+  confirmed?: ConfirmedBack;
+}
+
+/** When the owner had said that one still stands, before and after; null: never. */
+export interface ConfirmedBack {
+  was: number | null;
+  now: number | null;
 }
 
 /** A project as an agent has it. */
@@ -377,6 +385,8 @@ export interface Projects {
   restore(id: string): void;
   /** The owner says that it still stands as it was written `at`; gives the first line of that. */
   confirm(id: string, at: number): Promise<string>;
+  /** Puts back when the owner had said so, unless they said it again since. */
+  confirmBack(id: string, back: ConfirmedBack): Promise<void>;
   /** The notes of one that is no agent's own. */
   space(id: string): Promise<MemorySpace>;
   /** Changes them, or reads what is acted on, one after another: what one decides by is still so when it writes, and is not replaced meanwhile. */
@@ -604,6 +614,12 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         store.confirm(id, o.now());
         return text;
       }),
+    confirmBack: (id, back) =>
+      inTurn(need(id).id, async () => {
+        if ((need(id).confirmedAt ?? null) !== back.now) throw new Refused("changed", `confirmed meanwhile: ${id}`);
+        store.confirm(id, back.was);
+        o.changed();
+      }),
     space: async (id) => known(id),
     inTurn,
     mounted: mounts.has,
@@ -714,8 +730,10 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         const did = await inTurn(p.id, () => store.still(p.id, async (): Promise<Brought | null> => {
           const now = await kept(get(p.id) ?? OWNERS);
           if (alike(now, p)) {
-            if (now.confirmedAt !== p.confirmedAt) store.confirm(p.id, p.confirmedAt ?? null);
-            return null;
+            const confirmed: ConfirmedBack = { was: now.confirmedAt ?? null, now: p.confirmedAt ?? null };
+            if (confirmed.was === confirmed.now) return null;
+            store.confirm(p.id, confirmed.now);
+            return { id: p.id, name: now.name, confirmed };
           }
           // Nothing was written about the owner yet: there is nothing to lose.
           const was = p.id === OWNER && !now.revisions.length && !now.todos.length && !now.mounts.length ? undefined : await save(now);

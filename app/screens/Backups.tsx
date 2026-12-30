@@ -9,7 +9,7 @@ import type { BackupView, Command, Settings, Snapshot } from "../../protocol/src
 import { bytesWord, keepWord } from "../data/actions";
 import type { Desk } from "../data/desk";
 import { dayWord, hm, refusalWord } from "../data/words";
-import { HeldBar, heldChange } from "./hold";
+import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed, Quiet } from "./parts";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
@@ -45,7 +45,7 @@ export function BackupsPage(props: { desk: Desk; onBack: () => void }) {
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <Auto s={s()} change={change} onMake={() => void props.desk.command({ kind: "backup_make" })} />
         <Archives desk={props.desk} s={s()} all={got()} onChanged={() => void read()} />
-        <Keep s={s()} change={change} />
+        <Keep desk={props.desk} s={s()} change={change} />
         <Single desk={props.desk} s={s()} onMade={() => void read()} />
       </View>
     </Scroll>
@@ -95,7 +95,7 @@ const REMOVED = [1, 7, 30, 90];
 const EXPORTS = [0, 365, 90, 30];
 const older = (days: number) => `${/^\d/.test(keepWord(days)) ? " " : ""}${keepWord(days)}以前`;
 
-function Keep(props: { s: Snapshot; change: (c: Change) => ReturnType<Desk["command"]> }) {
+function Keep(props: { desk: Desk; s: Snapshot; change: (c: Change) => ReturnType<Desk["command"]> }) {
   const held = heldChange();
   const items = (list: number[], now: number) => [...new Set([...list, now])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((n) => ({ id: String(n), label: keepWord(n || undefined) }));
   const now = (k: "keepMessages" | "keepExports" | "keepRemoved") => props.s.settings[k] ?? 0;
@@ -103,11 +103,11 @@ function Keep(props: { s: Snapshot; change: (c: Change) => ReturnType<Desk["comm
   const pick = (k: keyof Settings & ("keepMessages" | "keepExports"), what: string) => (id: string) => {
     const n = Number(id);
     if (n === now(k)) return;
-    const go = () => props.change({ [k]: n || null });
-    if (!n || (now(k) && n > now(k))) return void go();
+    if (!n || (now(k) && n > now(k))) return void props.change({ [k]: n || null });
+    const { desk } = props;
     held.start(`清掉${older(n)}的${what}`, async () => {
-      const r = await go();
-      return r.ok ? `改好了，过一会就清掉${older(n)}的${what}` : `没改成：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "settings_update", settings: { [k]: n } });
+      return r.ok ? `改好了，过一会就清掉${older(n)}的${what}` : { failed: `没改成：${refusalWord(r)}` };
     });
   };
   return (
@@ -149,19 +149,22 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
   };
   const back = (b: BackupView, only?: BackupView["agents"][number]) => {
     const what = only ? `「${only.name}」` : b.of === "all" ? "全部，连项目、你的名字和设置" : b.project ? ofWord(b) : `「${ofWord(b)}」`;
-    held.start(`恢复${what}到${when(b.at, props.s.now)} 的样子`, async () => {
-      const r = await props.desk.command({ kind: "backup_restore", path: b.path, ...(only ? { agents: [only.id] } : b.of === "all" ? { settings: true } : {}) });
-      props.onChanged();
-      if (!r.ok) return `没恢复成：${r.code === "taken" ? "这里另有一个 agent 占着它的位置，先移除那个" : r.code === "invalid" ? "这份备份坏了，或者不全" : refusalWord(r)}`;
+    const { desk } = props;
+    const send = async (): Promise<Sent> => {
+      const r = await desk.command({ kind: "backup_restore", path: b.path, ...(only ? { agents: [only.id] } : b.of === "all" ? { settings: true } : {}) });
+      if (!r.ok) return { failed: `没恢复成：${r.code === "taken" ? "这里另有一个 agent 占着它的位置，先移除那个" : r.code === "invalid" ? "这份备份坏了，或者不全" : refusalWord(r)}` };
       return `恢复了${what}。换下来的样子也存着，在「日志 · 你做的」里能撤销`;
-    });
+    };
+    held.start(`恢复${what}到${when(b.at, props.s.now)} 的样子`, send, () => props.onChanged());
   };
-  const remove = (b: BackupView) =>
-    held.start(`删掉${when(b.at, props.s.now)} 的这份`, async () => {
-      const r = await props.desk.command({ kind: "backup_delete", path: b.path });
-      props.onChanged();
-      return r.ok ? "删掉了" : `没删成：${r.code === "busy" ? "它的 agent 还能拿回来，到期之后再删" : refusalWord(r)}`;
-    });
+  const remove = (b: BackupView) => {
+    const { desk } = props;
+    const send = async (): Promise<Sent> => {
+      const r = await desk.command({ kind: "backup_delete", path: b.path });
+      return r.ok ? "删掉了" : { failed: `没删成：${r.code === "busy" ? "它的 agent 还能拿回来，到期之后再删" : refusalWord(r)}` };
+    };
+    held.start(`删掉${when(b.at, props.s.now)} 的这份`, send, () => props.onChanged());
+  };
   return (
     <Card pad={20} gap={12}>
       <CardHead title="能恢复的" count={props.all?.length || ""} />

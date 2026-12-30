@@ -53,11 +53,13 @@ function Followed(props: { hosts: Hosts }) {
   const held = heldChange();
   const adding = signal(false);
   const others = () => props.hosts.all().filter((h) => h.key);
-  const remove = (h: HostState) =>
-    held.start(`不再看「${h.name}」`, async () => {
-      props.hosts.remove(h.key);
-      return `不看「${h.name}」了。那边的 agent 照常运行；要彻底关上，在那台的「电脑」页里收回`;
+  const remove = ({ key, name }: HostState) => {
+    const { hosts } = props;
+    held.start(`不再看「${name}」`, async () => {
+      hosts.remove(key);
+      return `不看「${name}」了。那边的 agent 照常运行；要彻底关上，在那台的「电脑」页里收回`;
     });
+  };
   return (
     <Card pad={20} gap={12}>
       <CardHead title="这个应用看着的" count={props.hosts.all().length} />
@@ -183,11 +185,13 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
     const r = await props.desk.command({ kind });
     failed.set(r.ok ? null : `没成：${refusalWord(r)}`);
   };
-  const remove = (d: DeviceView) =>
+  const remove = (d: DeviceView) => {
+    const { desk } = props;
     held.start(`不让「${d.name}」再连`, async () => {
-      const r = await props.desk.command({ kind: "device_remove", id: d.id });
-      return r.ok ? `「${d.name}」已经连不上了` : `没收回：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "device_remove", id: d.id });
+      return r.ok ? `「${d.name}」已经连不上了` : { failed: `没收回：${refusalWord(r)}` };
     });
+  };
   const left = () => Math.max(1, Math.ceil(((props.s.pairing?.expiresAt ?? 0) - props.s.now) / 60_000));
   const name = (d: DeviceView) => (d.name === "?" ? "没说名字的设备" : d.name);
   return (
@@ -272,11 +276,13 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
     const field = r.field === "url" || r.field === "key" ? r.field : null;
     wrong.set({ field, text: field === "url" ? "要一个 wss:// 开头的地址" : field === "key" ? "钥匙至少 32 个字符，中间没有空格" : `没接上：${refusalWord(r)}` });
   };
-  const off = () =>
+  const off = () => {
+    const { desk } = props;
     held.start(`不再用中继「${host()}」`, async () => {
-      const r = await props.desk.command({ kind: "relay_off" });
-      return r.ok ? "不用中继了，经它来的设备都断开了" : `没停下：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "relay_off" });
+      return r.ok ? "不用中继了，经它来的设备都断开了" : { failed: `没停下：${refusalWord(r)}` };
     });
+  };
   const said = (f: "url" | "key") => (wrong()?.field === f ? wrong()!.text : null);
   return (
     <Card pad={20} gap={12}>

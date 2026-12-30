@@ -124,19 +124,30 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   const held = heldChange(HOLD);
   const hold = (what: string, edits: MemoryEdit[]) => {
     editing.set(null);
-    held.start(what, async () => {
-      const r = await props.desk.command({ kind: "memory_edit", project: props.project, edits });
-      load();
-      return r.ok ? `${what}，已经改好` : `没改成：${refusalWord(r)}`;
-    });
+    const { desk, project } = props;
+    held.start(
+      what,
+      async () => {
+        const r = await desk.command({ kind: "memory_edit", project, edits });
+        return r.ok ? `${what}，已经改好` : { failed: `没改成：${refusalWord(r)}` };
+      },
+      load,
+    );
   };
-  const setStatus = (text: string, version: number, done: () => void) =>
-    held.start(text ? "改掉现状" : "清空现状", async () => {
-      const r = await props.desk.command({ kind: "project_status", project: props.project, text, version });
-      load();
-      if (r.ok) return done(), "现状改好了";
-      return `现状没改成：${r.code === "changed" ? "刚有人写了新的。你写的还在，看过新的再点「修改」" : refusalWord(r)}`;
-    });
+  const setStatus = (text: string, version: number, done: () => void) => {
+    const { desk, project } = props;
+    held.start(
+      text ? "改掉现状" : "清空现状",
+      async () => {
+        const r = await desk.command({ kind: "project_status", project, text, version });
+        return r.ok ? "现状改好了" : { failed: `现状没改成：${r.code === "changed" ? "刚有人写了新的。你写的还在，看过新的再点「修改」" : refusalWord(r)}` };
+      },
+      (ok) => {
+        load();
+        if (ok) done();
+      },
+    );
+  };
   const add = () => {
     const text = adding().trim().replace(/^[-*]\s+/, "");
     if (!text) return;

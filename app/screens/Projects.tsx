@@ -130,16 +130,18 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
   );
   const away = () => {
     const { id, name } = p();
+    const { desk } = props;
     props.held.start(`收起「${name}」`, async () => {
-      const r = await props.desk.command({ kind: "project_archive", project: id });
-      return r.ok ? `收起了「${name}」，笔记都还在，随时能拿回来` : `没收起「${name}」：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "project_archive", project: id });
+      return r.ok ? `收起了「${name}」，笔记都还在，随时能拿回来` : { failed: `没收起「${name}」：${refusalWord(r)}` };
     });
   };
   const back = () => {
     const { id, name } = p();
+    const { desk } = props;
     props.held.start(`拿回「${name}」`, async () => {
-      const r = await props.desk.command({ kind: "project_restore", project: id });
-      return r.ok ? `「${name}」回来了` : `没拿回「${name}」：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "project_restore", project: id });
+      return r.ok ? `「${name}」回来了` : { failed: `没拿回「${name}」：${refusalWord(r)}` };
     });
   };
   return (

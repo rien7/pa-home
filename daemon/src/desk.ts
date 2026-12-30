@@ -272,6 +272,7 @@ export function createDesk(o: DeskOptions): Desk {
     if (u.kind === "lines") await onNotes(u.project, (space) => putBack(space, u.back, now()));
     else if (u.kind === "todo") await o.host.projects.todos(u.project, (t) => t.putBack(u.back));
     else if (u.kind === "status") await onNotes(u.project, (space) => putStatusBack(space, u, now()));
+    else if (u.kind === "confirmed") await o.host.projects.confirmBack(u.project, u);
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
     else await run(u, true);
@@ -497,8 +498,8 @@ export function createDesk(o: DeskOptions): Desk {
           agent({ id, madeAt, was }) {
             if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...undoBy(was) });
           },
-          project({ id, name, madeAt, was }) {
-            if (!undoing) note({ at: now(), topic: `project:${id}`, did: { kind: "backup_restore", madeAt, ...(id === OWNER ? { owner: true as const } : { project: name }) }, ...undoBy(was) });
+          project({ id, name, madeAt, was, confirmed }) {
+            if (!undoing) note({ at: now(), topic: `project:${id}`, did: { kind: "backup_restore", madeAt, ...(id === OWNER ? { owner: true as const } : { project: name }) }, ...(confirmed ? { undo: { kind: "confirmed" as const, project: id, ...confirmed } } : undoBy(was)) });
           },
         });
         if (!whole) return;

@@ -140,6 +140,8 @@ test("what is held on an extension's page goes to the agent it was asked of, whe
     await app.press("删掉 >> nth=0");
     await app.press(`${to} >> nth=0`);
     await app.wait(5200);
+    // An extension only says how it went: it is said where the owner is now.
+    expect([app.texts().includes("「删掉「山脊上的杜鹃开了第一批」」"), app.texts().includes("删掉了「山脊上的杜鹃开了第一批」")]).toEqual([to === "现在", true]);
     expect([to, sent(app).match(/DELETE \S+/g)]).toEqual([to, ["DELETE work/field-notes/server:web"]]);
   }
 });

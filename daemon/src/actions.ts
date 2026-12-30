@@ -8,12 +8,12 @@ import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProj
 import type { LineBack, StatusBack } from "./memory.ts";
 import { isGiven, mountable, nameOfPlugin } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
-import { type ProjectRow } from "./projects.ts";
+import type { ConfirmedBack, ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
 import { stateOf, type TodoBack } from "./todos.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
-export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack };
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack);
 
 export interface Act {
   did: Did;
