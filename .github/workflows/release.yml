@@ -150,6 +150,8 @@ jobs:
           mv out/pa-home-"${GITHUB_REF_NAME#v}"-*.tar.gz release/
           # Where installed apps look, when it is set up; else the release is all.
           if [ -n "$UPDATE_SIGNING_KEY" ] && [ -n "$UPDATE_URL" ]; then
+            # nsh signs only for an app that names the key installed apps check with.
+            bun scripts/release.ts configure
             bun scripts/release.ts publish release
           else
             echo "::notice::no update source set up (docs/releases.md): the packages go only into the GitHub release"
