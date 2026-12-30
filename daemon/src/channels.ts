@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Attachment, Binding, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route, Stream } from "@rien7/agent/inbox";
+import { type Attachment, type Binding, type Deliver, findAttachment, type Identify, type Inbox, type InboxFiles, type IngestInput, type Route, type Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
@@ -166,17 +166,32 @@ export function createChannels(o: ChannelsOptions): Channels {
     }
   };
 
+  /** One of those that are kept, by where it was put, which may be a link to where it is; null: it is elsewhere. */
+  const inFiles = (path: string): string | null => {
+    if (!existsSync(o.files)) return null;
+    const inside = relative(realpathSync(o.files), path);
+    return inside.split(sep)[0] === ".." ? null : join(o.files, inside);
+  };
+  const plainName = (name: string, or: string) => name.replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "").slice(-80) || or;
+  /** By what tells it from others, so that what is there already is the same. */
+  const pathFor = (key: string | Uint8Array, name: string) => join(o.files, `${createHash("sha256").update(key).digest("hex").slice(0, 16)}-${name}`);
+  const putFile = (path: string, bytes: Uint8Array) => {
+    mkdirSync(o.files, { recursive: true, mode: 0o700 });
+    writeFileSync(path, bytes, { mode: 0o600 });
+  };
+  const keepFile = (bytes: Uint8Array, name: string): string => {
+    const path = pathFor(bytes, plainName(name, "file"));
+    if (!existsSync(path)) putFile(path, bytes);
+    return path;
+  };
+
   const files = (bridge: BridgeKind): MessengerFiles => ({
     async save(file: InboundFile): Promise<Attachment | null> {
       // Files are offered before anyone asked who sent them.
       if (!known(bridge, file.from)) return null;
-      const name = (file.name ?? file.kind).replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "").slice(-80) || file.kind;
-      const path = join(o.files, `${createHash("sha256").update(file.key).digest("hex").slice(0, 16)}-${name}`);
-      if (!existsSync(path)) {
-        const bytes = await file.bytes();
-        mkdirSync(o.files, { recursive: true, mode: 0o700 });
-        writeFileSync(path, bytes, { mode: 0o600 });
-      }
+      const name = plainName(file.name ?? file.kind, file.kind);
+      const path = pathFor(file.key, name);
+      if (!existsSync(path)) putFile(path, await file.bytes());
       return { name: file.name ?? name, uri: pathToFileURL(path).href, ...(file.mediaType ? { mediaType: file.mediaType } : {}), ...(file.size ? { size: file.size } : {}) };
     },
     async open(a: Attachment) {
@@ -317,9 +332,15 @@ export function createChannels(o: ChannelsOptions): Channels {
     },
 
     files: {
-      async attach(named) {
+      async attach(named, reader, { inbox, run }) {
         const path = sendable(named);
-        return path ? { name: basename(path), uri: pathToFileURL(path).href, size: statSync(path).size } : null;
+        if (!path) return null;
+        // What was sent stays as it was then: a file it works on is kept as a copy, whatever is made of it later.
+        if (run === undefined) return { name: basename(path), uri: pathToFileURL(inFiles(path) ?? keepFile(await readFile(path), basename(path))).href, size: statSync(path).size };
+        // In a conversation with others, what is in it already, and nothing else of this machine.
+        const kept = inFiles(path);
+        const uri = kept && pathToFileURL(kept).href;
+        return uri ? findAttachment(inbox, reader, (a) => a.uri === uri) : null;
       },
       open: async (a) => sendable(a.uri),
     },
