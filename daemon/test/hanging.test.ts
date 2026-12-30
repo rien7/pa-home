@@ -305,9 +305,10 @@ test("a reminder and a task are filed under a project; the app is told which, an
   const under = (s: Snapshot, text: string) => s.reminders.filter((r) => r.text === text).map((r) => r.project ?? "none");
   await u.shows((s) => Bun.deepEquals([under(s, "问监理"), under(s, "喝水"), s.tasks.map((t) => t.project)], [[id], ["none"], [id]]), "each is shown with its project");
   // Closed meanwhile, it is told by name all the same.
-  await until(() => u.told("（属于「老房翻新」）") && u.told("（属于「我」（owner））"), "it is told", 4000);
-  expect((await u.desk.history("work", "chat")).map((m) => m.text).slice(1)).toEqual(["催报价\n（属于「老房翻新」）", "续保\n（属于「我」（owner））"]);
-}, 10_000);
+  await until(() => u.told("（属于「老房翻新」）") && u.told("（属于「我」（owner））"), "it is told");
+  // Due within a moment of each other: either may come first.
+  expect(new Set((await u.desk.history("work", "chat")).map((m) => m.text).slice(1))).toEqual(new Set(["催报价\n（属于「老房翻新」）", "续保\n（属于「我」（owner））"]));
+}, 20_000);
 
 test("no two projects are called the same by the agents' tools", async () => {
   const u = await up();

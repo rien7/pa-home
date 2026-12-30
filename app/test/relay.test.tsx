@@ -54,10 +54,11 @@ test("a connection that is cut is made again, and which side is missing is said"
   await app.press("cut it");
   await until(app, () => has(app, "中继连上了，那台不在"), "that it is away");
   // Less and less often: the relay counts who knocks.
-  await app.wait(60_000);
+  // A second at a time: a minute of frames takes long on a busy machine.
+  for (let i = 0; i < 60; i++) await app.clock!.fastForward(1000);
   expect(Number(after(app, "dials")) - before).toBeLessThan(12);
   await app.press("all is well");
-  for (let i = 0; i < 20 && !has(app, "连着 2 台电脑"); i++) await app.wait(1000);
+  for (let i = 0; i < 20 && !has(app, "连着 2 台电脑"); i++) await app.clock!.fastForward(1000);
   expect(has(app, "连着 2 台电脑")).toBe(true);
 });
 
