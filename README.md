@@ -260,8 +260,9 @@ bun run package --target linux --run    # what follows goes to `nsh package`
 The program holds Bun and the daemon and is built for the machine it is built
 on; the runtimes themselves are not in it.
 
-A tag `v1.2.3` builds, signs and publishes a release that installed apps update
-to; [docs/releases.md](docs/releases.md) has what to set up for it. macOS blocks
+A tag `v1.2.3` builds the packages into a GitHub release and, once it is set
+up, signs and publishes them where installed apps update from;
+[docs/releases.md](docs/releases.md) has what to set up for it. macOS blocks
 the app after a download, as it is not signed with an Apple Developer ID;
 [how to let it through](docs/releases.md#macos-blocks-the-downloaded-app).
 
