@@ -225,7 +225,14 @@ describe("Telegram", () => {
     writeFileSync(join(work, ".ssh", "id"), "SECRET");
     symlinkSync(join(place.dir, "key"), join(work, "link"));
     const attach = (f: string) => h.channels.files.attach!(f, "work", use);
-    expect(await attach("out.md")).toMatchObject({ name: "out.md" });
+    const out = await attach("out.md");
+    expect(out).toMatchObject({ name: "out.md", size: 2 });
+    // It is sent as it was then.
+    writeFileSync(join(work, "out.md"), "ok, but later");
+    expect(readFileSync((await h.channels.files.open!(out!, "work", use))!, "utf8")).toBe("ok");
+    expect((await attach("out.md"))!.uri).not.toBe(out!.uri);
+    // One that is kept already is not kept twice.
+    expect((await attach(path))!.uri).toBe(entry!.attachments![0]!.uri);
     for (const f of [".env", ".ssh/id", "link", "../agent.db", join(place.dir, "key"), "nowhere"]) expect(await attach(f)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineTool, ok, s } from "@rien7/agent/tools";
@@ -338,13 +338,18 @@ test("of files, only what is in that conversation goes out of it, and only there
   await u.turn(undefined, "work", async () => void (await sends("小林", "7", files.his)), "c:小林");
   // The owner's may send what is the agent's own.
   expect((await u.turn((call) => call("message_post", { target: "contact:telegram:8", text: "票", files: ["票.pdf"] }))).did).toMatchObject({ ok: true });
+  // What it makes of it later is not what she was given.
+  writeFileSync(files.given, "别人的票");
   const { did } = await u.turn(async (call) => {
-    const [, path] = (await call("attachment_open", { seq: (await inbox.history("contact:telegram:8", { limit: 9 })).at(-1)!.seq })).text.split(": ");
+    const all = await inbox.history("contact:telegram:8", { limit: 9 });
+    const opened = async (name: string) => (await call("attachment_open", { seq: all.find((e) => e.attachments?.some((a) => a.name === name))!.seq })).text.split(": ")[1]!;
+    const [path, ticket] = [await opened("a-菜单.txt"), await opened("票.pdf")];
+    expect(readFileSync(ticket, "utf8")).toBe("work/票.pdf");
     const post = (file: string, target?: string) => call("message_post", { text: "给你", files: [file], ...(target ? { target } : {}) });
-    return [await post(path!), await post(files.given), await post(files.his), await post(files.owners), await post("report.md"), await post(files.hers, "contact:telegram:7")];
+    return [await post(path), await post(ticket), await post(files.given), await post(files.his), await post(files.owners), await post("report.md"), await post(files.hers, "contact:telegram:7")];
   }, "work", async () => void (await sends("妈妈", "8", files.hers)), MUM);
-  expect(did.map((r) => r.ok)).toEqual([true, true, false, false, false, false]);
-  for (const r of did.slice(2, 5)) expect(r.text).toStartWith("cannot send");
+  expect(did.map((r) => r.ok)).toEqual([true, true, false, false, false, false, false]);
+  for (const r of did.slice(2, 6)) expect(r.text).toStartWith("cannot send");
   const sent = async (chat: string) => (await inbox.history(`contact:telegram:${chat}`, { limit: 50 })).filter((e) => e.author.id === "work").flatMap((e) => e.attachments ?? []).map((a) => a.name);
   expect(await sent("8")).toEqual(["票.pdf", "a-菜单.txt", "票.pdf"]);
   expect(await sent("7")).toEqual([]);
