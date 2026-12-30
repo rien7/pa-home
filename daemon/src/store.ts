@@ -155,6 +155,15 @@ const MIGRATIONS = [
    drop table mounts_before;`,
   // When the owner last said that a project still stands as it is written.
   "alter table projects add column confirmed_at integer;",
+  // What hangs on a project, or its notes, is private there, or not, otherwise than by default.
+  `create table private_mounts (
+     project text not null,
+     plugin text not null,
+     agent text not null,
+     name text not null,
+     private integer not null,
+     primary key (project, plugin, agent, name)
+   );`,
 ];
 
 type Raw = {

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
+import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, mountAct } from "./actions.ts";
@@ -204,6 +205,8 @@ export function createHost(o: HostOptions): Host {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([Promise.all(e.using), new Promise((r) => (timer = setTimeout(r, DRAIN_MS)))]);
     clearTimeout(timer);
+    // A write begun before it closed may be under way still. Closed in the middle of that, the file stays locked, and the agent could not start again on it.
+    if (e.db) await sqlQueue(e.db, () => undefined);
     e.db?.close();
     e.db = null;
   };
@@ -247,7 +250,7 @@ export function createHost(o: HostOptions): Host {
       spaces: () => projects.spaces(row.id),
       projects,
       // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
-      plugins: (memory, given) => [
+      plugins: (memory, given, whose) => [
         projectPlugin({ projects, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
         todoPlugin({
@@ -259,7 +262,7 @@ export function createHost(o: HostOptions): Host {
             changed();
           },
         }),
-        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, given }),
+        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space() }),
         ...(use.extra?.plugins ?? []),
       ],
     });

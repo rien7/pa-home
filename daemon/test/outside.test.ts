@@ -476,7 +476,7 @@ const rule = async (u: Up) => {
   let now = "";
   /** Whether the turn's record has its end. */
   const told = { ended: true, /** Something is missing in it. */ partial: false, /** The turn it is of, when not the one that began last. */ of: "", /** It cannot be read. */ fails: false, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
-  const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [] });
+  const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [], whose: () => undefined, home: () => { throw new Error("not asked for"); } });
   const trace = async () => {
     if (told.fails) throw new Error("it cannot be read");
     const turn = { id: told.of || now, ...(told.partial ? { partial: true } : {}), calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };

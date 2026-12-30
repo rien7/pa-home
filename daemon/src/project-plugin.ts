@@ -16,6 +16,7 @@ import type { MemoryPlugin } from "@rien7/agent/kit/memory";
 import { memoryResolver, type MemorySpace, memorySource } from "@rien7/agent/memory";
 import { allow, defineTool, fail, ok, s, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
 import { type GivenPlugin, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { ABOUT_CONTACTS } from "./contact-notes.ts";
 import { OWN_PLUGINS } from "./mounts.ts";
 import { OWNER } from "./project-ids.ts";
 import { MOST_OPEN, noteOf, type Projects, type Shut } from "./projects.ts";
@@ -224,7 +225,7 @@ export function projectPlugin({ projects, agent, given: plugins, ledger, memory 
   return {
     name: "projects",
     setup: () => ({
-      instructions: async () => ((await projects.list(agent)).length ? `${ABOUT}\n\n${ABOUT_PROJECTS}` : ABOUT),
+      instructions: async () => [ABOUT, ABOUT_CONTACTS, ...((await projects.list(agent)).length ? [ABOUT_PROJECTS] : [])].join("\n\n"),
       tools,
       toolPolicies: [spaces],
       resolvers: [ownerNotes],

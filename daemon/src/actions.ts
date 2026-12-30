@@ -4,9 +4,9 @@
 // messenger as well.
 
 import type { Database } from "bun:sqlite";
-import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProject, Mountable, OnProject, PackageView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { LineBack, StatusBack } from "./memory.ts";
-import { isGiven, mountable, nameOfPlugin } from "./mounts.ts";
+import { isGiven, mountable, nameOfPlugin, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import type { ConfirmedBack, ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
@@ -114,26 +114,36 @@ export function mountAct(project: string, plugin: Mountable, on: boolean, projec
   return { ...(of === undefined ? {} : { agent: of }), topic: `mount:${project}:${isGiven(plugin) ? plugin.agent : ""}:${nameOfPlugin(plugin)}`, did: { kind: "plugin_mount", ...what, on, ...(self === undefined ? {} : { self: true as const }), ...where }, undo: { kind: "plugin_mount", project, ...plugin, on: !on } };
 }
 
+/** What hangs on a project was made private there by the owner, or not. */
+function privateAct(project: string, what: OnProject, on: boolean, projects: ProjectRow[]): Act {
+  const { agent, where } = inProject(project, projects);
+  const [of, its] = isGiven(what) ? [what.agent, { plugin: what.plugin, name: what.name }] : [agent, what];
+  return { ...(of === undefined ? {} : { agent: of }), topic: `private:${project}:${isGiven(what) ? what.agent : ""}:${what.plugin}:${nameOfPlugin(what)}`, did: { kind: "mount_set", ...its, private: on, ...where }, undo: { kind: "mount_set", project, ...what, private: !on } };
+}
+
+/** A name somebody gave, on one line. */
+export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
+
 /**
  * What a command that was done amounts to; read with `after` once it was, and
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-/** A name somebody gave, on one line. */
-export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
-
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
       const g = s.grants.find((x) => x.agent === c.agent && x.principal === c.principal && x.what === c.what);
-      return [{ agent: c.agent, did: { kind: c.kind, what: g?.tool ?? g?.runtime ?? c.what, ...(g?.worker ? { worker: g.worker } : {}) } }];
+      const where = g?.project === undefined ? {} : agentOfHome(g.project) !== null ? { home: true as const } : inProject(g.project, after.projects).where;
+      return [{ agent: c.agent, did: { kind: c.kind, what: g?.tool ?? g?.runtime ?? c.what, ...(g?.worker ? { worker: g.worker } : {}), ...where } }];
     }
     case "stop_task":
       return [{ agent: c.agent, did: { kind: c.kind, title: s.tasks.find((t) => t.agent === c.agent && t.id === c.task)?.title ?? c.task } }];
     case "memory_edit": {
       const { agent, where } = inProject(c.project, after.projects);
-      return [{ ...(agent ? { agent } : {}), did: { kind: c.kind, lines: c.edits.map((e) => ({ was: e.was, text: e.text })), ...where }, ...(made.back ? { undo: { kind: "lines", project: c.project, back: made.back } } : {}) }];
+      // The heading a note was begun with goes without saying.
+      const said = c.edits.filter((e) => e.was !== null || !/^#+\s/.test(e.text ?? ""));
+      return [{ ...(agent ? { agent } : {}), did: { kind: c.kind, lines: (said.length ? said : c.edits).map((e) => ({ was: e.was, text: e.text })), ...where }, ...(made.back ? { undo: { kind: "lines", project: c.project, back: made.back } } : {}) }];
     }
     case "project_status": {
       const project = after.projects.find((p) => p.id === c.project)?.name;
@@ -146,6 +156,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
     }
     case "plugin_mount":
       return made.mounted ? [mountAct(c.project, mountable(c)!, c.on, after.projects)] : [];
+    case "mount_set":
+      return made.mounted ? [privateAct(c.project, onProject(c)!, c.private, after.projects)] : [];
     case "todo_add":
     case "todo_change":
     case "todo_remove": {

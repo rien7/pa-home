@@ -7,7 +7,7 @@
 // all the same is allowed. Its own tools (the shell, files) still ask.
 
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
-import type { Approve } from "@rien7/agent/kit";
+import { type Approve, wrapApprove } from "@rien7/agent/kit";
 import type { ApprovalMode } from "../../protocol/src/index.ts";
 
 /** The server's name in a session, as the kit's oar adapter gives it. */
@@ -38,13 +38,10 @@ interface Kv {
 
 /** The runtime's own requests go by what the owner set, read at each of them; what the kit holds is always asked about. */
 export const byMode = (approve: Approve, mode: () => ApprovalMode): Approve =>
-  Object.assign(
-    async (r: Parameters<Approve>[0]) => {
-      const m = r.kind === "runtime" ? mode() : "ask";
-      return m === "ask" ? approve(r) : m;
-    },
-    approve.applies ? { applies: approve.applies } : {},
-  );
+  wrapApprove(approve, async (r) => {
+    const m = r.kind === "runtime" ? mode() : "ask";
+    return m === "ask" ? approve(r) : m;
+  });
 
 export interface OwnTools {
   approve: Approve;
@@ -63,14 +60,11 @@ export function passOwn(approve: Approve, kv: Kv, key = "own-tools"): OwnTools {
     writing = writing.then(() => kv.put(key, [...all])).catch(() => undefined);
   };
   return {
-    approve: Object.assign(
-      async (r: Parameters<Approve>[0]) => {
-        if (r.kind !== "runtime" || !ownTool(r.ask.tool)) return approve(r);
-        await note(r.requestId);
-        return "allow" as const;
-      },
-      approve.applies ? { applies: approve.applies } : {},
-    ),
+    approve: wrapApprove(approve, async (r) => {
+      if (r.kind !== "runtime" || !ownTool(r.ask.tool)) return approve(r);
+      await note(r.requestId);
+      return "allow";
+    }),
     passed: load,
   };
 }

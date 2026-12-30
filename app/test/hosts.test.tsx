@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { memory, mini, usual } from "../data/fixture";
 import { fixedDesk } from "../data/desk";
 import { addressOf, mergedDesk } from "../data/hosts";
-import { todosFor } from "../data/words";
+import { grantWhat, todosFor } from "../data/words";
 
 const MINI = { key: "h1", name: "家里的 Mac mini", url: "http://127.0.0.1:4320", token: "t-mini" };
 const page = async (kept: object[] = [MINI], network: Record<string, object> = {}) => {
@@ -98,14 +98,15 @@ test("who wrote in another computer's notes is an agent of that one", async () =
 
 test("what is to do, and what hangs where, is told by the ids of its computer, and 我的待办 has only what is there", async () => {
   const work = usual.projects.find((p) => p.id === "home:work")!;
-  const other = { ...mini, projects: mini.projects.map((p) => (p.kind === "home" ? { ...work, id: p.id } : p)), plugins: usual.plugins.slice(0, 1), tasks: [{ ...usual.tasks[0]!, project: "p-tank" }], reminders: [{ ...usual.reminders[0]!, project: "owner" }, usual.reminders[1]!] };
+  const other = { ...mini, projects: mini.projects.map((p) => (p.kind === "home" ? { ...work, id: p.id } : p)), plugins: usual.plugins.slice(0, 1), grants: [{ agent: "work", principal: "work", what: "tool:add@p-tank", tool: "add", project: "p-tank" }], tasks: [{ ...usual.tasks[0]!, project: "p-tank" }], reminders: [{ ...usual.reminders[0]!, project: "owner" }, usual.reminders[1]!] };
   const s = mergedDesk({ all: () => [{ key: "", name: "这台电脑", desk: fixedDesk(usual, {}, memory) }, { key: "h1", name: "家里的 Mac mini", desk: fixedDesk(other, {}, {}) }] }).snapshot()!;
   const project = (id: string) => s.projects.find((p) => p.id === id)!;
   expect(todosFor(s, project("h1~p-tank")).map((x) => x.t.from)).toEqual(["h1~work"]);
-  expect(project("h1~home:work").mounts.filter((m) => m.plugin === "package")[0]).toEqual({ plugin: "package", agent: "h1~work", name: "h1~field-notes" });
+  expect(project("h1~home:work").mounts.filter((m) => m.plugin === "package")[0]).toEqual({ plugin: "package", private: false, agent: "h1~work", name: "h1~field-notes" });
   expect(s.tasks.map((t) => t.project)).toContain("h1~p-tank");
   expect(s.reminders.filter((r) => r.agent.startsWith("h1~")).map((r) => r.project)).toEqual(["h1~owner", undefined]);
-  expect(s.plugins.map((p) => p.mounts)).toContainEqual(["h1~home:work"]);
+  expect(s.plugins.map((p) => p.mounts)).toContainEqual([{ project: "h1~home:work", private: false }]);
+  expect(s.grants.filter((g) => g.project).map((g) => [g.what, grantWhat(g, s)])).toEqual([["tool:tracker__add_row@p-bids", "「供应商年审」的 tracker__add_row"], ["tool:add@p-tank", "「鱼缸换水」的 add"]]);
   expect(todosFor(s, project("owner")).map((x) => x.t.text)).not.toContain("周末换滤芯");
   expect(todosFor(s, project("h1~owner")).map((x) => x.t.text)).toContain("周末换滤芯");
   const app = await page();
@@ -122,6 +123,13 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   await app.press("挂上 field-notes");
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: plugin_mount p-tank package work field-notes true");
+  await app.press("笔记设为私密");
+  await app.wait(5200);
+  expect(sent(app).at(-1)).toBe("h1: mount_set p-tank true memory");
+  await app.press("插件");
+  await app.press("field-notes · 家里的 Mac mini 设为私密");
+  await app.wait(5200);
+  expect(sent(app).at(-1)).toBe("h1: mount_set home:work true package work field-notes");
 });
 
 test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {

@@ -9,7 +9,7 @@ import { Scroll, Text, token, View } from "nsh";
 import { Card, CardHead, col, cols, Expiry, Face, Glyph, num, PageHead, padX, Row, TextLink, type } from "../components";
 import type { GrantView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, refusalLine, refusalWord, refusedAsks } from "../data/words";
+import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, mountThen, refusalLine, refusalWord, refusedAsks } from "../data/words";
 import { AskList } from "./Asks";
 import { HeldBar, heldChange } from "./hold";
 import { inScope, Quiet, type Scope } from "./parts";
@@ -26,9 +26,10 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
   const held = heldChange();
   const revoke = (g: GrantView) => {
     const { desk } = props;
-    held.start(`收回 ${grantWhat(g)}`, async () => {
+    const what = grantWhat(g, s());
+    held.start(mountThen("收回", { plugin: "server", name: what }), async () => {
       const r = await desk.command({ kind: "revoke_grant", agent: g.agent, principal: g.principal, what: g.what });
-      return r.ok ? `收回了 ${grantWhat(g)}：下次要用时会再问你` : r.code === "not_found" ? `${grantWhat(g)} 已经不在了` : { failed: `没收回：${refusalWord(r)}` };
+      return r.ok ? `${mountThen("收回了", { plugin: "server", name: what })}：下次要用时会再问你` : r.code === "not_found" ? `${what} 已经不在了` : { failed: `没收回：${refusalWord(r)}` };
     });
   };
   const sub = () => {
@@ -70,7 +71,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                       <Face tone={toneOf(g().agent)} mood="idle" size={24} />
                     </View>
                     <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                      <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g())}</Text>
+                      <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g(), s())}</Text>
                       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${grantWho(g(), nameOf(g().agent))} · ${grantSource(g(), s())}`}</Text>
                     </View>
                     <TextLink label="收回" onPress={() => revoke(g())} />

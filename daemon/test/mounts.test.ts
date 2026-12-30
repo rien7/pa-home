@@ -34,9 +34,9 @@ test("a new project has its notes; there are todos about the owner; what else an
     expect([await names(u, "owner"), await names(u, "home:work"), await names(u, id)]).toEqual([["memory", "todo"], ["memory"], ["memory"]]);
     expect(await u.send({ kind: "plugin_add", agent: "work", plugin: { name: "notes", at: mcp.url, values: [], ask: "writes" } })).toMatchObject({ ok: true });
     const s = await u.shows((s) => s.plugins.length === 1 && s, "it has a server");
-    expect(s.plugins[0]!.mounts).toEqual(["home:work"]);
+    expect(s.plugins[0]!.mounts).toEqual([{ project: "home:work", private: false }]);
     const of = (id: string): MountView[] => s.projects.find((p) => p.id === id)!.mounts.filter((m) => m.plugin === "server");
-    expect([of("home:work"), of("home:life"), of("owner"), of(id)]).toEqual([[{ plugin: "server", agent: "work", name: "notes" }], [], [], []]);
+    expect([of("home:work"), of("home:life"), of("owner"), of(id)]).toEqual([[{ plugin: "server", agent: "work", name: "notes", private: false }], [], [], []]);
     // Its tools would be listed as the todos'.
     expect(await u.send({ kind: "plugin_add", agent: "work", plugin: { name: "todo", at: mcp.url, values: [], ask: "writes" } })).toMatchObject({ ok: false });
   } finally {

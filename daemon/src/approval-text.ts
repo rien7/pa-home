@@ -10,10 +10,10 @@ import { type MessengerText, messengerText } from "@rien7/agent/bridges/messenge
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
-import type { OwnPlugin, TodoState } from "../../protocol/src/index.ts";
+import { type OwnPlugin, STATUS_NOTE, type TodoState } from "../../protocol/src/index.ts";
 import { isGiven } from "./mounts.ts";
 import type { From, OutsideHold } from "./outside.ts";
-import { agentOfHome, OWNER } from "./project-ids.ts";
+import { agentOfHome, HOME, OWNER } from "./project-ids.ts";
 
 /** A name followed by Chinese: a space after a Latin end. */
 const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
@@ -81,31 +81,36 @@ function fromWords(from: readonly From[]): string {
 const PLUGIN: Record<OwnPlugin, string> = { todo: "待办" };
 
 /** An agent would write into what is about the owner, or change what hangs on a project, in a turn that has others' words in it (`outside.ts`): what exactly, and where those are from. */
-function outsideAsk({ from, change: c }: OutsideHold): { what: string; options: { once: string; deny: string; stop: string } } {
+function outsideAsk({ from, change: c }: OutsideHold, call: () => string): { what: string; options?: { once: string; deny: string; stop: string } } {
   const write = { once: "写进去", deny: "不写", stop: "不写，并停下" };
   const change = { once: "改", deny: "不改", stop: "不改，并停下" };
   const remove = { once: "删掉", deny: "不删", stop: "不删，并停下" };
   const ask = (what: string, options: typeof write) => ({ what: `${what}${fromWords(from)}`, options });
+  const own = agentOfHome(c.project) !== null;
+  const where = c.project === OWNER ? "「我」" : own ? "自己" : `「${c.name}」`;
+  const its = `${where}的`;
   switch (c.kind) {
+    // One of a server's tools: what it does is said as for any other call of it.
+    case "call":
+      return { what: `${call()}${fromWords(from)}` };
     case "note": {
       const [a, r] = [c.added, c.removed];
-      if (a.length && r.length) return ask(`想改「我」的笔记，去掉${some(r)}，写上${some(a)}`, change);
-      if (a.length) return ask(`想在「我」的笔记里写上${some(a)}`, write);
-      return r.length ? ask(`想从「我」的笔记里删掉${some(r)}`, remove) : ask("想调整「我」的笔记的顺序和排版", change);
+      const notes = `${its}${c.key === STATUS_NOTE && c.project !== OWNER && agentOfHome(c.project) === null ? "现状" : "笔记"}`;
+      if (a.length && r.length) return ask(`想改${notes}，去掉${some(r)}，写上${some(a)}`, change);
+      if (a.length) return ask(`想在${notes}里写上${some(a)}`, write);
+      return r.length ? ask(`想从${notes}里删掉${some(r)}`, remove) : ask(`想调整${notes}的顺序和排版`, change);
     }
     case "todo_add":
-      return ask(`想在「我」的待办里加一条${quoted(c.text, 300)}（${doneBy(c)}）`, write);
+      return ask(`想在${its}待办里加一条${quoted(c.text, 300)}（${doneBy(c)}）`, write);
     case "todo_remove":
-      return ask(`想从「我」的待办里删掉${quoted(c.text, 300)}`, remove);
+      return ask(`想从${its}待办里删掉${quoted(c.text, 300)}`, remove);
     case "todo_change": {
       const { was, now } = c;
       const to = [now.text !== was.text ? `改成${quoted(now.text, 300)}` : "", now.by !== was.by || now.agent !== was.agent ? `换成${doneBy(now)}` : "", now.done !== was.done ? (now.done ? "标成做完了" : "标成还没做完") : ""].filter(Boolean);
-      return ask(`想把「我」的待办${quoted(was.text, 300)}${to.join("，") || "原样再存一次"}`, change);
+      return ask(`想把${its}待办${quoted(was.text, 300)}${to.join("，") || "原样再存一次"}`, change);
     }
     case "mount": {
       const what = isGiven(c.plugin) ? ` ${c.plugin.name}` : PLUGIN[c.plugin.plugin];
-      const own = agentOfHome(c.project) !== null;
-      const where = c.project === OWNER ? "「我」" : own ? "自己" : `「${c.name}」`;
       return ask(c.on ? `想给${where}挂上${what}` : `想从${where}${own ? "那里" : ""}卸下${what}`, change);
     }
   }
@@ -116,7 +121,7 @@ const isOutside = (d: unknown): d is OutsideHold => !!d && typeof d === "object"
 export const lineBody = (line: string) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "");
 
 /** A tool as the record names it to people. */
-const toolWords = (tool: string) => (tool === ASK_OWNER || /^memory_(write|edit|delete)$/.test(tool) ? "改笔记" : /^todo_(add|change|remove)$/.test(tool) ? "改待办" : tool === "plugin_mount" || tool === "plugin_unmount" ? "改挂着的插件" : tool);
+const toolWords = (tool: string) => (tool === "project_status" ? "改现状" : tool === ASK_OWNER || /^memory_(write|edit|delete)$/.test(tool) ? "改笔记" : /^todo_(add|change|remove)$/.test(tool) ? "改待办" : tool === "plugin_mount" || tool === "plugin_unmount" ? "改挂着的插件" : tool);
 
 /** Where a call is made for: the project, as the owner knows it. Nothing for the agent's own, which says no more than who asks. */
 const inWhere = (project: string | undefined, called: Called): string => {
@@ -129,16 +134,17 @@ type Called = (project: string) => string | undefined;
 
 export function approvalText(agentName: string, called: Called): Partial<ApprovalText> {
   const who = (context?: string) => (context ? `${context} · ${agentName}` : agentName);
+  const callIn = (r: Parameters<ApprovalText["tool"]>[0]) => `想${inWhere(r.turn.mount, called)}${callWords(r.tool, r.mountParam ? without(r.call.input, r.mountParam) : r.call.input)}`;
   return {
     ask: (r) => {
       if (r.kind !== "tool") return undefined;
-      const said = r.tool.name === ASK_OWNER ? lineAsk(r.call.input) : isOutside(r.details) ? outsideAsk(r.details) : null;
+      const said: { what: string; options?: { once: string; deny: string; stop: string } } | null = r.tool.name === ASK_OWNER ? lineAsk(r.call.input) : isOutside(r.details) ? outsideAsk(r.details, () => callIn(r)) : null;
       if (!said) return undefined;
       const { what, options } = said;
-      return { title: then(who(r.context), what), options };
+      return { title: then(who(r.context), what), ...(options ? { options } : {}) };
     },
     // The kit's `input` is the call as JSON; the call itself reads better.
-    tool: (r) => then(who(r.context), `想${inWhere(r.turn.mount, called)}${callWords(r.tool, r.mountParam ? without(r.call.input, r.mountParam) : r.call.input)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
+    tool: (r) => then(who(r.context), `${callIn(r)}${r.reason && r.reason !== kitDefaults.mcp.askReason ? `。${r.reason}` : ""}`),
     runtime: (r) => then(who(r.context), r.ask.text ? `想${r.ask.text}` : r.ask.tool ? `想用 ${r.ask.tool}` : `想要 ${r.type} 权限`),
     question: (r) => then(who(r.context), `问：${r.questions.map((q) => q.question).join(" / ")}`),
     applied: (tool, outcome) => `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}`,
@@ -151,6 +157,8 @@ export function approvalText(agentName: string, called: Called): Partial<Approva
     replied: (l) => `已回答：${l}`,
     stopped: (t) => `拒绝了，并停下：${t}`,
     options: { once: "允许一次", always: "以后都允许", deny: "拒绝", stop: "拒绝并停下" },
+    // Of a tool where it is private: there and nowhere else. The name is what the agent's tools call the project.
+    alwaysFor: (name) => `以后在${name === OWNER ? "「我」里" : name === HOME ? "它自己那里" : `「${name}」里`}都允许`,
   };
 }
 

@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 import { usual } from "../data/fixture";
 import { pasted, toolName } from "../data/mcp";
-import { hangsLine, unusableLine } from "../data/words";
+import { hangsLine, privateLine, unusableLine } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 2400, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -30,10 +30,32 @@ test("where a server hangs is told unless it is with its agent alone; hung nowhe
   // The agent has not opened the one project this one hangs on.
   expect(wrong.texts()).toContain("挂在「供应商年审」，agent 打开项目后才能用");
   const [work, life] = usual.agents;
-  expect([hangsLine(usual, life!, ["p-move"]), hangsLine(usual, work!, ["p-move"]), hangsLine(usual, work!, ["owner", "p-move"])]).toEqual(["挂在「老房翻新」", "挂在「老房翻新」，agent 打开项目后才能用", "挂在「我」、「老房翻新」"]);
+  const on = (...ids: string[]) => ids.map((project) => ({ project, private: false }));
+  expect([hangsLine(usual, life!, on("p-move")), hangsLine(usual, work!, on("p-move")), hangsLine(usual, work!, on("owner", "p-move"))]).toEqual(["挂在「老房翻新」", "挂在「老房翻新」，agent 打开项目后才能用", "挂在「我」、「老房翻新」"]);
   expect(wrong.texts()).toContain("没挂在任何项目上，它的工具现在用不了。在项目页里挂上");
   expect(wrong.texts()).toContain("2 个工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名（save_place、list_places）");
   expect([unusableLine({}), unusableLine({ unusable: [] })]).toEqual([undefined, "有的工具用不了：它们自己有一个字段叫 project，和用来说「给哪个项目用」的那个重名"]);
+});
+
+test("a server is made private in each project it hangs on by itself, after a hold, and says where it is", async () => {
+  const app = await page("./Servers.app.tsx");
+  expect(app.texts()).toContain("在「供应商年审」是私密的：读过外来的内容以后，要往里写会先问你");
+  await app.press("tracker 在它自己那里设为私密");
+  await app.press("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("tracker 在它自己那里设为私密");
+  await app.wait(5200);
+  expect(app.texts()).toContain("把它自己的 tracker 设成了私密");
+  await app.press("tracker 在「供应商年审」里不再私密");
+  await app.wait(5200);
+  // In one place alone: which one goes without saying.
+  await app.press("notes 设为私密");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: mount_set home:work server work/tracker private | mount_set p-bids server work/tracker open | mount_set home:work server work/notes private");
+  // One that hangs only on a project put away is private nowhere.
+  expect((await page()).texts()).not.toContain("recipes 设为私密");
+  expect([privateLine(usual, [{ project: "home:work", private: true }, { project: "owner", private: true }, { project: "p-trip", private: true }]), privateLine(usual, [{ project: "p-trip", private: true }])]).toEqual(["在「我」、它自己那里是私密的：读过外来的内容以后，要往里写会先问你", undefined]);
 });
 
 test("what went wrong is there as it was said, and can be tried again", async () => {

@@ -29,6 +29,14 @@ test("one whose servers hang nowhere is not still going in; one of skills alone 
   expect(app.texts()).not.toContain("没挂在任何项目上，它的工具现在用不了。在项目页里挂上");
 });
 
+test("an installed plugin is made private where it hangs; one of skills alone has nothing to be private", async () => {
+  const app = await page("生活 PA");
+  await app.press("field-notes 设为私密");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: mount_set home:life package life/field-notes private");
+  await expect(app.press("reading-list 设为私密")).rejects.toThrow();
+});
+
 test("a directory is installed, updated from where it was, and a wrong one is told why", async () => {
   const app = await page();
   await app.type("插件的目录", "/nowhere");

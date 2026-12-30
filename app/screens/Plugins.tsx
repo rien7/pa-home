@@ -10,11 +10,11 @@ import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import type { Hosts } from "../data/hosts";
 import { pasted } from "../data/mcp";
-import { askModeWord, hangsLine, hangsOn, pluginLine, pluginStatus, refusalWord, signInWord, unusableLine } from "../data/words";
-import { Notes, PackageRow, Packages } from "./Packages";
+import { askModeWord, hangsLine, hangsOn, pluginLine, pluginStatus, privateLine, refusalWord, signInWord, unusableLine } from "../data/words";
+import { Notes, PackageRow, Packages, PrivateLinks } from "./Packages";
 import { Extensions } from "./Shop";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
-import { HeldBar, heldChange } from "./hold";
+import { type Held, HeldBar, heldChange } from "./hold";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 type Send = (c: Command, not: string) => Promise<boolean>;
@@ -68,6 +68,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
               onForm={(f) => form.set(f)}
               onRemove={remove}
               send={send}
+              held={held}
             />
           )}
         </Each>
@@ -77,7 +78,7 @@ export function PluginsPage(props: { desk: Desk; hosts?: Hosts; extended?: Exten
   );
 }
 
-function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: PluginForm | null; onForm: (f: PluginForm | null) => void; onRemove: (p: PluginView) => void; send: Send }) {
+function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: PluginForm | null; onForm: (f: PluginForm | null) => void; onRemove: (p: PluginView) => void; send: Send; held: Held }) {
   const mine = () => props.s.plugins.filter((p) => p.agent === props.agent.id);
   const uses = () => props.s.uses.filter((u) => u.agent === props.agent.id);
   return (
@@ -100,11 +101,11 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
         <Quiet text="还没接别的工具。它自己会记事、派任务、设提醒，也能用运行时自带的" />
       </If>
       <Each of={uses()} key={(u) => u.package}>
-        {(u, i) => <PackageRow u={u()} s={props.s} agent={props.agent} first={i() === 0} desk={props.desk} send={props.send} />}
+        {(u, i) => <PackageRow u={u()} s={props.s} agent={props.agent} first={i() === 0} desk={props.desk} send={props.send} held={props.held} />}
       </Each>
       <Each of={mine()} key={(p) => p.name}>
         {(p, i) => (
-          <If when={props.form?.was === p().name} else={<ServerRow p={p()} s={props.s} agent={props.agent} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
+          <If when={props.form?.was === p().name} else={<ServerRow p={p()} s={props.s} agent={props.agent} first={i() === 0 && !uses().length} desk={props.desk} send={props.send} held={props.held} onEdit={(wantsClient) => props.onForm(formOf(p(), wantsClient))} onRemove={() => props.onRemove(p())} />}>
             <View style={{ paddingVertical: 10 }}>
               <ServerForm desk={props.desk} form={props.form!} onForm={props.onForm} />
             </View>
@@ -115,7 +116,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
   );
 }
 
-function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
+function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; held: Held; onEdit: (wantsClient?: boolean) => void; onRemove: () => void }) {
   const p = () => props.p;
   const hung = () => hangsOn(props.s, p().mounts).length > 0;
   const at = () => ({ agent: p().agent, name: p().name });
@@ -150,7 +151,7 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
               {pluginLine(p(), hung())}
             </Text>
             <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{p().at}</Text>
-            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), unusableLine(p())]} />
+            <Notes lines={[hangsLine(props.s, props.agent, p().mounts), privateLine(props.s, p().mounts), unusableLine(p())]} />
           </View>
           <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         </View>
@@ -180,6 +181,7 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
           <If when={p().login === "done"}>
             <TextLink label="退出登录" onPress={() => void props.send({ kind: "plugin_logout", agent: p().agent, name: p().name }, "没退出")} />
           </If>
+          <PrivateLinks s={props.s} mounts={p().mounts} m={{ plugin: "server", agent: p().agent, name: p().name }} name={p().name} desk={props.desk} held={props.held} />
           <TextLink label="移除" tone="danger" onPress={props.onRemove} />
         </View>
       </View>

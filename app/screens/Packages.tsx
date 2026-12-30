@@ -4,11 +4,12 @@
 import { signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Glyph, Row, TextField, TextLink, Toggles, type } from "../components";
-import type { AgentView, AskMode, Command, PackageUse, PackageView, PartView, Snapshot, TrustView } from "../../protocol/src/index.ts";
+import type { AgentView, AskMode, Command, GivenPlugin, HungOn, PackageUse, PackageView, PartView, ProjectView, Snapshot, TrustView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { hostOf, mark } from "../data/ids";
-import { askModeWord, dayWord, hangsLine, hangsOn, hm, installWord, packageHolds, partLine, partProblem, pluginStatus, refusalWord, signInWord, unusableLine, useLine, useStatus } from "../data/words";
+import { askModeWord, dayWord, hangsLine, hangsOn, hm, installWord, nameThen, packageHolds, partLine, partProblem, placeName, pluginStatus, privateLine, privateWord, refusalWord, signInWord, unusableLine, useLine, useStatus } from "../data/words";
+import { type Held, holdPrivate } from "./hold";
 import { Quiet } from "./parts";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 
@@ -102,7 +103,7 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
 }
 
 /** An installed plugin in one agent. `open`: its values are open at first (a design frame). */
-export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; open?: boolean }) {
+export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; held: Held; open?: boolean }) {
   const u = () => props.u;
   const p = () => props.s.packages.find((x) => x.id === u().package);
   const parts = () => props.s.parts.filter((x) => x.agent === u().agent && x.plugin === u().package);
@@ -124,7 +125,7 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
               {useLine(u(), parts(), props.agent, hung())}
             </Text>
             <If when={p()?.servers.length}>
-              <Notes lines={[hangsLine(props.s, props.agent, u().mounts)]} />
+              <Notes lines={[hangsLine(props.s, props.agent, u().mounts), privateLine(props.s, u().mounts)]} />
             </If>
           </View>
           <If when={!u().on && !u().problem}>
@@ -148,10 +149,25 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
             <If when={u().on}>
               <TextLink label="停用" onPress={() => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on: false }, "没停用")} />
             </If>
+            <If when={p()?.servers.length}>
+              <PrivateLinks s={props.s} mounts={u().mounts} m={{ plugin: "package", agent: u().agent, name: u().package }} name={name()} desk={props.desk} held={props.held} />
+            </If>
           </View>
         </If>
       </View>
     </Row>
+  );
+}
+
+/** Of each project it hangs on: to make it private there, or not any more. */
+export function PrivateLinks(props: { s: Snapshot; mounts: HungOn[]; m: GivenPlugin; name: string; desk: Desk; held: Held }) {
+  const all = () => hangsOn(props.s, props.mounts);
+  const there = (p: ProjectView) => !!props.mounts.find((x) => x.project === p.id)?.private;
+  const label = (p: ProjectView) => `${all().length > 1 ? `在${placeName(p)}${p.kind === "home" ? "那里" : "里"}` : ""}${privateWord(!there(p))}`;
+  return (
+    <Each of={all()} key={(p) => p.id}>
+      {(p) => <TextLink label={label(p())} name={nameThen(props.name, label(p()))} onPress={() => holdPrivate(props.desk, props.held, p(), props.m, !there(p()), props.name)} />}
+    </Each>
   );
 }
 

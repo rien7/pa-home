@@ -4,7 +4,7 @@
 // reminders) is read again on a slow tick. Listeners hear only snapshots that
 // differ.
 
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView, HungOn, OnProject } from "../../protocol/src/index.ts";
 import { answerAsk, askAt } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
@@ -16,7 +16,7 @@ import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
 import { editMemory, type LineBack, memoryView, notesBrief, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
-import { isGiven, mountable } from "./mounts.ts";
+import { isGiven, mountable, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import { PLUGIN } from "./plugins.ts";
 import type { Relay } from "./relay.ts";
@@ -88,6 +88,9 @@ export interface Desk {
   extension(source: string, id: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | PackageRefused>;
   close(): Promise<void>;
 }
+
+/** How it hangs on one of them; empty: it does not. */
+const at = (mounts: readonly HungOn[], project: string) => mounts.filter((m) => m.project === project);
 
 export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
@@ -167,8 +170,8 @@ export function createDesk(o: DeskOptions): Desk {
       agents.map(({ row: { id, name } }) => ({ id, name, notes: parts.flatMap((p) => p.memory).find((m) => m.agent === id) })),
       o.host.owner().name ?? "",
       (id) => parts.flatMap((p) => [
-        ...p.plugins.filter((x) => x.mounts.includes(id)).map((x) => ({ plugin: "server" as const, agent: x.agent, name: x.name })),
-        ...p.uses.filter((x) => x.mounts.includes(id)).map((x) => ({ plugin: "package" as const, agent: x.agent, name: x.package })),
+        ...p.plugins.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "server" as const, agent: x.agent, name: x.name, private: m.private }))),
+        ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private }))),
       ]),
     );
     return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
@@ -232,6 +235,15 @@ export function createDesk(o: DeskOptions): Desk {
       if (!o.host.agents().find((a) => a.row.id === id)?.live) throw new Refused("not_running", `agent ${id} is not running`);
       return f(h);
     });
+
+  /** For what can hang on a project: of what an agent was given, only while it has it. */
+  const withIt = <T>(m: OnProject, f: () => Promise<T>): Promise<T> =>
+    isGiven(m)
+      ? data(m.agent, async (h) => {
+          if (!h.given().some((x) => x.plugin === m.plugin && x.name === m.name)) throw new Refused("not_found", `the agent has no ${m.plugin} ${m.name}`);
+          return f();
+        })
+      : f();
 
   /** Changes the notes of a project: an agent's own, in its data, or another. */
   const onNotes = <T>(project: string, f: (space: MemorySpace) => Promise<T>): Promise<T> => {
@@ -339,12 +351,12 @@ export function createDesk(o: DeskOptions): Desk {
       case "plugin_mount": {
         const m = mountable(c);
         if (!m) throw new Refused("unsupported", `${c.plugin} cannot be hung on a project, or taken off`);
-        const mount = async () => ({ mounted: await o.host.projects.mount(String(c.project), m, c.on === true) });
-        if (!isGiven(m)) return mount();
-        return data(m.agent, async (h) => {
-          if (!h.given().some((x) => x.plugin === m.plugin && x.name === m.name)) throw new Refused("not_found", `the agent has no ${m.plugin} ${m.name}`);
-          return mount();
-        });
+        return withIt(m, async () => ({ mounted: await o.host.projects.mount(String(c.project), m, c.on === true) }));
+      }
+      case "mount_set": {
+        const m = onProject(c);
+        if (!m) throw new Refused("unsupported", `${c.plugin} does not hang on projects`);
+        return withIt(m, async () => ({ mounted: await o.host.projects.setPrivate(String(c.project), m, c.private === true) }));
       }
       case "todo_add":
         return handed(String(c.project), await o.host.projects.todos(String(c.project), (t) => t.add(c)));
@@ -541,7 +553,7 @@ export function createDesk(o: DeskOptions): Desk {
       const { back, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
       for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {

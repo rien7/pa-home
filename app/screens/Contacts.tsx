@@ -7,8 +7,9 @@ import { openUrl, Scroll, signal, Text, token, View } from "nsh";
 import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, Notice, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
 import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, outOfReach, refusalWord, unsentWord } from "../data/words";
-import { HeldBar, heldChange } from "./hold";
+import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
+import { ContactNote } from "./ContactNote";
+import { type Held, HeldBar, heldChange } from "./hold";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 type Send = (c: Command, not: string) => Promise<boolean>;
@@ -17,7 +18,7 @@ type Form = { agent: string; /** Changing one: its name stays. */ was?: string; 
 const bare = (id: string) => id.slice(id.indexOf(":") + 1);
 const panel = () => ({ padding: 12, gap: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") });
 
-export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open at first (a design frame). */ open?: { bridge?: BridgeKind; form?: Form } }) {
+export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open at first (a design frame). */ open?: { bridge?: BridgeKind; form?: Form; note?: string } }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const strangers = () => s().strangers.filter((x) => inScope(props.scope, x.agent));
@@ -74,7 +75,7 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
                 </View>
               </If>
               <Messengers s={s()} agent={a()} send={send} hold={hold} desk={props.desk} open={props.open?.bridge} />
-              <People s={s()} agent={a()} desk={props.desk} form={form()?.agent === a().id && !form()?.from ? form() : null} onForm={(f) => form.set(f)} send={send} hold={hold} />
+              <People s={s()} agent={a()} desk={props.desk} form={form()?.agent === a().id && !form()?.from ? form() : null} onForm={(f) => form.set(f)} send={send} hold={hold} held={held} open={props.open?.note} />
             </View>
           )}
         </Each>
@@ -278,7 +279,7 @@ function WechatStep(props: { b: BridgeView; send: Send }) {
   );
 }
 
-function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form | null; onForm: (f: Form | null) => void; send: Send; hold: Hold }) {
+function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form | null; onForm: (f: Form | null) => void; send: Send; hold: Hold; held: Held; /** Whose note is open at first (a design frame). */ open?: string }) {
   const mine = () => props.s.contacts.filter((c) => c.agent === props.agent.id);
   const blank = (): Form => ({ agent: props.agent.id, name: "", description: "", kind: "person", telegram: "", rest: [] });
   const edit = (c: ContactView): Form => {
@@ -310,6 +311,10 @@ function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form |
             else={
               <ContactRow
                 c={c()}
+                s={props.s}
+                desk={props.desk}
+                held={props.held}
+                open={props.open === c().name}
                 first={i() === 0}
                 onEdit={() => props.onForm(edit(c()))}
                 onRemove={() => props.hold(`移除「${c().name}」`, { kind: "contact_remove", agent: c().agent, name: c().name }, `移除了「${c().name}」，以后收不到对方的消息`, `没移除「${c().name}」`)}
@@ -327,8 +332,9 @@ function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form |
   );
 }
 
-function ContactRow(props: { c: ContactView; first: boolean; onEdit: () => void; onRemove: () => void; onContinue: () => void }) {
+function ContactRow(props: { c: ContactView; s: Snapshot; desk: Desk; held: Held; /** Its note is open at first (a design frame). */ open?: boolean; first: boolean; onEdit: () => void; onRemove: () => void; onContinue: () => void }) {
   const c = () => props.c;
+  const reading = signal(props.open ?? false);
   const ways = () => c().identities.map((i) => `${bridgeName[i.bridge]} ${bare(i.id)}`).join(" · ") || "还没有能找到对方的地方";
   return (
     <Row first={props.first} top>
@@ -342,9 +348,15 @@ function ContactRow(props: { c: ContactView; first: boolean; onEdit: () => void;
             </If>
             <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{ways()}</Text>
           </View>
-          <TextLink label="修改" onPress={props.onEdit} />
-          <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+          <View class="flex-row items-center gap-3">
+            <TextLink label={reading() ? "收起记忆" : "记忆"} name={nameThen(c().name, reading() ? "收起记忆" : "的记忆")} onPress={() => reading.set(!reading())} />
+            <TextLink label="修改" onPress={props.onEdit} />
+            <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+          </View>
         </View>
+        <If when={reading()}>
+          <ContactNote c={c()} s={props.s} desk={props.desk} held={props.held} />
+        </If>
         <If when={c().budget && c().budget!.turns > 0 ? c().budget : undefined}>
           {(b) => (
             <View class="flex-row flex-wrap items-center gap-3">

@@ -10,7 +10,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, TrustError } from "@rien7/agent/kit";
 import { type LoadedPlugin, loadPlugin, type McpPool } from "@rien7/agent/kit/external";
-import type { AskMode, Command, PackageUse, PartView, TrustView } from "../../protocol/src/index.ts";
+import type { AskMode, Command, PackageUse, PartView, TrustView, HungOn } from "../../protocol/src/index.ts";
 import type { Packages } from "./packages.ts";
 import { unusableOf } from "./plugins.ts";
 import { Refused } from "./refused.ts";
@@ -45,7 +45,7 @@ export interface AgentPackagesOptions {
   /** Addresses of the agent's other servers: a sign-in to one stays. */
   others(): string[];
   /** The projects one hangs on, by id. */
-  hangsOn(name: string): string[];
+  hangsOn(name: string): HungOn[];
   /** It has it newly, or no more: it hangs where it does by default. */
   unhang(name: string): void;
   onChange(): void;

@@ -160,7 +160,7 @@ describe("an agent that is given one", () => {
     expect(hosted().kit.domains().filter((d) => d.name !== "todo")).toEqual([{ name: "field-notes", about: "Notes from the field", tools: 2, mounts: ["home"] }]);
     expect(JSON.stringify(await desk.snapshot())).not.toContain("synthetic-secret");
     expect(readFileSync(join(place.dir, "agents", "work", "agent.db")).includes("synthetic-secret")).toBe(false);
-    expect(await use()).toEqual({ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: ["home:work"], values: ["FIELD_KEY"] });
+    expect(await use()).toEqual({ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: [{ project: "home:work", private: false }], values: ["FIELD_KEY"] });
     // Its workers have it as well.
     await hosted().kit.call("task_start", { title: "a", brief: "b" }).catch(() => undefined);
     // Off, it keeps what it was given.
@@ -207,7 +207,7 @@ describe("an agent that is given one", () => {
     await see((s) => s.agents[0]?.state === "running" && part(s, "server:web")?.state === "starting", "it runs without");
     answers = true;
     await is("server:web", "idle");
-    await until(() => hosted().kit.domains()[0]?.tools === 2, "its tools");
+    await until(() => hosted().kit.domains().find((d) => d.name === "field-notes")?.tools === 2, "its tools");
     slow.stop(true);
   });
 

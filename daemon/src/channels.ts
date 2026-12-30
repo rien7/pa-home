@@ -26,6 +26,7 @@ import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
 import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
+import { contactNote } from "./contact-notes.ts";
 import { Refused } from "./refused.ts";
 
 export const BRIDGES = ["telegram", "wechat"] as const satisfies readonly BridgeKind[];
@@ -376,6 +377,7 @@ export function createChannels(o: ChannelsOptions): Channels {
             description: c.description,
             kind: c.kind,
             identities: c.identities.flatMap((i) => (isKind(i.bridge) ? [{ bridge: i.bridge, id: i.id }] : [])),
+            note: contactNote(c.name),
             ...(usage ? { budget: { turns: usage.turns, notice: usage.notice, limit: usage.limit, parked: usage.parked } } : {}),
           };
         }),

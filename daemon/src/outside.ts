@@ -1,9 +1,10 @@
 // What a turn was given by others than the owner, and what that keeps an agent
 // from doing by itself: with words of someone else's in the turn (a contact, another
 // agent, a worker), or what a tool brought in from outside (the web, a
-// server that is not pa-home's), it writes nothing into what is about the
-// owner, which every agent takes for theirs, and hangs no plugin on any
-// project, nor takes one off. Nothing is hung on what is about the owner
+// server that is not pa-home's), it writes nothing where that is private
+// (`mounts.ts`): notes, todos, or by a server hung there. What is about the
+// owner, which every agent takes for theirs, is so unless they say otherwise.
+// And it hangs no plugin on any project, nor takes one off. Nothing is hung on what is about the owner
 // without asking them either, whatever the turn has in it. The call is held and
 // the owner asked, with what would be done and where the turn got its words;
 // once they agree it is run as it was made.
@@ -19,7 +20,8 @@
 // - Notes: so is a line of those that agents share, where a project stands
 //   too. An agent's own notes are its own.
 // - What is about the owner, notes and todos, is nobody else's words, whichever
-//   agent wrote it: it came through this same rule, or is the owner's.
+//   agent wrote it: it came through this same rule, or is the owner's. Not
+//   while the owner has it not private: then the rule is not asked there.
 // - A line that nobody is known to have written counts in any of them: it did
 //   not come through the kit, so not through this rule either.
 // - Tools the kit calls: those of a server have a `-` in their name, which the
@@ -35,12 +37,12 @@ import type { AgentPlugin, PluginContext, TurnScope } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { splitLines } from "@rien7/agent/memory/core";
 import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
-import { type GivenPlugin, type Mountable, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
+import { type GivenPlugin, type Mountable, type OnProject, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
 import { theirsIn } from "./memory.ts";
 import { pluginNamed } from "./mounts.ts";
 import { ownTool } from "./own-tools.ts";
-import { OWNER } from "./project-ids.ts";
-import { noteOf, type Projects } from "./projects.ts";
+import { homeOf, OWNER } from "./project-ids.ts";
+import { NOTES, noteOf, type Projects, TODOS } from "./projects.ts";
 import { stateOf, type Todo } from "./todos.ts";
 import { doerOf, MOUNT_TOOLS, TODO_TOOLS } from "./todo-plugin.ts";
 
@@ -52,11 +54,15 @@ export interface From {
 
 /** What the held call would do, for the words of the ask (`approval-text.ts`). */
 export type HeldChange =
-  | { kind: "note"; key: string; added: string[]; removed: string[] }
-  | ({ kind: "todo_add" | "todo_remove" } & Omit<TodoState, "done">)
-  | { kind: "todo_change"; was: TodoState; now: TodoState }
-  /** On any project: `project` by id, `name` as the agent calls it. */
-  | { kind: "mount"; project: string; name: string; plugin: Mountable; on: boolean };
+  /** `project` by id, `name` as the agent calls it. */
+  { project: string; name: string } & (
+    | { kind: "note"; key: string; added: string[]; removed: string[] }
+    | ({ kind: "todo_add" | "todo_remove" } & Omit<TodoState, "done">)
+    | { kind: "todo_change"; was: TodoState; now: TodoState }
+    /** A tool of what the agent was given. The call says what. */
+    | { kind: "call" }
+    | { kind: "mount"; plugin: Mountable; on: boolean }
+  );
 export interface OutsideHold {
   /** Empty: it is asked about whatever the turn had in it. */
   from: From[];
@@ -115,9 +121,13 @@ export interface OutsideOptions {
   chat: string;
   /** What the agent was given that can hang on projects. */
   given(): GivenPlugin[];
+  /** Whose of these a tool is. */
+  whose(tool: string): GivenPlugin | undefined;
+  /** The agent's own notes. */
+  home(): MemorySpace;
 }
 
-export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: OutsideOptions): AgentPlugin {
+export function outsidePlugin({ projects, agent, owner, chat, given: plugins, whose, home }: OutsideOptions): AgentPlugin {
   const turns = new Map<string, Seen>();
   /** The last that began; `running`: it is not over. */
   let last: string | undefined;
@@ -149,6 +159,8 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
     }
     return t;
   };
+  /** What is about the owner came through this rule, or is theirs. */
+  const trusted = (project: string | undefined, what: OnProject) => project === OWNER && projects.isPrivate(OWNER, what);
   const add = (t: Seen, from: From) => void t.from.set(`${from.kind}/${from.name}`, from);
 
   const isOther = (m: Member) => m.id !== owner && m.id !== agent && m.kind !== "system";
@@ -176,7 +188,7 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
       const who = by?.kind === "turn" ? writer?.(by.id) : undefined;
       // Also one that changed since it was read.
       if (who === undefined) add(t, UNKNOWN);
-      else if (who !== agent && at?.id !== OWNER) add(t, { kind: "agent", name: projects.nameOf(who) ?? "" });
+      else if (who !== agent && !trusted(at?.id, NOTES)) add(t, { kind: "agent", name: projects.nameOf(who) ?? "" });
     }
   };
   /** One of them as it is now. */
@@ -220,7 +232,9 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
   };
 
   /** What a call does that is asked about; a string: why it cannot; null: nothing of that. */
-  const changeOf = async (tool: string, given: unknown): Promise<HeldChange | string | null> => {
+  const changeOf = async (tool: string, given: unknown, mount: string | undefined): Promise<HeldChange | string | null> => {
+    const theirs = whose(tool);
+    if (theirs) return mount !== undefined && projects.isPrivate(mount, theirs) ? { kind: "call", project: mount, name: projects.called(mount) ?? mount } : null;
     const input = (given ?? {}) as { space?: string; project?: string; plugin?: string; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
     if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
       const p = projects.named(agent, String(input.project));
@@ -230,30 +244,47 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
       const would = projects.wouldMount(p.id, plugin, on, agent);
       return would === true ? { kind: "mount", project: p.id, name: p.name, plugin, on } : would || null;
     }
-    const own = tool.startsWith("memory_") ? input.space === OWNER : typeof input.project === "string" && projects.named(agent, input.project)?.id === OWNER;
-    if (!own) return null;
+    // Without a space the notes' tools are for its own. What is not open is not written, and the tool says so.
+    const all = projects.reach(agent).filter((x) => x.open);
+    const p = tool.startsWith("memory_") ? all.find((x) => (input.space === undefined ? x.id === homeOf(agent) : x.name === input.space)) : typeof input.project === "string" ? all.find((x) => x.id === projects.named(agent, input.project!)?.id) : undefined;
+    if (!p || !projects.isPrivate(p.id, tool.startsWith("todo_") ? TODOS : NOTES)) return null;
+    const at = { project: p.id, name: p.name };
+    /** The lines a call changes; `where`: of which notes. */
+    const note = (tool: string, input: NoteCall) => {
+      const change = async (space: MemorySpace): Promise<HeldChange | string> => {
+        const c = await noteChange(space, tool, input);
+        return typeof c === "string" ? c : { ...at, ...c };
+      };
+      return p.id === homeOf(agent) ? change(home()) : projects.inTurn(p.id, change);
+    };
     switch (tool) {
       case "memory_write":
       case "memory_edit":
       case "memory_delete":
-        return projects.inTurn(OWNER, (space) => noteChange(space, tool, input));
+        return note(tool, input);
+      case "project_status": {
+        // On what it has read: else the tool gives it what is there now, and writes nothing.
+        const seen = projects.seen(agent, p.id);
+        const { version } = await noteOf(await projects.space(p.id), STATUS_NOTE);
+        return seen === version ? note("memory_write", { key: STATUS_NOTE, content: input.text ?? "" }) : null;
+      }
       case TODO_TOOLS.add: {
-        const to = doerOf(projects, OWNER, input);
+        const to = doerOf(projects, p.id, input);
         if (typeof to === "string") return to;
         const { done: _, ...one } = stateOf({ text: String(input.text).trim(), by: input.by!, ...(input.by === "agent" ? { agent: to.agent ?? agent } : {}) }, projects.nameOf);
-        return { kind: "todo_add", ...one };
+        return { kind: "todo_add", ...at, ...one };
       }
       case TODO_TOOLS.change:
       case TODO_TOOLS.remove: {
-        const t = (await projects.todos(OWNER, (x) => x.all()).catch(() => [])).find((x) => x.id === input.id);
+        const t = projects.todosOf(p.id).find((x) => x.id === input.id);
         if (!t) return `no item ${input.id}`;
         const { done, ...one } = stateOf(t, projects.nameOf);
-        if (tool === TODO_TOOLS.remove) return { kind: "todo_remove", ...one };
-        const to = doerOf(projects, OWNER, input);
+        if (tool === TODO_TOOLS.remove) return { kind: "todo_remove", ...at, ...one };
+        const to = doerOf(projects, p.id, input);
         if (typeof to === "string") return to;
         const by = input.by ?? (to.agent === undefined ? t.by : "agent");
         const now = stateOf({ text: input.text?.trim() ?? t.text, by, ...(by === "agent" ? { agent: to.agent ?? t.agent ?? agent } : {}) }, projects.nameOf);
-        return { kind: "todo_change", was: { ...one, done }, now: { ...now, done: input.done ?? done } };
+        return { kind: "todo_change", ...at, was: { ...one, done }, now: { ...now, done: input.done ?? done } };
       }
       default:
         return null;
@@ -267,7 +298,7 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
         id: "outside",
         async before(call, tool, scope) {
           if (tool.effect === "read") return allow;
-          const change = await changeOf(call.tool, call.input);
+          const change = await changeOf(call.tool, call.input, scope.mount);
           if (change === null) return allow;
           const from = await judge(ctx, scope);
           const always = typeof change !== "string" && change.kind === "mount" && change.on && change.project === OWNER;
@@ -295,7 +326,7 @@ export function outsidePlugin({ projects, agent, owner, chat, given: plugins }: 
             return;
           }
           if (WITH_TODOS.has(call.tool)) {
-            const others = todosOf(r, String(project)).filter((x) => projects.named(agent, x.project)?.id !== OWNER);
+            const others = todosOf(r, String(project)).filter((x) => !trusted(projects.named(agent, x.project)?.id, TODOS));
             for (const x of others.flatMap((x) => x.todos)) if (x.from !== undefined && x.from !== agent) add(t, { kind: "agent", name: projects.nameOf(x.from) ?? "" });
             if (call.tool === "project_open" && r.ok) {
               const { project, entry, status } = r.value as { project: string; entry: string; status: string };
@@ -383,7 +414,14 @@ function refsOf(r: ToolResult): string[] {
 }
 
 /** What a call of the notes' tools does to the lines of one. */
-async function noteChange(space: MemorySpace, tool: string, input: { key?: string; content?: string; old?: string; new?: string; all?: boolean }): Promise<HeldChange | string> {
+interface NoteCall {
+  key?: string;
+  content?: string;
+  old?: string;
+  new?: string;
+  all?: boolean;
+}
+async function noteChange(space: MemorySpace, tool: string, input: NoteCall): Promise<{ kind: "note"; key: string; added: string[]; removed: string[] } | string> {
   const key = String(input.key);
   const was = (await space.load()).snapshot.get(key);
   let now = "";

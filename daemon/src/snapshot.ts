@@ -119,7 +119,9 @@ export function grantView(agent: string, g: LastingGrant, title?: string): Grant
     agent,
     principal: g.principal,
     what: g.what,
-    ...(g.what.startsWith("tool:") ? { tool: g.what.slice(5) } : {}),
+    // What it is limited to stands after the tool's name.
+    ...(g.what.startsWith("tool:") ? { tool: g.what.slice(5, g.onlyFor === undefined ? undefined : -(g.onlyFor.length + 1)) } : {}),
+    ...(g.onlyFor === undefined ? {} : { project: g.onlyFor }),
     ...(g.what.startsWith("runtime:") ? { runtime: g.what.slice(8) } : {}),
     ...(worker ? { worker } : {}),
     ...(g.by ? { by: g.by } : {}),
