@@ -412,6 +412,8 @@ export interface Projects {
   opened(agent: string): string[];
   /** `project` absent: a new one. Returns its id. */
   save(p: { project?: string; name: string; agents: string[]; cwd?: string }): string;
+  /** One more agent takes part. */
+  join(id: string, agent: string): void;
   archive(id: string): void;
   restore(id: string): void;
   /** The owner says that it still stands as it was written `at`; gives the first line of that. */
@@ -646,6 +648,12 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       if (left.length) store.shut(id, "left", o.now(), left);
       o.changed();
       return id;
+    },
+    join(id, agent) {
+      const p = need(id);
+      if (p.agents.includes(agent)) return;
+      store.set(id, p.name, [...p.agents, agent], p.cwd);
+      o.changed();
     },
     archive(id) {
       if (need(id).archivedAt) return;

@@ -12,7 +12,7 @@ import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
-import { type ActionLog, mountAct } from "./actions.ts";
+import { type ActionLog, mountAct, proposedActs } from "./actions.ts";
 import { ownerAsks } from "./memory.ts";
 import { handedText } from "./approval-text.ts";
 import { APP, CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
@@ -24,6 +24,7 @@ import { heldCalls } from "./held-calls.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
 import { outsidePlugin } from "./outside.ts";
+import { proposePlugin } from "./project-propose.ts";
 import { sessionPlugin } from "./session-plugin.ts";
 import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
@@ -273,6 +274,14 @@ export function createHost(o: HostOptions): Host {
       plugins: (memory, given, whose) => [
         projectPlugin({ projects, held, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, held, agent: row.id, home: () => memory.space(), now }),
+        proposePlugin({
+          projects,
+          agent: row.id,
+          made(was, is) {
+            for (const act of proposedActs(was, is, (id) => entries.get(id)?.row.name)) o.store.actions.add({ ...act, agent: row.id, at: now(), name: e.row.name });
+            changed();
+          },
+        }),
         todoPlugin({
           projects,
           held,
