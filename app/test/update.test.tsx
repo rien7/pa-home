@@ -3,6 +3,8 @@ import manifest from "../nsh.json";
 
 const page = async (how: string) => {
   const app = await open("./Update.app.tsx", { clock: {}, width: 1280, height: 2400, platform: "macos", storage: { how } });
+  // It is shown once its storage is read, which the clock does not know of.
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("asked: ")));
   await app.wait(50);
   return app;
 };

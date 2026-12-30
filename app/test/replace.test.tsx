@@ -4,6 +4,8 @@ import { expect, open, test } from "nsh/test";
 
 const page = async (how = "") => {
   const app = await open("./Replace.app.tsx", { clock: {}, width: 1280, height: 2400, platform: "macos", storage: { how } });
+  // It is shown once its storage is read, which the clock does not know of.
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("did: ")));
   await app.wait(100);
   return app;
 };
