@@ -97,3 +97,36 @@ test("a runtime that does not work leads to its fix, and what was filled in is s
   await app.press("建好它");
   expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","host":"","runtime":"pi","model":"lab/model-17"}');
 });
+
+test("how hard it thinks and how fast it answers are the model's to offer; another model lets go of what it does not take", async () => {
+  const app = await open("./Agents.app.tsx", desktop);
+  await app.type("怎么称呼你", "小林");
+  await app.press("就这样");
+  await app.press("安装 >> nth=0");
+  await app.press("开始安装");
+  await app.type("名字", "工作 PA");
+  // The runtime's default model: what every model takes.
+  expect(app.texts()).toContain("思考强度");
+  expect(app.texts()).not.toContain("很高");
+  expect(app.texts()).not.toContain("速度");
+  await app.press("Opus");
+  await app.press("很高");
+  await app.press("快速");
+  expect(app.texts()).toContain("回得更快，额度也用得更快");
+  // Haiku thinks no harder than 高, and has no fast tier.
+  await app.press("Haiku");
+  expect(app.texts()).not.toContain("很高");
+  expect(app.texts()).not.toContain("速度");
+  await app.press("高");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","host":"","runtime":"claude","model":"haiku","effort":"high"}');
+});
+
+test("a model that has no levels of thinking asks for none", async () => {
+  const app = await first();
+  await app.press("新 agent");
+  await app.type("名字", "生活 PA");
+  await app.press("Pi");
+  expect(app.texts()).toContain("模型");
+  expect(app.texts()).not.toContain("思考强度");
+});

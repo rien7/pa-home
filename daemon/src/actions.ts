@@ -96,7 +96,7 @@ export interface Before {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const FIELDS: AgentField[] = ["name", "tone", "host", "runtime", "model", "cwd", "maxWorkers", "approvals"];
+const FIELDS: AgentField[] = ["name", "tone", "host", "runtime", "model", "effort", "serviceTier", "cwd", "maxWorkers", "approvals"];
 const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])) as Partial<T>;
 
 /** Which project it was in, and the agent whose own it is. */

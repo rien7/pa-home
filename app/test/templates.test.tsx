@@ -46,7 +46,7 @@ test("from an agent's settings: another like it, or a template of it", async () 
   expect(app.texts()).toContain("新 agent");
   await app.type("名字", "二号");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"二号","tone":"violet","host":"公司笔记本","runtime":"claude"} from {"agent":"work","memory":true,"plugins":true}');
+  expect(last(app)).toBe('agent_create {"name":"二号","tone":"violet","host":"公司笔记本","runtime":"claude","model":"opus","effort":"xhigh","serviceTier":"fast"} from {"agent":"work","memory":true,"plugins":true}');
 });
 
 test("what it was to be like is gone by now: said, and what was filled in stays", async () => {

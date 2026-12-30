@@ -1,13 +1,13 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountThen, privateThen, refusalWord, runtimeName, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
 const quoted = (t: string) => `「${t}」`;
 
 export const toneWord: Record<Tone, string> = { blue: "蓝", green: "绿", violet: "紫" };
-const fieldName: Record<AgentField, string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
+const fieldName: Record<AgentField, string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", effort: "思考强度", serviceTier: "速度", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
 
 function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string {
   if (f === "runtime") return of.runtime ? runtimeName(s, of.runtime) : "";
@@ -15,6 +15,8 @@ function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string 
   if (f === "approvals") return of.approvals ? modeWord[of.approvals].label : "跟着设置";
   if (f === "cwd") return of.cwd ?? "它自己的";
   if (f === "host") return of.host || "没写";
+  if (f === "effort") return of.effort ? effortWord(of.effort) : "默认";
+  if (f === "serviceTier") return of.serviceTier ? tierWord(of.serviceTier) : "默认";
   return of[f] === undefined ? "默认" : String(of[f]);
 }
 

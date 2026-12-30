@@ -47,6 +47,8 @@ function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held
     host: row.host,
     runtime: row.runtime,
     ...(row.model ? { model: row.model } : {}),
+    ...(row.effort ? { effort: row.effort } : {}),
+    ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}),
     ...(row.cwd ? { cwd: row.cwd } : {}),
     ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
     ...(row.approvals ? { approvals: row.approvals } : {}),

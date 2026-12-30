@@ -4,12 +4,12 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, Row, Segmented, TextField, TextLink, type, type Tone } from "../components";
-import type { AgentField, AgentSpec, ApprovalMode, ModelsView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
+import type { AgentField, AgentSpec, ApprovalMode, ModelOption, ModelsView, ModelView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
 import { hostOf } from "../data/ids";
 import { roomFor } from "../data/move";
-import { agentOf, dayWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, usable } from "../data/words";
+import { agentOf, dayWord, effortWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, tierWord, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, Quiet } from "./parts";
 
@@ -28,6 +28,43 @@ const MANY = 8;
 /** The model that is not named. */
 const DEFAULT = "";
 
+/** What a model, or the runtime's default one, can be set to: levels of thinking, or service tiers. */
+type Menu = { options: ModelOption[]; default?: string };
+const MENUS = {
+  effort: { list: (m: ModelView) => m.efforts, default: (m: ModelView) => m.effort },
+  serviceTier: { list: (m: ModelView) => m.tiers, default: (m: ModelView) => m.tier },
+} as const;
+type Tuned = keyof typeof MENUS;
+
+/**
+ * What the model takes; for the runtime's default model, what every model it
+ * lists takes, since which it is may change. Null: not known (the models are
+ * not here, or the model is not among them).
+ */
+export function menuOf(models: ModelsView | null | undefined, model: string | undefined, of: Tuned): Menu | null {
+  if (!models?.ok) return null;
+  const all = models.models.filter((m) => !m.disabled);
+  const { list, default: byItself } = MENUS[of];
+  if (model) {
+    const m = all.find((x) => x.id === model);
+    return m ? { options: list(m) ?? [], ...(byItself(m) ? { default: byItself(m) } : {}) } : null;
+  }
+  const options = (all[0] ? (list(all[0]) ?? []) : []).filter((o) => all.every((m) => list(m)?.some((x) => x.id === o.id)));
+  const lead = all.find((m) => m.default);
+  const d = lead && byItself(lead);
+  return { options, ...(d && options.some((o) => o.id === d) ? { default: d } : {}) };
+}
+
+/** A model picked: what it cannot take is let go of, once that is known. */
+export function withModel(spec: AgentSpec, models: ModelsView | null | undefined, model: string | undefined): AgentSpec {
+  const next: AgentSpec = { ...spec, model };
+  for (const of of Object.keys(MENUS) as Tuned[]) {
+    const menu = menuOf(models, model, of);
+    if (menu && next[of] && !menu.options.some((o) => o.id === next[of])) next[of] = undefined;
+  }
+  return next;
+}
+
 /** An empty one, with the face fewest have. */
 export function blankDraft(s: Snapshot): Draft {
   const n = (t: Tone) => s.agents.filter((a) => a.tone === t).length;
@@ -38,8 +75,8 @@ export function blankDraft(s: Snapshot): Draft {
 export function draftOf(s: Snapshot, id: string): Draft | null {
   const a = agentOf(s, id);
   if (!a) return null;
-  const { name, tone, host, runtime, model, cwd, maxWorkers, approvals } = a;
-  return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  const { name, tone, host, runtime, model, effort, serviceTier, cwd, maxWorkers, approvals } = a;
+  return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 /** What there is to start from, by its key: an agent, or a template. */
@@ -52,9 +89,9 @@ export function likeDraft(s: Snapshot, d: Draft, from: Pick<StartFrom, "agent" |
   const { name, tone, cwd } = d.spec;
   const own = { name, tone, ...(cwd ? { cwd } : {}) };
   if (!from || !like) return { spec: { ...own, host: "", runtime: "" } };
-  const { host, runtime, model, maxWorkers, approvals } = like;
+  const { host, runtime, model, effort, serviceTier, maxWorkers, approvals } = like;
   const there = s.runtimes.some((r) => r.id === runtime);
-  return { from: { ...from, memory: true, plugins: true }, spec: { ...own, host, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  return { from: { ...from, memory: true, plugins: true }, spec: { ...own, host, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(there && effort ? { effort } : {}), ...(there && serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 type Props = {
@@ -138,6 +175,16 @@ export function AgentForm(props: Props) {
     const picked = all.find((x) => x.id === on);
     return [{ id: DEFAULT, label: "默认", note: "跟着运行时" }, ...(picked && !some.includes(picked) ? [picked] : []), ...some];
   };
+  /** The choices for how hard it thinks, or its tier: what it is set to stays among them, known or not. */
+  const tuning = (of: Tuned): Choice[] | null => {
+    const menu = menuOf(models(), spec().model, of);
+    const on = spec()[of];
+    const word = of === "effort" ? effortWord : tierWord;
+    const options = menu?.options ?? [];
+    if (!options.length && !on) return null;
+    const all: Choice[] = options.map((o) => ({ id: o.id, label: word(o.id, o.name), ...(o.id === menu?.default ? { note: "它的默认" } : {}) }));
+    return [{ id: DEFAULT, label: "默认", note: "跟着运行时" }, ...(on && !options.some((o) => o.id === on) ? [{ id: on, label: word(on) }] : []), ...all];
+  };
   const workers = () => [...new Set([...WORKERS, ...(spec().maxWorkers ? [spec().maxWorkers!] : [])])].sort((a, b) => a - b);
 
   const save = async () => {
@@ -145,8 +192,8 @@ export function AgentForm(props: Props) {
     failed.set(null);
     if (!spec().name.trim()) return wrong.set("name");
     if (!runtime()) return wrong.set("runtime");
-    const { model, cwd, ...rest } = spec();
-    const given: AgentSpec = { ...rest, runtime: runtime(), ...(model ? { model } : {}), ...(cwd?.trim() ? { cwd: cwd.trim() } : {}) };
+    const { model, effort, serviceTier, cwd, ...rest } = spec();
+    const given: AgentSpec = { ...rest, runtime: runtime(), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd?.trim() ? { cwd: cwd.trim() } : {}) };
     const id = editing();
     sending.set(true);
     const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given, ...(from() ? { from: from() } : {}) });
@@ -194,7 +241,7 @@ export function AgentForm(props: Props) {
       <Field label="运行时" error={wrong() === "runtime" ? fieldWord("runtime") : null}>
         <View class="gap-2">
           <If when={pickable().length} else={<Text style={{ ...type.body, color: token("foreground") }}>还没有能用的</Text>}>
-            <Choices label="运行时" items={pickable()} value={runtime()} onChange={(id) => set({ runtime: id, model: undefined })} />
+            <Choices label="运行时" items={pickable()} value={runtime()} onChange={(id) => set({ runtime: id, model: undefined, effort: undefined, serviceTier: undefined })} />
           </If>
           <Each of={stuck()} key={(r) => r.id}>
             {(r) => (
@@ -215,9 +262,23 @@ export function AgentForm(props: Props) {
             <If when={listed().length > MANY}>
               <TextField small width={280} placeholder="找一个模型" value={find()} onChange={(v) => find.set(v)} />
             </If>
-            <Choices label="模型" items={shown()} value={spec().model ?? DEFAULT} onChange={(id) => set({ model: id || undefined })} />
+            <Choices label="模型" items={shown()} value={spec().model ?? DEFAULT} onChange={(id) => props.onDraft({ ...props.draft, spec: withModel(spec(), models(), id || undefined) })} />
           </View>
         </Field>
+        <If when={tuning("effort")}>
+          {(items) => (
+            <Field label="思考强度" hint="想得越多，回得越慢，额度也用得越快">
+              <Choices label="思考强度" items={items()} value={spec().effort ?? DEFAULT} onChange={(id) => set({ effort: id || undefined })} />
+            </Field>
+          )}
+        </If>
+        <If when={tuning("serviceTier")}>
+          {(items) => (
+            <Field label="速度" hint={spec().serviceTier ? "回得更快，额度也用得更快" : undefined}>
+              <Choices label="速度" items={items()} value={spec().serviceTier ?? DEFAULT} onChange={(id) => set({ serviceTier: id || undefined })} />
+            </Field>
+          )}
+        </If>
       </If>
       <Field label="工作目录（可不填）" hint="它在这里读写文件。留空就给它一个自己的" error={wrong() === "cwd" ? fieldWord("cwd") : null}>
         <TextField width={400} placeholder="~/work" label="工作目录" value={spec().cwd ?? ""} onChange={(cwd) => set({ cwd })} />
@@ -246,7 +307,7 @@ export function AgentForm(props: Props) {
           </If>
         </View>
         <If when={editing()}>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>改名字、运行时、模型、目录或 worker 数，它会重新启动一下</Text>
+          <Text style={{ ...type.caption, color: token("muted-foreground") }}>改名字、运行时、模型、思考强度、速度、目录或 worker 数，它会重新启动一下</Text>
         </If>
         <Failed text={failed()} />
       </View>

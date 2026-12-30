@@ -25,6 +25,11 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   const runtime = text("runtime", given.runtime);
   if (!runtime) refuse("runtime", "empty");
   const model = text("model", given.model);
+  // What the model takes is the runtime's to say, when a session opens: here only that it is a name.
+  const effort = text("effort", given.effort);
+  if (effort.length > 40) refuse("effort", "too long");
+  const serviceTier = text("serviceTier", given.serviceTier);
+  if (serviceTier.length > 40 || serviceTier === "default") refuse("serviceTier", serviceTier === "default" ? "the standard tier is none" : "too long");
   const cwd = text("cwd", given.cwd);
   if (cwd) {
     if (!cwd.startsWith("/") && cwd !== "~" && !cwd.startsWith("~/")) refuse("cwd", "not an absolute path");
@@ -40,9 +45,9 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
   const mode = given.approvals;
   if (mode !== undefined && mode !== null && !isMode(mode)) refuse("approvals", "unknown");
-  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
+  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
 }
 
 /** Whether the agent must start again for the change; its face and its host's name are only shown. */
 export const needsRestart = (a: AgentSpec, b: AgentSpec): boolean =>
-  a.name !== b.name || a.runtime !== b.runtime || (a.model ?? "") !== (b.model ?? "") || (a.cwd ?? "") !== (b.cwd ?? "") || (a.maxWorkers ?? 0) !== (b.maxWorkers ?? 0);
+  a.name !== b.name || a.runtime !== b.runtime || (a.model ?? "") !== (b.model ?? "") || (a.effort ?? "") !== (b.effort ?? "") || (a.serviceTier ?? "") !== (b.serviceTier ?? "") || (a.cwd ?? "") !== (b.cwd ?? "") || (a.maxWorkers ?? 0) !== (b.maxWorkers ?? 0);
