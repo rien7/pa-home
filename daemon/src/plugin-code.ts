@@ -13,6 +13,8 @@
 //   and counts as from outside where that is judged (`outside.ts`); it wakes
 //   the agent at once, or as something that happened (the kit's `auto`: a few
 //   times an hour), or not;
+// - what it tells of (`emit`) goes to the agent's rules (`rules.ts`), which
+//   fire as they say;
 // - one that fails to load, or is slow, leaves the agent without it, never
 //   without the rest (`agent-packages.ts`).
 // Workers do not have it: what it tells goes to the conversation a call came
@@ -25,7 +27,7 @@ import { pathToFileURL } from "node:url";
 import type { Member } from "@rien7/agent/inbox";
 import { type AgentPlugin, type KeyValue, type PluginParts, postAs, type TurnScope } from "@rien7/agent/kit";
 import { check, fail, fromStandard, holdWhen, ok, type Tool } from "@rien7/agent/tools";
-import type { AskMode, PluginSetting, SettingOption, SettingOptions } from "../../protocol/src/index.ts";
+import type { AskMode, PluginEventKind, PluginSetting, SettingOption, SettingOptions } from "../../protocol/src/index.ts";
 import type { InputSchema, PluginApi, PluginCode, PluginTool, TellOptions, ToolOutcome, Where } from "../../protocol/src/plugin.ts";
 import { reminderText } from "./approval-text.ts";
 import { scrubText } from "./scrub.ts";
@@ -79,6 +81,21 @@ export function settingsOf(manifest: Record<string, unknown>, needs: readonly st
     out.push({ name, kind, ...(label ? { label } : {}), ...(description ? { description } : {}), ...(s.required === true ? { required: true as const } : {}), ...(options ? { options } : {}) });
   }
   for (const n of needs) if (!out.some((x) => x.name === n)) out.push({ name: n, kind: "secret", required: true });
+  return out;
+}
+
+const KIND = /^[a-z0-9][a-z0-9_.:-]{0,59}$/;
+
+/** The kinds a plugin says its code tells of (`plugin.json` `events`); one it says twice, or wrongly, is left out. */
+export function eventsOf(manifest: Record<string, unknown>): PluginEventKind[] {
+  const out: PluginEventKind[] = [];
+  for (const v of Array.isArray(manifest.events) ? manifest.events.slice(0, 50) : []) {
+    const e = (v ?? {}) as Record<string, unknown>;
+    const kind = typeof e.kind === "string" ? e.kind : "";
+    if (!KIND.test(kind) || out.some((x) => x.kind === kind)) continue;
+    const description = typeof e.description === "string" && e.description.trim() ? e.description.trim().slice(0, 500) : undefined;
+    out.push({ kind, ...(description ? { description } : {}) });
+  }
   return out;
 }
 
@@ -188,6 +205,8 @@ export interface CodeSpec {
   ask: AskMode;
   /** Where a call without a conversation of its own is answered. */
   chat: string;
+  /** What it tells of goes to the agent's rules (\`rules.ts\`); absent: the agent has none. */
+  emit?(event: unknown): Promise<void>;
   log(line: string): void;
 }
 
@@ -210,7 +229,7 @@ export function withCode(base: AgentPlugin, o: CodeSpec, hooks: { loaded(code: L
       const stop = new AbortController();
       ctx.signal.addEventListener("abort", () => stop.abort(), { once: true });
       const api: PluginApi = {
-        api: "1.1",
+        api: "1.2",
         agent: ctx.agent,
         values: { ...o.values },
         dir: o.dir,
@@ -218,6 +237,11 @@ export function withCode(base: AgentPlugin, o: CodeSpec, hooks: { loaded(code: L
         log: (line) => o.log(`plugin ${o.name}: ${String(line)}`),
         signal: stop.signal,
         owner: whereOf(o.chat),
+        async emit(event) {
+          if (stop.signal.aborted) throw new Error("the agent stopped");
+          if (!o.emit) throw new Error("this agent has no rules to tell");
+          await o.emit(event);
+        },
         async tell(where, said, options) {
           if (stop.signal.aborted) throw new Error("the agent stopped");
           const { wake, key, project } = tellOptions(options);

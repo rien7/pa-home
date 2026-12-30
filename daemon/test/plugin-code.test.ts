@@ -72,6 +72,8 @@ export default function plugin(api) {
         run: async (i) => ({ ok: true, text: "echo " + i.text + " in " + (api.values.ROOM ?? "-") }) },
       { name: "later", description: "Answers later, where it was called.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, effect: "write",
         run: async (i, c) => { setTimeout(() => api.tell(c.where, "later: " + i.text).catch((e) => api.log(String(e))), 30); return { ok: true, text: "started" }; } },
+      { name: "emit", description: "Tells of something that happened.", input: { type: "object", properties: { event: { type: "object" } }, required: ["event"] }, effect: "read",
+        run: async (i) => { try { await api.emit(i.event); return { ok: true, text: "told" }; } catch (e) { return { ok: false, error: e.message }; } } },
       { name: "boom", description: "Always fails.", input: { type: "object" }, effect: "read", run: async () => { throw new Error("it broke"); } },
       { name: "tell", description: "Tells the agent, as it is asked to.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, effect: "read",
         run: async (i, c) => {
@@ -92,6 +94,7 @@ const MANIFEST = {
   name: "tally",
   version: "0.1.0",
   daemon: "daemon/index.ts",
+  events: [{ kind: "ping", description: "Someone rang." }, { kind: "Bad kind" }, { kind: "ping" }],
   settings: [
     { name: "ROOM", label: "Room", kind: "choice", options: "code", required: true },
     { name: "NOTE", label: "Note", kind: "text" },
@@ -286,6 +289,51 @@ describe("how what it tells wakes the agent", () => {
     const [e] = await told("note: here");
     expect(e?.text).toContain("（属于");
     expect(e?.data).toEqual({ mount: project });
+  });
+});
+
+describe("what it tells of, for the agent's rules", () => {
+  test("a rule of it fires as from the plugin; the owner sees it, pauses it, removes it, and can undo each", async () => {
+    await install();
+    expect((await view()).events).toEqual([{ kind: "ping", description: "Someone rang." }]);
+    await give({ ask: "never" });
+    await approve();
+    await has("tally-emit");
+    const made = await call("rule_create", { title: "Door", do: "Say who it is.", when: { kind: "event", plugin: "tally", event: "ping" }, match: [{ path: "who", op: "ne", value: "cat" }] });
+    expect(made).toMatchObject({ ok: true });
+    const id = (made as { value: { id: string } }).value.id;
+    const rule = await see((s) => s.rules.find((r) => r.id === id), "it is shown");
+    expect(rule).toMatchObject({ agent: "work", title: "Door", do: "Say who it is.", state: "on", fired: 0, when: { kind: "event", plugin: "tally", event: "ping" } });
+    expect(rule.missing).toBeUndefined();
+    expect(await call("tally-emit", { event: { kind: "pong", key: "x", text: "?" } })).toMatchObject({ ok: false, error: { message: expect.stringContaining("kind is one of ping") } });
+    expect(await call("tally-emit", { event: { kind: "ping", key: "r1", text: "the cat again", record: { who: "cat" } } })).toMatchObject({ ok: true });
+    expect(await call("tally-emit", { event: { kind: "ping", key: "r2", text: "the postman", record: { who: "postman" } } })).toMatchObject({ ok: true });
+    await until(() => inputs.some((i) => i.includes("Say who it is.") && i.includes("the postman")), "it is woken");
+    const fired = (await hosted().inbox.history("chat", { limit: 200 })).filter((e) => (e.data as { rule?: string } | undefined)?.rule === id);
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toMatchObject({ author: { id: "plugin:tally" }, wake: "auto" });
+    await see((s) => s.rules.find((r) => r.id === id && r.fired === 1), "it fired");
+    // Only the agent is told it: the conversation's last line is not it.
+    expect((await desk.snapshot()).streams.find((x) => x.agent === "work" && x.id === "chat")?.latest?.text ?? "").not.toContain("规则「Door」");
+
+    expect(await send({ kind: "rule_set", agent: "work", rule: id, on: false })).toEqual({ ok: true });
+    await see((s) => s.rules.find((r) => r.id === id && r.state === "off"), "paused");
+    const paused = (await desk.actions())[0]!;
+    expect(paused).toMatchObject({ agent: { id: "work" }, did: { kind: "rule_set", title: "Door", on: false }, undo: true });
+    expect(await send({ kind: "action_undo", id: paused.id })).toEqual({ ok: true });
+    await see((s) => s.rules.find((r) => r.id === id && r.state === "on"), "on again");
+
+    expect(await send({ kind: "rule_remove", agent: "work", rule: id })).toEqual({ ok: true });
+    await see((s) => !s.rules.some((r) => r.id === id), "removed");
+    const removed = (await desk.actions())[0]!;
+    expect(removed).toMatchObject({ did: { kind: "rule_remove", title: "Door" }, undo: true });
+    expect(await send({ kind: "rule_remove", agent: "work", rule: id })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await send({ kind: "action_undo", id: removed.id })).toEqual({ ok: true });
+    await see((s) => s.rules.find((r) => r.id === id && r.fired === 1 && r.state === "on"), "back as it was");
+
+    // Without the plugin, it waits for it.
+    expect(await give({ on: false })).toMatchObject({ ok: true });
+    await see((s) => s.rules.find((r) => r.id === id && r.missing), "it waits");
   });
 });
 

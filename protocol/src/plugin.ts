@@ -1,4 +1,4 @@
-// The API pa-home gives to a plugin's code, version 1.1 (`docs/plugins.md`).
+// The API pa-home gives to a plugin's code, version 1.2 (`docs/plugins.md`).
 // A plugin names a module in its `plugin.json` (`"daemon": "daemon/index.ts"`);
 // once the owner approved its files, the daemon imports it in each agent that
 // has the plugin, and calls its default export with this object:
@@ -62,6 +62,27 @@ export interface TellOptions {
   project?: string;
 }
 
+/**
+ * Something that happened, or will, that its code tells of (1.2): what an
+ * agent's rules watch (\`plugin.json\` \`events\` says which kinds there are).
+ * Told again by the same key, it is that one as it is now: a rule of the
+ * event fires again only when something of it changed.
+ */
+export interface Happening {
+  /** One of those \`plugin.json\` \`events\` names. */
+  kind: string;
+  /** What it is, in the plugin's own terms (an id); at most 200 characters. */
+  key: string;
+  /** What the agent reads of it. Not needed with \`gone\`. */
+  text?: string;
+  /** When it will be, ms: a rule may fire so long before. */
+  at?: number;
+  /** What a rule's conditions are tried on: JSON, at most 20000 characters of it. */
+  record?: Record<string, unknown>;
+  /** It is no more (an event taken off a calendar): nothing fires before it. */
+  gone?: true;
+}
+
 /** One of a setting's options. `default`: chosen when nothing is yet. */
 export interface SettingOption {
   value: string;
@@ -79,7 +100,7 @@ export interface PluginStore {
 
 export interface PluginApi {
   /** The API's version. */
-  api: "1.1";
+  api: "1.2";
   /** The id of the agent it is in. */
   agent: string;
   /** What the owner set for this agent, by the names in `settings` (and those `mcp.json` asks for). */
@@ -99,6 +120,12 @@ export interface PluginApi {
    * not there, and for a key used with other text.
    */
   tell(where: Where, text: string, options?: TellOptions): Promise<void>;
+  /**
+   * Tell of something that happened, or will (1.2): the agent's rules that
+   * watch it fire. Nothing wakes the agent of itself. Rejects for a kind
+   * \`plugin.json\` does not name, and for what is not as \`Happening\` says.
+   */
+  emit(event: Happening): Promise<void>;
 }
 
 export interface PluginCode {

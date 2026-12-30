@@ -276,3 +276,17 @@ function forwardedLines(messages: ForwardedMessage[], more: number): string[] {
   if (more > 0) out.push(`[还有 ${more} 条没写进来]`);
   return out;
 }
+
+/**
+ * What is written into a conversation when a rule of the agent's fires
+ * (`rules.ts`), which wakes it: which rule, what it set itself to do then, and
+ * what the plugin told of, in its words. The owner reads it there too.
+ */
+export function ruleText(r: { id: string; title: string; do: string; remind?: true; stopWhen?: string }, from: { plugin: string; text: string; at?: number } | null): string {
+  return [
+    `规则「${r.title}」（${r.id}）：${r.do}`,
+    ...(from ? [`${then(from.plugin, `说${from.at === undefined ? "" : `（${new Date(from.at).toISOString()} 开始）`}`)}：${from.text}`] : []),
+    ...(r.remind ? ["这是给我的提醒：告诉我。"] : []),
+    ...(r.stopWhen ? [`直到${r.stopWhen}为止；到那时用 rule_update 关掉它。`] : []),
+  ].join("\n");
+}

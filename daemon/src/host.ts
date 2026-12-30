@@ -30,7 +30,7 @@ import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
-import { changed as changedSettings, ownerNote } from "./settings.ts";
+import { changed as changedSettings, machineZone, ownerNote } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, Store } from "./store.ts";
 import type { TemplateStore } from "./templates.ts";
@@ -252,6 +252,7 @@ export function createHost(o: HostOptions): Host {
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
       about: () => ownerNote(o.store.settings()),
+      zone: () => o.store.settings().timeZone ?? machineZone(),
       mode: () => e.row.approvals ?? o.store.settings().approvals,
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
       ...(o.key ? { key: o.key } : {}),
