@@ -35,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 35;
+export const PROTOCOL = 36;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -498,7 +498,11 @@ export interface AttentionConcern {
  * someone else writes there; a contact's own conversation, which else always
  * does. What the judge lets pass is marked read, and the agent is told so.
  */
-export type AttentionSource = { kind: "plugin"; plugin: string } | { kind: "group"; stream: string } | { kind: "contact"; contact: string };
+export type AttentionSource =
+  /** `event`: only what it tells of as that kind (`PluginEventKind`); absent: all of it. */
+  | { kind: "plugin"; plugin: string; event?: string }
+  | { kind: "group"; stream: string }
+  | { kind: "contact"; contact: string };
 
 /** One judging: of where, and what came of it. `concern`: which it was about, by id. `limit`: too many were asked for lately. */
 export interface AttentionJudged {

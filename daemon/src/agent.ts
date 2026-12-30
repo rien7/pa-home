@@ -272,7 +272,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     groups: () => channels.groups(),
     contactOf: (stream) => channels.contactOf(stream),
     contacts: () => channels.view(false).contacts.map((c) => c.name),
-    plugins: () => kinds().map((k) => k.plugin),
+    kinds: () => kinds().map((k) => ({ plugin: k.plugin, events: k.events.map((e) => e.kind) })),
     onChange: shared.onChange,
     onSelf: (was, did) => o.onAttention?.(was, did),
     log: shared.log,

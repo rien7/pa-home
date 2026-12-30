@@ -12,7 +12,7 @@ import { HeldBar, heldChange } from "./hold";
 import { inScope, Quiet, type Scope } from "./parts";
 
 const LEVELS: AttentionLevel[] = ["quiet", "normal", "eager"];
-const keyOf = (x: AttentionSource) => (x.kind === "plugin" ? `plugin ${x.plugin}` : x.kind === "group" ? `group ${x.stream}` : `contact ${x.contact}`);
+const keyOf = (x: AttentionSource) => (x.kind === "plugin" ? `plugin ${x.plugin}${x.event === undefined ? "" : ` ${x.event}`}` : x.kind === "group" ? `group ${x.stream}` : `contact ${x.contact}`);
 type Change = Omit<Extract<Command, { kind: "attention_set" }>, "kind" | "agent">;
 
 export function AttentionCard(props: { desk: Desk; scope: Scope }) {

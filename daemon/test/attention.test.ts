@@ -40,7 +40,7 @@ async function made(more: Partial<AttentionOptions> = {}) {
     groups: () => groups,
     contactOf: (s) => (s === CONTACT ? "二姨" : null),
     contacts: () => ["二姨"],
-    plugins: () => ["mail"],
+    kinds: () => [{ plugin: "mail", events: ["mail", "bill"] }],
     onChange: () => {},
     onSelf: (was, did) => selves.push([was, did]),
     log: () => {},
@@ -117,10 +117,10 @@ test("a contact on the list is screened; what a plugin on it tells of is written
   const told = (await inbox.read("work", "chat")).entries;
   expect(told.map((e) => [e.kind, e.author.id, e.wake, e.text])).toEqual([["event", memberOf("mail").id, "screen", "mail 说（mail，2026-12-31T00:00:00.000Z 开始）：账单到了"]]);
   expect(await parts.screen?.([{ item: item("chat", 1, 1), entries: told }, { item: item(CONTACT, 1, 1), entries: [by("二姨")] }], signal)).toEqual(["skip", "skip"]);
-  expect(judge.calls.map((c) => (c.evidence as { from: string }).from)).toEqual(["the plugin mail", "二姨, a contact, in their own conversation with it"]);
+  expect(judge.calls.map((c) => (c.evidence as { from: string }).from)).toEqual(["the plugin mail, of what it tells of as mail", "二姨, a contact, in their own conversation with it"]);
   expect((await a.view("work")).recent.map((r) => [r.source, r.outcome])).toEqual([
     [{ kind: "contact", contact: "二姨" }, "skipped"],
-    [{ kind: "plugin", plugin: "mail" }, "skipped"],
+    [{ kind: "plugin", plugin: "mail", event: "mail" }, "skipped"],
   ]);
 });
 
@@ -194,3 +194,28 @@ test("the owner sets the judge; its key is kept, and never shown", async () => {
   await u.shows((x) => !x.judge, "none");
   expect(u.host.judges.current()).toBeNull();
 }, 30_000);
+
+test("a plugin may be on the list for one kind of what it tells of; on it for all of it, every kind is", async () => {
+  const judge = scriptedJudge(() => ({ wake: p(0.9), urgency: choice("now") }));
+  const { a, parts, inbox } = await made({ judge: () => ({ judge, id: "1" }) });
+  await a.set({ sources: [{ kind: "plugin", plugin: "mail", event: "bill" }] });
+  await a.heard("mail", { kind: "mail", key: "m1", text: "周末聚餐？" });
+  await a.heard("mail", { kind: "bill", key: "b1", text: "电费 120 元" });
+  const told = (await inbox.read("work", "chat")).entries;
+  expect(told.map((e) => e.text)).toEqual(["mail 说（bill）：电费 120 元"]);
+  expect(await parts.screen?.([{ item: item("chat", 1, 1), entries: told }], signal)).toEqual([{ wake: true, why: "it wants you now" }]);
+  expect((judge.calls[0]!.evidence as { from: string }).from).toBe("the plugin mail, of what it tells of as bill");
+  expect((await a.view("work")).recent[0]!.source).toEqual({ kind: "plugin", plugin: "mail", event: "bill" });
+
+  // The agent's own: a kind it does not tell of is refused; with the whole plugin on the list, one of its kinds is there already.
+  const run = parts.run?.({ id: null } as never) as unknown as { tools: { tools: { name: string; run: (i: unknown, c: unknown) => Promise<{ ok: boolean; error?: { message: string }; text?: string }> }[] }[] };
+  const tool = (name: string) => run.tools[0]!.tools.find((t) => t.name === name)!;
+  const refused = await tool("attention_update").run({ add_sources: [{ kind: "plugin", name: "mail", event: "parcel" }] }, {});
+  expect(refused.ok).toBe(false);
+  expect(refused.error?.message).toContain("mail tells of mail, bill, not parcel");
+  expect((await tool("attention_update").run({ add_sources: [{ kind: "plugin", name: "mail" }] }, {})).ok).toBe(true);
+  expect((await tool("attention_update").run({ add_sources: [{ kind: "plugin", name: "mail", event: "mail" }] }, {})).text).toContain("Nothing changed");
+  await a.heard("mail", { kind: "mail", key: "m2", text: "周末聚餐，定了" });
+  expect((await inbox.read("work", "chat")).entries.map((e) => e.text)).toEqual(["mail 说（mail）：周末聚餐，定了"]);
+  expect((await tool("attention_get").run({}, {})).text).toContain("- plugin mail (event bill) (the owner's): the plugin mail, of what it tells of as bill");
+});

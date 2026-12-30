@@ -86,8 +86,8 @@ export interface AttentionOptions {
   /** Whose conversation a stream is, when it is a contact's. */
   contactOf(stream: string): string | null;
   contacts(): string[];
-  /** The plugins it has whose code tells of something. */
-  plugins(): string[];
+  /** The plugins it has whose code tells of something, and the kinds of it. */
+  kinds(): { plugin: string; events: string[] }[];
   onChange(): void;
   /** The agent changed it itself: what it was before. */
   onSelf(was: AttentionSetup, did: AttentionDid): void;
@@ -107,12 +107,12 @@ export interface Attention {
   putBack(setup: AttentionSetup): Promise<void>;
 }
 
-export const sourceKey = (x: AttentionSource) => (x.kind === "plugin" ? `plugin ${x.plugin}` : x.kind === "group" ? `group ${x.stream}` : `contact ${x.contact}`);
-const sourceOnly = (x: AttentionSource): AttentionSource => (x.kind === "plugin" ? { kind: "plugin", plugin: x.plugin } : x.kind === "group" ? { kind: "group", stream: x.stream } : { kind: "contact", contact: x.contact });
+export const sourceKey = (x: AttentionSource) => (x.kind === "plugin" ? `plugin ${x.plugin}${x.event === undefined ? "" : ` ${x.event}`}` : x.kind === "group" ? `group ${x.stream}` : `contact ${x.contact}`);
+const sourceOnly = (x: AttentionSource): AttentionSource => (x.kind === "plugin" ? { kind: "plugin", plugin: x.plugin, ...(x.event === undefined ? {} : { event: x.event }) } : x.kind === "group" ? { kind: "group", stream: x.stream } : { kind: "contact", contact: x.contact });
 const isLevel = (v: unknown): v is AttentionLevel => LEVELS.includes(v as AttentionLevel);
 const isSource = (v: unknown): v is AttentionSource => {
   const x = v as Record<string, unknown> | null;
-  return !!x && ((x.kind === "plugin" && typeof x.plugin === "string") || (x.kind === "group" && typeof x.stream === "string") || (x.kind === "contact" && typeof x.contact === "string"));
+  return !!x && ((x.kind === "plugin" && typeof x.plugin === "string" && (x.event === undefined || typeof x.event === "string")) || (x.kind === "group" && typeof x.stream === "string") || (x.kind === "contact" && typeof x.contact === "string"));
 };
 const isSetup = (v: unknown): v is AttentionSetup => {
   const x = v as AttentionSetup | null;
@@ -180,19 +180,22 @@ export function createAttention(o: AttentionOptions): Attention {
     return noting;
   };
 
-  const watches = (s: AttentionSetup, x: AttentionSource) => s.sources.some((y) => sourceKey(y) === sourceKey(x));
+  /** A plugin on the list for all it tells of has every kind of it there too. */
+  const watches = (s: AttentionSetup, x: AttentionSource) => s.sources.some((y) => sourceKey(y) === sourceKey(x) || (x.kind === "plugin" && y.kind === "plugin" && y.plugin === x.plugin && y.event === undefined));
   /** It is judged now: on, with a judge. */
   const judging = (s: AttentionSetup) => (s.on ? o.judge() : null);
   const decides = (stream: string) => o.groups().some((g) => g.stream === stream && g.mode === "self");
-  const sourceOf = (stream: string, entries: readonly { author: Pick<Member, "id" | "kind"> }[]): AttentionSource | null => {
+  const sourceOf = (stream: string, entries: readonly { author: Pick<Member, "id" | "kind">; data?: unknown }[]): AttentionSource | null => {
     if (o.groups().some((g) => g.stream === stream)) return { kind: "group", stream };
     const contact = o.contactOf(stream);
     if (contact !== null) return { kind: "contact", contact };
-    const plugin = entries.map((e) => pluginOfMember(e.author)).find((p) => p !== null);
-    return plugin ? { kind: "plugin", plugin } : null;
+    const told = entries.find((e) => pluginOfMember(e.author) !== null);
+    if (!told) return null;
+    const event = (told.data as { event?: { kind?: unknown } } | undefined)?.event?.kind;
+    return { kind: "plugin", plugin: pluginOfMember(told.author)!, ...(typeof event === "string" ? { event } : {}) };
   };
   const named = (x: AttentionSource) => {
-    if (x.kind === "plugin") return `the plugin ${x.plugin}`;
+    if (x.kind === "plugin") return `the plugin ${x.plugin}${x.event === undefined ? "" : `, of what it tells of as ${x.event}`}`;
     if (x.kind === "contact") return `${x.contact}, a contact, in their own conversation with it`;
     const g = o.groups().find((y) => y.stream === x.stream);
     return `${g?.name ? `the group 「${g.name}」` : "a group"} on ${g?.bridge ?? "a messenger"}, which it reads along in`;
@@ -273,21 +276,30 @@ export function createAttention(o: AttentionOptions): Attention {
 
   // ——— the agent's tools ———
 
-  const sourceIn = s.object({ kind: s.enum(["plugin", "group", "contact"]), name: s.string({ min: 1, max: 300 }).describe("The plugin's name, the group's stream, or the contact's name, as attention_get lists them.") });
-  const asSource = (x: { kind: "plugin" | "group" | "contact"; name: string }): AttentionSource => (x.kind === "plugin" ? { kind: "plugin", plugin: x.name } : x.kind === "group" ? { kind: "group", stream: x.name } : { kind: "contact", contact: x.name });
+  const sourceIn = s.object({
+    kind: s.enum(["plugin", "group", "contact"]),
+    name: s.string({ min: 1, max: 300 }).describe("The plugin's name, the group's stream, or the contact's name, as attention_get lists them."),
+    event: s.string({ min: 1, max: 100 }).optional().describe("Of a plugin: only what it tells of as this kind. Absent: all of it."),
+  });
+  const asSource = (x: { kind: "plugin" | "group" | "contact"; name: string; event?: string | undefined }): AttentionSource => (x.kind === "plugin" ? { kind: "plugin", plugin: x.name, ...(x.event ? { event: x.event } : {}) } : x.kind === "group" ? { kind: "group", stream: x.name } : { kind: "contact", contact: x.name });
   /** Why it cannot be on the list; null: it can. */
   const notThere = (x: AttentionSource): string | null => {
-    if (x.kind === "plugin") return o.plugins().includes(x.plugin) ? null : `no plugin of yours called ${x.plugin} tells of anything`;
+    if (x.kind === "plugin") {
+      const k = o.kinds().find((y) => y.plugin === x.plugin);
+      if (!k) return `no plugin of yours called ${x.plugin} tells of anything`;
+      return x.event === undefined || k.events.includes(x.event) ? null : `${x.plugin} tells of ${k.events.join(", ")}, not ${x.event}`;
+    }
     if (x.kind === "group") return decides(x.stream) ? null : `${x.stream} is no group you read along in`;
     return o.contacts().includes(x.contact) ? null : `no contact called ${x.contact}`;
   };
-  const sourceName = (x: AttentionSource) => (x.kind === "plugin" ? x.plugin : x.kind === "group" ? x.stream : x.contact);
+  const sourceName = (x: AttentionSource) => (x.kind === "plugin" ? `${x.plugin}${x.event === undefined ? "" : ` (event ${x.event})`}` : x.kind === "group" ? x.stream : x.contact);
   const describe = async () => {
     const st = await load();
     const j = o.judge();
     const listed = (x: AttentionSource) => watches(st, x);
     const may = [
-      ...o.plugins().map((plugin) => ({ kind: "plugin" as const, plugin })),
+      // Of one that tells of several kinds, each of them as well.
+      ...o.kinds().flatMap((k) => [{ kind: "plugin" as const, plugin: k.plugin }, ...(k.events.length > 1 ? k.events.map((event) => ({ kind: "plugin" as const, plugin: k.plugin, event })) : [])]),
       ...o.groups().filter((g) => g.mode === "self").map((g) => ({ kind: "group" as const, stream: g.stream })),
       ...o.contacts().map((contact) => ({ kind: "contact" as const, contact })),
     ].filter((x) => !listed(x));
@@ -430,7 +442,7 @@ export function createAttention(o: AttentionOptions): Attention {
     plugin,
     async heard(plugin, e) {
       const st = await load();
-      if (!judging(st) || !watches(st, { kind: "plugin", plugin })) return;
+      if (!judging(st) || !watches(st, { kind: "plugin", plugin, event: e.kind })) return;
       const digest = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.at, e.record])).digest("hex").slice(0, 16);
       try {
         await postAs(o.inbox, o.chat, memberOf(plugin), { text: heardText(plugin, e.kind, e.text, e.at), data: { event: { plugin, kind: e.kind, key: e.key } } }, `${ATTENTION}:${plugin}:${e.key}:${digest}`, { kind: "event", wake: "screen" });
