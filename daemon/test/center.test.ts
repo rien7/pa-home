@@ -2,6 +2,7 @@
 // behind one address as a proxy has them.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
+import type { Scope } from "../../center/src/contract.ts";
 import { serveCore } from "../../center/src/core.ts";
 import { openStore } from "../../center/src/store.ts";
 import { byCenter } from "../../relay/src/center.ts";
@@ -10,6 +11,7 @@ import { bytesOf, channelOf } from "../../sealed/src/index.ts";
 import { claim } from "../src/center.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { createDevices } from "../src/devices.ts";
+import { createPush, type Push } from "../src/push.ts";
 import { createRelay, type Relay } from "../src/relay.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { makePlace, type Place, until } from "./place.ts";
@@ -30,10 +32,13 @@ let later: number;
 let place: Place;
 let desk: Desk | null = null;
 let relay: Relay | null = null;
+let push: Push | null = null;
+/** What the center was asked for. */
+let ops: string[];
 const lines: string[] = [];
 
 beforeEach(() => {
-  [ill, claims, dials, later] = [null, [], 0, 0];
+  [ill, claims, dials, later, ops] = [null, [], 0, 0, []];
   lines.length = 0;
   const now = () => Date.now() + later;
   store = openStore(":memory:");
@@ -47,7 +52,8 @@ beforeEach(() => {
     async fetch(req, srv) {
       const { pathname, search } = new URL(req.url);
       if (pathname.startsWith("/v1/ops/")) {
-        claims.push(req.headers.get("idempotency-key") ?? "");
+        ops.push(pathname.slice(8));
+        if (pathname.endsWith(".claim")) claims.push(req.headers.get("idempotency-key") ?? "");
         return ill ? ill() : fetch(`${core.url}${pathname}`, { method: req.method, headers: req.headers, body: await req.text() });
       }
       dials++;
@@ -73,9 +79,10 @@ beforeEach(() => {
   place = makePlace();
 });
 afterEach(async () => {
+  push?.close();
   await desk?.close();
   relay?.close();
-  [desk, relay] = [null, null];
+  [desk, relay, push] = [null, null, null];
   await proxy.stop(true);
   await hub.stop();
   await core.stop();
@@ -83,11 +90,13 @@ afterEach(async () => {
   place.gone();
 });
 
-const principal = (name: string) => store.addPrincipal({ tenant, name, kind: "daemon", scopes: ["relay:open"] }, 0);
+const principal = (name: string, scopes: Scope[] = ["relay:open"]) => store.addPrincipal({ tenant, name, kind: "daemon", scopes }, 0);
 const url = () => `ws://127.0.0.1:${proxy.port}`;
 function open() {
   relay = createRelay({ home: place.dir, retry: [20, 60], beatMs: 20, log: (l) => lines.push(l) });
-  desk = createDesk({ host: place.host(), runtimes: createRuntimes({ list: [] }), devices: createDevices({ store: place.store.devices }), relay, settleMs: 5, tickMs: 60_000 });
+  push = createPush({ store: place.store.push, relay, settleMs: 10, retry: [20, 60], log: (l) => lines.push(l) });
+  desk = createDesk({ host: place.host(), runtimes: createRuntimes({ list: [] }), devices: createDevices({ store: place.store.devices }), relay, push, settleMs: 5, tickMs: 60_000 });
+  push.start(desk);
   relay.start(desk, () => "http://127.0.0.1:1");
 }
 const set = async (key: string) => expect(await desk!.command({ kind: "relay_set", url: url(), key })).toEqual({ ok: true });
@@ -174,4 +183,67 @@ test("what is not a center's answer is no yes, and a slow one is not waited for"
     ill = answer;
     expect(await ask()).toMatchObject({ got: "unreachable" });
   }
+});
+
+const TOPIC = "https://ntfy.example.com/synthetic-topic";
+const TEXT = "{count} 件事等你";
+const there = async () => store.targets(tenant, await channel()).map((t) => [t.device, t.address, t.text]);
+
+test("where the owner is woken is at the center once it is connected, and goes with the device it was added from", async () => {
+  open();
+  // Without a center it is kept, and that is all.
+  expect(await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT })).toEqual({ ok: true });
+  await desk!.command({ kind: "pair_begin" });
+  const paired = await desk!.pair((await desk!.snapshot()).pairing!.code, "Phone", "synthetic-key");
+  const phone = desk!.who((paired as { token: string }).token)!;
+  expect(await desk!.command({ kind: "push_target_add", address: `${TOPIC}-2`, text: TEXT }, phone)).toEqual({ ok: true });
+  expect((await desk!.snapshot()).pushTargets).toMatchObject([{ id: 1, address: TOPIC }, { id: 2, address: `${TOPIC}-2`, device: phone }]);
+  expect(ops).toEqual([]);
+
+  await set(principal("home", ["relay:open", "push:wake", "push:target"]).token);
+  await stateIs("open");
+  await until(async () => (await there()).length === 2, "both are there");
+  expect(await there()).toEqual([[1, TOPIC, TEXT], [2, `${TOPIC}-2`, TEXT]]);
+  await until(() => ops.includes("push.wake.send"), "how many wait");
+
+  expect(await desk!.command({ kind: "device_remove", id: phone })).toEqual({ ok: true });
+  expect((await desk!.snapshot()).pushTargets.map((t) => t.id)).toEqual([1]);
+  await until(async () => (await there()).length === 1, "its own is gone there too");
+  // Shut out, it leaves nothing behind that nobody could tell whose it is.
+  expect(await desk!.command({ kind: "push_target_add", address: `${TOPIC}-3`, text: TEXT }, phone)).toMatchObject({ ok: false, code: "not_found" });
+  // The log says where, not the topic: that is what lets one read along.
+  const said = (await desk!.actions()).map((a) => a.did);
+  expect(said).toContainEqual({ kind: "push_target_add", server: "ntfy.example.com" });
+  expect(JSON.stringify(said) + lines.join()).not.toContain("synthetic-topic");
+});
+
+test("with a relay's key no center is asked for anything", async () => {
+  const KEY = "k".repeat(40);
+  const plain = serveRelay({ port: 0, hostname: "127.0.0.1", key: KEY });
+  try {
+    open();
+    await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT });
+    expect(await desk!.command({ kind: "relay_set", url: plain.url.replace(/^http/, "ws"), key: KEY })).toEqual({ ok: true });
+    await stateIs("open");
+    expect(relay!.center()).toBeNull();
+    // Nor is the proxy, in a center's place, by a key that is none of its tokens.
+    await set(KEY);
+    await desk!.command({ kind: "push_target_remove", id: 1 });
+    await Bun.sleep(150);
+    expect(ops).toEqual([]);
+  } finally {
+    await desk!.command({ kind: "relay_off" });
+    await plain.stop();
+  }
+});
+
+test("a token that may not wake anybody holds up neither the relay nor the agents", async () => {
+  open();
+  await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT });
+  await set(principal("home").token);
+  await stateIs("open");
+  await until(() => ops.filter((o) => o === "push.target.list").length > 2, "it tries again");
+  expect((await desk!.command({ kind: "owner_update", name: "Sam" })).ok).toBe(true);
+  expect(relay!.view()!.state).toBe("open");
+  expect(lines.filter((l) => l.includes("the center did not take it (forbidden"))).toHaveLength(1);
 });

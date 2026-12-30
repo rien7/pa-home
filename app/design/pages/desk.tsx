@@ -3,7 +3,7 @@ import type { RelayView, Snapshot, TrustView } from "../../../protocol/src/index
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, ownValues, ownValuesWrong, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
+import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, ownValues, ownValuesWrong, pairing, phones, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
@@ -11,6 +11,7 @@ import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { ui } from "../../screens/Extensions";
 import { AddHost, AtRelay } from "../../screens/Hosts";
 import { Approve } from "../../screens/Packages";
+import { Phones } from "../../screens/Phones";
 import { Moving, type Nav, Root } from "../../screens/Root";
 import { Extensions } from "../../screens/Shop";
 import { UpdateCard } from "../../screens/Update";
@@ -85,6 +86,21 @@ const CENTER_STATES = ["open", "unreachable", "key", "taken"] as const;
 const RelayStates = (props: { of: readonly (RelayView["state"] | undefined)[]; by: RelayView["by"] }) => (
   <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
     <Each of={[...props.of]}>{(state) => <AtRelay desk={fixedDesk(usual)} s={{ ...usual, ...(state() ? { relay: { ...relayed.relay!, by: props.by, state: state()! } } : {}) }} />}</Each>
+  </View>
+);
+/** A phone that rings, in every state: no center, none yet, the form, how each kind of phone comes to it, and none that rings now. */
+const PHONE_STATES: { s: Snapshot; open?: Parameters<typeof Phones>[0]["open"] }[] = [
+  { s: relayed },
+  { s: { ...phones, pushTargets: [] } },
+  { s: { ...phones, pushTargets: [] }, open: { form: true } },
+  { s: phones, open: { shown: 1 } },
+  { s: phones, open: { shown: 2, phone: "iphone" } },
+  { s: { ...phones, relay: { ...phones.relay!, state: "unreachable" } } },
+  { s: { ...phones, relay: relayed.relay } },
+];
+const PhoneStates = () => (
+  <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
+    <Each of={PHONE_STATES}>{(x) => <Phones desk={fixedDesk(x().s)} s={x().s} onHosts={() => {}} open={x().open} />}</Each>
   </View>
 );
 const RelayForms = () => {
@@ -262,9 +278,9 @@ export default definePage({
     { id: "usage-cost", title: "Usage · a runtime that says its price", titleZh: "用量 · 报价钱的运行时", size: [1280, 1000], category: "state", ...screen({ section: "usage", scope: "all" }, "journal") },
     { id: "now-deaf", title: "Now · messengers nothing comes through", titleZh: "现在 · 消息平台收不到", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "broken") },
     { id: "now-short", title: "Now · a limit running out", titleZh: "现在 · 额度快用完", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all" }, "short") },
-    { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1500], category: "usage", ...screen({ section: "settings", scope: "all" }) },
-    { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1700], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
-    { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2000], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "settings", title: "Settings", titleZh: "设置", size: [1280, 1710], category: "usage", ...screen({ section: "settings", scope: "all" }) },
+    { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 1860], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
+    { id: "settings-narrow", title: "Settings · narrow", titleZh: "设置 · 窄窗口", size: [390, 2220], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "update", title: "The app's updates · every state", titleZh: "应用更新 · 各种情况", size: [820, 1150], category: "state", ...updating() },
     { id: "update-narrow", title: "The app's updates · narrow", titleZh: "应用更新 · 窄窗口", size: [390, 1400], category: "usage", ...updating() },
     { id: "now-untouched", title: "Now · projects that may stand elsewhere by now", titleZh: "现在 · 有项目的现状可能过时", size: [1280, 1340], category: "state", ...screen({ section: "now", scope: "all" }, "untouched") },
@@ -291,6 +307,8 @@ export default definePage({
       </View>
     )) },
     { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
+    { id: "phones", title: "A phone that rings · every state", titleZh: "手机提醒 · 各种情况", size: [820, 2500], category: "state", ...which.frame(() => <PhoneStates />) },
+    { id: "phones-narrow", title: "A phone that rings · every state · narrow", titleZh: "手机提醒 · 各种情况 · 窄窗口", size: [390, 2790], category: "state", ...which.frame(() => <PhoneStates />) },
     { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },

@@ -7,9 +7,10 @@ import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
 import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
+import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, PushTargetView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -45,6 +46,17 @@ const centerStates: Partial<typeof relayStates> = {
 };
 /** The relay this machine's daemon uses, in a few words: what lets it in, and how it goes. */
 export const relayWord = ({ by, state }: Pick<RelayView, "by" | "state">): string => (by === "center" ? `凭中心的令牌 · ${centerStates[state] ?? relayStates[state]}` : `凭中继的钥匙 · ${relayStates[state]}`);
+
+/** What a phone shows while no app is open; the center puts the number in. */
+export const PHONE_TEXT = "有 {count} 件事在等你";
+/** Where a phone is woken, told from others at the same server by how its topic ends. */
+export const phoneWord = (t: Pick<PushTargetView, "address">) => {
+  const { server, topic } = topicOf(t.address);
+  return `${server.replace(/^https?:\/\//, "")} · …${topic.slice(-4)}`;
+};
+/** Why no phone rings now, though there is one; null: it does. */
+export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay">): string | null =>
+  s.relay?.by !== "center" ? "没接着中心，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在连不上中心，接上了才会响" : null;
 
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };

@@ -104,7 +104,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
         srv.timeout(req, 0);
         const body = (await req.json().catch(() => null)) as Command | null;
         if (!body || typeof body !== "object" || !("kind" in body)) return json({ ok: false, error: "bad command" }, 400);
-        return json(await desk.command(body));
+        return json(await desk.command(body, from === "own" ? null : from));
       }
       const to = req.method === "POST" && /^\/plugins\/([^/]+)\/([^/]+)\/([^/]+)\/fetch$/.exec(url.pathname);
       if (to) {

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { Pair, RelayView } from "../../protocol/src/index.ts";
 import { type Bytes, CODE, codeBody, frame, KIND, unframe } from "../../relay/src/frames.ts";
 import { answer, type Answered, channelOf, type KeptKey, type KeyPair, newKey, openKey, type Pipe, relayAddress, type Service } from "../../sealed/src/index.ts";
-import { claim, isToken } from "./center.ts";
+import { type CenterAt, claim, isToken } from "./center.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import { SIGNED_IN } from "./server.ts";
@@ -29,6 +29,8 @@ interface Kept {
 export interface Relay {
   /** Undefined: there is none. */
   view(): RelayView | undefined;
+  /** The center that let it in, while it is connected; null: there is none, or it is not. */
+  center(): CenterAt | null;
   set(url: string, key: string): Promise<void>;
   off(): void;
   on(f: () => void): () => void;
@@ -122,6 +124,8 @@ export function createRelay(o: RelayOptions): Relay {
   let desk: Parameters<Relay["start"]>[0] | null = null;
   let api = () => "";
   let ws: WebSocket | null = null;
+  /** This daemon's channel, once it was dialled for. */
+  let own = "";
   let again: ReturnType<typeof setTimeout> | undefined;
   let beating: ReturnType<typeof setInterval> | undefined;
   let tries = 0;
@@ -211,6 +215,7 @@ export function createRelay(o: RelayOptions): Relay {
       return turn("unreachable");
     }
     if (no !== turnNo) return;
+    own = channel;
     let over = false;
     const ended = (now: RelayView["state"], why: string) => {
       if (over || no !== turnNo) return;
@@ -289,6 +294,7 @@ export function createRelay(o: RelayOptions): Relay {
   let off = () => {};
   return {
     view: () => (kept?.relay ? { url: kept.relay.url, key: kept.self.x, by: isToken(kept.relay.key) ? "center" : "key", state } : undefined),
+    center: () => (kept?.relay && isToken(kept.relay.key) && state === "open" ? { relay: kept.relay.url, token: kept.relay.key, channel: own } : null),
     async set(url, key) {
       const at = relayAddress(url);
       if (!at) throw new Refused("invalid", "url: wss only, or this machine", "url");
