@@ -52,7 +52,7 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
     return `${dayWord(t.at, props.s.now)} ${hm(t.at)} 加的${d ? ` · 从${d.name === "?" ? "没说名字的设备" : `「${d.name}」`}加的，收回它时一起移除` : ""}`;
   };
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="手机提醒" count={all().length || ""} />
       <HeldBar held={held} />
       <If when={all().length || props.s.pushRefused ? phonesSilent(props.s) : null}>{(why) => <Text style={{ ...type.caption, color: token("foreground-secondary") }} accessibilityLiveRegion="polite">{why()}</Text>}</If>

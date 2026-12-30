@@ -95,17 +95,16 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
             </Each>
           </Card>
         </If>
-        <Card gap={0} pad={8}>
+        <Card gap={0}>
           <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
             <Each of={listed()} key={keyOf}>
               {(t) => (
                 <ListRow fixed inCard selected={!narrow() && sel() === t()} onPress={() => picked.set(keyOf(t()))}>
-                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40 }}>{hm(t().startedAt)}</Text>
                   <Glyph status={turnStatus(t())} />
                   <Face tone={agentOf(s(), t().agent)?.tone ?? "blue"} mood="idle" size={16} />
                   <View class="flex-1" style={{ minWidth: 0 }}>
                     <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${reasonWord[t().reason]} · ${t().focus.map((f) => streamName(s(), t().agent, f)).join("、") || "没有对象"}`}</Text>
+                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${t().focus.map((f) => streamName(s(), t().agent, f)).join("、") || "没有对象"}`}</Text>
                   </View>
                   <If when={!narrow()}>
                     <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>

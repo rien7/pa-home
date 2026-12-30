@@ -15,6 +15,8 @@ export function ListRow(props: { children: any; selected?: boolean; inCard?: boo
       style={{
         height: props.fixed ? token("height-row") : undefined,
         paddingVertical: props.fixed ? 0 : 10,
+        // In a card its text keeps the card's edge; the tint reaches past it by its own padding.
+        marginHorizontal: props.inCard ? -8 : 0,
         borderRadius: token("radius-row"),
         backgroundColor: lifted() ? token("card") : props.selected ? token("accent") : "transparent",
         borderWidth: lifted() ? 1 : 0,

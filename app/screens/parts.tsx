@@ -1,9 +1,9 @@
 // Small pieces every screen uses: where a row came from (the plugin's icon,
-// and the agent's face when the scope is all agents), a time with its glyph,
+// and the agent's face when the scope is all agents),
 // an empty card line, and the bar that says the daemon cannot be reached.
 import { Text, token, View } from "nsh";
 
-import { Face, Glyph, Icon, type IconName, num, type Status, TextLink, type, type Tone } from "../components";
+import { Face, Glyph, Icon, type IconName, TextLink, type, type Tone } from "../components";
 import type { Desk } from "../data/desk";
 import { linkSaid } from "../data/words";
 
@@ -22,15 +22,6 @@ export function Source(props: { icon: IconName; tone?: Tone; scope: Scope }) {
       <If when={props.scope === "all" && props.tone}>
         <Face tone={props.tone!} mood="idle" size={16} />
       </If>
-    </View>
-  );
-}
-
-export function TimeLead(props: { status: Status; at: string }) {
-  return (
-    <View class="flex-row items-center gap-2">
-      <Glyph status={props.status} size={10} />
-      <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{props.at}</Text>
     </View>
   );
 }

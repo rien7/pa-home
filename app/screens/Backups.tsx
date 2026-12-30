@@ -65,7 +65,7 @@ function Auto(props: { s: Snapshot; change: (c: Change) => Promise<unknown>; onM
     : b().last ? { status: "done" as const, text: `上次：${when(b().last!.at, props.s.now)}` }
     : { status: "held" as const, text: "还没备份过" };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="全部备份" />
       <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上项目和你的设置。存在 daemon 那台电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
         <View class="flex-row">
@@ -111,7 +111,7 @@ function Keep(props: { desk: Desk; s: Snapshot; change: (c: Change) => ReturnTyp
     });
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="留多久" />
       <HeldBar held={held} />
       <Field label="对话里说过的话" hint="连同收到的文件。还在等你答的、它还没看的不会清，记忆和任务也不动。运行时自己存的记录不归这里管">
@@ -166,7 +166,7 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
     held.start(`删掉${when(b.at, props.s.now)} 的这份`, send, () => props.onChanged());
   };
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="能恢复的" count={props.all?.length || ""} />
       <HeldBar held={held} />
       <If when={shown().length} else={<Quiet text={props.all === undefined ? "正在读" : props.all === null ? "没读到。连上 daemon 就会再读" : "还没有。备份一次，或者移除、导出一个 agent，就会在这里"} />}>
@@ -257,7 +257,7 @@ function Single(props: { desk: Desk; s: Snapshot; onMade: () => void }) {
   const copy = (path: string) => void Clipboard.writeText(path).then((w) => copied.set(w !== "failed"), () => undefined);
   return (
     <If when={props.s.agents.length}>
-      <Card pad={20} gap={12}>
+      <Card gap={12}>
         <CardHead title="只导出一个 agent" />
         <Text style={{ ...type.caption, color: token("muted-foreground") }}>自己留着，或者带到另一台电脑：在那边的「别处的备份」里打开它。你给它指定的工作目录不在里面</Text>
         <View>

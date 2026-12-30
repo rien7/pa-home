@@ -94,7 +94,7 @@ export function UpdateLine(props: { updates: Updates }) {
 
 export function UpdateCard(props: { updates: Updates }) {
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="应用更新" />
       <If when={props.updates.on} else={<Text style={{ ...type.body, color: token("muted-foreground") }}>这一份应用没写从哪里更新，有新的要自己装</Text>}>
         <UpdateLine updates={props.updates} />

@@ -61,7 +61,7 @@ function Followed(props: { hosts: Hosts }) {
     });
   };
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="这个应用看着的" count={props.hosts.all().length} />
       <HeldBar held={held} />
       <View>
@@ -195,7 +195,7 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
   const left = () => Math.max(1, Math.ceil(((props.s.pairing?.expiresAt ?? 0) - props.s.now) / 60_000));
   const name = (d: DeviceView) => (d.name === "?" ? "没说名字的设备" : d.name);
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="能连到这台的" count={props.s.devices.length || ""} />
       <HeldBar held={held} />
       <If when={props.s.devices.length} else={<Quiet text="没有别的设备。只有这台电脑上的应用连得上它" />}>
@@ -285,7 +285,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
   };
   const said = (f: "url" | "key") => (wrong()?.field === f ? wrong()!.text : null);
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="中继" />
       <HeldBar held={held} />
       <If
