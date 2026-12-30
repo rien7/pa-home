@@ -80,6 +80,9 @@ CENTER_URL=http://127.0.0.1:8788 CENTER_TOKEN=<the relay's token> \
   HOST=127.0.0.1 BEHIND_PROXY=1 bun relay/src/main.ts
 ```
 
+With Docker, `center/compose.yml` runs both, and what sends notifications
+([center.md](center.md#run)).
+
 Both are behind **one host name**, as a daemon knows one address: the proxy
 tells them apart by path. All of the Caddy configuration:
 

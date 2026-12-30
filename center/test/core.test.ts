@@ -150,8 +150,7 @@ test("what is wrong is said in one form", async () => {
   expect(await failed(post(op, token, { channel: "short" }))).toEqual([400, "validation", "channel"]);
   expect(await failed(post("relay.channel.check", t.relay.token, { channel: ONE, token: 7 }))).toEqual([400, "validation", "token"]);
   expect(await failed(post(op, token, { channel: ONE, more: "x".repeat(70_000) }))).toEqual([413, "too_large", undefined]);
-  // `push.*` is in the contract, and not served yet.
-  for (const none of ["push.wake.send", "relay.channel.other", "constructor"]) expect(await failed(post(none, token, {}))).toEqual([404, "not_found", undefined]);
+  for (const none of ["push.wake.other", "relay.channel.other", "constructor"]) expect(await failed(post(none, token, {}))).toEqual([404, "not_found", undefined]);
   const get = await fetch(`${core.url}/v1/ops/${op}`);
   expect([get.status, ((await get.json()) as Failure).error.code]).toEqual([404, "not_found"]);
   expect((await fetch(`${core.url}/health`)).status).toBe(200);

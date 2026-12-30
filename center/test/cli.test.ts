@@ -74,6 +74,8 @@ test("a revoked principal's token is nobody's, and its channel is still its own 
   const [id, token] = [/\((\S+)\)/.exec(made)![1]!, /pac_\S+/.exec(made)![0]];
   const { tenant } = store.byToken(token)!;
   store.claim(tenant, CHANNEL, id, 1000);
+  store.setTarget({ tenant, channel: CHANNEL, device: 1, via: "ntfy", address: "https://ntfy.example.com/synthetic", text: "{count}" }, 1000);
+  const wake = store.addWake(tenant, CHANNEL, 1, 1000);
   // It says which there are: an id was only shown when it was made.
   expect(run("principal:revoke", "--id", "x")).toMatchObject({ code: 2, err: expect.stringContaining(`${id}  daemon home`) });
   expect(run("principal:revoke", "--id", id)).toMatchObject({ code: 0, out: `daemon home (${id}) is revoked` });
@@ -85,7 +87,9 @@ test("a revoked principal's token is nobody's, and its channel is still its own 
   expect(run("channel:release")).toMatchObject({ code: 2, err: expect.stringContaining(`${CHANNEL}  home`) });
   expect(run("channel:release", "--channel", CHANNEL).code).toBe(0);
   expect(store.channel(tenant, CHANNEL)).toBeNull();
-  expect(store.changes(tenant, 0, 10).items).toMatchObject([{ uri: `relay.channel/${CHANNEL}`, op: "delete" }]);
+  expect(store.changes(tenant, 0, 10).items).toMatchObject([{ uri: `relay.channel/${CHANNEL}`, op: "delete" }, { uri: `push.wake/${wake.id}`, op: "delete" }]);
+  // Whoever has it next does not get to know where it woke somebody.
+  expect([store.targets(tenant, CHANNEL), store.wakes(tenant, 0, 10).items]).toEqual([[], []]);
   expect(run("channel:release", "--channel", CHANNEL)).toMatchObject({ code: 2, err: expect.stringContaining("none is claimed") });
   expect(store.claim(tenant, CHANNEL, store.principals(tenant)[0]!.id, 2000)).toBe(true);
   store.close();
