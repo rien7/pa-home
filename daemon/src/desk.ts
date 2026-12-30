@@ -183,7 +183,7 @@ export function createDesk(o: DeskOptions): Desk {
         ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
-    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
+    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -229,7 +229,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : [])];
+  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : []), ...(push ? [push.on(soon)] : [])];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */

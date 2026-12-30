@@ -1,6 +1,6 @@
 // Waking the owner while no app is open: where, and when. What is kept here is
 // where (`push_targets`); a center (docs/center.md) is told that, and how many
-// asks are open whenever the number changes. It sends the rest. Without a
+// asks are open when there are more of them, or none. It sends the rest. Without a
 // center, or while it is not reached, the agents go on and nothing is sent.
 //
 // The number is the one on the app's icon, and the owner's settings hold as
@@ -9,7 +9,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { PushTargetView, Snapshot } from "../../protocol/src/index.ts";
-import { syncTargets, wake } from "./center.ts";
+import { syncTargets, wake, type Wrong } from "./center.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import type { Relay } from "./relay.ts";
@@ -50,6 +50,10 @@ function words(said: string): string {
 
 export interface Push {
   list(): PushTargetView[];
+  /** The center it is connected by does not take the token for this. */
+  refused(): boolean;
+  /** That changed. */
+  on(f: () => void): () => void;
   add(t: { address: string; text: string; device: number | null }): PushTargetView;
   remove(id: number): PushTargetView;
   /** Some went with their device. */
@@ -76,7 +80,7 @@ const AGAIN: [number, number] = [5000, 5 * 60_000];
 export function createPush({ store, relay, log = () => {}, now = Date.now, settleMs = SETTLE_MS, retry: [first, longest] = AGAIN }: PushOptions): Push {
   /** What the last snapshot said. `may`: they want notices, and there is somewhere to send them. */
   let seen: { count: number; may: boolean; quiet: boolean } | null = null;
-  /** The number the owner was told last, or need not be told; null: not known, since the daemon began. */
+  /** The number the owner knows of: only more than that is news, and none. Null: not known, since the daemon began. */
   let told: number | null = null;
   /** The number still to be told. `once` names it to the center until it has it. */
   let owed: { count: number; once: string } | null = null;
@@ -91,21 +95,39 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
   let tries = 0;
   let trouble: string | null = null;
 
+  /** What the token is not good for, each until it is; and which token that is. */
+  const refusals = new Set<"targets" | "wake">();
+  let token = "";
+  const listeners = new Set<() => void>();
+  const refused = () => refusals.size > 0 && relay.center() !== null;
+  const heard = (what: "targets" | "wake", wrong: Wrong | null) => {
+    const was = refusals.size;
+    if (wrong === null) refusals.delete(what);
+    else if (wrong.refused) refusals.add(what);
+    if (!was !== !refusals.size) for (const f of listeners) f();
+    return wrong?.why ?? null;
+  };
+
   const targets = async (at: NonNullable<ReturnType<Relay["center"]>>) => {
     if (!stale) return null;
     // Before it begins: one that is added meanwhile makes another round.
     stale = false;
     const wrong = await syncTargets(at, store.list);
     if (wrong !== null) stale = true;
-    return wrong;
+    return heard("targets", wrong);
   };
   const number = async (at: NonNullable<ReturnType<Relay["center"]>>) => {
     const it = owed;
     if (!it) return null;
-    const wrong = await wake(at, it.count, it.once);
+    const wrong = heard("wake", await wake(at, it.count, it.once));
     if (wrong !== null) return wrong;
-    told = it.count;
-    if (owed === it) owed = null;
+    // Let go of meanwhile: there are fewer, and that is what they know of.
+    if (!owed) return null;
+    const next = owed === it ? null : owed;
+    // More than was told before this one, but not more than this one.
+    const fewer = next !== null && next.count > 0 && next.count <= it.count;
+    told = fewer ? next.count : it.count;
+    owed = fewer ? null : next;
     return null;
   };
   /** One round at a time; what comes up meanwhile gets one more. */
@@ -142,6 +164,15 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     void work();
   };
 
+  /** The number stayed. Fewer is no news, unless it is none: that takes the place of what was not sent yet. */
+  const settle = () => {
+    const { count } = seen!;
+    if (owed?.count === count) return;
+    if (told === null || count > told || (count === 0 && (told > 0 || owed))) return tell(count);
+    owed = null;
+    told = count;
+  };
+
   const look = (s: Snapshot) => {
     if (over) return;
     const was = seen;
@@ -160,16 +191,18 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     }
     if (is.count === was?.count) return;
     clearTimeout(settling);
-    settling = setTimeout(() => {
-      if (seen!.count !== told || owed) tell(seen!.count);
-    }, settleMs);
+    settling = setTimeout(settle, settleMs);
   };
 
   const offs = [
     relay.on(() => {
-      if (!relay.center()) return;
+      const at = relay.center();
+      if (!at) return;
+      // Another may be good for more.
+      if (at.token !== token) refusals.clear();
+      token = at.token;
       stale = true;
-      if (seen?.may && !seen.quiet && !owed && seen.count !== told) return tell(seen.count);
+      if (seen?.may && !seen.quiet) settle();
       void work();
     }),
   ];
@@ -179,6 +212,11 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
   };
   return {
     list: store.list,
+    refused,
+    on(f) {
+      listeners.add(f);
+      return () => listeners.delete(f);
+    },
     add({ address, text, device }) {
       const t = store.add({ via: "ntfy", address: topic(address), text: words(text), ...(device === null ? {} : { device }), at: now() });
       if (!t) throw new Refused("taken", "that topic is there already", "address");

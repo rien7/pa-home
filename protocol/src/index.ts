@@ -1246,6 +1246,8 @@ export interface Snapshot {
   relay?: RelayView;
   /** Oldest first. Without a center they are kept, and nothing is sent. */
   pushTargets: PushTargetView[];
+  /** The center it is connected by does not take its token for that: none of them is woken. */
+  pushRefused?: true;
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
   /** Another number with every change of the owner's log: read it again. */

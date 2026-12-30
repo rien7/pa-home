@@ -151,7 +151,7 @@ test("connected, the center is made to have what is here: what it lacks, what di
   expect(there().map((t) => t[0])).toEqual([3, 4]);
 });
 
-test("a number that stays is told, once, and none that wait is one too", async () => {
+test("more that wait are told, once they stay, and that none do; fewer are not, and from there more are news again", async () => {
   await settled();
   for (const open of [1, 2, 3]) say({ open });
   await counts(3);
@@ -161,11 +161,17 @@ test("a number that stays is told, once, and none that wait is one too", async (
   say({ open: 3 });
   await quietly();
   expect(wakes()).toEqual([3]);
+  // One was answered.
+  say({ open: 2 });
+  await quietly();
+  expect(wakes()).toEqual([3]);
+  say({ open: 3 });
+  await counts(3, 3);
   say({ open: 0 });
-  await counts(3, 0);
+  await counts(3, 3, 0);
   // Two are two, however alike.
   const keys = asked.filter((a) => a.op === "push.wake.send").map((a) => a.once);
-  expect([keys.every(Boolean), new Set(keys).size]).toEqual([true, 2]);
+  expect([keys.every(Boolean), new Set(keys).size]).toEqual([true, 3]);
 });
 
 test("who wants no notices gets none, nor what came meanwhile; without a place to send to there is nothing to send", async () => {
@@ -251,6 +257,88 @@ test("a center that is ill holds nobody up; it is asked again until it has it al
   expect(asked.length).toBe(before);
   // Said once, and when it is over; without the topic.
   expect(lines).toEqual(["push: the center did not take it (it answers 502, not as a center)", "push: the center has it now"]);
+});
+
+test("what the center did not get yet and is no longer so is let go of, but none is told", async () => {
+  await settled();
+  say({ open: 2 });
+  await counts(2);
+  turn(false);
+  say({ open: 5 });
+  await quietly();
+  say({ open: 1 });
+  await quietly();
+  turn(true);
+  await quietly();
+  expect(wakes()).toEqual([2]);
+  // One is what they know of.
+  say({ open: 2 });
+  await counts(2, 2);
+
+  // On its way while there come to be fewer: still more than were told before it, and no more than those.
+  const onItsWay = async (open: number, then: number) => {
+    let answer = () => {};
+    ill = () => new Promise((r) => (answer = () => r(Response.json({ id: "w" }))));
+    say({ open });
+    await until(() => wakes().at(-1) === open, `${open} on its way`);
+    say({ open: then });
+    await quietly();
+    ill = null;
+    answer();
+    await quietly();
+  };
+  await onItsWay(6, 3);
+  expect(wakes()).toEqual([2, 2, 6]);
+  say({ open: 4 });
+  await counts(2, 2, 6, 4);
+  await onItsWay(7, 1);
+  expect(wakes()).toEqual([2, 2, 6, 4, 7]);
+  say({ open: 2 });
+  await counts(2, 2, 6, 4, 7, 2);
+  // None is told after it.
+  await onItsWay(8, 0);
+  await counts(2, 2, 6, 4, 7, 2, 8, 0);
+});
+
+test("a token that is not good for it is told of as long as it is not, and only by the center it is connected by", async () => {
+  await settled();
+  let turns = 0;
+  push!.on(() => turns++);
+  const no = (code: string) => () => Response.json({ error: { code, message: "synthetic" } }, { status: 403 });
+  ill = no("forbidden");
+  say({ open: 1 });
+  await until(() => push!.refused(), "that it is refused");
+  // Where to is taken, how many is not: still no phone rings.
+  ill = () => (asked.at(-1)!.op === "push.wake.send" ? no("unauthorized")() : Response.json([]));
+  add("two");
+  await quietly();
+  expect([push!.refused(), turns]).toEqual([true, 1]);
+  turn(false);
+  expect(push!.refused()).toBe(false);
+  turn(true);
+  expect(push!.refused()).toBe(true);
+  // Not to be reached is no refusal, nor the end of one.
+  ill = () => new Response("", { status: 502 });
+  await quietly();
+  expect(push!.refused()).toBe(true);
+  ill = null;
+  await until(() => !push!.refused(), "that it is taken");
+  expect(turns).toBe(2);
+});
+
+test("another token begins anew, whatever was let go of with the one before", async () => {
+  await settled();
+  const good = token;
+  token = center.addPrincipal({ tenant, name: "less", kind: "daemon", scopes: ["relay:open"] }, 0).token;
+  turn(true);
+  say({ open: 1 });
+  await until(() => push!.refused() && wakes().length > 0, "that it is refused");
+  say({ notify: false });
+  token = good;
+  turn(true);
+  expect(push!.refused()).toBe(false);
+  await quietly();
+  expect(push!.refused()).toBe(false);
 });
 
 test("one that is not taken does not keep the others, nor the number, from the center", async () => {

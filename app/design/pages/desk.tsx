@@ -96,6 +96,8 @@ const PHONE_STATES: { s: Snapshot; open?: Parameters<typeof Phones>[0]["open"] }
   { s: phones, open: { shown: 1 } },
   { s: phones, open: { shown: 2, phone: "iphone" } },
   { s: { ...phones, relay: { ...phones.relay!, state: "unreachable" } } },
+  { s: { ...phones, pushRefused: true } },
+  { s: { ...phones, pushTargets: [], pushRefused: true } },
   { s: { ...phones, relay: relayed.relay } },
 ];
 const PhoneStates = () => (
@@ -307,8 +309,8 @@ export default definePage({
       </View>
     )) },
     { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
-    { id: "phones", title: "A phone that rings · every state", titleZh: "手机提醒 · 各种情况", size: [820, 2500], category: "state", ...which.frame(() => <PhoneStates />) },
-    { id: "phones-narrow", title: "A phone that rings · every state · narrow", titleZh: "手机提醒 · 各种情况 · 窄窗口", size: [390, 2790], category: "state", ...which.frame(() => <PhoneStates />) },
+    { id: "phones", title: "A phone that rings · every state", titleZh: "手机提醒 · 各种情况", size: [820, 2960], category: "state", ...which.frame(() => <PhoneStates />) },
+    { id: "phones-narrow", title: "A phone that rings · every state · narrow", titleZh: "手机提醒 · 各种情况 · 窄窗口", size: [390, 3350], category: "state", ...which.frame(() => <PhoneStates />) },
     { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },

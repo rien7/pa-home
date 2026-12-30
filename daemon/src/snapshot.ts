@@ -97,7 +97,7 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
 export type Part = Omit<Snapshot, "protocol" | "agents" | keyof Whole> & { agents: Shown[] };
 
 /** What is not any agent's. */
-export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "templates" | "packages" | "devices" | "pairing" | "relay" | "pushTargets" | "backup" | "actions" | "projects">;
+export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" | "host" | "removed" | "runtimes" | "templates" | "packages" | "devices" | "pairing" | "relay" | "pushTargets" | "pushRefused" | "backup" | "actions" | "projects">;
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({

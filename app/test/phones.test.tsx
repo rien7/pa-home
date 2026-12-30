@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { newTopic, serverOf, subscribeLink, topicOf } from "../data/phone";
 import { PHONE_TEXT } from "../data/words";
 
-const page = async (how: "none" | "center" | "two") => {
+const page = async (how: "none" | "center" | "two" | "refused") => {
   const app = await open("./Phones.app.tsx", { clock: {}, width: 1280, height: 2600, platform: "macos", storage: { how } });
   await app.waitFor("text:设置");
   await app.press("设置");
@@ -83,4 +83,13 @@ test("without notices no phone rings either, and that is said", async () => {
   expect(has(app, "手机也不会响")).toBe(false);
   await app.press("不通知");
   expect(app.texts()).toContain("上面选了「不通知」，手机也不会响");
+});
+
+test("a token the center does not take for this is said, and what another needs, until it is taken", async () => {
+  const app = await page("refused");
+  expect(has(app, "这台的令牌不能发提醒")).toBe(true);
+  expect(has(app, "push:wake 和 push:target")).toBe(true);
+  await app.press("移除 ntfy.sh · …0a1f");
+  await app.wait(5200);
+  expect(has(app, "这台的令牌不能发提醒")).toBe(false);
 });

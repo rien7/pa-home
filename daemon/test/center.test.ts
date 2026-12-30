@@ -108,6 +108,8 @@ test("with a center's token it claims its channel, and dials the relay with the 
   open();
   await set(home.token);
   await stateIs("open");
+  // The desk tells it a moment later.
+  await until(async () => (await desk!.snapshot()).relay?.state === "open", "the snapshot has it");
   expect((await desk!.snapshot()).relay).toEqual({ url: url(), key: relay!.view()!.key, by: "center", state: "open" });
   expect(store.channel(tenant, await channel())?.principal).toBe(home.principal.id);
   // The token is in what the daemon keeps, and in nothing it says.
@@ -246,4 +248,10 @@ test("a token that may not wake anybody holds up neither the relay nor the agent
   expect((await desk!.command({ kind: "owner_update", name: "Sam" })).ok).toBe(true);
   expect(relay!.view()!.state).toBe("open");
   expect(lines.filter((l) => l.includes("the center did not take it (forbidden"))).toHaveLength(1);
+  await until(async () => (await desk!.snapshot()).pushRefused, "the app is told");
+  // Another token, that may; the channel was the one before's.
+  store.release(tenant, await channel());
+  await set(principal("again", ["relay:open", "push:wake", "push:target"]).token);
+  await until(async () => (await there()).length === 1, "the target is there");
+  await until(async () => !("pushRefused" in (await desk!.snapshot())), "it is no longer refused");
 });

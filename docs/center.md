@@ -251,11 +251,14 @@ it sees a push token, a count and a time.
   many is removed. What is added or removed after that goes there at once.
 - A device that is shut out takes its targets along, here and at the center. One
   that is let in again by the same key keeps them.
-- **Wakes**: the number of open asks, as on the app's icon. When it changed and
-  stayed for two seconds it goes to `push.wake.send`, 0 too, with an
-  `Idempotency-Key` that stays the same until the center has it. Without a target
-  nothing is sent. When the daemon is connected again it sends the number once,
-  unless the center has that one already.
+- **Wakes**: the number of open asks, as on the app's icon, once it stayed for two
+  seconds. It goes to `push.wake.send` when it is more than the owner knows of, or
+  when it came down to 0, which takes the place of a wake not sent yet. When it
+  came down to another number nothing is sent, and that is the number they know
+  of: from 3 to 2 is quiet, and 3 after that rings again. The `Idempotency-Key`
+  stays the same until the center has it. Without a target nothing is sent. When
+  the daemon is connected again the same holds for the number there is then; one
+  that just started does not know what was told, and sends it once.
 - The owner's settings hold: with 不通知 nothing is sent, and what changed
   meanwhile is not made up for. Within quiet hours nothing is sent; at their end
   the number is, once, if it is more than 0.
@@ -266,7 +269,10 @@ it sees a push token, a count and a time.
 
 1. Run a center, a relay and push ([Run](#run)). The daemon's token needs
    `relay:open,push:wake,push:target`; with `relay:open` alone it is connected,
-   and no phone rings (its log says `forbidden`).
+   and no phone rings. The app says so: the center's `forbidden`, or
+   `unauthorized`, is `pushRefused` in the snapshot until the center takes it. A
+   channel is its token's, so before another token can have it:
+   `channel:release` ([relay.md](relay.md#with-a-center)).
 2. On the computer with the agents: 设置 → 电脑 → 中继, with the address and that
    token.
 3. Install ntfy on the phone: [Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy),

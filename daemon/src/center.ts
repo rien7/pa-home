@@ -55,29 +55,36 @@ export async function claim(at: CenterOptions, channel: string, once: string): P
 /** A target as this daemon has it; `id` is its number at the center too (`Target.device`). */
 export type OwnTarget = Pick<Target, "via" | "address" | "text"> & { id: number };
 
+/** Why the center does not have it. `refused`: the token is not good for that, or for nothing any more. */
+export interface Wrong {
+  why: string;
+  refused: boolean;
+}
+const wrongOf = ({ code, why }: { code?: Failure["error"]["code"]; why: string }): Wrong => ({ why, refused: code === "forbidden" || code === "unauthorized" });
+
 /** Makes what the center has the same as what is here. `own` is asked after the center answered. Null: it is; else what went wrong first, and the rest was tried. */
-export async function syncTargets(at: CenterAt, own: () => OwnTarget[]): Promise<string | null> {
+export async function syncTargets(at: CenterAt, own: () => OwnTarget[]): Promise<Wrong | null> {
   const { channel } = at;
   const there = await ask(at, "push.target.list", { channel }, (l) => Array.isArray(l));
-  if (!there.ok) return there.why;
+  if (!there.ok) return wrongOf(there);
   const here = own();
-  let wrong: string | null = null;
+  let wrong: Wrong | null = null;
   for (const t of there.said) {
     if (here.some((o) => o.id === t.device)) continue;
     const r = await ask(at, "push.target.remove", { channel, device: t.device }, (x) => typeof x.removed === "number");
-    if (!r.ok) wrong ??= r.why;
+    if (!r.ok) wrong ??= wrongOf(r);
   }
   for (const { id, via, address, text } of here) {
     const t = there.said.find((x) => x.device === id);
     if (t && t.via === via && t.address === address && t.text === text) continue;
     const r = await ask(at, "push.target.set", { channel, device: id, via, address, text }, (x) => x.device === id);
-    if (!r.ok) wrong ??= r.why;
+    if (!r.ok) wrong ??= wrongOf(r);
   }
   return wrong;
 }
 
 /** So many things wait for the owner. Null: the center has it; else what went wrong. */
-export async function wake(at: CenterAt, count: number, once: string): Promise<string | null> {
+export async function wake(at: CenterAt, count: number, once: string): Promise<Wrong | null> {
   const r = await ask(at, "push.wake.send", { channel: at.channel, count }, (w) => typeof w.id === "string", once);
-  return r.ok ? null : r.why;
+  return r.ok ? null : wrongOf(r);
 }

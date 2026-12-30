@@ -55,8 +55,8 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
     <Card pad={20} gap={12}>
       <CardHead title="手机提醒" count={all().length || ""} />
       <HeldBar held={held} />
+      <If when={all().length || props.s.pushRefused ? phonesSilent(props.s) : null}>{(why) => <Text style={{ ...type.caption, color: token("foreground-secondary") }} accessibilityLiveRegion="polite">{why()}</Text>}</If>
       <If when={all().length} else={<If when={may()}><Quiet text="应用没开着时，有事等你就让手机响一下。手机上用 ntfy 收，它只知道有几件事在等你，不知道是什么事" /></If>}>
-        <If when={phonesSilent(props.s)}>{(why) => <Text style={{ ...type.caption, color: token("foreground-secondary") }} accessibilityLiveRegion="polite">{why()}</Text>}</If>
         <View>
           <Each of={all()} key={(t) => t.id}>
             {(t, i) => (
