@@ -376,7 +376,7 @@ describe("the repository's own", () => {
     expect(await send({ kind: "package_code_trust", package: "lody", hash: p.code!.hash })).toEqual({ ok: true });
     expect(await send({ kind: "package_set", agent: "work", package: "lody", on: true, values: [{ name: "LODY_WORKSPACE", value: "ws-synthetic" }] })).toMatchObject({ ok: true });
     await has("lody-start");
-    expect(tools().filter((t) => t.startsWith("lody-")).sort()).toEqual(["lody-cancel", "lody-list", "lody-read", "lody-send", "lody-start", "lody-status"]);
+    expect(tools().filter((t) => t.startsWith("lody-")).sort()).toEqual(["lody-cancel", "lody-list", "lody-read", "lody-send", "lody-start", "lody-status", "lody-unwatch", "lody-watch"]);
     // A tool the kit left out (a field called as the parameter for projects is) would be a failed part.
     expect((await desk.snapshot()).parts.filter((x) => x.plugin === "lody" && x.state === "failed")).toEqual([]);
   });
