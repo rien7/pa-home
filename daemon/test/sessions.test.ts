@@ -111,7 +111,7 @@ test("in a group there is what is kept of the group, and nothing of what one of 
   expect(await lines(u, HOME)).toContain(`${key} - 周日聚餐`);
 });
 
-test("a group with no contact in it is the owner's conversation, and is held apart once one is there", async () => {
+test("a group with nobody but the owner in it is their conversation; with a contact it is held apart, and with none but strangers nobody is woken by it", async () => {
   const u = await up();
   const { inbox, owner } = hosted(u);
   const run = `g:${GROUP}`;
@@ -126,17 +126,24 @@ test("a group with no contact in it is the owner's conversation, and is held apa
   const apart = async () => (await u.see()).agents.find((a) => a.id === "work")!.apart.length;
   await members();
   expect((await taken(owner, "只有我们")).did).toMatchObject({ ok: true });
-  // With a stranger in it, it is still the owner's; nothing is written there, as before.
+  /** Whoever says it there, no conversation is begun by it, and the owner's next turn has nothing of it. */
+  const unheard = async (by: string, text: string) => {
+    await says(u, by, text, "-100")();
+    expect((await u.turn()).input).not.toContain(text);
+    expect([await apart(), u.told(text)]).toEqual([0, 0]);
+  };
   await members(person("telegram:9", "二姨"));
-  expect((await taken(owner, "二姨也在")).did).toMatchObject({ code: "denied" });
-  expect(await apart()).toBe(0);
+  await unheard("telegram:9", "有人在吗");
+  await unheard(owner, "二姨也在");
   // She was there before she was one.
   await save(u, "二姨", "9");
   expect((await taken(owner, "再问一次", run)).did).toMatchObject({ ok: true });
   expect([await apart(), u.told("再问一次")]).toEqual([1, 0]);
   expect(await u.send({ kind: "contact_remove", agent: "work", name: "二姨" })).toEqual({ ok: true });
   await until(async () => (await apart()) === 0, "that one is closed");
-  expect((await taken(owner, "又是我们")).did).toMatchObject({ code: "denied" });
+  await unheard("telegram:9", "怎么不说话");
+  await members(person("telegram:9", "二姨"), person("telegram:7", "路人"));
+  await unheard("telegram:7", "路过问一句");
   // One that is a contact writes there for the first time.
   await save(u, "妈妈", "8");
   await members();

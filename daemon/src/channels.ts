@@ -263,6 +263,8 @@ export function createChannels(o: ChannelsOptions): Channels {
   const isGroup = (b: { bridge: string; chat: string }) => b.bridge === "telegram" && b.chat.startsWith("-");
   /** By their name, or as the stranger they were when they first wrote there. */
   const isContact = (m: { id: string }) => book.list().some((c) => c.name === m.id || c.identities.some((i) => i.id === m.id));
+  /** The owner, or what is no person there. */
+  const isOurs = (m: Stream["members"][number]) => m.id === o.owner || m.id === o.agent || m.kind === "system";
   const hasContact = (members: Stream["members"]) => members.some(isContact);
   /** Whose each stream was when something was last said in it. */
   const ran = new Map<string, string | null>();
@@ -271,8 +273,8 @@ export function createChannels(o: ChannelsOptions): Channels {
     // A private chat has the id of who is in it.
     const c = book.list().find((c) => stream.bindings.some((b) => c.identities.some((i) => i.bridge === b.bridge && i.id === `${b.bridge}:${b.chat}`)));
     if (c) return runOfContact(c.name);
-    // A group with no contact in it is the owner's, who may well be the one that writes there. A private chat with someone who is no contact any more is nobody's: its run has no audience.
-    return stream.bindings.every(isGroup) && !hasContact(stream.members) ? null : runOfGroup(stream.id);
+    // A group with nobody else in it is the owner's. One with strangers, or with someone who is no contact any more, is nobody's, as is a private chat with them: its run has no audience, and they do not wake the owner's.
+    return stream.bindings.every(isGroup) && stream.members.every(isOurs) ? null : runOfGroup(stream.id);
   };
 
   return {
@@ -423,7 +425,7 @@ export function createChannels(o: ChannelsOptions): Channels {
     ours: (stream, chat) =>
       isGroup(chat) &&
       stream.bindings.some((b) => b.bridge === chat.bridge && b.chat === chat.chat && b.thread === chat.thread) &&
-      stream.members.every((m) => m.id === o.owner || m.id === o.agent || m.kind === "system" || isContact(m)),
+      stream.members.every((m) => isOurs(m) || isContact(m)),
     async audience(run) {
       const of = audienceIn(run);
       if ("contact" in of) {
