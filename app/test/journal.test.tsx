@@ -15,7 +15,7 @@ test("from a message to the turn that handled it, and from there to what it said
   expect(app.texts()).toContain("把报价单-B 放进供应商目录");
   expect(app.texts()).toContain("等了 2.2 秒才有第一个字");
   await app.press("看对话 >> nth=1");
-  expect(app.texts()).toContain("附件：报价单-B.pdf");
+  expect(app.texts()).toContain("报价单-B.pdf");
 });
 
 test("failures that came back are told once, and can be looked at alone", async () => {

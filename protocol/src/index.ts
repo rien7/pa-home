@@ -13,6 +13,7 @@
 //   app ──GET /backup?path───────────▶ daemon   (→ BackupView)
 //   app ──GET /archive?path&from────▶ daemon   (→ a piece of one of its archives)
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
+//   app ──POST /file?agent&name&size&from&id▶ daemon (a piece of a file for the owner's message → FileTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //   app ──GET /trust?agent&package&name[&project]▶ daemon (→ TrustView)
 //   app ──GET /options?agent&package&setting&values▶ daemon (→ SettingOptions)
@@ -34,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 32;
+export const PROTOCOL = 33;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -1196,6 +1197,14 @@ export const ARCHIVE_PIECE = 4 * 1024 * 1024;
 /** After a piece: `id` names it for the next ones, `path` is where it is once it is whole. */
 export type ArchiveTaken = { ok: true; id: string; path?: string } | { ok: false; error: string };
 
+/** A file for the owner's message goes in pieces of at most this; the first names it, those after carry its `id`. */
+export const FILE_PIECE = 4 * 1024 * 1024;
+/** The largest file the owner can give, and how many go with one message. */
+export const FILE_MAX = 50 * 1024 * 1024;
+export const FILES_MAX = 10;
+/** After a piece: `id` names it, for the next pieces and, once it is whole, for the `text` command. */
+export type FileTaken = { ok: true; id: string } | { ok: false; error: string; code?: RefusalCode };
+
 /** The daemon and where it runs. */
 export interface HostView {
   /** Of the daemon, and of the packages that run the agents. */
@@ -1379,7 +1388,8 @@ export interface Snapshot {
 
 export type Command =
   | { kind: "answer"; agent: string; stream: string; seq: number; choice: string }
-  | { kind: "text"; agent: string; text: string; stream?: string }
+  /** `files`: given first (`POST /file`), whole, at most `FILES_MAX`; then `text` may be empty. */
+  | { kind: "text"; agent: string; text: string; stream?: string; files?: string[] }
   | { kind: "stop_task"; agent: string; task: string }
   | { kind: "note_task"; agent: string; task: string; text: string }
   /** Take a lasting grant back: what it allowed is asked about again. */

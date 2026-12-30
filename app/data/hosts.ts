@@ -323,6 +323,11 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     // Between two of them, each is asked by itself (`move.ts`).
     piece: (path, from) => base().piece(path, from),
     give: (piece) => base().give(piece),
+    // To the host the agent is on, by its name there.
+    file: (agent, piece) => {
+      const [desk, there] = at(agent);
+      return desk ? desk.file(there, piece) : Promise.resolve({ ok: false as const, error: "no such host", code: "not_found" as const });
+    },
     extensions: () => base().extensions(),
     extension: (source, id) => base().extension(source, id),
     diagnostics: () => base().diagnostics(),

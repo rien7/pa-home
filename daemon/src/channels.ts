@@ -15,7 +15,7 @@
 //   is not in it, so an export of the agent does not carry them.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -28,7 +28,7 @@ import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, 
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
 import { ffmpegPcm, type Pcm } from "./lark-cli.ts";
-import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, LarkRegion, StrangerView } from "../../protocol/src/index.ts";
+import { type BridgeConnection, type BridgeKind, type BridgeView, type ContactSpec, type ContactView, FILE_MAX, FILE_PIECE, FILES_MAX, type LarkRegion, type StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
 import { type Audience, audienceIn, runOfContact, runOfGroup } from "./sessions.ts";
@@ -102,6 +102,10 @@ export interface Channels {
   deliver: Deliver;
   /** Files the agent sends and opens. */
   files: InboxFiles;
+  /** A piece of a file the owner gives in the app. Whole, it waits apart (where the agent cannot send it) for the message it goes with. */
+  takeFile(piece: { id?: string; from: number; size: number; name?: string; type?: string; bytes: Uint8Array }): { id: string };
+  /** Files given whole, kept as those that came in are: the attachments of the owner's message. Refuses one not given or not whole. */
+  keepGiven(ids: readonly string[]): Attachment[];
   /** Takes the accounts up. `kit` and `inbox` are what it was built into. */
   attach(o: { inbox: Inbox; kit: Agent }): Promise<void>;
   /** The agent runs: what is due is sent. */
@@ -213,6 +217,49 @@ export function createChannels(o: ChannelsOptions): Channels {
     const path = pathFor(bytes, plainName(name, "file"));
     if (!existsSync(path)) putFile(path, bytes);
     return path;
+  };
+
+  // What the owner gives in the app waits here, in a hidden folder (so not one the agent may send), until its message: gone when the daemon starts again.
+  const coming = join(o.files, ".coming");
+  rmSync(coming, { recursive: true, force: true });
+  const given = new Map<string, { name: string; type?: string; size: number; at: number }>();
+  const comingPath = (id: string) => join(coming, id);
+  const takeFile: Channels["takeFile"] = ({ id, from, size, name, type, bytes }) => {
+    const wrong = (what: string) => new Refused("invalid", what);
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(size) || from < 0 || !bytes.length || bytes.length > FILE_PIECE || from + bytes.length > size) throw wrong("not a piece");
+    if (size > FILE_MAX) throw new Refused("too_much", `more than ${FILE_MAX >> 20} MB`);
+    if (!from) {
+      if (id) throw wrong("a first piece has no id");
+      if (!name?.trim()) throw wrong("a file has a name");
+      // Those never sent with a message are forgotten after a day.
+      for (const [k, f] of given) if (now() - f.at > 86_400_000) forgetGiven(k);
+      const fresh = crypto.randomUUID();
+      mkdirSync(coming, { recursive: true, mode: 0o700 });
+      writeFileSync(comingPath(fresh), bytes, { mode: 0o600 });
+      given.set(fresh, { name: name.trim().slice(0, 255), ...(type ? { type: type.slice(0, 100) } : {}), size, at: now() });
+      return { id: fresh };
+    }
+    const f = id && /^[0-9a-f-]{36}$/.test(id) ? given.get(id) : undefined;
+    if (!f || f.size !== size || !existsSync(comingPath(id!)) || statSync(comingPath(id!)).size !== from) throw wrong("not the next piece");
+    appendFileSync(comingPath(id!), bytes);
+    return { id: id! };
+  };
+  const forgetGiven = (id: string) => {
+    given.delete(id);
+    rmSync(comingPath(id), { force: true });
+  };
+  const keepGiven: Channels["keepGiven"] = (ids) => {
+    if (ids.length > FILES_MAX) throw new Refused("too_much", `more than ${FILES_MAX} files`);
+    const whole = ids.map((id) => {
+      const f = given.get(id);
+      if (!f || !existsSync(comingPath(id)) || statSync(comingPath(id)).size !== f.size) throw new Refused("not_found", "a file was not given whole");
+      return { id, ...f };
+    });
+    return whole.map((f) => {
+      const path = keepFile(readFileSync(comingPath(f.id)), f.name);
+      forgetGiven(f.id);
+      return { name: f.name, uri: pathToFileURL(path).href, size: f.size, ...(f.type ? { mediaType: f.type } : {}) };
+    });
   };
 
   const files = (bridge: BridgeKind): MessengerFiles => ({
@@ -337,6 +384,8 @@ export function createChannels(o: ChannelsOptions): Channels {
   };
 
   return {
+    takeFile,
+    keepGiven,
     bridges: [tg, wx, lk],
     contacts: book,
 

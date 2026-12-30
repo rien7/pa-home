@@ -544,6 +544,19 @@ export const messages: Record<string, Message[]> = {
     { seq: 37, at: at(10, 20, 40), author: "work", person: false, text: "收好了，和 A 的放在一起" },
     { seq: 40, at: at(13, 50, 30), author: "work", person: false, text: "第 52 周周报写好了，发到团队频道前要你点头" },
   ],
+  "work/feishu-ann": [
+    { seq: 18, at: at(13, 58), author: "Ann", person: true, text: "周会的纪要收到了，谢谢", via: "lark" },
+    { seq: 19, at: at(13, 59, 20), author: "Ann", person: true, text: "供应商 B 的报价表你那边有吗？", via: "lark" },
+    { seq: 20, at: at(14, 8, 13), author: "work", person: false, text: "好，今天下班前给你" },
+    { seq: 21, at: at(14, 19, 10), author: "Ann", person: true, text: "报价表今天能给吗？", via: "lark" },
+  ],
+  "work/design-review": [
+    { seq: 4, at: at(10, 2), author: "Ann", person: true, text: "周四的评审挪到下午三点，大家看下时间", via: "lark" },
+    { seq: 5, at: at(10, 4), author: "周予", person: true, text: "可以", via: "lark" },
+    { seq: 6, at: at(10, 5), author: "设计组助理", person: false, text: "已更新日历，会议室换成 4F 小会议室。", via: "lark" },
+    { seq: 7, at: at(10, 18), author: "work", person: false, text: "我这边也可以。纪要模板放在共享盘「评审」里了。", files: ["评审纪要模板.docx"] },
+    { seq: 8, at: at(10, 20), author: "Ann", person: true, text: "纪要收到了", via: "lark" },
+  ],
 };
 
 /** The daemon just started: no turns, tasks or asks yet. */

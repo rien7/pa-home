@@ -1,6 +1,8 @@
 import { defineTool, ok, s } from "@rien7/agent/tools";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Snapshot } from "../../protocol/src/index.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { FILE_MAX, type Snapshot } from "../../protocol/src/index.ts";
 import { callWords } from "../src/approval-text.ts";
 import { parseConfig } from "../src/config.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
@@ -136,6 +138,44 @@ describe("desk over the demo runtime", () => {
     const hist = await (await api.get("/history?agent=work&stream=chat")).json();
     expect(Array.isArray(hist)).toBe(true);
     ws.close();
+  });
+});
+
+describe("files the owner gives", () => {
+  test("a file goes in pieces, waits apart, and comes with the owner's message as one the agent may open", async () => {
+    const d = await demoDesk();
+    const api = serve(d);
+    const bytes = new TextEncoder().encode("供应商 C 的报价");
+    const put = (q: string, body: Uint8Array) => api.get(`/file?agent=work&size=${bytes.length}&${q}`, { method: "POST", body: body.slice().buffer as ArrayBuffer }).then((r) => r.json());
+    const first = await put(`from=0&name=${encodeURIComponent("报价单-C.pdf")}&type=application%2Fpdf`, bytes.slice(0, 6));
+    expect(first).toMatchObject({ ok: true });
+    // Out of order, or for another file: refused, and what was given stays.
+    expect(await put(`from=3&id=${first.id}`, bytes.slice(3))).toMatchObject({ ok: false, code: "invalid" });
+    expect(await put(`from=6&id=${first.id}`, bytes.slice(6))).toEqual({ ok: true, id: first.id });
+    // Waiting, it is not among the agent's files.
+    const files = join(place!.dir, "agents", "work", "files");
+    expect(readdirSync(files).filter((f) => !f.startsWith("."))).toEqual([]);
+
+    expect(await d.command({ kind: "text", agent: "work", text: "", files: [first.id] })).toEqual({ ok: true });
+    const said = await until(async () => (await d.history("work", "chat")).find((m) => m.author === "owner"), "the owner's message");
+    expect(said).toMatchObject({ text: "", files: ["报价单-C.pdf"] });
+    const kept = readdirSync(files).filter((f) => f.endsWith("-报价单-C.pdf"));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(files, kept[0]!), "utf8")).toBe("供应商 C 的报价");
+    // Sent once: it is not there to send again.
+    expect(await d.command({ kind: "text", agent: "work", text: "再发一次", files: [first.id] })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  test("too large, not whole, or for an agent there is not: refused", async () => {
+    const d = await demoDesk();
+    const api = serve(d);
+    const put = (q: string) => api.get(`/file?${q}`, { method: "POST", body: new Uint8Array([1, 2, 3]) }).then((r) => r.json());
+    expect(await put(`agent=work&size=${FILE_MAX + 1}&from=0&name=big.bin`)).toMatchObject({ ok: false, code: "too_much" });
+    expect(await put(`agent=nobody&size=3&from=0&name=a.txt`)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await put(`agent=work&size=3&from=0`)).toMatchObject({ ok: false, code: "invalid" });
+    const half = await put(`agent=work&size=6&from=0&name=half.txt`);
+    expect(await d.command({ kind: "text", agent: "work", text: "看看", files: [half.id] })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await d.command({ kind: "text", agent: "work", text: "看看", files: ["never-given"] })).toMatchObject({ ok: false, code: "not_found" });
   });
 });
 

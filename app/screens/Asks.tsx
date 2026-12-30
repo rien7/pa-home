@@ -15,7 +15,10 @@ import { agentOf, askKindWord, askWhere, cardOptions, hm, refusalWord, refuses }
 const answeredHere = signal<Record<string, true>>({});
 const keyOf = (a: AskView) => `${a.agent}/${a.id}`;
 
-function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact?: boolean }) {
+/** Shown where it was asked: open, or answered in this run of the app (it keeps its place). */
+export const keptHere = (a: AskView) => a.decision.state === "open" || !!answeredHere()[keyOf(a)];
+
+export function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact?: boolean }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const flow = heldAnswer({
     refused: (o) => refuses((o as AskOption & { id?: string }).id ?? ""),

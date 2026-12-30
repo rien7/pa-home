@@ -12,6 +12,7 @@
 //   GET  /models?runtime=&cwd=           → ModelsView
 //   GET  /archive?path=&from=            → a piece of it, `x-size` all of it
 //   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
+//   POST /file?agent=&size=&from=&id=&name=&type= (a piece) → FileTaken
 //   GET  /extensions                     → SourceView[]
 //   GET  /extension?source=&id=          → the package's bytes
 //   GET  /trust?agent=&package=&name=[&project=] → TrustView
@@ -23,8 +24,9 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { ARCHIVE_PIECE, type ArchiveTaken, type Command, type FetchAsk, type FetchRefused, type Hello, type PackageRefused, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { ARCHIVE_PIECE, type ArchiveTaken, type Command, FILE_PIECE, type FileTaken, type FetchAsk, type FetchRefused, type Hello, type PackageRefused, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
+import { Refused } from "./refused.ts";
 import { expand } from "./home.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubDeep, scrubText } from "./scrub.ts";
@@ -138,6 +140,18 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
           return json({ ok: true, ...(await desk.take({ ...(id ? { id } : {}), from: Number(q("from") ?? 0), size: Number(q("size") ?? 0), bytes: new Uint8Array(await req.arrayBuffer()) })) } satisfies ArchiveTaken);
         } catch (e) {
           return json({ ok: false, error: scrubText(e) } satisfies ArchiveTaken, 400);
+        }
+      }
+      if (url.pathname === "/file" && req.method === "POST") {
+        srv.timeout(req, 0);
+        const q = (name: string) => url.searchParams.get(name) ?? undefined;
+        if (Number(req.headers.get("content-length") ?? 0) > FILE_PIECE) return json({ ok: false, error: "too much at once", code: "too_much" } satisfies FileTaken, 413);
+        try {
+          const id = q("id");
+          const piece = { ...(id ? { id } : {}), ...(q("name") ? { name: q("name") } : {}), ...(q("type") ? { type: q("type") } : {}), from: Number(q("from") ?? 0), size: Number(q("size") ?? 0), bytes: new Uint8Array(await req.arrayBuffer()) };
+          return json({ ok: true, ...(await desk.takeFile(q("agent") ?? "", piece)) } satisfies FileTaken);
+        } catch (e) {
+          return json({ ok: false, error: scrubText(e), ...(e instanceof Refused ? { code: e.code } : {}) } satisfies FileTaken, 400);
         }
       }
       if (req.method === "GET") {
