@@ -20,7 +20,8 @@ export const USAGE = `pa-home daemon
   restart now          without waiting for it
   status               say whether it runs, and whether it is a service
   pair                 make a code that lets the app on another machine in
-  relay <address>      be reachable through that relay; asks for its key
+  relay <address>      be reachable through that relay; asks for its key,
+                       or for the token a center gave this daemon
   relay off            no longer
   service install      start it at login, now and again after a crash
   service uninstall    stop it and no longer start it at login
@@ -103,7 +104,7 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
     const on = await runningDaemon(home);
     if (!on) return say("it does not run"), 1;
     const off = words[1] === "off";
-    const key = off ? "" : ((await (o.ask ?? askLine)("the relay's key: ")) ?? "").trim();
+    const key = off ? "" : ((await (o.ask ?? askLine)("the relay's key, or its center's token: ")) ?? "").trim();
     const r = await tell(on, off ? { kind: "relay_off" } : { kind: "relay_set", url: words[1]!, key });
     if (!r.ok) return say(`not done: ${r.error}`), 1;
     if (off) return say("no longer reachable through a relay"), 0;
@@ -111,7 +112,11 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
       const { relay } = await see(on);
       return relay && relay.state !== "connecting" ? relay : null;
     }, o.waitMs ?? 15_000);
-    say(got?.state === "open" ? `reachable through ${got.url}; \`pair\` lets a device in` : got?.state === "key" ? "the relay does not take that key" : `the relay is not reached yet (${got?.state ?? "no answer"}); it goes on trying`);
+    const not: Partial<Record<NonNullable<typeof got>["state"], string>> = {
+      key: got?.by === "center" ? "the center does not take that token" : "the relay does not take that key",
+      taken: "this daemon's channel is another principal's at the center; there, `channel:release` lets go of it",
+    };
+    say(got?.state === "open" ? `reachable through ${got.url}; \`pair\` lets a device in` : (got && not[got.state]) ?? `the relay is not reached yet (${got?.state ?? "no answer"}); it goes on trying`);
     return got?.state === "open" ? 0 : 1;
   }
 

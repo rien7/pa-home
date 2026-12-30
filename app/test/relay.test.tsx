@@ -98,7 +98,7 @@ test("this computer is put at a relay, gives a line to come through it, and is t
   expect(has(app, "贴这一整行")).toBe(false);
   await app.press("接上中继");
   await app.type("中继的地址", "relay");
-  await app.type("它的钥匙", "wrong-key");
+  await app.type("钥匙或令牌", "wrong-key");
   await app.press("接上");
   expect(has(app, "要一个 wss:// 开头的地址")).toBe(true);
   await app.clear("中继的地址");
@@ -106,9 +106,9 @@ test("this computer is put at a relay, gives a line to come through it, and is t
   await app.press("接上");
   expect(has(app, "它不认这把钥匙")).toBe(true);
   await app.press("换中继");
-  await app.type("它的钥匙", "right-key");
+  await app.type("钥匙或令牌", "right-key");
   await app.press("接上");
-  expect(has(app, "让进来的设备在哪儿都连得到这台")).toBe(true);
+  expect(has(app, "凭中继的钥匙 · 连着。让进来的设备在哪儿都连得到这台")).toBe(true);
   // It went to the daemon, and is nowhere else.
   expect(app.texts().filter((t) => t.includes("right-key")).map((t) => t.slice(0, 5))).toEqual(["sent:"]);
   expect(app.texts()).toContain("wss://relay.example.com/#c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA.AB2C-DE3F");
@@ -122,4 +122,22 @@ test("this computer is put at a relay, gives a line to come through it, and is t
   await app.wait(5500);
   expect(sent(app).at(-1)).toBe("here: relay_off");
   expect(app.texts()).toContain("接上中继");
+});
+
+test("with a center's token it says so, and tells one the center does not take from a place that is another's", async () => {
+  const app = await page();
+  const give = async (token: string) => {
+    await app.press(has(app, "换中继") ? "换中继" : "接上中继");
+    await app.clear("中继的地址");
+    await app.type("中继的地址", "wss://relay.example.com");
+    await app.type("钥匙或令牌", token);
+    await app.press("接上");
+  };
+  await give("pac_wrong");
+  expect(has(app, "凭中心的令牌 · 中心不认这个令牌")).toBe(true);
+  await give("pac_taken");
+  expect(has(app, "凭中心的令牌 · 这台在中心那边归了另一个令牌")).toBe(true);
+  await give("pac_right");
+  expect(has(app, "凭中心的令牌 · 连着。让进来的设备在哪儿都连得到这台")).toBe(true);
+  expect(sent(app)).toEqual(["pac_wrong", "pac_taken", "pac_right"].map((t) => `here: relay_set wss://relay.example.com ${t}`));
 });

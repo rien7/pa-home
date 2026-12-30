@@ -1,5 +1,5 @@
 import { Scroll, signal, token, View } from "nsh";
-import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
+import type { RelayView, Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
@@ -80,9 +80,11 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual, trouble?:
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
 const RELAY_STATES = [undefined, "connecting", "open", "unreachable", "key", "replaced", "busy"] as const;
-const RelayStates = () => (
+/** Those that read otherwise where a center lets it in. */
+const CENTER_STATES = ["open", "unreachable", "key", "taken"] as const;
+const RelayStates = (props: { of: readonly (RelayView["state"] | undefined)[]; by: RelayView["by"] }) => (
   <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
-    <Each of={[...RELAY_STATES]}>{(state) => <AtRelay desk={fixedDesk(usual)} s={{ ...usual, ...(state() ? { relay: { ...relayed.relay!, state: state()! } } : {}) }} />}</Each>
+    <Each of={[...props.of]}>{(state) => <AtRelay desk={fixedDesk(usual)} s={{ ...usual, ...(state() ? { relay: { ...relayed.relay!, by: props.by, state: state()! } } : {}) }} />}</Each>
   </View>
 );
 const RelayForms = () => {
@@ -292,7 +294,9 @@ export default definePage({
     { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },
-    { id: "relay-states", title: "The relay · every state", titleZh: "中继 · 各种情况", size: [820, 1100], category: "state", ...which.frame(() => <RelayStates />) },
+    { id: "relay-states", title: "The relay · every state", titleZh: "中继 · 各种情况", size: [820, 1100], category: "state", ...which.frame(() => <RelayStates of={RELAY_STATES} by="key" />) },
+    { id: "relay-center", title: "The relay · let in by a center", titleZh: "中继 · 由中心放行", size: [820, 640], category: "state", ...which.frame(() => <RelayStates of={CENTER_STATES} by="center" />) },
+    { id: "relay-center-narrow", title: "The relay · let in by a center · narrow", titleZh: "中继 · 由中心放行 · 窄窗口", size: [390, 780], category: "state", ...which.frame(() => <RelayStates of={CENTER_STATES} by="center" />) },
     { id: "relay-add", title: "Through a relay · the two forms", titleZh: "经中继 · 两张表", size: [820, 780], category: "state", ...which.frame(() => <RelayForms />) },
     { id: "relay-narrow", title: "Computers · through a relay · narrow", titleZh: "电脑 · 经中继 · 窄窗口", size: [390, 1300], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "relay") },
     { id: "backups", title: "Backups", titleZh: "备份", size: [1280, 1500], category: "usage", ...screen({ section: "backups", scope: "all" }) },
