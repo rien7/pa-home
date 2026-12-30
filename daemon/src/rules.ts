@@ -107,8 +107,8 @@ export interface RulesOptions {
 export interface Rules {
   /** Its tools, and the clock while the agent runs. */
   plugin: AgentPlugin;
-  /** A plugin's code tells of something (`PluginApi.emit`): checked, it throws for what is not right. */
-  emit(plugin: string, event: unknown): Promise<void>;
+  /** A plugin's code tells of something (`PluginApi.emit`): checked, it throws for what is not right. What it is when it is new or other than it was, and whether a rule fired for it; null: it was told of already, or is gone. */
+  emit(plugin: string, event: unknown): Promise<{ e: Happened; fired: boolean } | null>;
   view(agent: string): Promise<RuleView[]>;
   /** The owner lets it go on, or not. Refused (`not_found`) for one not there, or ended. */
   set(id: string, on: boolean): Promise<{ title: string; changed: boolean }>;
@@ -450,15 +450,16 @@ export function createRules(o: RulesOptions): Rules {
     });
 
   const emit = (plugin: string, given: unknown) =>
-    serial(async () => {
+    serial(async (): Promise<{ e: Happened; fired: boolean } | null> => {
       const declared = o.kinds().find((k) => k.plugin === plugin)?.events.map((e) => e.kind) ?? [];
       const e = happenedOf(plugin, given, declared, now());
       if (typeof e === "string") throw new Error(e);
       if ("gone" in e) {
         const k = eventKey(plugin, e.gone);
-        if (!events.delete(k)) return;
+        if (!events.delete(k)) return null;
         await o.kv.put(k, undefined);
-        return arm();
+        arm();
+        return null;
       }
       const k = eventKey(plugin, e.key);
       const was = events.get(k);
@@ -472,7 +473,7 @@ export function createRules(o: RulesOptions): Rules {
           await o.kv.put(x, undefined);
         }
       }
-      if (!fresh) return;
+      if (!fresh) return null;
       const t = now();
       const digest = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.at, e.record])).digest("hex").slice(0, 16);
       let changed = false;
@@ -485,6 +486,7 @@ export function createRules(o: RulesOptions): Rules {
       }
       if (changed) o.onChange();
       arm();
+      return { e, fired: changed };
     });
 
   const line = (r: Rule, t: number) => {

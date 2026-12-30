@@ -2,13 +2,14 @@
 // and so is the next time each rule of theirs fires. Under it the rules: what
 // an agent does of itself when a time comes or something happens, each with
 // 停下 or 继续 and 删掉, held five seconds like every change, and in 日志
-// to undo after that.
+// to undo after that. Last, what wakes each agent (`Attention.tsx`).
 import { Scroll, Text, token, View } from "nsh";
 
 import { Card, CardHead, Face, PageHead, padX, Row, Tag, TextLink, type, Week, type WeekDay } from "../components";
 import type { RuleView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, forProject, hm, refusalWord, ruleDo, ruleLine, ruleState, sameDay } from "../data/words";
+import { AttentionCard } from "./Attention";
 import { HeldBar, heldChange } from "./hold";
 import { inScope, Quiet, type Scope } from "./parts";
 
@@ -42,6 +43,7 @@ export function RemindersPage(props: { desk: Desk; scope: Scope }) {
         <Week days={weekOf(s(), props.scope)} />
       </Card>
       <RulesCard desk={props.desk} scope={props.scope} />
+      <AttentionCard desk={props.desk} scope={props.scope} />
     </Scroll>
   );
 }

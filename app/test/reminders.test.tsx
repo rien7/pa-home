@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 import { didWord } from "../data/actions";
 import { usual } from "../data/fixture";
-import { ruleLine, ruleWhen } from "../data/words";
+import { judgedWord, ruleLine, ruleWhen, sourcesFor } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 1600, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -58,4 +58,49 @@ test("an agent's own 提醒 has only its rules, and says how to have one when th
   const fresh = await open("./NoRules.app.tsx", desktop);
   await fresh.press("提醒 >> nth=0");
   expect(fresh.texts().some((t) => t.startsWith("还没有规则。"))).toBe(true);
+});
+
+test("what the judge made of what came in, and what changed of what an agent pays attention to, in words", () => {
+  const [work] = usual.attention;
+  expect(work!.recent.map((j) => judgedWord(j, work!))).toEqual(["叫醒了它：供应商报价 · 今天内", "没叫醒它，算它看过了", "没叫醒它，算它看过了"]);
+  expect(judgedWord({ at: 0, source: { kind: "plugin", plugin: "mail" }, outcome: "later", urgency: "today" }, work!)).toBe("不急，等安静时段过了");
+  // What could be judged too: its plugin that tells of something is not on, its other contact is.
+  expect(sourcesFor(usual, "work")).toEqual([{ kind: "contact", contact: "Ann" }]);
+  expect(didWord({ kind: "attention_set", self: true, level: "quiet", added: [{ kind: "concern", label: "快递" }, { kind: "group", stream: "group:telegram:-1001002:7" }] }, usual).text).toBe("它自己动手，把关注调成了「安静」，关注上了「快递」、群「供应商对接」");
+  expect(didWord({ kind: "attention_set", on: false, removed: [{ kind: "contact", contact: "Ann" }] }, usual).text).toBe("停下了关注，不再关注联系人「Ann」");
+  expect(didWord({ kind: "judge_set", provider: "openrouter" }, usual).text).toBe("让 OpenRouter 来判断要不要叫醒 agent");
+  expect(didWord({ kind: "judge_set" }, usual).text).toBe("不再先判断要不要叫醒 agent");
+});
+
+test("提醒 says what wakes each agent; a concern is added and one taken off, a source put on and one taken off, the level and on or off changed, each held first", async () => {
+  const app = await open("./Desk.app.tsx", desktop);
+  await app.press("提醒 >> nth=0");
+  expect(app.texts()).toContain("关注");
+  expect(app.texts()).toContain("供应商报价");
+  expect(app.texts()).toContain("报价、改价、截止时间");
+  expect(app.texts()).toContain("它加的");
+  expect(app.texts()).toContain("群「供应商对接」");
+  expect(app.texts()).toContain("群「供应商对接」：叫醒了它：供应商报价 · 今天内");
+  expect(app.texts()).toContain("停着：什么都不先判断，来了就照常叫醒它");
+
+  await app.type("工作 PA再关注一件事", "快递");
+  await app.press("加上");
+  await app.wait(5200);
+  expect(sent(app)).toBe('sent: attention_set work {"concerns":[{"id":"c-bids","label":"供应商报价","about":"报价、改价、截止时间"},{"id":"c-ann","label":"Ann 等着的事"},{"label":"快递"}]}');
+  await app.press("不再关注「Ann 等着的事」");
+  await app.wait(5200);
+  expect(sent(app)).toContain('attention_set work {"concerns":[{"id":"c-bids","label":"供应商报价","about":"报价、改价、截止时间"}]}');
+  await app.press("联系人「设计组助理」不再先判断");
+  await app.wait(5200);
+  expect(sent(app)).toContain('attention_set work {"sources":[{"kind":"group","stream":"group:telegram:-1001002:7"}]}');
+  await app.press("联系人「Ann」先判断再叫醒");
+  await app.wait(5200);
+  expect(sent(app)).toContain('attention_set work {"sources":[{"kind":"group","stream":"group:telegram:-1001002:7"},{"kind":"contact","contact":"设计组助理"},{"kind":"contact","contact":"Ann"}]}');
+  await app.press("积极 >> nth=0");
+  await app.wait(5200);
+  expect(sent(app)).toContain('attention_set work {"level":"eager"}');
+  await app.press("打开生活 PA的关注");
+  await app.wait(5200);
+  expect(sent(app)).toContain('attention_set life {"on":true}');
+  expect(app.texts()).toContain("打开生活 PA的关注了：在日志里可以撤销");
 });

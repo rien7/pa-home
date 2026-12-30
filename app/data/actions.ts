@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, nameThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
+import { askModeWord, bridgeName, changeWord, levelWord, providerWord, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, nameThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -66,6 +66,17 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: d.on ? `让规则${quoted(d.title)}继续了` : `停下了规则${quoted(d.title)}` };
     case "rule_remove":
       return { text: `删掉了规则${quoted(d.title)}` };
+    case "attention_set": {
+      const said = [
+        d.on === undefined ? "" : d.on ? "打开了关注" : "停下了关注",
+        d.level ? `把关注调成了「${levelWord[d.level]}」` : "",
+        d.added?.length ? `关注上了${d.added.map((c) => changeWord(s, c)).join("、")}` : "",
+        d.removed?.length ? `不再关注${d.removed.map((c) => changeWord(s, c)).join("、")}` : "",
+      ].filter(Boolean);
+      return { text: `${d.self ? "它自己动手，" : ""}${said.join("，") || "改了关注"}` };
+    }
+    case "judge_set":
+      return { text: d.provider ? `让 ${providerWord[d.provider]} 来判断要不要叫醒 agent` : "不再先判断要不要叫醒 agent" };
     case "memory_edit": {
       const did = d.lines.every((l) => l.text === null) ? "删了" : d.lines.every((l) => l.was === null) ? "写了" : "改了";
       const n = d.lines.length;

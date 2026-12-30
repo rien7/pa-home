@@ -157,9 +157,10 @@ describe("when a plugin tells of something", () => {
   test("a rule of that event fires for what its conditions hold of, as from the plugin; told again unchanged, nothing", async () => {
     const w = await world();
     const id = await created(w, { title: "Boss mail", do: "Sum it up for the owner.", when: { kind: "event", plugin: "cal", event: "mail" }, match: [{ path: "from", op: "contains", value: "boss@" }, { path: "size", op: "lt", value: 100 }] });
-    await w.rules.emit("cal", { kind: "mail", key: "m1", text: "Lunch?", record: { from: "friend@x", size: 3 } });
-    await w.rules.emit("cal", { kind: "mail", key: "m2", text: "The report, please", record: { from: "Boss@work", size: 5 } });
-    await w.rules.emit("cal", { kind: "mail", key: "m2", text: "The report, please", record: { from: "Boss@work", size: 5 } });
+    // What no rule took is said to be so (for the judge, `attention.ts`); told again unchanged, it is nothing new.
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m1", text: "Lunch?", record: { from: "friend@x", size: 3 } })).toMatchObject({ e: { key: "m1", text: "Lunch?" }, fired: false });
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m2", text: "The report, please", record: { from: "Boss@work", size: 5 } })).toMatchObject({ e: { key: "m2" }, fired: true });
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m2", text: "The report, please", record: { from: "Boss@work", size: 5 } })).toBeNull();
     let said = await w.said();
     expect(said).toHaveLength(1);
     expect(said[0]).toMatchObject({ author: "plugin:cal", wake: "auto", data: { rule: id, event: { plugin: "cal", kind: "mail", key: "m2" } } });

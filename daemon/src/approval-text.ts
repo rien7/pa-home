@@ -293,6 +293,15 @@ export function ruleText(r: { id: string; title: string; do: string; remind?: tr
 }
 
 /**
+ * What a plugin's code told of that no rule took, written into the agent's
+ * chat to be judged (`attention.ts`): woken for it, the agent reads this.
+ * For the agent alone, the app does not show it.
+ */
+export function heardText(plugin: string, kind: string, text: string, at?: number): string {
+  return `${then(plugin, `说（${kind}${at === undefined ? "" : `，${new Date(at).toISOString()} 开始`}）`)}：${text}`;
+}
+
+/**
  * What is written into an agent's chat when the owner calls it in a group
  * (`channels.ts`), which wakes it: the owner's own words, where they said them,
  * and that the answer goes there. For the agent alone, the app and the
