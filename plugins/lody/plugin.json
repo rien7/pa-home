@@ -1,6 +1,6 @@
 {
   "name": "lody",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
   "daemon": "daemon/index.ts",
   "settings": [
@@ -16,6 +16,13 @@
       "name": "LODY_MACHINE",
       "label": "Default computer",
       "description": "Where a session runs when the agent names none. Left empty, Lody chooses.",
+      "kind": "choice",
+      "options": "code"
+    },
+    {
+      "name": "LODY_AGENT",
+      "label": "Agent on that computer",
+      "description": "Which of the default computer's agents (such as Claude Code or Codex) a session runs. Needed when it has several.",
       "kind": "choice",
       "options": "code"
     }

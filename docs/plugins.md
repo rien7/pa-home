@@ -65,7 +65,9 @@ Approving and taking it back are in the 日志. Until it is approved the rest of
 the plugin works as without it.
 
 - Its tools are the agent's as `<plugin>-<name>` and hang on projects as its
-  servers do. They are asked about as the owner set for the plugin: `write` ones
+  servers do. So no input may have a field called `project`: that is the
+  parameter a call names its project with, and a tool that has one is left out
+  (the plugin shows it as failed, `field_clash`). They are asked about as the owner set for the plugin: `write` ones
   when it is "writes", all when "always". A tool should answer at once; what it
   waits for, it tells later.
 - `api.tell(where, text)` writes in the conversation the call came from (`where`
