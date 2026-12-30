@@ -35,7 +35,10 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 36;
+export const PROTOCOL = 37;
+
+/** pa-home's app id (`app/nsh.json`): the app an extension is for when its source says none. */
+export const PA_HOME_APP = "com.rien7.pahome";
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -1226,13 +1229,18 @@ export interface Settings {
   sources?: string[];
 }
 
-/** An extension a source has. `api`: the version of the app's extension API it is for, when it is said. */
+/**
+ * An extension a source has. `api`: the version of the app's extension API it is for, when it is said.
+ * `host`: the id of the app it runs in (nsh refuses it in another); absent: pa-home's (`PA_HOME_APP`).
+ * One source may list an extension once for each app built on pa-home with an id of its own.
+ */
 export interface OfferView {
   id: string;
   name: string;
   description?: string;
   version: string;
   api?: string;
+  host?: string;
   url: string;
 }
 /** A plugin a source has (`package_install` with `source` and `name`): its files are listed in the index, each with its hash. */
@@ -1254,9 +1262,9 @@ export interface SourceView {
   problem?: { reason: PackageRefused["reason"]; detail: string };
 }
 /**
- * Why a package did not come (`GET /extension?source=&id=`; else its bytes).
+ * Why a package did not come (`GET /extension?source=&id=&host=`; else its bytes).
  * `not_found`: no such source, or nothing there. `invalid`: that is no index.
- * `damaged`: another hash than the index has. `other`: another extension than it says.
+ * `damaged`: another hash than the index has. `other`: another extension than it says, or one for another app.
  */
 export interface PackageRefused {
   error: string;

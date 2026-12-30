@@ -331,7 +331,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       return desk ? desk.file(there, piece) : Promise.resolve({ ok: false as const, error: "no such host", code: "not_found" as const });
     },
     extensions: () => base().extensions(),
-    extension: (source, id) => base().extension(source, id),
+    extension: (source, id, host) => base().extension(source, id, host),
     diagnostics: () => base().diagnostics(),
     backups: () => base().backups(),
     backup: (path) => base().backup(path),

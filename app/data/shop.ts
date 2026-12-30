@@ -2,11 +2,13 @@
 // putting one in, bringing it up to date and taking it out while the app runs.
 // The daemon fetches; nsh checks and runs (`nsh/extensions`). What is in is the
 // app's own, so it is the app that remembers where each came from, and a newer
-// one is taken from there only.
-import { signal, Storage, type StorageModule } from "nsh";
+// one is taken from there only. An app built on pa-home with an id of its own
+// (its native parts are its own) runs only what is built for it: a source may
+// list an extension once for each app, and this one sees what is for it.
+import { appInfo, signal, Storage, type StorageModule } from "nsh";
 import type { ExtensionActivation, ExtensionsModule } from "nsh/extensions";
 
-import type { OfferView, SourceView } from "../../protocol/src/index.ts";
+import { type OfferView, PA_HOME_APP, type SourceView } from "../../protocol/src/index.ts";
 import type { Desk, NoPackage } from "./desk";
 import type { ExtensionHost } from "./extensions";
 
@@ -15,9 +17,12 @@ export type Engine = Pick<ExtensionsModule, "list" | "install" | "uninstall">;
 /** Why one is not in. `older`: nsh had a build as new. `unsigned`: not signed with the open key. `failed`: `error` says it. */
 export type NotIn = { why: NoPackage["reason"] | "older" | "unsigned" | "failed"; error: string };
 
+/** What a source has for this app. `elsewhere`: how many of its extensions are for other apps. */
+export type Shown = SourceView & { elsewhere?: number };
+
 export interface Shop {
-  /** What the sources have; null: not asked yet, or the daemon cannot be. */
-  sources: () => SourceView[] | null;
+  /** What the sources have for this app; null: not asked yet, or the daemon cannot be. */
+  sources: () => Shown[] | null;
   /** The sources are being read. */
   looking: () => boolean;
   look(): Promise<void>;
@@ -42,10 +47,18 @@ export function after(a: string, b: string): boolean {
 const KEPT = "extensions";
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
-/** `done`: how those that were in from the start went. */
-export function shopOf(desk: Desk, extended: ExtensionHost, engine: Engine, o: { storage?: StorageModule; done?: ExtensionActivation[] } = {}): Shop {
+/** Of what a source has, what is for the app `self`. */
+export function forApp(v: SourceView, self: string): Shown {
+  const mine = v.offers.filter((x) => (x.host ?? PA_HOME_APP) === self);
+  const elsewhere = v.offers.length - mine.length;
+  return { ...v, offers: mine, ...(elsewhere ? { elsewhere } : {}) };
+}
+
+/** `done`: how those that were in from the start went. `self`: this app's id (default: its `nsh.json`'s). */
+export function shopOf(desk: Desk, extended: ExtensionHost, engine: Engine, o: { storage?: StorageModule; done?: ExtensionActivation[]; self?: string } = {}): Shop {
   const storage = o.storage ?? Storage;
-  const sources = signal<SourceView[] | null>(null);
+  const self = o.self ?? appInfo().id ?? PA_HOME_APP;
+  const sources = signal<Shown[] | null>(null);
   const looking = signal(false);
   const busy = signal<string | null>(null);
   const from = signal<Record<string, string>>({});
@@ -72,7 +85,7 @@ export function shopOf(desk: Desk, extended: ExtensionHost, engine: Engine, o: {
       looking.set(true);
       const got = await desk.extensions();
       if (n !== asked) return;
-      sources.set(got);
+      sources.set(got?.map((v) => forApp(v, self)) ?? null);
       looking.set(false);
     },
     from: (id) => from()[id],
@@ -86,7 +99,8 @@ export function shopOf(desk: Desk, extended: ExtensionHost, engine: Engine, o: {
       busy.set(id);
       try {
         await read;
-        const got = await desk.extension(source, id);
+        // pa-home's own is asked as before, so a daemon from before hosts were said still gives it.
+        const got = await desk.extension(source, id, self === PA_HOME_APP ? undefined : self);
         if ("reason" in got) return { ok: false, why: got.reason, error: got.error };
         const r = await engine.install(got);
         again(r.id);

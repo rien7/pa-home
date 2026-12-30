@@ -65,7 +65,8 @@ export interface Desk {
   /** What the sources of extensions have; null when the daemon cannot be asked. */
   extensions(): Promise<SourceView[] | null>;
   /** The package of one of them. */
-  extension(source: string, id: string): Promise<ArrayBuffer | NoPackage>;
+  /** `host`: the app it is to run in (this one's id); absent: pa-home. */
+  extension(source: string, id: string, host?: string): Promise<ArrayBuffer | NoPackage>;
   /** With several hosts: the desk of the one an agent or a runtime is on. */
   of?(id: string): Desk;
   close(): void;
@@ -316,9 +317,9 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return null;
       }
     },
-    async extension(source, id) {
+    async extension(source, id, host) {
       try {
-        const res = await get(`/extension?source=${encodeURIComponent(source)}&id=${encodeURIComponent(id)}`);
+        const res = await get(`/extension?source=${encodeURIComponent(source)}&id=${encodeURIComponent(id)}${host ? `&host=${encodeURIComponent(host)}` : ""}`);
         if (res.ok) return await res.arrayBuffer();
         const no = (await res.json().catch(() => null)) as PackageRefused | null;
         return no?.reason ? no : { error: `the daemon said ${res.status}`, reason: "no_daemon" };

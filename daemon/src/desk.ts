@@ -100,7 +100,8 @@ export interface Desk {
   /** What the sources of extensions have. */
   extensions(signal: AbortSignal): Promise<SourceView[]>;
   /** The package of one of them. */
-  extension(source: string, id: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | PackageRefused>;
+  /** `host`: the app it is to run in; absent: pa-home. */
+  extension(source: string, id: string, signal: AbortSignal, host?: string): Promise<Uint8Array<ArrayBuffer> | PackageRefused>;
   close(): Promise<void>;
 }
 
@@ -721,10 +722,10 @@ export function createDesk(o: DeskOptions): Desk {
     known: (key) => devices?.known(key) ?? null,
     pairing: () => devices?.pairing() !== undefined,
     extensions: (signal) => catalog(o.host.settings().sources ?? [], signal),
-    async extension(source, id, signal) {
+    async extension(source, id, signal, host) {
       try {
         if (!o.host.settings().sources?.includes(source)) throw new Unread("not_found", "no such source");
-        return await packageFrom(source, id, signal);
+        return await packageFrom(source, id, signal, host);
       } catch (e) {
         return { reason: e instanceof Unread ? e.reason : "unreachable", error: scrubText(e) };
       }

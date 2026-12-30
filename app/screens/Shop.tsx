@@ -4,10 +4,10 @@
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
 import { Button, Card, CardHead, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, TextLink, type } from "../components";
-import type { OfferView, Settings, Snapshot, SourceView } from "../../protocol/src/index.ts";
+import type { OfferView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { API, type Extended, type ExtensionState } from "../data/extensions";
-import type { Shop } from "../data/shop";
+import type { Shop, Shown } from "../data/shop";
 import { extensionLine, extensionStatus, notInWord, refusalWord, sourceWord } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet } from "./parts";
@@ -234,12 +234,12 @@ function Sources(props: { shop: Shop; given: string[]; all: ExtensionState[]; op
   );
 }
 
-function SourceLine(props: { view?: SourceView; looking: boolean }) {
+function SourceLine(props: { view?: Shown; looking: boolean }) {
   const line = () => {
     const v = props.view;
     if (!v) return props.looking ? "正在看有什么" : "没读到，daemon 没回话";
     if (v.problem) return sourceWord(v.problem);
-    if (!v.offers.length) return v.skipped ? `${v.skipped} 个都读不懂，没列出来` : "这个来源里还没有扩展";
+    if (!v.offers.length) return v.skipped ? `${v.skipped} 个都读不懂，没列出来` : v.elsewhere ? `这里的 ${v.elsewhere} 个扩展都是给别的 app 的` : "这个来源里还没有扩展";
     return v.skipped ? `还有 ${v.skipped} 个读不懂，没列出来` : null;
   };
   return (
