@@ -1,7 +1,7 @@
 {
   "name": "pa-home",
   "id": "com.rien7.pahome",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "build": 1,
   "extensions": {
     "api": "1.0",

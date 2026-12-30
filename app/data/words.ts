@@ -1306,7 +1306,7 @@ const urgencyWord: Record<AttentionUrgency, string> = { now: "现在就要", tod
 
 /** A source as the owner knows it: what it is, and by what name. */
 export function watchedWord(s: Snapshot, x: AttentionSource, agent?: string): { kind: string; name: string } {
-  if (x.kind === "plugin") return { kind: "插件", name: x.plugin };
+  if (x.kind === "plugin") return { kind: "插件", name: x.event === undefined ? x.plugin : `${x.plugin} 的 ${x.event}` };
   if (x.kind === "contact") return { kind: "联系人", name: x.contact };
   const g = s.groups.find((y) => y.stream === x.stream && (agent === undefined || y.agent === agent));
   return { kind: "群", name: g?.name ?? "一个群" };
@@ -1319,9 +1319,15 @@ export const sourceLine = (s: Snapshot, x: AttentionSource, agent?: string) => {
 /** The sources an agent could have judged and does not: its plugins that tell of something, the groups it reads along in, its contacts. */
 export function sourcesFor(s: Snapshot, agent: string): AttentionSource[] {
   const v = s.attention.find((a) => a.agent === agent);
-  const has = (x: AttentionSource) => v?.sources.some((y) => JSON.stringify([y.kind, y.kind === "plugin" ? y.plugin : y.kind === "group" ? y.stream : y.contact]) === JSON.stringify([x.kind, x.kind === "plugin" ? x.plugin : x.kind === "group" ? x.stream : x.contact])) ?? false;
+  const key = (x: AttentionSource) => JSON.stringify([x.kind, x.kind === "plugin" ? [x.plugin, x.event ?? null] : x.kind === "group" ? x.stream : x.contact]);
+  // A plugin on the list for all it tells of has every kind of it there too.
+  const has = (x: AttentionSource) => v?.sources.some((y) => key(y) === key(x) || (x.kind === "plugin" && y.kind === "plugin" && y.plugin === x.plugin && y.event === undefined)) ?? false;
   return [
-    ...s.uses.filter((u) => u.agent === agent && u.on && s.packages.find((p) => p.name === u.package)?.events?.length).map((u) => ({ kind: "plugin" as const, plugin: u.package })),
+    // Of one that tells of several kinds, each of them as well.
+    ...s.uses.flatMap((u) => {
+      const events = u.agent === agent && u.on ? (s.packages.find((p) => p.name === u.package)?.events ?? []) : [];
+      return events.length ? [{ kind: "plugin" as const, plugin: u.package }, ...(events.length > 1 ? events.map((e) => ({ kind: "plugin" as const, plugin: u.package, event: e.kind })) : [])] : [];
+    }),
     ...s.groups.filter((g) => g.agent === agent && g.mode === "self").map((g) => ({ kind: "group" as const, stream: g.stream })),
     ...s.contacts.filter((c) => c.agent === agent).map((c) => ({ kind: "contact" as const, contact: c.name })),
   ].filter((x) => !has(x));

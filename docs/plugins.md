@@ -138,8 +138,9 @@ and can undo each in the 日志.
 What a plugin tells of and no rule takes goes nowhere else, unless the agent
 pays attention to that plugin. Each agent has a list of sources whose news is
 put to a judge before the agent is woken for it:
-- a plugin that tells of something (`events`): what no rule took is written
-  into the owner's chat, to be judged;
+- a plugin that tells of something (`events`), for all it tells of or for one
+  kind of it: what no rule took is written into the owner's chat, to be
+  judged;
 - a group it reads along in: without it, anyone else writing there wakes it;
 - a contact's own conversation: without it, every message wakes it.
 

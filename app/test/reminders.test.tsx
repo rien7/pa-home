@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 import { didWord } from "../data/actions";
 import { usual } from "../data/fixture";
-import { judgedWord, ruleLine, ruleWhen, sourcesFor } from "../data/words";
+import { judgedWord, ruleLine, ruleWhen, sourceLine, sourcesFor } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 1600, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -66,6 +66,11 @@ test("what the judge made of what came in, and what changed of what an agent pay
   expect(judgedWord({ at: 0, source: { kind: "plugin", plugin: "mail" }, outcome: "later", urgency: "today" }, work!)).toBe("不急，等安静时段过了");
   // What could be judged too: its plugin that tells of something is not on, its other contact is.
   expect(sourcesFor(usual, "work")).toEqual([{ kind: "contact", contact: "Ann" }]);
+  // A plugin that tells of several kinds: all of it, or one kind; on the list for all of it, none of them is offered.
+  const told = { ...usual, packages: usual.packages.map((p) => ({ ...p, events: [{ kind: "mail" }, { kind: "bill" }] })) };
+  expect(sourcesFor(told, "work").map((x) => sourceLine(told, x, "work"))).toEqual(["插件「field-notes」", "插件「field-notes 的 mail」", "插件「field-notes 的 bill」", "联系人「Ann」"]);
+  const all = { ...told, attention: told.attention.map((v) => (v.agent === "work" ? { ...v, sources: [...v.sources, { kind: "plugin" as const, plugin: "field-notes", by: "agent" as const }] } : v)) };
+  expect(sourcesFor(all, "work")).toEqual([{ kind: "contact", contact: "Ann" }]);
   expect(didWord({ kind: "attention_set", self: true, level: "quiet", added: [{ kind: "concern", label: "快递" }, { kind: "group", stream: "group:telegram:-1001002:7" }] }, usual).text).toBe("它自己动手，把关注调成了「安静」，关注上了「快递」、群「供应商对接」");
   expect(didWord({ kind: "attention_set", on: false, removed: [{ kind: "contact", contact: "Ann" }] }, usual).text).toBe("停下了关注，不再关注联系人「Ann」");
   expect(didWord({ kind: "judge_set", provider: "openrouter" }, usual).text).toBe("让 OpenRouter 来判断要不要叫醒 agent");
