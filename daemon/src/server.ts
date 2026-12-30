@@ -24,7 +24,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { ARCHIVE_PIECE, type ArchiveTaken, type Command, FILE_PIECE, type FileTaken, type FetchAsk, type FetchRefused, type Hello, type PackageRefused, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
+import { ARCHIVE_PIECE, type ArchiveTaken, type Command, FILE_PIECE, type FileTaken, type FetchAsk, type FetchRefused, type Hello, OLDEST_APP, type PackageRefused, type Pair, PROTOCOL, type ServerEvent } from "../../protocol/src/index.ts";
 import type { Desk } from "./desk.ts";
 import { Refused } from "./refused.ts";
 import { expand } from "./home.ts";
@@ -111,7 +111,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
       }
       const from = who(req);
       if (from === null) return json({ error: "unauthorized" }, 401);
-      if (url.pathname === "/hello" && req.method === "GET") return json({ protocol: PROTOCOL } satisfies Hello);
+      if (url.pathname === "/hello" && req.method === "GET") return json({ protocol: PROTOCOL, oldest: OLDEST_APP } satisfies Hello);
       if (url.pathname === "/events") return srv.upgrade(req, { data: { who: from } }) ? undefined : json({ error: "websocket expected" }, 400);
       if (url.pathname === "/snapshot" && req.method === "GET") return json(await desk.snapshot());
       if (url.pathname === "/command" && req.method === "POST") {

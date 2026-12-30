@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, OLDEST_DAEMON, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 import { localWire, type Request, type Missing, type Wire } from "./wire";
@@ -80,8 +80,8 @@ export type NotFetched = { error: string; reason: FetchRefused["reason"] | "no_d
 /** `no_daemon`: as above. */
 export type NoPackage = { error: string; reason: PackageRefused["reason"] | "no_daemon" };
 
-/** Which side is behind; null: they speak the same. */
-export const behind = (theirs: number): "daemon_old" | "app_old" | null => (theirs === PROTOCOL ? null : theirs < PROTOCOL ? "daemon_old" : "app_old");
+/** Which side is behind; null: they work together. `oldest`: the oldest app the daemon serves; one from before it serves its own alone. */
+export const behind = (theirs: number, oldest = theirs, mine = PROTOCOL): "daemon_old" | "app_old" | null => (theirs < OLDEST_DAEMON ? "daemon_old" : mine < oldest ? "app_old" : null);
 
 /** `1.9.0` before `1.10.0`; what is no version is neither. */
 export function older(a: string, b: string): boolean {
@@ -136,9 +136,10 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
     const res = await get("/hello");
     if (res.status === 401) return "refused";
     // From before `/hello`: protocol 1.
-    const theirs = res.ok ? ((await res.json()) as Hello).protocol : 1;
+    const hello: Hello = res.ok ? ((await res.json()) as Hello) : { protocol: 1 };
+    const theirs = hello.protocol;
     protocol.set(theirs);
-    const old = behind(theirs);
+    const old = behind(theirs, hello.oldest);
     if (old) {
       if (old === "daemon_old") tooOld();
       return old;

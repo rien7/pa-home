@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL } from "../../protocol/src/index.ts";
+import { OLDEST_APP, PROTOCOL } from "../../protocol/src/index.ts";
 import { createDesk } from "../src/desk.ts";
 import { apiToken, homeDir, writeEndpoint } from "../src/home.ts";
 import { createRuntimes } from "../src/runtimes.ts";
@@ -97,7 +97,7 @@ describe("the local API", () => {
     const api = await start();
     try {
       const res = await fetch(`${api.url}/hello`, { headers: { authorization: "Bearer right" } });
-      expect(await res.json()).toEqual({ protocol: PROTOCOL });
+      expect(await res.json()).toEqual({ protocol: PROTOCOL, oldest: OLDEST_APP });
     } finally {
       await api.stop();
     }

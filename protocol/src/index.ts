@@ -34,8 +34,19 @@ import type { SettingOption } from "./plugin.ts";
 
 export type { SettingOption };
 
-/** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 37;
+/**
+ * Raised with every change to what goes between the app and the daemon. Each
+ * side also says the oldest other side it still works with, so that a change
+ * the other side can do without does not cut them apart: raise those only when
+ * a change breaks the older side (it would misread what comes, or what it sends
+ * would be misread). An app gives what an older daemon does not have only when
+ * `protocol` says it has it.
+ */
+export const PROTOCOL = 38;
+/** The oldest app this daemon serves (`Hello.oldest`). */
+export const OLDEST_APP = 37;
+/** The oldest daemon this app works with. */
+export const OLDEST_DAEMON = 37;
 
 /** pa-home's app id (`app/nsh.json`): the app an extension is for when its source says none. */
 export const PA_HOME_APP = "com.rien7.pahome";
@@ -43,6 +54,8 @@ export const PA_HOME_APP = "com.rien7.pahome";
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
   protocol: number;
+  /** The oldest app protocol it serves; a daemon from before it (37) serves its own alone. */
+  oldest?: number;
 }
 
 /** An app on another device asks for a token of its own. */
@@ -1438,7 +1451,8 @@ export interface ActionView {
 }
 
 export interface Snapshot {
-  protocol: typeof PROTOCOL;
+  /** The daemon's: an older one's lacks what came after it. */
+  protocol: number;
   /** The daemon's clock when it took this. */
   now: number;
   owner: { id: string; name?: string };

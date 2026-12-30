@@ -314,9 +314,15 @@ conversations, notes, tasks and files go along, not a work directory you chose.
 Messengers, plugin values and sign-ins are sealed with the first machine's `key`
 and are given again. What it had stays there for as long as a removed agent's.
 
-On connecting the app asks the daemon's protocol (`GET /hello`) and, when the
-two differ, says which side to upgrade. Raise `PROTOCOL` with every change an
-older app or daemon would misread.
+On connecting the app asks the daemon's protocol (`GET /hello`): the daemon
+says its own and the oldest app it still serves (`OLDEST_APP`), and the app
+knows the oldest daemon it works with (`OLDEST_DAEMON`). Outside those the app
+says which side to upgrade; inside them an app and a daemon of different
+releases work together, so a phone need not be updated the moment the computer
+is. Raise `PROTOCOL` with every change to what goes between them, and the two
+oldest only when the change breaks the older side. An app gives what a daemon
+older than the change does not have only when `desk.protocol()` says it has it,
+and takes a snapshot without what came after the daemon.
 
 ## Package
 
