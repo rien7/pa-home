@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -344,6 +344,7 @@ const ownDid: Record<string, (n: number) => string> = {
   todo_add: (n) => (n > 1 ? `记下 ${n} 件待办` : "记下一件待办"),
   todo_change: () => "改了待办",
   todo_remove: () => "删了待办",
+  project_propose: () => "提议建一个项目",
   plugin_mount: () => "给项目挂上了插件",
   plugin_unmount: () => "从项目卸下了插件",
 };
@@ -559,15 +560,64 @@ export interface Hangable {
   private: boolean;
   /** Whose it is, and what. */
   line: string;
+  /** What it has of its own there, and how it stands with that. */
+  own?: OwnValues["own"];
+  ownLine?: string;
+  takes: Takes;
 }
+/** What it can be given on a project alone. */
+export interface Takes {
+  /** 请求头 or 环境变量, or the values of an installed plugin. */
+  what: string;
+  /** Those it is known to take, and those of them the agent has it with everywhere. */
+  names: string[];
+  usual: string[];
+  /** The owner can name others. */
+  more: boolean;
+  example: string;
+  /** A value is one line. */
+  line?: true;
+  /** Two names of one thing. */
+  same(a: string, b: string): boolean;
+}
+const alike = (a: string, b: string) => a === b;
+/** A header is the same one however it is written. */
+const alikeHeader = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const takesOf = (p: PluginView): Takes => (p.kind === "url" ? { what: "的请求头", names: p.values, usual: p.values, more: true, example: "Authorization", line: true, same: alikeHeader } : { what: "的环境变量", names: p.values, usual: p.values, more: true, example: "API_KEY", same: alike });
+const takesOfUse = (u: PackageUse, p: PackageView | undefined): Takes => ({ what: "要的值", names: [...new Set([...(p?.needs ?? []), ...u.values])], usual: u.values, more: false, example: "", same: alike });
+/** What one has of its own somewhere, with what is not well there; `parts`: those of a package that are for that project, where they are not shown beside it. */
+export function ownLine(own: NonNullable<OwnValues["own"]>, parts: PartView[] = []): string {
+  const names = own.names.join("、");
+  if (own.lost) return `单独给的 ${names} 要重新填，填好之前这里用不了它`;
+  const why = own.state === "failed" ? own.detail?.split("\n")[0] : undefined;
+  const waits = parts.filter((p) => WAITS.includes(p.state)).map((p) => p.name);
+  const off = own.state && OFF.includes(own.state) ? `${pluginLine({ state: own.state })}${why ? `：${why}` : ""}` : waits.length ? `${waits.join("、")} 还用不了，去插件页看` : "";
+  return `单独给了 ${names}${off ? `，${off}` : ""}`;
+}
+/** With those it does not work there. */
+export const ownOff = (x: Hangable) => !!x.own && (x.own.lost || x.own.state === "failed");
+/** To give one values of its own, or others. */
+export const ownWord = (has: boolean) => (has ? "改单独的值" : "单独填值");
+/** The parts of an agent's package that are for one project alone. */
+const partsAt = (s: Snapshot, m: GivenPlugin, project: string) => (m.plugin === "package" ? s.parts.filter((p) => p.agent === m.agent && p.plugin === m.name && p.project === project) : []);
+/** Where one has values of its own, a line each. */
+export const ownLines = (s: Snapshot, mounts: HungOn[]): string[] =>
+  hangsOn(s, mounts).flatMap((p) => {
+    const own = mounts.find((x) => x.project === p.id)?.own;
+    return own ? [`在${p.kind === "home" ? "它自己那里" : placeName(p)}${ownLine(own)}`] : [];
+  });
 export function hangable(s: Snapshot, p: ProjectView): Hangable[] {
   const at = (m: GivenPlugin) => p.mounts.find((x) => x.plugin === m.plugin && x.agent === m.agent && x.name === m.name);
   return s.agents
     .filter((a) => p.agents.includes(a.id))
     .flatMap((a) => [
-      ...s.uses.filter((u) => u.agent === a.id && s.packages.find((x) => x.id === u.package)?.servers.length).map((u) => ({ m: { plugin: "package" as const, agent: a.id, name: u.package }, name: hostOf(u.package)[1], use: u.on, what: "的插件" })),
-      ...s.plugins.filter((x) => x.agent === a.id).map((x) => ({ m: { plugin: "server" as const, agent: a.id, name: x.name }, name: x.name, use: x.on, what: "的 MCP 服务器" })),
-    ].map(({ m, name, use, what }) => ({ m, name, on: !!at(m), private: !!at(m)?.private, line: `${nameThen(a.name, what)}${use ? "" : "，停用了"}` })));
+      ...s.uses.filter((u) => u.agent === a.id && s.packages.find((x) => x.id === u.package)?.servers.length).map((u) => ({ m: { plugin: "package" as const, agent: a.id, name: u.package }, name: hostOf(u.package)[1], use: u.on, what: "的插件", takes: takesOfUse(u, s.packages.find((x) => x.id === u.package)) })),
+      ...s.plugins.filter((x) => x.agent === a.id).map((x) => ({ m: { plugin: "server" as const, agent: a.id, name: x.name }, name: x.name, use: x.on, what: "的 MCP 服务器", takes: takesOf(x) })),
+    ].map(({ m, name, use, what, takes }) => {
+      const there = at(m);
+      const own = there && "own" in there ? there.own : undefined;
+      return { m, name, on: !!there, private: !!there?.private, line: `${nameThen(a.name, what)}${use ? "" : "，停用了"}`, takes, ...(own ? { own, ownLine: ownLine(own, partsAt(s, m, p.id)) } : {}) };
+    }));
 }
 
 /** Of the projects something hangs on, those where it is of use: not the ones put away. */
@@ -925,6 +975,12 @@ export function unusableLine(p: Pick<PluginView, "unusable">): string | undefine
   return `${n ? `${n} 个工具用不了` : "有的工具用不了"}：它们自己有一个字段叫 ${PROJECT_FIELD}，和用来说「给哪个项目用」的那个重名${n ? `（${p.unusable.join("、")}）` : ""}`;
 }
 
+/** A server of an installed plugin by name; of one that is for a project alone, with that. */
+export function partName(s: Snapshot, p: PartView): string {
+  const of = p.project === undefined ? undefined : s.projects.find((x) => x.id === p.project);
+  return `${p.name ?? ""}${of ? `（只给${placeName(of)}）` : ""}`;
+}
+
 /** How a server of an installed plugin stands. */
 export function partLine(p: PartView): string {
   if (p.state === "needs_approval") return "要在 daemon 那台电脑上运行程序，你看过才让它跑";
@@ -932,6 +988,9 @@ export function partLine(p: PartView): string {
   if (p.state === "needs_setup") return `还差 ${(p.missing ?? []).join("、")}`;
   return pluginLine({ ...p, state: p.state });
 }
+
+/** Of one that is private wherever it is hung. */
+export const PRIVATE_FIRST = "挂到哪都默认私密";
 
 const partKind: Partial<Record<string, string>> = { hooks: "钩子", commands: "命令", agents: "子 agent", mcp: "MCP 服务器", skill: "技能", skills: "技能目录", instructions: "说明", bin: "程序" };
 /** What of a plugin nobody will have, whatever it is given. */
@@ -949,6 +1008,21 @@ export function packageHolds(p: PackageView): string {
 export const packageName = (s: Snapshot, id: string) => s.packages.find((p) => p.id === id)?.name ?? hostOf(id)[1];
 
 const WAITS: PartState[] = ["needs_login", "needs_setup", "needs_approval", "failed"];
+const OFF: PartState[] = ["needs_login", "needs_setup", "failed"];
+/** Servers given by hand that do not work, and wherever a plugin has values of its own and does not work with them, or lost them: of a server that is off as a whole not also that. */
+export function serversOff(s: Snapshot, agent: (id: string) => boolean): Trouble[] {
+  const mine = s.plugins.filter((p) => agent(p.agent));
+  const lost = (m: GivenPlugin, name: string, mounts: HungOn[]) =>
+    hangsOn(s, mounts).flatMap((p): Trouble[] => {
+      const own = mounts.find((x) => x.project === p.id)?.own;
+      const bad = own?.lost || (own?.state && OFF.includes(own.state));
+      return own && bad ? [{ id: `own/${m.agent}/${m.plugin}/${m.name}/${p.id}`, status: own.lost ? "waiting" : pluginStatus({ state: own.state! }), text: `插件 ${name} 在${p.kind === "home" ? "它自己那里" : placeName(p)}：${ownLine(own)}`, ...(own.detail ? { said: own.detail } : {}) }] : [];
+    });
+  return [
+    ...mine.flatMap((p): Trouble[] => (OFF.includes(p.state) ? [{ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail }] : p.on ? lost({ plugin: "server", agent: p.agent, name: p.name }, p.name, p.mounts) : [])),
+    ...s.uses.filter((u) => agent(u.agent) && u.on && !u.problem).flatMap((u) => lost({ plugin: "package", agent: u.agent, name: u.package }, packageName(s, u.package), u.mounts)),
+  ];
+}
 /** What of an agent's installed plugins waits for the owner, or does not work. */
 export const partsOff = (s: Snapshot, agent: (id: string) => boolean): PartView[] => s.parts.filter((p) => p.plugin !== "mcp" && agent(p.agent) && WAITS.includes(p.state));
 
@@ -1121,9 +1195,9 @@ export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
   const now: Trouble[] = [];
   if (a && awayOf(a)) now.push({ id: "state", status: "held", text: problemWord(a, s) });
   else if (a?.state === "error") now.push({ id: "state", status: "failed", text: problemWord(a, s), said: a.problem?.detail });
-  for (const p of s.plugins) if (p.agent === agent && ["failed", "needs_login", "needs_setup"].includes(p.state)) now.push({ id: `plugin/${p.name}`, at: p.since, status: pluginStatus(p), text: `插件 ${p.name}：${pluginLine(p)}`, said: p.detail });
+  now.push(...serversOff(s, (x) => x === agent));
   for (const u of s.uses) if (u.agent === agent && u.on && u.problem && a) now.push({ id: `package/${u.package}`, status: "failed", text: `插件 ${packageName(s, u.package)}：${useLine(u, [], a)}`, said: u.detail });
-  for (const p of partsOff(s, (x) => x === agent)) now.push({ id: `part/${p.plugin}/${p.id}`, at: p.since, status: pluginStatus(p), text: `插件 ${packageName(s, p.plugin)}${p.name ? ` 的 ${p.name}` : ""}：${partLine(p)}`, said: p.state === "failed" ? p.detail : undefined });
+  for (const p of partsOff(s, (x) => x === agent)) now.push({ id: `part/${p.plugin}/${p.id}`, at: p.since, status: pluginStatus(p), text: `插件 ${packageName(s, p.plugin)}${p.name ? ` 的 ${partName(s, p)}` : ""}：${partLine(p)}`, said: p.state === "failed" ? p.detail : undefined });
   for (const b of s.bridges)
     if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.connection?.error });
   const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);

@@ -12,6 +12,10 @@ test("a line says what was done, and what it was before", () => {
 });
 
 test("a project's status and one that is back from a backup are told by its name", () => {
+  const moved = (cwd: { was?: string; now?: string }) => didWord({ kind: "project_change", project: "报价", cwd }, usual).detail;
+  expect(moved({ now: "~/a" })).toBe("worker 改到 ~/a 干活");
+  expect(moved({ was: "~/a", now: "~/b" })).toBe("worker 改到 ~/b 干活，原来在 ~/a");
+  expect(moved({ was: "~/b" })).toBe("worker 不再在 ~/b 干活，回到 agent 自己的目录");
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "新的" }, usual)).toEqual({ text: "改了「报价」的现状", detail: "新的" });
   expect(didWord({ kind: "project_status_confirm", project: "报价", text: "等报价" }, usual)).toEqual({ text: "说「报价」的现状还是这样", detail: "等报价" });
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "" }, usual)).toEqual({ text: "清空了「报价」的现状", detail: "旧的" });
@@ -46,6 +50,8 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   expect(word({ kind: "contact_remove", contact: "小林", note: true })).toEqual(["删了联系人「小林」，连同记下的关于对方的事", undefined]);
   expect(word({ kind: "contact_remove", contact: "小林" })[0]).toBe("删了联系人「小林」");
   expect(word({ kind: "mount_set", plugin: "memory", private: false, owner: true })).toEqual(["把「我」的笔记改成了不再私密", undefined]);
+  expect(word({ kind: "mount_values", plugin: "server", name: "tracker", values: ["X-Key", "X-Team"], project: "老房翻新" })).toEqual(["改了「老房翻新」的 tracker 单独用的值", "X-Key、X-Team"]);
+  expect(word({ kind: "mount_values", plugin: "package", name: "field-notes", values: [], owner: true })).toEqual(["让「我」的 field-notes 用回默认的值", undefined]);
   expect(word({ kind: "mount_set", plugin: "server", name: "tracker", private: true, project: "老房翻新" })[0]).toBe("把「老房翻新」的 tracker 设成了私密");
   expect(word({ kind: "revoke_grant", what: "write", project: "老房翻新" })).toEqual(["收回了长期允许的 write", "只在「老房翻新」里有效的"]);
   expect(word({ kind: "revoke_grant", what: "write", home: true, worker: "research" })[1]).toBe("给它的 worker（research）的，只在它自己那里有效的");

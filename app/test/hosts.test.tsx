@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { memory, mini, usual } from "../data/fixture";
+import { memory, mini, ownValuesWrong, usual } from "../data/fixture";
 import { fixedDesk } from "../data/desk";
 import { addressOf, mergedDesk } from "../data/hosts";
 import { grantWhat, todosFor } from "../data/words";
@@ -134,12 +134,29 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   expect(sent(app).at(-1)).toBe("h1: mount_set home:work true package work field-notes");
 });
 
+test("what a plugin has of its own on a project of another computer is told, given and approved with the ids it has there", async () => {
+  const got: unknown[] = [];
+  const there = { ...fixedDesk(ownValuesWrong), command: async (c: unknown) => (got.push(c), { ok: true as const }), trust: async (...x: unknown[]) => (got.push(x), null) };
+  const desk = mergedDesk({ all: () => [{ key: "", name: "这台电脑", desk: fixedDesk(usual) }, { key: "h1", name: MINI.name, desk: there }] });
+  const s = desk.snapshot()!;
+  expect(s.parts.filter((p) => p.project).map((p) => [p.agent, p.plugin, p.project])).toEqual([["h1~work", "h1~field-notes", "h1~p-bids"]]);
+  expect(s.plugins.find((p) => p.agent === "h1~work" && p.name === "tracker")!.mounts.at(-1)).toMatchObject({ project: "h1~p-bids", own: { names: ["X-Key"], state: "failed" } });
+  await desk.trust("h1~work", "h1~field-notes", "local", "h1~p-bids");
+  await desk.command({ kind: "package_trust", agent: "h1~work", package: "h1~field-notes", name: "local", project: "h1~p-bids", hash: "synthetic" });
+  await desk.command({ kind: "mount_values", project: "h1~p-bids", plugin: "package", agent: "h1~work", name: "h1~field-notes", values: [] });
+  expect(got).toEqual([
+    ["work", "field-notes", "local", "p-bids"],
+    { kind: "package_trust", agent: "work", package: "field-notes", name: "local", project: "p-bids", hash: "synthetic" },
+    { kind: "mount_values", project: "p-bids", plugin: "package", agent: "work", name: "field-notes", values: [] },
+  ]);
+});
+
 test("a project stays on its computer: read, changed and made there, with the agents of that one", async () => {
   const app = await page();
   await app.press("项目 >> nth=0");
   expect(app.texts()).toContain("我 · 家里的 Mac mini");
   await app.press("鱼缸换水 · 家里的 Mac mini");
-  await app.press("改名字和 agent");
+  await app.press("改名字、agent 和目录");
   expect(app.texts().filter((t) => t === "生活 PA")).toHaveLength(1);
   await app.type("名字", "二");
   await app.press("存下");

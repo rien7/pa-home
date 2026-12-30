@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { BridgeKind, BridgeView, Command, Snapshot } from "../../protocol/src/index.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { sealingKey } from "../src/home.ts";
@@ -237,6 +238,28 @@ describe("Telegram", () => {
     // One that is kept already is not kept twice.
     expect((await attach(path))!.uri).toBe(entry!.attachments![0]!.uri);
     for (const f of [".env", ".ssh/id", "link", "../agent.db", join(place.dir, "key"), "nowhere"]) expect(await attach(f)).toBeNull();
+  });
+
+  test("files: a name as long as a disk takes is cut where one is kept, by its bytes, and its end stays", async () => {
+    const token = await linked();
+    // As it is, 240 bytes: with what tells it from others before it, more than the 255 of a name.
+    const long = "报".repeat(80);
+    tg.say(token, ANN, { caption: "看看这个", document: { file_id: "a.txt", file_unique_id: "y", file_name: long } });
+    await until(async () => (await desk.history("work", "chat")).find((x) => x.files?.length), "the file came");
+    const h = host.agents()[0]!.hosted!;
+    const use = { inbox: h.inbox, stream: "chat" };
+    const [entry] = (await h.inbox.history("chat", { limit: 50 })).filter((e) => e.attachments?.length);
+    expect(entry!.attachments![0]!.name).toBe(long);
+    expect(readFileSync((await h.channels.files.open!(entry!.attachments![0]!, "work", use))!, "utf8")).toBe("bytes of a.txt");
+    for (const name of [long, `${long}.md`]) {
+      writeFileSync(join(place.dir, "agents", "work", "work", name), "ok");
+      const out = (await h.channels.files.attach!(name, "work", use))!;
+      expect(out.name).toBe(name);
+      const kept = basename(fileURLToPath(out.uri));
+      expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(217);
+      expect(kept).toEndWith(name.slice(-60));
+      expect(readFileSync((await h.channels.files.open!(out, "work", use))!, "utf8")).toBe("ok");
+    }
   });
 });
 

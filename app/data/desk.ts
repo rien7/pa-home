@@ -50,7 +50,8 @@ export interface Desk {
   /** What the owner did, newest first; null when it cannot be read. */
   actions(): Promise<ActionView[] | null>;
   /** What a server of an agent's installed plugin would run; null when it cannot be read. */
-  trust(agent: string, plugin: string, name: string): Promise<TrustView | null>;
+  /** `project`: of the one that is for that project alone (`PartView.project`). */
+  trust(agent: string, plugin: string, name: string, project?: string): Promise<TrustView | null>;
   /** What the server of a part answers, asked through the daemon, which adds what lets it in. */
   fetch(to: { agent: string; plugin: string; part: string }, ask: FetchAsk): Promise<Fetched | NotFetched>;
   /** A piece of one of the daemon's archives, and how long all of it is; null when it cannot be read. */
@@ -267,9 +268,9 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return null;
       }
     },
-    async trust(agent, plugin, name) {
+    async trust(agent, plugin, name, project) {
       try {
-        const res = await get(`/trust?agent=${encodeURIComponent(agent)}&package=${encodeURIComponent(plugin)}&name=${encodeURIComponent(name)}`);
+        const res = await get(`/trust?agent=${encodeURIComponent(agent)}&package=${encodeURIComponent(plugin)}&name=${encodeURIComponent(name)}${project ? `&project=${encodeURIComponent(project)}` : ""}`);
         return res.ok ? ((await res.json()) as TrustView) : null;
       } catch {
         return null;

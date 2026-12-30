@@ -3,7 +3,7 @@ import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
+import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, ownValues, ownValuesWrong, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
@@ -43,6 +43,8 @@ const which = defineParams({
       { value: "apart", label: "Conversations with others, in every state", labelZh: "和别人的对话各种状态" },
       { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "short", label: "Limits running out", labelZh: "额度快用完" },
+      { value: "values", label: "Values of a project's own", labelZh: "项目里单独填了值" },
+      { value: "values_wrong", label: "Values of a project's own that do not do", labelZh: "项目里单独的值不管用" },
       { value: "untouched", label: "Projects that may stand elsewhere by now", labelZh: "有项目的现状可能过时" },
       { value: "journal", label: "Turns that went wrong", labelZh: "有些轮没做成" },
       { value: "own", label: "Settings of the owner's own", labelZh: "自己改过的设置" },
@@ -54,7 +56,7 @@ const which = defineParams({
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old", renew: "daemon_old", stale: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, apart: apartWrong, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, untouched: projectsUntouched, journal: journalWrong, templated };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, apart: apartWrong, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, untouched: projectsUntouched, journal: journalWrong, templated, values: ownValues, values_wrong: ownValuesWrong };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { project: a, notes: [], findings: [] }])) : d === "down" ? { "home:work": memory["home:work"]! } : d === "untouched" ? memoryUntouched : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
@@ -163,7 +165,7 @@ function Look(props: { desk: Desk }) {
     </View>
   );
 }
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "apart" | "servers" | "short" | "own" | "untouched" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "values" | "values_wrong" | "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "apart" | "servers" | "short" | "own" | "untouched" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -199,6 +201,10 @@ export default definePage({
     { id: "project-writing", title: "A project · the owner writes where it stands", titleZh: "一个项目 · 你在改现状", size: [1280, 1000], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", writing: true }) },
     { id: "project-untouched", title: "A project · nobody wrote for long where it stands", titleZh: "一个项目 · 现状很久没更新", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move" }, "untouched") },
     { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
+    { id: "project-own", title: "A project · a server is given a key of its own", titleZh: "一个项目 · 给服务器单独填值", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids", own: "server/work/tracker" }, "values") },
+    { id: "project-own-wrong", title: "A project · values of its own that do not do", titleZh: "一个项目 · 单独的值不管用", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }, "values_wrong") },
+    { id: "project-own-narrow", title: "A project · values of its own, narrow", titleZh: "一个项目 · 单独填值，窄窗口", size: [390, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids", own: "server/work/tracker" }, "values") },
+    { id: "plugins-own", title: "Plugins · values of their own on a project, private by default", titleZh: "插件 · 单独的值，默认私密", size: [1280, 1500], category: "state", ...screen({ section: "plugins", scope: "work" }, "values_wrong") },
     { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
     { id: "project-narrow", title: "A project · narrow", titleZh: "一个项目 · 窄窗口", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
     { id: "project-todo", title: "A project · an item is being changed", titleZh: "一个项目 · 你在改一件待办", size: [1280, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", todo: "t-visit" }) },
@@ -233,7 +239,7 @@ export default definePage({
     { id: "contacts-narrow", title: "Contacts · narrow", titleZh: "联系人 · 窄窗口", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
     { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 2550], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
-    { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1000], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", wantsClient: true } }, "fresh") },
+    { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1100], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", private: false, wantsClient: true } }, "fresh") },
     { id: "plugins-none", title: "Plugins · none yet", titleZh: "插件 · 还没有", size: [1280, 800], category: "state", ...screen({ section: "plugins", scope: "all" }, "fresh") },
     { id: "plugins-approve", title: "Plugins · what one runs", titleZh: "插件 · 它要运行什么", size: [760, 420], category: "state", ...which.frame((p) => <Look desk={deskOf(p.data)} />) },
     { id: "plugins-narrow", title: "Plugins · narrow", titleZh: "插件 · 窄窗口", size: [390, 1500], category: "usage", ...screen({ section: "plugins", scope: "work" }, "servers") },

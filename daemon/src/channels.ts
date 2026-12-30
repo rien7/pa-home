@@ -62,6 +62,8 @@ export interface ChannelsOptions {
   files: string;
   /** Where the agent works: it may send files from here. */
   cwd: string;
+  /** Where else what it sends to anyone may be from, as it is now: the directories of its projects. */
+  places?: () => string[];
   servers?: MessengerServers;
   onChange: () => void;
   /** Who is a contact changed; `gone`: the conversation of one that was removed. */
@@ -142,6 +144,9 @@ const codeOf = (reason: string | undefined): MessengerErrorCode => {
 /** Whether a bridge is one of the messengers here. */
 export const isKind = (id: string): id is BridgeKind => (BRIDGES as readonly string[]).includes(id);
 
+/** Of a kept file's own name, after what tells it from others. */
+const NAME_BYTES = 200;
+
 export function createChannels(o: ChannelsOptions): Channels {
   const now = o.now ?? Date.now;
   const { servers = {} } = o;
@@ -167,10 +172,10 @@ export function createChannels(o: ChannelsOptions): Channels {
    * The file as it is on disk, when the agent may send it: one of its own, not
    * hidden. It names the file, and what it read may have told it which.
    */
-  const sendable = (named: string): string | null => {
+  const sendable = (named: string, places: string[] = []): string | null => {
     try {
       const path = realpathSync(named.startsWith("file://") ? fileURLToPath(named) : resolve(o.cwd, named));
-      const own = [o.files, o.cwd].some((dir) => {
+      const own = [o.files, o.cwd, ...places].some((dir) => {
         if (!existsSync(dir)) return false;
         const inside = relative(realpathSync(dir), path);
         return !!inside && !inside.split(sep).some((part) => part.startsWith("."));
@@ -187,7 +192,13 @@ export function createChannels(o: ChannelsOptions): Channels {
     const inside = relative(realpathSync(o.files), path);
     return inside.split(sep)[0] === ".." ? null : join(o.files, inside);
   };
-  const plainName = (name: string, or: string) => name.replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "").slice(-80) || or;
+  /** Its end, where it says what kind of file it is: a disk takes 255 bytes for a name, and a Chinese character is three. */
+  const plainName = (name: string, or: string) => {
+    const chars = [...name.replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "")];
+    let from = chars.length;
+    for (let left = NAME_BYTES; from > 0 && (left -= Buffer.byteLength(chars[from - 1]!)) >= 0; ) from--;
+    return chars.slice(from).join("") || or;
+  };
   /** By what tells it from others, so that what is there already is the same. */
   const pathFor = (key: string | Uint8Array, name: string) => join(o.files, `${createHash("sha256").update(key).digest("hex").slice(0, 16)}-${name}`);
   const putFile = (path: string, bytes: Uint8Array) => {
@@ -365,7 +376,7 @@ export function createChannels(o: ChannelsOptions): Channels {
 
     files: {
       async attach(named, reader, { inbox, run }) {
-        const path = sendable(named);
+        const path = sendable(named, run === undefined ? o.places?.() : []);
         if (!path) return null;
         // What was sent stays as it was then: a file it works on is kept as a copy, whatever is made of it later.
         if (run === undefined) return { name: basename(path), uri: pathToFileURL(inFiles(path) ?? keepFile(await readFile(path), basename(path))).href, size: statSync(path).size };

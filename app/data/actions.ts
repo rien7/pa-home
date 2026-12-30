@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, nameThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -77,6 +77,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     }
     case "mount_set":
       return { text: privateThen(placeOf(d), d, d.private, true) };
+    case "mount_values": {
+      const it = mountThen(`${placeOf(d)}的`, d);
+      return d.values.length ? { text: nameThen(`改了${it}`, "单独用的值"), detail: d.values.join("、") } : { text: nameThen(`让${it}`, "用回默认的值") };
+    }
     case "todo_add":
       return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${doesWord(d.by, d.agent)}）` };
     case "todo_remove":
@@ -156,7 +160,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "project_change":
       return {
         text: `改了项目${quoted(d.project)}`,
-        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : ""].filter(Boolean).join("\n"),
+        detail: [d.was ? `原来叫${quoted(d.was)}` : "", d.joined?.length ? `加进来 ${d.joined.join("、")}` : "", d.left?.length ? `去掉 ${d.left.join("、")}` : "", d.cwd ? (d.cwd.now ? `worker 改到 ${d.cwd.now} 干活${d.cwd.was ? `，原来在 ${d.cwd.was}` : ""}` : `worker 不再在 ${d.cwd.was} 干活，回到 agent 自己的目录`) : ""].filter(Boolean).join("\n"),
       };
     case "project_status":
       return { text: `${d.text ? "改了" : "清空了"}${quoted(d.project)}的现状`, detail: d.text || d.was };

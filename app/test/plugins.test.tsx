@@ -85,6 +85,16 @@ test("a server is added by hand, its secret masked and sent once", async () => {
   expect(sent(app)).toBe('sent: plugin_add life {"name":"home","at":"npx -y @example/home-server","values":[{"name":"HOME_TOKEN","value":"synthetic"}],"ask":"always"}');
 });
 
+test("a server is private wherever it hangs when the owner says so as it is added", async () => {
+  const app = await page("./Servers.app.tsx");
+  await app.press("接 MCP 服务器 >> nth=1");
+  await app.type("名字", "mail");
+  await app.type("命令或网址", "https://example.com/mcp");
+  await app.press("默认私密");
+  await app.press("接上");
+  expect(sent(app)).toBe('sent: plugin_add life {"name":"mail","at":"https://example.com/mcp","values":[],"ask":"writes","private":true}');
+});
+
 test("the JSON other programs take fills the form in", async () => {
   const app = await page("./Servers.app.tsx");
   await app.press("接 MCP 服务器 >> nth=0");

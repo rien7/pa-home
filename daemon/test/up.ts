@@ -8,7 +8,7 @@ import { expect } from "bun:test";
 import type { Command, CommandResult, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import { type Backups, createBackups } from "../src/backups.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
-import type { Host } from "../src/host.ts";
+import type { Host, HostOptions } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
@@ -28,6 +28,8 @@ export interface Up {
   make(name: string, agents?: string[]): Promise<string>;
   /** One turn of the agent's: what it was given (the session's own context apart), and what `run` made of it. */
   turn<T = void>(run?: (call: Call, /** The runtime's side of it: tools of its own, and tasks. */ t: ScriptedTurn) => Promise<T>, agent?: string, /** Begins it. Absent: the owner says something. */ by?: () => Promise<unknown>, /** In which of its conversations held apart; absent: the owner's. */ apart?: string): Promise<{ system: string; input: string; did: T }>;
+  /** The directories the workers of a task had a turn in, one for each turn. */
+  worked(task: string): string[];
   /** In how many of all the agent's turns so far it was told this: the kit also begins some by itself. */
   told(text: string, agent?: string): number;
   /** The agent's context starts anew. */
@@ -39,20 +41,25 @@ const ups: Up[] = [];
 
 const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? JSON.stringify(r.value) } : { ok: false, code: r.error.code, text: r.error.message });
 
-/** `more`: plugins of the test's own. */
-export async function up(place = makePlace(), more: AgentPlugin[] = []): Promise<Up> {
+/** `more`: plugins of the test's own; `o`: the host's, as `key`. */
+export async function up(place = makePlace(), more: AgentPlugin[] = [], o: Partial<HostOptions> = {}): Promise<Up> {
   if (!place.store.agents().length) {
     place.add({ id: "work", name: "Work" });
     place.add({ id: "life", name: "Life" });
   }
   const jobs = new Map<string, (given: { system: string; input: string }, call: Call, t: ScriptedTurn) => Promise<void>>();
   const inputs: [agent: string, input: string][] = [];
+  const dirs: [conversation: string, cwd: string][] = [];
   const host = place.host({
+    ...o,
     runtime: (_id, agent) => ({
       runtime: scriptedRuntime({
         id: "demo",
         turn: async (t) => {
-          const [, apart] = ((t.options as { env?: { CONVERSATION?: string } }).env?.CONVERSATION ?? "").split("/run/");
+          const { cwd, env } = t.options as { cwd: string; env?: { CONVERSATION?: string } };
+          const conversation = env?.CONVERSATION ?? "";
+          dirs.push([conversation, cwd]);
+          const [, apart] = conversation.split("/run/");
           const id = apart === undefined ? agent()!.id : `${agent()!.id}/${apart}`;
           inputs.push([id, t.input]);
           const job = jobs.get(id);
@@ -99,6 +106,7 @@ export async function up(place = makePlace(), more: AgentPlugin[] = []): Promise
       await until(async () => (await desk.snapshot()).agents.find((a) => a.id === agent && (apart === undefined ? a.turn === null : !a.apart.some((x) => x.busy && apart === ("contact" in x ? `c:${x.contact}` : `g:${x.group}`)))), "the turn is over");
       return out!;
     },
+    worked: (task) => dirs.filter(([c]) => c === `task:${task}`).map(([, cwd]) => cwd),
     told: (text, agent = "work") => inputs.filter(([id, input]) => id === agent && input.includes(text)).length,
     anew: async (agent = "work") => {
       const k = kit(agent);

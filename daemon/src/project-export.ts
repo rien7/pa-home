@@ -49,7 +49,8 @@ export function keptRest(x: KeptRest): KeptRest {
   if (!Array.isArray(x?.mounts)) throw new Error("it does not say what hangs on it");
   const mounts = x.mounts.flatMap((given): KeptMounts => {
     const m = onProject(given);
-    const said = { ...(typeof given.on === "boolean" ? { on: given.on } : {}), ...(typeof given.private === "boolean" ? { private: given.private } : {}) };
+    const { own } = given;
+    const said = { ...(typeof given.on === "boolean" ? { on: given.on } : {}), ...(typeof given.private === "boolean" ? { private: given.private } : {}), ...(own && Array.isArray(own.names) && own.names.every((n) => typeof n === "string") && typeof own.sealed === "string" ? { own: { names: own.names, sealed: own.sealed } } : {}) };
     return m && Object.keys(said).length ? [{ ...m, ...said }] : [];
   });
   return { mounts, todos: keptTodos(x.todos) };
