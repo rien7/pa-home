@@ -59,6 +59,15 @@ test("narrow: the sections are tabs under the top bar", async () => {
   expect(app.texts()).toContain("最近 3 小时");
 });
 
+test("narrow: a task in the list keeps its steps and start under its title, and still opens", async () => {
+  const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
+  await app.press("任务 >> nth=0");
+  expect(app.texts()).toContain("2/5");
+  expect(app.texts()).toContain("14:08 起");
+  await app.press("整理三家供应商的报价对比");
+  expect(app.texts()).toContain("来往");
+});
+
 test("memory: a line shows what it said before; an edit is held, then sent with what the line read", async () => {
   const app = await open(entry, desktop);
   await app.press("工作 PA >> nth=0");

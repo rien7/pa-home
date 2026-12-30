@@ -121,20 +121,21 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const sections = (snap: Snapshot): ShellSection[] => {
     const scope = nav().scope;
     return [
+      // What is opened many times a day: no heading.
       { id: "now", label: "现在", icon: "now", count: openAsks(snap).filter((a) => inScope(scope, a.agent)).length, urgent: true },
+      { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
       { id: "tasks", label: "任务", icon: "tasks", count: snap.tasks.filter((t) => inScope(scope, t.agent) && underWay(t)).length },
       { id: "reminders", label: "提醒", icon: "reminders", count: snap.reminders.filter((r) => inScope(scope, r.agent) && r.at > snap.now).length },
-      { id: "streams", label: "对话", icon: "streams", count: snap.streams.filter((x) => inScope(scope, x.agent)).reduce((n, x) => n + x.unread, 0) },
-      { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length + snap.bridges.filter((b) => inScope(scope, b.agent) && b.state === "expired").length },
-      { id: "projects", label: "项目", icon: "projects" },
-      { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0) },
-      { id: "grants", label: "授权", icon: "grants" },
-      { id: "journal", label: "日志", icon: "journal" },
-      ...(props.extended?.sections() ?? []).map((x): ShellSection => ({ id: ofExtension(x.id), label: x.label, icon: x.icon ?? "plugins", count: counted(x.count && (() => x.count!(scope))), urgent: x.urgent })),
-      { id: "plugins", label: "插件", icon: "plugins", count: serversOff(snap, (a) => inScope(scope, a)).length + partsOff(snap, (a) => inScope(scope, a)).length },
-      { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length },
-      { id: "runtimes", label: "运行时", icon: "runtimes" },
-      { id: "settings", label: "设置", icon: "settings" },
+      { id: "projects", label: "项目", icon: "projects", group: "它记着的" },
+      { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(scope, m.agent)).reduce((n, m) => n + m.findings, 0), group: "它记着的" },
+      { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(scope, x.agent)).length + snap.bridges.filter((b) => inScope(scope, b.agent) && b.state === "expired").length, group: "它记着的" },
+      { id: "grants", label: "授权", icon: "grants", group: "它记着的" },
+      { id: "journal", label: "日志", icon: "journal", group: "回头看" },
+      { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(scope, a)).length, group: "回头看" },
+      ...(props.extended?.sections() ?? []).map((x): ShellSection => ({ id: ofExtension(x.id), label: x.label, icon: x.icon ?? "plugins", count: counted(x.count && (() => x.count!(scope))), urgent: x.urgent, group: "扩展" })),
+      { id: "plugins", label: "插件", icon: "plugins", count: serversOff(snap, (a) => inScope(scope, a)).length + partsOff(snap, (a) => inScope(scope, a)).length, foot: true },
+      { id: "runtimes", label: "运行时", icon: "runtimes", foot: true },
+      { id: "settings", label: "设置", icon: "settings", foot: true },
     ];
   };
   return (

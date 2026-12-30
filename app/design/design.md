@@ -47,6 +47,8 @@
 - A failure that came back is one row by its kind in 日志, never one per time (agent facts, 2026-12-29).
 - A new measure is a `<Meter>` in a status tone before it is a new drawing; a bar with a track is a share, without one a length to compare rows (round center).
 - Lists inside a card are `<Row>`s split by hairlines; lists that open something are `<ListRow>`s (round center).
+- The sidebar groups its sections by how often they are opened: 现在 对话 任务 提醒 with no heading, then 它记着的, 回头看 and extensions under a heading each, and setup (插件 运行时 设置) small at its foot; wide, the page sits on the sidebar's plane as a raised sheet (`radius`, `floatShadow`), with no hairline between them (user, 2026-12-30).
+- 全部 is drawn with the agents' own faces, side by side, never a mark of its own (user, 2026-12-30).
 - Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).
 
 ## Words

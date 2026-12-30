@@ -72,6 +72,7 @@ function StepsOf(props: { t: TaskView; width?: number }) {
 
 function TaskRow(props: { s: Snapshot; t: TaskView; first: boolean; onOpen: () => void; onStop: () => void }) {
   const t = () => props.t;
+  const when = () => (underWay(t()) ? `${hm(t().startedAt)} 起` : `${hm(t().startedAt)}–${hm(t().lastAt)}`);
   return (
     <Row pressable first={props.first} onPress={props.onOpen}>
       <Glyph status={taskStatus(t().status)} />
@@ -81,14 +82,22 @@ function TaskRow(props: { s: Snapshot; t: TaskView; first: boolean; onOpen: () =
           <If when={forProject(props.s, t().project)}>{(name) => <Tag text={name()} />}</If>
         </View>
         <Text style={{ ...type.caption, color: t().status === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 2 }}>{taskLine(t())}</Text>
+        <If when={narrow()}>
+          <View class="flex-row items-center gap-3" style={{ paddingTop: 2 }}>
+            <StepsOf t={t()} />
+            <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{when()}</Text>
+          </View>
+        </If>
       </View>
       <If when={!narrow(900)}>
         <Text style={{ ...type.caption, color: token("muted-foreground"), width: 140, numberOfLines: 1 }}>{[t().profile, originOf(props.s, t().agent, t().origin)].filter(Boolean).join(" · ") || "—"}</Text>
       </If>
-      <View style={{ width: 96 }}>
-        <StepsOf t={t()} />
-      </View>
-      <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 88, textAlign: "right" }}>{underWay(t()) ? `${hm(t().startedAt)} 起` : `${hm(t().startedAt)}–${hm(t().lastAt)}`}</Text>
+      <If when={!narrow()}>
+        <View style={{ width: 96 }}>
+          <StepsOf t={t()} />
+        </View>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 88, textAlign: "right" }}>{when()}</Text>
+      </If>
       <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={16} />
       <View style={{ width: 40, alignItems: "flex-end" }}>
         <If when={t().status === "running" || t().status === "waiting" || t().status === "question"}>

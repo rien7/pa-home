@@ -1,0 +1,121 @@
+import { fixedDesk } from "../../../data/desk";
+import { actions, backups, diagnostics, memory, messages, models, usual } from "../../../data/fixture";
+import { Root } from "../../../screens/Root";
+import { GroupedShell } from "./sketches/shell/shells";
+import { definePage, defineParams } from "../../seji";
+
+const desk = () => fixedDesk(usual, messages, memory, models, diagnostics, actions, backups);
+
+const mix = defineParams({
+  live: { type: "boolean", label: "A·1 Live lines", labelZh: "A·1 每天用的行带一句现况", default: true },
+  sheet: { type: "boolean", label: "A·2 Raised sheet", labelZh: "A·2 页面浮起一层", default: true },
+  tiles: { type: "boolean", label: "A·3 Blocks and tiles", labelZh: "A·3 分块和方格", default: false },
+});
+
+export default definePage({
+  title: "The shell · on top of the grouped sidebar",
+  titleZh: "整体布局 · 在分组侧栏上再改",
+  description: "The grouped sidebar (A) was picked. Three things that can go on top of it, each alone, and one frame to mix them. Every frame can be clicked through and renders the real screens.",
+  descriptionZh: "选了分组的侧栏（A）。在它上面还能加的三样东西，各自单独一个画框，再加一个可以混着开关的画框。每个画框都能点，里面是真实页面。",
+  exploration: {
+    axis: "visual",
+    scope: "system",
+    goal: "Keep A's groups and make the shell less flat: daily rows that say something, the page on its own plane, groups of different shape.",
+    goalZh: "保留 A 的分组，让整体不那么平：每天用的几行能说点什么、页面自己一层、几组长得不一样。",
+    constraints: ["A's groups and order stay", "Keep design.md: shadows only cardShadow / floatShadow, radii nest radius > radius-row > radius-pill", "Legibility over density", "The screens themselves unchanged; the phone shell after the pick"],
+    constraintsZh: ["A 的分组和顺序不变", "守 design.md：阴影只用 cardShadow / floatShadow，圆角 radius > radius-row > radius-pill", "可读胜过密度", "页面本身不动；手机版等定了再排"],
+    sparks: ["Things' sidebar, where Today says how many", "Arc and Linear, where the page is a raised sheet on the sidebar's plane", "Apple Settings, where the first group is a block apart"],
+    sparksZh: ["Things 的侧栏：「今天」旁边就写着有几件", "Arc、Linear：页面是浮在侧栏那层上的一张纸", "苹果的设置：第一组单独成一块"],
+    recommendation: "A·1 with A·2: the live lines answer 'what is going on' before a click, the sheet separates the place you pick from the page you read. A·3 changes the most and reads least well.",
+    recommendationZh: "推荐 A·1 加 A·2：不点进去就知道每处在发生什么；页面浮起来，选的地方和看的地方分开了。A·3 变化最大，但读起来最费劲。",
+  },
+  frames: [
+    { id: "current", title: "Today · one flat sidebar", titleZh: "现在 · 一条平铺的侧栏", role: "current", size: [1280, 900], component: () => <Root desk={desk()} nav={{ section: "now", scope: "all" }} /> },
+    {
+      id: "grouped",
+      title: "A · Grouped sidebar",
+      titleZh: "A · 分组的侧栏",
+      role: "option",
+      section: "Pinned",
+      sectionZh: "选定",
+      size: [1280, 900],
+      summary: "Picked: sections in three groups; setup small at the foot.",
+      summaryZh: "选定：分区分成三组；设置类缩小放在底部。",
+      component: () => <GroupedShell desk={desk()} />,
+    },
+    {
+      id: "live",
+      title: "A·1 · Daily rows say what is behind them",
+      titleZh: "A·1 · 每天用的几行带一句现况",
+      role: "option",
+      section: "Current Round",
+      sectionZh: "这一轮",
+      size: [1280, 900],
+      summary: "Under 现在, 对话, 任务, 提醒: one live line (asks waiting, the last message, tasks under way, the next reminder). The rest stays one line.",
+      summaryZh: "现在、对话、任务、提醒下面各多一行现况：几件等你、最新一条消息、几个在做、下一个提醒。其余还是一行。",
+      bet: "Rows of equal weight read flat; the four opened every day earn a second line, so the eye goes there first and often needs no click.",
+      betZh: "一样重的行看着就平；每天打开的四行多一句话，眼睛先落在那，很多时候不用点进去。",
+      risk: "The sidebar says again what 现在 says; a long message is cut to one line.",
+      riskZh: "侧栏会重复「现在」页上的内容；长消息只显示一行。",
+      highlights: [
+        { id: "line", label: "A live line under each daily row", labelZh: "每天用的行下面一句现况", kind: "layout" },
+        { id: "wait", label: "'3 件等你' in the waiting tone", labelZh: "「3 件等你」用等待的颜色", kind: "layout" },
+        { id: "msg", label: "The last message under 对话", labelZh: "对话下面是最新一条消息", kind: "layout" },
+      ],
+      component: () => <GroupedShell desk={desk()} live />,
+    },
+    {
+      id: "sheet",
+      title: "A·2 · The page as a raised sheet",
+      titleZh: "A·2 · 页面浮起一层",
+      role: "option",
+      section: "Current Round",
+      sectionZh: "这一轮",
+      size: [1280, 900],
+      summary: "The sidebar's colour runs round the window; the page sits on it as a sheet with the card radius and floatShadow, 8pt in from the edges.",
+      summaryZh: "侧栏的底色铺满整个窗口；页面像一张纸放在上面，用卡片的圆角和 floatShadow，离边 8pt。",
+      bet: "Today sidebar and page are one plane split by a hairline; two planes say 'where you are' and 'what you read' without a word.",
+      betZh: "现在侧栏和页面是同一层，只隔一条细线；分成两层，不用任何文字就分清了「在哪」和「在看什么」。",
+      risk: "Cards inside the sheet are a third level; 8pt of each edge is lost.",
+      riskZh: "页面里的卡片变成第三层；四边各少 8pt。",
+      highlights: [
+        { id: "plane", label: "Sidebar colour round the window", labelZh: "侧栏底色包住整个窗口", kind: "layout" },
+        { id: "sheet", label: "The page on a rounded raised sheet", labelZh: "页面是一张圆角、浮起的纸", kind: "layout" },
+        { id: "noline", label: "No hairline between sidebar and page", labelZh: "侧栏和页面之间没有分隔线", kind: "layout" },
+      ],
+      component: () => <GroupedShell desk={desk()} sheet />,
+    },
+    {
+      id: "tiles",
+      title: "A·3 · Groups of different shape",
+      titleZh: "A·3 · 几组长得不一样",
+      role: "option",
+      section: "Current Round",
+      sectionZh: "这一轮",
+      size: [1280, 900],
+      summary: "The daily group is a white block of its own, with live lines; 它记着的 and 回头看 become two-by-two tiles, icon over label.",
+      summaryZh: "每天用的一组单独成一块白底，带现况；「它记着的」和「回头看」变成两两一排的方格，图标在上、字在下。",
+      bet: "Shape tells the groups apart before their labels do: a list you read, tiles you jump to.",
+      betZh: "靠形状而不是小标题分组：每天的是要读的列表，其余是点一下就走的方格。",
+      risk: "Tiles hold a short label only, and the counts get small; an extension's own page has no obvious place.",
+      riskZh: "方格只放得下短名字，数字也变小了；扩展加的页面不知道放哪。",
+      highlights: [
+        { id: "block", label: "The daily group as a white block", labelZh: "每天用的一组是一块白底", kind: "layout" },
+        { id: "tile", label: "Two-by-two tiles for the rest", labelZh: "其余是两两一排的方格", kind: "layout" },
+      ],
+      component: () => <GroupedShell desk={desk()} live tiles />,
+    },
+    {
+      id: "mix",
+      title: "Mix them",
+      titleZh: "混着试",
+      role: "option",
+      section: "Current Round",
+      sectionZh: "这一轮",
+      size: [1280, 900],
+      summary: "Turn each on or off under the frame.",
+      summaryZh: "在画框下面逐个打开或关上。",
+      ...mix.frame((p) => <GroupedShell desk={desk()} live={p.live} sheet={p.sheet} tiles={p.tiles} />),
+    },
+  ],
+});
