@@ -8,7 +8,7 @@ import { expect } from "bun:test";
 import type { Command, CommandResult, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import { type Backups, createBackups } from "../src/backups.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
-import type { Host } from "../src/host.ts";
+import type { Host, HostOptions } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
@@ -41,8 +41,8 @@ const ups: Up[] = [];
 
 const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? JSON.stringify(r.value) } : { ok: false, code: r.error.code, text: r.error.message });
 
-/** `more`: plugins of the test's own. */
-export async function up(place = makePlace(), more: AgentPlugin[] = []): Promise<Up> {
+/** `more`: plugins of the test's own; `o`: the host's, as `key`. */
+export async function up(place = makePlace(), more: AgentPlugin[] = [], o: Partial<HostOptions> = {}): Promise<Up> {
   if (!place.store.agents().length) {
     place.add({ id: "work", name: "Work" });
     place.add({ id: "life", name: "Life" });
@@ -51,6 +51,7 @@ export async function up(place = makePlace(), more: AgentPlugin[] = []): Promise
   const inputs: [agent: string, input: string][] = [];
   const dirs: [conversation: string, cwd: string][] = [];
   const host = place.host({
+    ...o,
     runtime: (_id, agent) => ({
       runtime: scriptedRuntime({
         id: "demo",

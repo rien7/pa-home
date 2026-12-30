@@ -120,7 +120,7 @@ async function look(dir: string, at: number, from: string): Promise<PackageView>
   const skills: string[] = [];
   for (const d of paths)
     for (const s of await dirSkills(join(dir, d), { onSkip: (folder, reason) => void problems.push({ id: `skill:${folder}`, kind: "skill", name: folder, state: "failed", reason: "skill_invalid", detail: reason }) }).list().catch(() => [])) skills.push(s.name);
-  const { description, version, instructions } = p.manifest;
+  const { description, version, instructions, private: hidden } = p.manifest as typeof p.manifest & { private?: unknown };
   return {
     id: p.name,
     name: p.name,
@@ -131,6 +131,7 @@ async function look(dir: string, at: number, from: string): Promise<PackageView>
     servers: p.servers.map((s) => ("url" in s ? { name: s.name, kind: "url", at: s.url } : { name: s.name, kind: "command", at: [s.command, ...(s.args ?? [])].map((w) => word(w.replaceAll(dir, "."))).join(" ") })),
     skills,
     ...((instructions || existsSync(join(dir, "INSTRUCTIONS.md"))) && !p.parts.some((x) => x.id === "instructions") ? { instructions: true as const } : {}),
+    ...(hidden === true ? { private: true as const } : {}),
     needs,
     problems,
   };

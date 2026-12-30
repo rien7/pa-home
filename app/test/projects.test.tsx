@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-import { projectsUntouched, usual } from "../data/fixture";
-import { authorIn, forProject, inHand, openWord, projectLine, projectName, untouched } from "../data/words";
+import { ownValues, ownValuesLost, ownValuesWrong, projectsUntouched, usual } from "../data/fixture";
+import { authorIn, forProject, hangable, inHand, openWord, ownOff, projectLine, projectName, troublesOf, untouched } from "../data/words";
 
 const entry = "./Projects.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
@@ -315,6 +315,61 @@ test("what hangs on a project, and its notes, is made private there after a hold
   await app.wait(5200);
   expect(sent(app)).toContain("| mount_set owner memory open | mount_set owner todo open");
   expect(app.texts()).not.toContain("私密");
+});
+
+test("a server is given a key of a project's own there, which is not shown again; left empty it is as elsewhere", async () => {
+  const app = await start();
+  await app.press("供应商年审");
+  // Only what hangs there can be given one.
+  await expect(app.press("notes 单独填值")).rejects.toThrow();
+  await app.press("tracker 单独填值");
+  expect(app.texts()).toContain("tracker 的请求头，只在「供应商年审」里用");
+  await app.press("加一项");
+  await app.type("第 1 项的名字", "X Key");
+  await app.press("存下");
+  expect(app.texts()).toContain("有一项只填了一半");
+  await app.type("第 1 项的值", "synthetic");
+  await app.press("存下");
+  expect(app.texts()).toContain("名字只能是字母、数字、_ 和 -，不能重复；值只能是一行，不能有换行");
+  await app.press("X Key 去掉");
+  await app.press("加一项");
+  await app.type("第 1 项的名字", "X-Key");
+  // Copied with the end of its line, it goes without: a field of one line takes none.
+  await app.paste("第 1 项的值", { text: "synthetic\n" });
+  await app.press("存下");
+  expect(app.texts()).toContain("单独给了 X-Key");
+  expect(sent(app)).toContain('mount_values p-bids server work/tracker [{"name":"X-Key","value":"synthetic"}]');
+  // Changed: what is not typed again stays.
+  await app.press("tracker 改单独的值");
+  await app.press("存下");
+  expect(sent(app).endsWith('mount_values p-bids server work/tracker [{"name":"X-Key"}]')).toBe(true);
+  await app.press("tracker 改单独的值");
+  await app.press("X-Key 去掉");
+  await app.press("存下");
+  expect(sent(app).endsWith("mount_values p-bids server work/tracker []")).toBe(true);
+  expect(app.texts()).not.toContain("单独给了 X-Key");
+  // An installed plugin takes the values it asks for.
+  await app.press("挂上 field-notes");
+  await app.wait(5200);
+  await app.press("field-notes 单独填值");
+  await expect(app.press("加一项")).rejects.toThrow();
+  await app.type("FIELD_KEY", "synthetic-2");
+  await app.press("存下");
+  expect(sent(app).endsWith('mount_values p-bids package work/field-notes [{"name":"FIELD_KEY","value":"synthetic-2"}]')).toBe(true);
+});
+
+test("values of a project's own that do not do are told, there and among what is wrong with the agent", () => {
+  const at = (s: typeof usual) => hangable(s, s.projects.find((p) => p.id === "p-bids")!).map((x) => [x.name, x.ownLine, ownOff(x)]);
+  expect(at(ownValues)).toEqual([["field-notes", undefined, false], ["notes", undefined, false], ["tracker", "单独给了 x-key", false]]);
+  expect(at(ownValuesWrong)).toEqual([["field-notes", "单独给了 FIELD_KEY，local 还用不了，去插件页看", false], ["notes", undefined, false], ["tracker", "单独给了 X-Key，没接上：HTTP 403: this key is of another team", true]]);
+  expect(at(ownValuesLost).at(-1)).toEqual(["tracker", "单独给的 X-Key 要重新填，填好之前这里用不了它", true]);
+  const off = (s: typeof usual) => troublesOf(s, "work", 0).map((x) => [x.status, x.text]);
+  expect(off(ownValues)).toEqual([]);
+  expect(off(ownValuesWrong)).toEqual([
+    ["failed", "插件 tracker 在「供应商年审」：单独给了 X-Key，没接上：HTTP 403: this key is of another team"],
+    ["waiting", "插件 field-notes 的 local（只给「供应商年审」）：要在 daemon 那台电脑上运行程序，你看过才让它跑"],
+  ]);
+  expect(off(ownValuesLost)).toEqual([["waiting", "插件 tracker 在「供应商年审」：单独给的 X-Key 要重新填，填好之前这里用不了它"]]);
 });
 
 test("of an agent's own notes made private, those about contacts and groups are said not to be", async () => {

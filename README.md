@@ -139,7 +139,9 @@ updates it. Each agent that has it gives it its own values for the `${NAME}`s in
 `mcp.json`, and a directory to keep things in (`${PLUGIN_DATA}`,
 `packages/<name>` in the agent's). Of the daemon's environment it gets nothing.
 A server that is a program on this machine runs only once you looked at what it
-is, and is asked about again when any of that changes. Installed plugins are not
+is, and is asked about again when any of that changes. With `"private": true` in
+its `plugin.json` it is private on every project it hangs on, unless you open it
+there. Installed plugins are not
 in a backup: an agent brought back elsewhere says which it misses.
 
 An agent can also have an MCP server by itself: a command, or a URL, with a
@@ -149,8 +151,9 @@ have them as well. A session carries one line for each server or plugin, not its
 tools: the agent opens the one it needs, and each tool in it is still asked
 about and allowed by itself. Each hangs on projects: on the agent's own at first,
 and on others from a project's page or by the agent itself; its tools are used
-for one project at a time, one that is open. The values they are given and the sign-ins are sealed with
-the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
+for one project at a time, one that is open. A project can give one values of its
+own, a key of another account say, on its page: what is left empty is as
+everywhere else. All these values and the sign-ins are sealed with the same `key`. A sign-in comes back to `/signed-in` on the local API, the one
 path that takes no token: it does something only for a sign-in begun in the app.
 The app can ask a plugin's server things of its own through the daemon
 (`POST /plugins/<agent>/<plugin>/<part>/fetch`), which adds the values and the

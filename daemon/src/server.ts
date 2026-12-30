@@ -14,7 +14,7 @@
 //   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
 //   GET  /extensions                     → SourceView[]
 //   GET  /extension?source=&id=          → the package's bytes
-//   GET  /trust?agent=&package=&name=    → TrustView
+//   GET  /trust?agent=&package=&name=[&project=] → TrustView
 //   POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk) → what that part's server answers
 // One path takes no token: a browser is sent back to it from a sign-in the owner
 // began in the app, and only an address that names that sign-in does anything.
@@ -156,7 +156,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
             case "/diagnostics":
               return json(await desk.diagnostics());
             case "/trust":
-              return json(await desk.trust(q("agent"), q("package"), q("name")));
+              return json(await desk.trust(q("agent"), q("package"), { name: q("name"), ...(q("project") ? { project: q("project") } : {}) }));
             case "/install-plan":
               return json(scrubDeep(await runtimes.plan(q("runtime"), q("line") || undefined)));
             case "/models":

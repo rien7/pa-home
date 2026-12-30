@@ -43,8 +43,8 @@ export function SignIn(props: { at: ServerAt; unopened: string | null; onOpen: (
   const finish = async () => {
     const given = draft().trim();
     if (!given) return;
-    const { agent, name, package: of } = props.at;
-    const r = await props.desk.command({ kind: "plugin_login_finish", agent, name, ...(of ? { package: of } : {}), given });
+    const { agent, name, package: of, project } = props.at;
+    const r = await props.desk.command({ kind: "plugin_login_finish", agent, name, ...(of ? { package: of } : {}), ...(project ? { project } : {}), given });
     if (r.ok) draft.set("");
     else error.set(signInWord[r.code ?? ""] ?? refusalWord(r));
   };

@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type MountView, type TodoBy, type TodoView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type MountView, type OwnValues, type TodoBy, type TodoView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -669,6 +669,23 @@ export const pluginsWrong: Snapshot = {
     part({ agent: "life", id: "server:local", name: "local", state: "failed", trustable: true, retryAt: at(14, 25), detail: "MCP error -32000: Connection closed\nError: the ledger is in use" }),
   ],
 };
+
+/** What some plugins are given on 供应商年审 alone. */
+const given = (tracker: OwnValues["own"], field: OwnValues["own"], parts: PartView[]): Snapshot => {
+  const at = (own: OwnValues["own"]) => [...on("home:work"), { project: "p-bids", private: true, own }];
+  return {
+    ...usual,
+    projects: usual.projects.map((p) => (p.id === "p-bids" ? { ...p, mounts: [...p.mounts.filter((m) => m.plugin === "memory"), { plugin: "server", private: true, agent: "work", name: "tracker", own: tracker }, { plugin: "package", private: true, agent: "work", name: "field-notes", own: field }] } : p)),
+    plugins: [plugin({ private: true }), plugin({ name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", tools: 7, values: ["X-Key", "X-Team"], mounts: at(tracker) })],
+    packages: [{ ...fieldNotes(), private: true }],
+    uses: [{ agent: "work", package: "field-notes", on: true, ask: "writes", mounts: at(field), values: ["FIELD_KEY"] }],
+    parts: [part({ name: "web", tools: 3 }), ...parts],
+  };
+};
+export const ownValues = given({ names: ["x-key"], state: "ready" }, undefined, []);
+/** They do not do, or have to be given again. */
+export const ownValuesWrong = given({ names: ["X-Key"], state: "failed", detail: "HTTP 403: this key is of another team" }, { names: ["FIELD_KEY"] }, [part({ id: "server:local@p-bids", name: "local", project: "p-bids", state: "needs_approval", trustable: true })]);
+export const ownValuesLost = given({ names: ["X-Key"], lost: true }, undefined, []);
 
 export const runtimesBusy: Snapshot = {
   ...usual,

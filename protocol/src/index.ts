@@ -14,7 +14,7 @@
 //   app ──GET /archive?path&from────▶ daemon   (→ a piece of one of its archives)
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
-//   app ──GET /trust?agent&package&name▶ daemon (→ TrustView)
+//   app ──GET /trust?agent&package&name[&project]▶ daemon (→ TrustView)
 //   app ──POST /plugins/<agent>/<plugin>/<part>/fetch (FetchAsk)─▶ daemon ──▶ that part's server
 //
 //   device ──POST /pair (Pair)───────▶ daemon   (→ Paired)
@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 26;
+export const PROTOCOL = 27;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -199,13 +199,26 @@ export type OwnPlugin = "todo";
 export type MountView = { private: boolean } & (
   | ({ plugin: "memory" } & Omit<MemorySummary, "agent">)
   | { plugin: "todo"; items: TodoView[]; more: number }
-  | GivenPlugin
+  | (GivenPlugin & OwnValues)
 );
 
 /** Where one of an agent's plugins hangs: a project, by id, and whether it is private there (`MountView`). */
-export interface HungOn {
+export interface HungOn extends OwnValues {
   project: string;
   private: boolean;
+}
+
+/** What it is given on that project alone (`mount_values`). Absent: what the agent has it with. */
+export interface OwnValues {
+  own?: {
+    /** The names of its values there; never what they are. What is not among them is as everywhere else. */
+    names: string[];
+    /** They cannot be read, or were for a server at another place: until they are given again it is not used there. */
+    lost?: true;
+    /** `server`: how its connection there stands, while there is one. A package's are parts (`PartView.project`). */
+    state?: PluginState;
+    detail?: string;
+  };
 }
 
 /** One of an agent's servers (`PluginView`), or a plugin installed for it (`PackageUse`), by name. */
@@ -497,6 +510,8 @@ export interface PluginSpec {
   ask: AskMode;
   /** A client registered with the server's sign-in beforehand, where it registers none itself. */
   client?: { id: string; secret?: string };
+  /** It is private wherever it hangs, unless the owner says otherwise there (`mount_set`). */
+  private?: boolean;
 }
 
 /**
@@ -520,6 +535,8 @@ export interface PluginView {
   on: boolean;
   /** The projects it hangs on: its tools are used for one of them at a time. One that is put away counts, and is of no use until it is back. */
   mounts: HungOn[];
+  /** As with `PluginSpec`. */
+  private?: true;
   /** Names of its tools that cannot be used, for they have a field called as the one that says which project a call is for (`PROJECT_FIELD`). */
   unusable?: string[];
   client?: string;
@@ -565,6 +582,8 @@ export interface PartView {
   kind: string;
   /** The part's own: a server's, a skill's. */
   name?: string;
+  /** It is the server with the values one project has of its own (`OwnValues`): one more of that `name`. */
+  project?: string;
   state: PartState;
   /** The kit's `PartReason`. */
   reason?: string;
@@ -602,6 +621,8 @@ export interface PackageView {
   servers: { name: string; kind: "command" | "url"; at: string }[];
   skills: string[];
   instructions?: true;
+  /** Its `plugin.json` says `"private": true`: as with `PluginSpec`. */
+  private?: true;
   /** The names of the values it cannot do without. Each agent has its own. */
   needs: string[];
   /** Parts no agent will have, whatever it is given. */
@@ -1107,6 +1128,8 @@ export type Did =
   | ({ kind: "plugin_mount"; on: boolean; self?: true } & ({ plugin: OwnPlugin } | { plugin: "server" | "package"; name: string }) & InProject)
   /** Whether what hangs on a project is private there. */
   | ({ kind: "mount_set"; private: boolean } & ({ plugin: OwnPlugin | "memory" } | { plugin: "server" | "package"; name: string }) & InProject)
+  /** A plugin was given values of its own on a project, by name; none: it has there what it has everywhere again. */
+  | ({ kind: "mount_values"; plugin: "server" | "package"; name: string; values: string[] } & InProject)
   | ({ kind: "todo_add" | "todo_remove"; text: string; by: TodoBy; /** By name. */ agent?: string } & InProject)
   | ({ kind: "todo_change"; was: TodoState; now: TodoState } & InProject)
   | { kind: "owner_update"; was?: string; name: string }
@@ -1219,6 +1242,8 @@ export type Command =
   | ({ kind: "plugin_mount"; project: string; on: boolean } & Mountable)
   /** What hangs on a project, or its notes, is private there (`MountView`), or not. Refused (`not_found`) when it does not hang there. */
   | ({ kind: "mount_set"; project: string; private: boolean } & OnProject)
+  /** What a plugin is given on that project alone, over what the agent has it with: environment or headers of a server, the values of a package. `values`: whole; one without a `value` stays as kept, and none at all: as everywhere else. Refused (`not_found`) when it does not hang there. */
+  | ({ kind: "mount_values"; project: string; values: { name: string; value?: string }[] } & GivenPlugin)
   /** Something to do, where `todo` hangs on the project (else refused, `not_found`). `agent`: with `by: "agent"`, and only then, which one: it takes part in the project (else refused, `invalid`), and is told, which wakes it. */
   | { kind: "todo_add"; project: string; text: string; by: TodoBy; agent?: string }
   /** Refused (`changed`) when it is not at `version` any more. With `text` it is in the owner's words from then on. An agent it is given to is told, as with `todo_add`. */
@@ -1279,13 +1304,13 @@ export type Command =
   | { kind: "plugin_set"; agent: string; name: string; ask?: AskMode; on?: boolean }
   /** Take it away, with its values and its sign-in. */
   | { kind: "plugin_remove"; agent: string; name: string }
-  /** Connect to it now. Here and in the next three `package` names the plugin the server `name` is of; absent: the owner gave the agent that server by hand. */
-  | { kind: "plugin_retry"; agent: string; name: string; package?: string }
+  /** Connect to it now. Here and in the next three `package` names the plugin the server `name` is of, and `project` the part of it that is for that project (`PartView.project`); no `package`: the owner gave the agent that server by hand. */
+  | { kind: "plugin_retry"; agent: string; name: string; package?: string; project?: string }
   /** Begin a sign-in: the answer's `open` is the page for the browser. `say`: what the browser shows at the end. */
-  | { kind: "plugin_login"; agent: string; name: string; package?: string; say: { done: string; failed: string } }
+  | { kind: "plugin_login"; agent: string; name: string; package?: string; project?: string; say: { done: string; failed: string } }
   /** Where the browser was sent back to, pasted, when it could not reach the daemon. */
-  | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; given: string }
-  | { kind: "plugin_logout"; agent: string; name: string; package?: string }
+  | { kind: "plugin_login_finish"; agent: string; name: string; package?: string; project?: string; given: string }
+  | { kind: "plugin_logout"; agent: string; name: string; package?: string; project?: string }
   /** Copy a plugin directory of the daemon's machine into the daemon's own. One of the same name is replaced, and the agents that have it start again. The result names it. */
   | { kind: "package_install"; path: string }
   /** Take it away, from every agent too, with its values and sign-ins. What it kept in the agents' directories stays. */
@@ -1293,8 +1318,8 @@ export type Command =
   /** Give an agent an installed plugin, or change how it has it. `values`: whole; one without a `value` stays as kept. */
   | { kind: "package_set"; agent: string; package: string; on?: boolean; ask?: AskMode; values?: { name: string; value?: string }[] }
   /** Let a server of it run what `TrustView` showed. Refused (`changed`) when that is not what it would run any more. */
-  | { kind: "package_trust"; agent: string; package: string; name: string; hash: string }
-  | { kind: "package_untrust"; agent: string; package: string; name: string }
+  | { kind: "package_trust"; agent: string; package: string; name: string; project?: string; hash: string }
+  | { kind: "package_untrust"; agent: string; package: string; name: string; project?: string }
   /** Take back something the owner did (`ActionView.undo`). Refused (`changed`) when it can no longer be. */
   | { kind: "action_undo"; id: number }
   /** Make a code that lets another device in; the one before is no longer good. */

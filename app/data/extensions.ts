@@ -61,7 +61,8 @@ const stateOf = (p: PartView): Server["state"] => {
   }
 };
 
-const isServer = (p: PartView) => p.kind === "mcp" && !!p.name && p.id.startsWith("server:");
+/** Not the ones that are for one project alone: what an extension asks is for none. */
+const isServer = (p: PartView) => p.kind === "mcp" && !!p.name && p.id.startsWith("server:") && !p.project;
 
 function serversOf(s: Snapshot | null): Server[] {
   if (!s) return [];
