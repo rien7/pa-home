@@ -732,7 +732,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         there(id);
         if (!hangs(id, what)) throw new Refused("not_found", `${nameOfPlugin(what)} does not hang on it`);
         const would = mounts.isPrivate(id, what) !== on;
-        if (would) mounts.setPrivate(id, what, on);
+        mounts.setPrivate(id, what, on);
         return would;
       }),
     hangsOn: (plugin) =>

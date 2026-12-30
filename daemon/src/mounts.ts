@@ -1,7 +1,8 @@
 // Which plugins hang on which projects (`host.db`): a mount is a plugin and a
 // project. What is written down is where it is otherwise than by default, so
 // nothing has to be entered for a new project or agent, and taken off, a
-// plugin keeps what it had there.
+// plugin keeps what it had there. Of whether one is private, all the owner said
+// is: that goes on being so when what is so by default changes.
 //
 // There are pa-home's own, now only the todos, which give each project data of
 // its own and are there for every agent. And those the owner gave an agent, its
@@ -49,7 +50,7 @@ export interface SealedValues {
   names: string[];
   sealed: string;
 }
-/** As it goes into an archive: what is otherwise than by default. An entry says one of these, or more. */
+/** As it goes into an archive: what is written down. An entry says one of these, or more. */
 export type KeptMounts = (OnProject & { on?: boolean; private?: boolean; own?: SealedValues })[];
 
 export interface MountStore {
@@ -57,6 +58,7 @@ export interface MountStore {
   set(project: string, m: Mountable, on: boolean): void;
   /** Whether it is private there. Taken off, it is as private once it is back. */
   isPrivate(project: string, m: OnProject): boolean;
+  /** The owner says so: it stays, whatever it is by default from then on. */
   setPrivate(project: string, m: OnProject, on: boolean): void;
   /** Whether it is private by default, of a server; an installed plugin says it itself. */
   declare(m: GivenPlugin, hidden: boolean): void;
@@ -81,7 +83,7 @@ type Raw = { plugin: string; agent: string; name: string; yes: number };
 const keyOf = (m: OnProject): [plugin: string, agent: string, name: string] => (isGiven(m) ? [m.plugin, m.agent, m.name] : [m.plugin, "", ""]);
 const WHICH = "plugin = ? and agent = ? and name = ?";
 
-/** One thing to say of each mount, yes or no: what is written down is where it is otherwise than by default. */
+/** One thing to say of each mount, yes or no; where nothing is written down it is as by default. */
 const said = (db: Database, table: string, column: string, byDefault: (project: string, m: OnProject) => boolean) => {
   /** As it is said, whatever it is by default now. */
   const put = (project: string, m: OnProject, yes: boolean): void => {
@@ -93,6 +95,7 @@ const said = (db: Database, table: string, column: string, byDefault: (project: 
       const r = db.query(`select ${column} as yes from ${table} where project = ? and ${WHICH}`).get(project, ...keyOf(m)) as Pick<Raw, "yes"> | null;
       return r ? r.yes === 1 : byDefault(project, m);
     },
+    /** The same, written down only where it is otherwise than by default: for a default that does not change. */
     set(project: string, m: OnProject, yes: boolean): void {
       if (yes === byDefault(project, m)) db.query(`delete from ${table} where project = ? and ${WHICH}`).run(project, ...keyOf(m));
       else put(project, m, yes);
@@ -133,7 +136,7 @@ export function mountStore(db: Database): MountStore {
     has: mounted.is,
     set: mounted.set,
     isPrivate: hidden.is,
-    setPrivate: hidden.set,
+    setPrivate: hidden.put,
     declare: (m, yes) => void (yes ? declared.add(serverOf(m)) : declared.delete(serverOf(m))),
     own(project, m) {
       const r = db.query(`select names, sealed from mount_values where project = ? and ${WHICH}`).get(project, ...keyOf(m)) as Own | null;

@@ -246,6 +246,51 @@ test("a private server is private wherever it hangs, but where the owner opens i
   await hidden({ "home:work": false, [a]: false, [b]: false });
 });
 
+test("what the owner said of a project stays when what is so by default changes", async () => {
+  const place = makePlace();
+  const mcp = server();
+  const u = await start(place);
+  const spec = { name: "notes", at: mcp.url, values: [], ask: "never" as const };
+  const dir = join(place.dir, "a plugin");
+  mkdirSync(dir);
+  const install = async (over: object) => {
+    writeFileSync(join(dir, "plugin.json"), JSON.stringify({ name: "field-notes", ...over }));
+    expect(await u.send({ kind: "package_install", path: dir })).toMatchObject({ ok: true });
+  };
+  writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { web: { type: "http", url: mcp.url } } }));
+  await install({ version: "1", private: true });
+  await u.send({ kind: "package_set", agent: "work", package: "field-notes", ask: "never", values: [] });
+  await u.shows((s) => runs(s) && s.parts.some((p) => p.name === "web"), "it has the plugin");
+  expect(await u.send({ kind: "plugin_add", agent: "work", plugin: { ...spec, private: true } })).toEqual({ ok: true });
+  await u.shows((s) => runs(s) && one(s)?.state === "idle", "it has the server");
+  const [back, same, open, unsaid] = [await u.make("老房翻新"), await u.make("新房"), await u.make("装修"), await u.make("搬家")];
+  const say = async (project: string, on: boolean, m: GivenPlugin) => expect(await u.send({ kind: "mount_set", project, private: on, ...m })).toEqual({ ok: true });
+  for (const m of [NOTES, FIELD]) {
+    for (const p of [back, same, open, unsaid]) expect(await hang(u, p, true, m)).toEqual({ ok: true });
+    await say(back, false, m);
+    await say(back, true, m);
+    // As it is already: that is said too.
+    await say(same, true, m);
+    await say(open, false, m);
+  }
+  const are = (want: boolean[], what: string) =>
+    u.shows((s) => {
+      const at = [one(s)?.mounts, s.uses[0]?.mounts].map((on) => [back, same, open, unsaid].map((p) => on?.find((m) => m.project === p)?.private));
+      return runs(s) && Bun.deepEquals(at, [want, want]);
+    }, what);
+  await are([true, true, false, true], "they are as it was said");
+  const change = async (over: object) => {
+    expect(await u.send({ kind: "plugin_update", agent: "work", plugin: { ...spec, ...over } })).toEqual({ ok: true });
+    await u.shows((s) => runs(s) && one(s).state === "idle", "it has it again");
+  };
+  await change({});
+  await install({ version: "2" });
+  await are([true, true, false, false], "only where nothing was said is it as by default");
+  await change({ private: true });
+  await install({ version: "3", private: true });
+  await are([true, true, false, true], "and again");
+});
+
 test("a plugin says itself that it is private, and has values of its own on a project; what it runs there is approved apart", async () => {
   const place = makePlace();
   const u = await start(place);
