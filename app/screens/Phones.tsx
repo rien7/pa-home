@@ -4,7 +4,7 @@
 // for as long as it is there: a new phone has to come to it too.
 import { Clipboard, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Field, num, QrCode, Row, Segmented, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Card, CardHead, Field, num, phone, QrCode, Segmented, TextField, type } from "../components";
 import type { PushTargetView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { newTopic, NTFY, type Phone, serverOf, subscribeLink, topicOf } from "../data/phone";
@@ -61,16 +61,20 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
           <Each of={all()} key={(t) => t.id}>
             {(t, i) => (
               <View>
-                <Row first={i() === 0}>
+                <ActRow
+                  title={phoneWord(t())}
+                  first={i() === 0}
+                  gap={16}
+                  acts={[
+                    { label: shown() === t().address ? "收起" : "怎么订阅", name: `${shown() === t().address ? "收起" : "怎么订阅"} ${phoneWord(t())}`, onPress: () => shown.set(shown() === t().address ? null : t().address) },
+                    { label: "移除", name: `移除 ${phoneWord(t())}`, tone: phone() ? "danger" : "plain", onPress: () => remove(t()) },
+                  ]}
+                >
                   <View class="flex-1" style={{ minWidth: 0 }}>
                     <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{phoneWord(t())}</Text>
                     <Text style={{ ...type.caption, color: token("muted-foreground") }}>{from(t())}</Text>
                   </View>
-                  <View class="flex-row gap-4">
-                    <TextLink label={shown() === t().address ? "收起" : "怎么订阅"} name={`${shown() === t().address ? "收起" : "怎么订阅"} ${phoneWord(t())}`} onPress={() => shown.set(shown() === t().address ? null : t().address)} />
-                    <TextLink label="移除" name={`移除 ${phoneWord(t())}`} onPress={() => remove(t())} />
-                  </View>
-                </Row>
+                </ActRow>
                 <If when={shown() === t().address}>
                   <Subscribe address={t().address} phone={props.open?.phone} />
                 </If>

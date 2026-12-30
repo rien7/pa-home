@@ -2,9 +2,9 @@
 // machine. What is installed comes first, what needs you on top; each says
 // its version and who is signed in, and takes its own installer, sign-in and
 // updater from here. An agent that cannot run opens this page at its runtime.
-import { Clipboard, effect, openUrl, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, openUrl, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Glyph, Meter, num, PageHead, padX, Row, Segmented, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Face, Glyph, ItemRow, itemScreens, Meter, num, Page, PageHead, Row, Segmented, TextField, TextLink, type } from "../components";
 import type { Command, InstallPlanView, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { fixWord, jobWord, planWord, ready, refusalWord, runtimeLine, runtimeStatus, usable } from "../data/words";
@@ -30,14 +30,14 @@ export function RuntimesPage(props: { desk: Desk; first?: string; /** Back to wh
     return n ? `agent 靠它们思考和动手；daemon 这台电脑上现在有 ${n} 个能用` : "agent 靠它们思考和动手；装好一个、登录上，就能用了";
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="运行时" sub={sub()}>
         <Button label={checking() ? "正在检查" : "重新检查"} onPress={() => void check()} />
         <If when={props.back}>{(b) => <Button label={b().label} onPress={() => b().press()} />}</If>
       </PageHead>
       <Failed text={failed()} />
       <RuntimeList desk={props.desk} first={props.first} />
-    </Scroll>
+    </Page>
   );
 }
 
@@ -136,45 +136,68 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
   };
   /** Signed out, with no sign-in to run from here. */
   const byHand = () => r().auth?.state === "logged_out" && !r().can.login;
+  const screens = itemScreens();
+  const newer = () => (r().update && r().can.upgrade && r().install?.state === "available" && !busy() ? `升级到 ${r().update!.latest}` : null);
+  const upgrade = () => void props.send({ kind: "runtime_upgrade", runtime: r().id }, "没升级");
   return (
-    <Row first={props.first} top>
-      <View style={{ paddingTop: said() ? 4 : 8 }}>
-        <Glyph status={runtimeStatus(r(), props.users.length > 0)} />
-      </View>
-      <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{r().name}</Text>
-            <If when={said()}>
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{runtimeLine(r())}</Text>
-            </If>
+    <ItemRow
+      title={r().name}
+      first={props.first}
+      acts={[act() && { label: act()!.label, tone: "strong", onPress: () => act()?.press(), stay: true }, newer() ? { label: newer()!, onPress: upgrade, stay: true } : null, r().can.logout && !busy() && { label: "退出登录", tone: "danger", onPress: props.onLogout }]}
+      brief={() => (
+        <>
+          <View style={{ paddingTop: 4 }}>
+            <Glyph status={runtimeStatus(r(), props.users.length > 0)} />
           </View>
-          <If when={props.users.length}>
-            <View class="flex-row items-center gap-1" accessibilityLabel={`${props.users.map((a) => a.name).join("、")}在用`}>
-              <Each of={props.users} key={(a) => a.id}>
-                {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
-              </Each>
-            </View>
-          </If>
-          <If when={r().can.logout && !busy()}>
-            <TextLink label="退出登录" onPress={props.onLogout} />
-          </If>
-          <If when={r().update && r().can.upgrade && r().install?.state === "available" && !busy()}>
-            <Button small label={`升级到 ${r().update!.latest}`} onPress={() => void props.send({ kind: "runtime_upgrade", runtime: r().id }, "没升级")} />
-          </If>
-          <If when={act()}>{(a) => <Button small kind={props.lead ? "primary" : "secondary"} label={a().label} onPress={() => a().press()} />}</If>
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{r().name}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{said() ? runtimeLine(r()) : "还没装"}</Text>
+          </View>
+          <Each of={props.users} key={(a) => a.id}>
+            {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
+          </Each>
+        </>
+      )}
+    >
+      <Row first={props.first || !!screens} top>
+        <View style={{ paddingTop: said() ? 4 : 8 }}>
+          <Glyph status={runtimeStatus(r(), props.users.length > 0)} />
         </View>
-        <If when={byHand()}>
-          <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{r().install?.state === "available" && (r().install as { bundled?: true }).bundled ? "它要一个模型服务的 API key，写在 daemon 的环境变量里" : `登录要在 ${r().name} 自己的程序里做，做完点「重新检查」`}</Text>
-        </If>
-        <If when={props.plan && r().can.install && !busy()}>
-          <Plan desk={props.desk} r={r()} send={props.send} onClose={() => props.onPlan(false)} />
-        </If>
-        <If when={job()}>
-          <Job r={r()} send={props.send} />
-        </If>
-      </View>
-    </Row>
+        <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
+          <View class="flex-row flex-wrap items-center gap-3">
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{r().name}</Text>
+              <If when={said()}>
+                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{runtimeLine(r())}</Text>
+              </If>
+            </View>
+            <If when={props.users.length}>
+              <View class="flex-row items-center gap-1" accessibilityLabel={`${props.users.map((a) => a.name).join("、")}在用`}>
+                <Each of={props.users} key={(a) => a.id}>
+                  {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
+                </Each>
+              </View>
+            </If>
+            <If when={!screens && r().can.logout && !busy()}>
+              <TextLink label="退出登录" onPress={props.onLogout} />
+            </If>
+            <If when={!screens && newer()}>
+              <Button small label={newer()!} onPress={upgrade} />
+            </If>
+            <If when={screens ? null : act()}>{(a) => <Button small kind={props.lead ? "primary" : "secondary"} label={a().label} onPress={() => a().press()} />}</If>
+          </View>
+          <If when={byHand()}>
+            <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{r().install?.state === "available" && (r().install as { bundled?: true }).bundled ? "它要一个模型服务的 API key，写在 daemon 的环境变量里" : `登录要在 ${r().name} 自己的程序里做，做完点「重新检查」`}</Text>
+          </If>
+          <If when={props.plan && r().can.install && !busy()}>
+            <Plan desk={props.desk} r={r()} send={props.send} onClose={() => props.onPlan(false)} />
+          </If>
+          <If when={job()}>
+            <Job r={r()} send={props.send} />
+          </If>
+        </View>
+      </Row>
+    </ItemRow>
   );
 }
 

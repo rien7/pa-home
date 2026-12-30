@@ -1,8 +1,8 @@
 // 用量: how much of the accounts' limits is used and whether it lasts, then the
 // tokens each agent used by day, and what they cost where the runtime says it.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { signal, Text, token, View } from "nsh";
 
-import { Card, CardHead, DayBars, Face, Fitted, Meter, narrow, Notice, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Card, CardHead, DayBars, Face, Fitted, Meter, narrow, Notice, num, Page, PageHead, Row, TextLink, type } from "../components";
 import type { AgentView, QuotaView, QuotaWindow, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { type DayUse, fresh, lastDays, paceOf, quotaWarnings, short } from "../data/usage";
@@ -24,7 +24,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
     failed.set(r.ok ? null : `没读到：${refusalWord(r)}`);
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="用量" sub={`账号的额度，和每个 agent 每天用掉的 token。${priced() ? "有的运行时还报了花多少钱" : "这些运行时只报 token，不报花了多少钱"}`} />
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
@@ -52,7 +52,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
           {(a) => <Days s={s()} agent={a()} />}
         </Each>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 

@@ -3,9 +3,9 @@
 // then every task grouped by what it needs. A task opens its page: its plan,
 // what its worker does right now, the exchange with the agent, an ask that
 // stopped it, a note, stop.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, col, cols, Face, Fitted, Glyph, Lanes, num, PageHead, padX, phone, Row, Steps, Tag, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, col, cols, Face, Fitted, Glyph, Group, Lanes, num, Page, PageHead, phone, Row, Steps, Tag, TextField, TextLink, type } from "../components";
 import type { Snapshot, TaskView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, brief, forProject, hm, originOf, refusalWord, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
@@ -77,6 +77,7 @@ function TaskRow(props: { s: Snapshot; t: TaskView; wide: boolean; first: boolea
   const t = () => props.t;
   const when = () => (underWay(t()) ? `${hm(t().startedAt)} 起` : `${hm(t().startedAt)}–${hm(t().lastAt)}`);
   const from = () => [t().profile, originOf(props.s, t().agent, t().origin)].filter(Boolean).join(" · ");
+  const where = () => [from(), forProject(props.s, t().project)].filter(Boolean).join(" · ");
   const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
   const stop = () => (
     <If when={canStop(t())}>
@@ -94,16 +95,14 @@ function TaskRow(props: { s: Snapshot; t: TaskView; wide: boolean; first: boolea
           </View>
           <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
             <View class="flex-row items-center gap-2">
-              <Text style={{ ...type.body, color: token("foreground"), flexShrink: 1, numberOfLines: 1 }}>{t().title}</Text>
-              <If when={forProject(props.s, t().project)}>{(name) => <Tag text={name()} />}</If>
-              <View class="flex-1" />
+              <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{t().title}</Text>
               <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), flexShrink: 0 }}>{when()}</Text>
             </View>
             {line()}
             <View class="flex-row items-center gap-2">
               {face(14)}
-              <If when={from()}>
-                <Text style={{ ...type.micro, color: token("muted-foreground"), numberOfLines: 1, flexShrink: 1 }}>{from()}</Text>
+              <If when={where()}>
+                <Text style={{ ...type.micro, color: token("muted-foreground"), numberOfLines: 1, flexShrink: 1 }}>{where()}</Text>
               </If>
               <StepsOf t={t()} width={48} />
             </View>
@@ -139,35 +138,55 @@ export function TasksPage(props: { desk: Desk; scope: Scope; onOpen: (agent: str
   const s = () => props.desk.snapshot() as Snapshot;
   const tasks = () => s().tasks.filter((t) => inScope(props.scope, t.agent));
   const open = () => tasks().filter(underWay).length;
+  const shown = () => groups.filter((g) => tasks().some(g.pick));
+  const rows = (g: (typeof groups)[number], wide: () => boolean) => (
+    <Each of={tasks().filter(g.pick)} key={(t) => `${t.agent}/${t.id}`}>
+      {(t, i) => <TaskRow s={s()} t={t()} wide={wide()} first={i() === 0} onOpen={() => props.onOpen(t().agent, t().id)} onStop={() => void props.desk.command({ kind: "stop_task", agent: t().agent, task: t().id })} />}
+    </Each>
+  );
+  const lanes = () => (
+    <Card gap={8}>
+      <CardHead title="最近 3 小时" />
+      <TaskLanes s={s()} tasks={tasks()} />
+    </Card>
+  );
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="任务" sub={tasks().length ? `${tasks().length} 个 · ${open()} 个没完成 · agent 交给 worker 去做的事都在这里` : "agent 交给 worker 去做的事会出现在这里"} />
-      <Card gap={8}>
-        <CardHead title="最近 3 小时" />
-        <TaskLanes s={s()} tasks={tasks()} />
-      </Card>
+      {/* A phone's list first: that is what one comes for there. */}
+      <If when={!phone()}>{lanes()}</If>
       <If when={tasks().length}>
         <Fitted>
           {(wide) => (
-            <Card gap={0}>
-              <Each of={groups.filter((g) => tasks().some(g.pick))}>
-                {(g, gi) => (
-                  <View style={{ paddingTop: gi() ? 16 : 0 }}>
-                    <View class="flex-row items-center gap-2" style={{ paddingBottom: 4 }}>
-                      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{g().title}</Text>
-                      <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{tasks().filter(g().pick).length}</Text>
-                    </View>
-                    <Each of={tasks().filter(g().pick)} key={(t) => `${t.agent}/${t.id}`}>
-                      {(t, i) => <TaskRow s={s()} t={t()} wide={wide()} first={i() === 0} onOpen={() => props.onOpen(t().agent, t().id)} onStop={() => void props.desk.command({ kind: "stop_task", agent: t().agent, task: t().id })} />}
-                    </Each>
-                  </View>
-                )}
-              </Each>
-            </Card>
+            <If
+              when={phone()}
+              else={
+                <Card gap={0}>
+                  <Each of={shown()} key={(g) => g.title}>
+                    {(g, gi) => (
+                      <View style={{ paddingTop: gi() ? 16 : 0 }}>
+                        <View class="flex-row items-center gap-2" style={{ paddingBottom: 4 }}>
+                          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{g().title}</Text>
+                          <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{tasks().filter(g().pick).length}</Text>
+                        </View>
+                        {rows(g(), wide)}
+                      </View>
+                    )}
+                  </Each>
+                </Card>
+              }
+            >
+              <View class="gap-6">
+                <Each of={shown()} key={(g) => g.title}>
+                  {(g) => <Group title={g().title} count={tasks().filter(g().pick).length}>{rows(g(), wide)}</Group>}
+                </Each>
+              </View>
+            </If>
           )}
         </Fitted>
       </If>
-    </Scroll>
+      <If when={phone()}>{lanes()}</If>
+    </Page>
   );
 }
 
@@ -242,17 +261,20 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
       failed.set(`没送到：${refusalWord(r)}`);
     });
   };
+  const stop = () => void props.desk.command({ kind: "stop_task", agent: props.agent, task: props.id });
   const who = (by: string) => (by === props.agent ? (agent()?.name ?? by) : by === t()?.worker ? `worker ${workerNo(s(), t()!)}` : by === s().owner.id ? "你" : by);
   return (
     <If when={t()} else={<Quiet text="这个任务不在了" />}>
       {(task) => (
-        <Scroll class="flex-1" contentClass="gap-4 pt-6 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+        <Page gap={16} foot={canStop(task()) ? [{ label: "停止任务", tone: "danger", onPress: stop }] : []}>
           <View class="gap-2">
-            <TextLink label="‹ 任务" onPress={props.onBack} />
+            <If when={!phone()}>
+              <TextLink label="‹ 任务" onPress={props.onBack} />
+            </If>
             <View class="flex-row items-center gap-3">
               <Text class="flex-1" style={{ ...type.title, color: token("foreground") }}>{task().title}</Text>
-              <If when={canStop(task())}>
-                <Button label="停止任务" kind="danger" onPress={() => void props.desk.command({ kind: "stop_task", agent: props.agent, task: props.id })} />
+              <If when={!phone() && canStop(task())}>
+                <Button label="停止任务" kind="danger" onPress={stop} />
               </If>
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
@@ -346,7 +368,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
               </Card>
             </View>
           </View>
-        </Scroll>
+        </Page>
       )}
     </If>
   );

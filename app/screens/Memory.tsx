@@ -4,9 +4,9 @@
 // seconds with 撤回 before it goes, and fails as a whole if the note changed
 // meanwhile. Across all agents the page is a list to pick one. A project's
 // page (`Projects.tsx`) has its notes in the same form, `NotesView`.
-import { effect, Scroll, signal, Text, token, View } from "nsh";
+import { effect, signal, Text, token, View } from "nsh";
 
-import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
+import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
 import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
@@ -35,7 +35,7 @@ export function MemoryPage(props: { desk: Desk; scope: Scope; onScope: (id: stri
 function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="记忆" sub="每个 agent 各记各的；选一个看它记了什么、从哪来" />
       <Card gap={0}>
         <Each of={s().agents} key={(a) => a.id}>
@@ -62,7 +62,7 @@ function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
           }}
         </Each>
       </Card>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -74,7 +74,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
   const home = () => s().projects.find((p) => p.kind === "home" && p.agents[0] === props.agent);
   const held = heldChange(HOLD);
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead
         title="记忆"
         sub={
@@ -91,7 +91,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
           </NotesView>
         )}
       </Each>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -155,12 +155,13 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
     hold(`写下「${text}」`, [{ key: ENTRY, index: 0, was: null, text: `- ${text}` }]);
   };
 
+  const screens = phone() ? Screens() : null;
   const notes = () => (view()?.notes ?? []).filter((n) => !props.shared || n.key !== STATUS_NOTE);
   const status = () => view()?.notes.find((n) => n.key === STATUS_NOTE);
   const findings = () => (view()?.findings ?? []).filter((f) => !props.shared || (f.path !== STATUS_NOTE && !f.lines?.some((l) => l.path === STATUS_NOTE)));
   const all = () => notes().flatMap((n) => textLines(n).map((l) => ({ note: n, line: l })));
   const flagged = () => new Set(findings().flatMap((f) => (f.lines ?? []).map((l) => l.id)));
-  const selected = () => all().find((x) => lineKey(x.note.key, x.line) === picked()) ?? all()[0] ?? null;
+  const selected = () => all().find((x) => lineKey(x.note.key, x.line) === picked()) ?? (screens ? null : (all()[0] ?? null));
   const shown = (n: MemoryNote) => textLines(n).filter((l) => FILTER_KIND[filter()] === null || l.via?.kind === FILTER_KIND[filter()]);
 
   const remove = (n: MemoryNote, l: MemoryLine) => hold(`删掉「${l.text.replace(/^[-*]\s*/, "")}」`, [{ key: n.key, index: l.index, was: l.text, text: null }]);
@@ -170,6 +171,32 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
       others.map((o) => ({ key: o.note.key, index: o.line.index, was: o.line.text, text: null })),
     );
 
+  /** One line: beside the list, in its place, or on a phone a screen of its own. */
+  const open = (key: string) => {
+    picked.set(key);
+    editing.set(null);
+    screens?.open({
+      title: props.shared ? "这一条" : "这条记忆",
+      body: () => <If when={selected()} else={<Quiet text="这一条改过了，或者不在了" />}><View class="gap-4">{detail()}</View></If>,
+      acts: () => {
+        const x = selected();
+        if (!x) return [];
+        // The list has what is held, to take it back.
+        if (editing() === lineKey(x.note.key, x.line)) return [{ label: "保存", tone: "strong", onPress: () => save(x) }, { label: "取消", onPress: () => editing.set(null), stay: true }];
+        return [{ label: "改", onPress: () => edit(x), stay: true }, { label: "删掉", tone: "danger", onPress: () => remove(x.note, x.line) }];
+      },
+    });
+  };
+  type Line = { note: MemoryNote; line: MemoryLine };
+  const edit = (x: Line) => {
+    draft.set(x.line.text);
+    editing.set(lineKey(x.note.key, x.line));
+  };
+  const save = (x: Line) => {
+    const text = draft().trim();
+    if (!text || text === x.line.text) return editing.set(null);
+    hold(`把这条改成「${text.replace(/^[-*]\s*/, "")}」`, [{ key: x.note.key, index: x.line.index, was: x.line.text, text }]);
+  };
   const detail = () => (
     <>
       <If when={selected()}>
@@ -182,15 +209,11 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
             editing={editing() === lineKey(x().note.key, x().line)}
             draft={draft()}
             onDraft={(v) => draft.set(v)}
-            onEdit={() => {
-              draft.set(x().line.text);
-              editing.set(lineKey(x().note.key, x().line));
-            }}
+            onEdit={() => edit(x())}
             onCancel={() => editing.set(null)}
             onSave={() => {
-              const text = draft().trim();
-              if (!text || text === x().line.text) return editing.set(null);
-              hold(`把这条改成「${text.replace(/^[-*]\s*/, "")}」`, [{ key: x().note.key, index: x().line.index, was: x().line.text, text }]);
+              save(x());
+              screens?.close();
             }}
             onRemove={() => remove(x().note, x().line)}
           />
@@ -206,7 +229,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
       <If when={view() !== undefined} else={<Without {...props} text="正在读…" />}>
         <If when={view()} else={<Without {...props} text={props.shared ? "笔记读不到，daemon 那边出了问题" : nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
           <If when={all().length || props.shared} else={<Without {...props} text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
-            <If when={narrow(960) && picked()} else={
+            <If when={narrow(960) && picked() && !screens} else={
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
@@ -217,7 +240,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                     <Card gap={0}>
                       <CardHead title="要你看一眼" count={findings().length} />
                       <Each of={findings()} key={(f) => f.key}>
-                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} author={author()} now={s().now} onPick={(k) => picked.set(k)} onRemove={remove} onKeep={keepOnly} />}
+                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} author={author()} now={s().now} onPick={open} onRemove={remove} onKeep={keepOnly} />}
                       </Each>
                     </Card>
                   </If>
@@ -239,7 +262,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                           </View>
                           <Each of={shown(n())} key={(l) => l.id ?? l.index}>
                             {(l) => (
-                              <ListRow inCard selected={selected()?.line === l()} onPress={() => picked.set(lineKey(n().key, l()))}>
+                              <ListRow inCard selected={!screens && selected()?.line === l()} onPress={() => open(lineKey(n().key, l()))}>
                                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                                   <Text style={{ ...type.body, color: token("foreground") }}>{l().text.replace(/^[-*]\s*/, "")}</Text>
                                   <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(l(), author(), s().now)}</Text>
@@ -354,12 +377,12 @@ function StatusCard(props: { note?: MemoryNote; stands?: ProjectView["status"]; 
             <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}${props.stands?.confirmed && !props.stands.stale ? ` · ${when(props.stands.confirmed, props.now)} 你说还是这样` : ""}`}</Text>
             <If when={props.stands?.stale ? props.stands : null}>
               {(st) => (
-              <View class="flex-row items-center gap-2">
-                <Glyph status="waiting" size={10} />
-                <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600" }}>可能过时</Text>
-                <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{untouchedWord(st())}</Text>
-                <TextLink label="还是这样" name="现状还是这样" onPress={() => props.onStill(props.note?.updatedAt ?? 0)} />
-              </View>
+                <View class="flex-row items-center gap-2">
+                  <Glyph status="waiting" size={10} />
+                  <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600" }}>可能过时</Text>
+                  <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{untouchedWord(st())}</Text>
+                  <TextLink label="还是这样" name="现状还是这样" onPress={() => props.onStill(props.note?.updatedAt ?? 0)} />
+                </View>
               )}
             </If>
           </If>
@@ -429,7 +452,9 @@ function FindingBlock(props: {
                 <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
                 <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(x().line, props.author, props.now)}</Text>
               </View>
-              <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(x().note, x().line)} />
+              <If when={!phone()}>
+                <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(x().note, x().line)} />
+              </If>
             </Row>
           )}
         </Each>
@@ -442,7 +467,9 @@ function FindingBlock(props: {
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>
                   {l().text.replace(/^[-*]\s*/, "")}
                 </Text>
-                <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(n(), l())} />
+                <If when={!phone()}>
+                  <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(n(), l())} />
+                </If>
               </Row>
             )}
           </Each>
@@ -494,20 +521,23 @@ function LineDetail(props: {
           <Versions items={versions()} />
         </View>
       </If>
-      <View class="flex-row items-center gap-2">
-        <If
-          when={props.editing}
-          else={
-            <>
-              <Button small label="改" onPress={props.onEdit} />
-              <Button small label="删掉" kind="danger" onPress={props.onRemove} />
-            </>
-          }
-        >
-          <Button small label="保存" kind="primary" onPress={props.onSave} />
-          <Button small label="取消" kind="quiet" onPress={props.onCancel} />
-        </If>
-      </View>
+      {/* On a phone they are at the foot of its screen. */}
+      <If when={!phone()}>
+        <View class="flex-row items-center gap-2">
+          <If
+            when={props.editing}
+            else={
+              <>
+                <Button small label="改" onPress={props.onEdit} />
+                <Button small label="删掉" kind="danger" onPress={props.onRemove} />
+              </>
+            }
+          >
+            <Button small label="保存" kind="primary" onPress={props.onSave} />
+            <Button small label="取消" kind="quiet" onPress={props.onCancel} />
+          </If>
+        </View>
+      </If>
     </Card>
   );
 }

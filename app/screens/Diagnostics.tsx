@@ -2,7 +2,7 @@
 // report to hand to someone else, shown before it goes anywhere.
 import { Clipboard, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Fitted, Glyph, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Button, Card, CardHead, Face, Fitted, Glyph, num, Page, PageHead, Row, TextLink, type } from "../components";
 import type { DiagnosticsView, LogLine, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayShort, hm, linkSaid, refusalWord, type Trouble, troublesOf } from "../data/words";
@@ -10,7 +10,7 @@ import { Failed, inScope, Quiet, type Scope } from "./parts";
 
 const SHOWN = 40;
 
-export function DiagnosticsPage(props: { desk: Desk; scope: Scope; onBack: () => void }) {
+export function DiagnosticsPage(props: { desk: Desk; scope: Scope; onBack?: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const got = signal<DiagnosticsView | null | undefined>(undefined);
@@ -22,9 +22,11 @@ export function DiagnosticsPage(props: { desk: Desk; scope: Scope; onBack: () =>
   });
   const wrong = () => agents().flatMap((a) => troublesOf(s(), a.id).map((t) => ({ agent: a, t })));
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="诊断" sub="哪里不对，daemon 记了什么，要找人帮忙时给什么">
-        <Button label="回设置" onPress={props.onBack} />
+        <If when={props.onBack}>
+          <Button label="回设置" onPress={() => props.onBack?.()} />
+        </If>
       </PageHead>
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <Card gap={0}>
@@ -38,7 +40,7 @@ export function DiagnosticsPage(props: { desk: Desk; scope: Scope; onBack: () =>
         <Log s={s()} scope={props.scope} view={got()} unreachable={props.desk.link() !== "live" ? linkSaid(props.desk).title : null} onRead={() => void read()} />
         <If when={got()?.report ? got() : null}>{(v) => <Report desk={props.desk} view={v()} />}</If>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 

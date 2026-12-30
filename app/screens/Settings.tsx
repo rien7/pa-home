@@ -2,9 +2,9 @@
 // language), when this app notifies and which phones ring, what agents may do unasked, how the
 // daemon starts, where everything is kept, and what versions run. What is
 // picked holds at once; only a field that is typed in has a 存下.
-import { appInfo, Clipboard, Scroll, signal, Text, token, View } from "nsh";
+import { appInfo, Clipboard, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, num, PageHead, padX, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
 import type { ApprovalMode, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -34,14 +34,27 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
   const change = (settings: Change) => send({ kind: "settings_update", settings }, Object.keys(settings)[0] as keyof Settings);
   const said = (f: keyof Settings) => (wrong() === f ? (settingWord[f] ?? "这个不行，换一个") : null);
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="设置" sub="对所有 agent 都管用，选了就生效">
-        <If when={props.onHosts}>
-          <Button label="电脑" onPress={() => props.onHosts!()} />
+        <If when={!phone()}>
+          <If when={props.onHosts}>
+            <Button label="电脑" onPress={() => props.onHosts!()} />
+          </If>
+          <Button label="备份" onPress={props.onBackups} />
+          <Button label="诊断" onPress={props.onDiagnostics} />
         </If>
-        <Button label="备份" onPress={props.onBackups} />
-        <Button label="诊断" onPress={props.onDiagnostics} />
       </PageHead>
+      <If when={phone()}>
+        <Group>
+          <Each of={[{ label: "电脑", open: props.onHosts }, { label: "备份", open: props.onBackups }, { label: "诊断", open: props.onDiagnostics }].filter((x) => x.open)} key={(x) => x.label}>
+            {(x, i) => (
+              <Row first={i() === 0} onPress={() => x().open?.()}>
+                <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>{x().label}</Text>
+              </Row>
+            )}
+          </Each>
+        </Group>
+      </If>
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
@@ -52,7 +65,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
         <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
         <About desk={props.desk} s={s()} onService={(on) => void send({ kind: "service_set", on })} />
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -199,10 +212,12 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
         <View>
           <Each of={own()} key={(a) => a.id}>
             {(a, i) => (
-              <Row first={i() === 0}>
+              <Row first={i() === 0} onPress={phone() ? () => props.onEdit(a().id) : undefined}>
                 <Face tone={a().tone} mood="idle" size={20} />
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{nameThen(a().name, `单独设了：${modeWord[a().approvals!].label}`)}</Text>
-                <TextLink label="去改" onPress={() => props.onEdit(a().id)} />
+                <If when={!phone()}>
+                  <TextLink label="去改" onPress={() => props.onEdit(a().id)} />
+                </If>
               </Row>
             )}
           </Each>

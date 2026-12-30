@@ -1,9 +1,9 @@
 // 日志 · 你做的: what the owner answered, took back, changed and connected, by
 // day, newest first; searched by the words on screen. 撤销 is there while
 // nothing done since was about the same thing.
-import { effect, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Card, CardHead, Face, Fitted, num, PageHead, padX, Row, TextField, TextLink, type } from "../components";
+import { ActRow, Card, CardHead, Face, Fitted, num, Page, PageHead, TextField, TextLink, type } from "../components";
 import type { ActionView, Snapshot } from "../../protocol/src/index.ts";
 import { didWord, findActions, undoRefused } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -49,7 +49,7 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
   };
   const empty = () => (got() === undefined ? "正在读" : got() === null ? "没读到。连上 daemon 就会再读" : said().trim() ? `没有提到「${said().trim()}」的` : "你答了什么、改了什么，会记在这里");
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <PageHead title="日志" sub="你答过、改过、收回过的，还有 agent 自己挂上和卸下的插件。能撤的，在这里撤销">
         {props.children}
       </PageHead>
@@ -81,7 +81,7 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
           </If>
         </If>
       </View>
-    </Scroll>
+    </Page>
   );
 }
 
@@ -90,7 +90,7 @@ function Done(props: { a: ActionView; s: Snapshot; all: boolean; wide: boolean; 
   const word = () => didWord(props.a.did, props.s);
   const under = () => [props.all ? props.a.agent?.name : undefined, word().detail].filter(Boolean).join(word().detail?.includes("\n") ? "\n" : " · ");
   return (
-    <Row first={props.first} top>
+    <ActRow title="你做的" first={props.first} top acts={[props.a.undo && { label: "撤销", onPress: props.onUndo }]}>
       <If when={props.wide}>
         <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, flexShrink: 0, paddingTop: 2 }}>{hm(props.a.at)}</Text>
       </If>
@@ -111,9 +111,9 @@ function Done(props: { a: ActionView; s: Snapshot; all: boolean; wide: boolean; 
         </If>
         <Failed text={props.failed} />
       </View>
-      <If when={props.a.undo} else={<If when={props.a.undoneAt}><Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, paddingTop: 2 }}>撤销了</Text></If>}>
-        <TextLink label="撤销" onPress={props.onUndo} />
+      <If when={!props.a.undo && props.a.undoneAt}>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, paddingTop: 2 }}>撤销了</Text>
       </If>
-    </Row>
+    </ActRow>
   );
 }

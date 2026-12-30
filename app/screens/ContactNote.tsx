@@ -3,7 +3,7 @@
 // like in 记忆: held five seconds, and what they wrote is fixed.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { Button, Row, Tag, TextField, TextLink, type } from "../components";
+import { ActRow, Button, Tag, TextField, type } from "../components";
 import type { ContactView, MemoryEdit, MemoryLine, MemoryView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, authorIn, lineSource, nameThen, refusalWord, textLines } from "../data/words";
@@ -81,7 +81,16 @@ export function ContactNote(props: { c: ContactView; s: Snapshot; desk: Desk; he
                 <If
                   when={editing()?.index === l().index && editing()?.text === l().text}
                   else={
-                    <Row first={i() === 0} dense top>
+                    <ActRow
+                      title={nameThen(c().name, "的记忆")}
+                      first={i() === 0}
+                      dense
+                      top
+                      acts={[
+                        { label: "修改", name: `修改「${bare(l().text)}」`, onPress: () => (draft.set(bare(l().text)), editing.set(l())) },
+                        { label: "删掉", name: `删掉「${bare(l().text)}」`, tone: "danger", onPress: () => hold(`删掉「${bare(l().text)}」`, [{ key: c().note, index: l().index, was: l().text, text: null }]) },
+                      ]}
+                    >
                       <View class="flex-1 gap-1" style={{ minWidth: 0 }} selectable>
                         <Text style={{ ...type.body, color: token("foreground") }}>{bare(l().text)}</Text>
                         <Text style={{ ...type.caption, color: token("muted-foreground") }}>{lineSource(l(), authorIn(props.s, agent()), props.s.now)}</Text>
@@ -89,9 +98,7 @@ export function ContactNote(props: { c: ContactView; s: Snapshot; desk: Desk; he
                       <If when={l().protected}>
                         <Tag text="固定" />
                       </If>
-                      <TextLink label="修改" name={`修改「${bare(l().text)}」`} onPress={() => (draft.set(bare(l().text)), editing.set(l()))} />
-                      <TextLink label="删掉" name={`删掉「${bare(l().text)}」`} tone="danger" onPress={() => hold(`删掉「${bare(l().text)}」`, [{ key: c().note, index: l().index, was: l().text, text: null }])} />
-                    </Row>
+                    </ActRow>
                   }
                 >
                   <View class="gap-2" style={{ paddingVertical: 8 }}>

@@ -1,9 +1,9 @@
 // 现在: every agent's live state, then the day by tense — what waits on you,
 // what is under way, what comes next, what just happened. Scoped to one agent
 // it is that agent's page: its card on top, the same blocks below.
-import { Scroll, signal, Text, token, View } from "nsh";
+import { signal, Text, token, View } from "nsh";
 
-import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, TextLink, type } from "../components";
+import { AgentCard, AgentRoster, type AgentTag, Button, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, Page, phone, type Status, Steps, TextLink, type } from "../components";
 import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -83,7 +83,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
       </If>
       <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
         {(t, i) => (
-          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />}>
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />} onPress={phone() ? () => props.onTask?.(t().agent, t().id) : undefined}>
             <If when={stepsOf(t())}>
               {(st) => (
                 <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
@@ -207,11 +207,15 @@ export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: stri
           title={`「${projectName(p())}」的现状${p().status!.confirmed ? "，" : " "}${untouchedWord(p().status!)}`}
           sub={`可能过时了，写的还是：${p().status!.text}`}
           tail={<Source icon="projects" scope={props.scope} />}
+          onPress={phone() ? () => props.onProject?.(p().id) : undefined}
         >
-          <View class="flex-row items-center gap-4" style={{ paddingTop: 2 }}>
-            <TextLink label="还是这样" name={`「${projectName(p())}」的现状还是这样`} onPress={() => props.onStill(p())} />
-            <TextLink label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
-          </View>
+          {/* On a phone the project's own screen has both. */}
+          <If when={!phone()}>
+            <View class="flex-row items-center gap-4" style={{ paddingTop: 2 }}>
+              <TextLink label="还是这样" name={`「${projectName(p())}」的现状还是这样`} onPress={() => props.onStill(p())} />
+              <TextLink label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
+            </View>
+          </If>
         </Entry>
       )}
     </Each>
@@ -224,18 +228,20 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
   const still = heldChange();
+  /** The one agent in view, where it can be changed from here. */
+  const own = () => (props.scope === "all" || (agents()[0] && awayOf(agents()[0]!)) ? undefined : agents()[0]);
   const hold = async (a: AgentView) => {
     const paused = a.state === "paused";
     const r = await props.desk.command({ kind: paused ? "agent_resume" : "agent_pause", agent: a.id });
     failed.set(r.ok ? null : `${paused ? "没能继续" : "没能暂停"}：${refusalWord(r)}`);
   };
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
+    <Page>
       <View class="flex-row items-baseline gap-3">
         <Text style={{ ...type.title, color: token("foreground") }}>{day(s().now)}</Text>
         <Text style={{ ...type.body, ...num, color: token("muted-foreground") }}>{hm(s().now)}</Text>
         <View class="flex-1" />
-        <If when={props.scope === "all" || (agents()[0] && awayOf(agents()[0]!)) ? undefined : agents()[0]}>
+        <If when={phone() ? undefined : own()}>
           {(a) => (
             <View class="flex-row items-center gap-4">
               <TextLink label="它的设置" onPress={() => props.onEdit?.(a().id)} />
@@ -312,6 +318,15 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
           </If>
         </View>
       </View>
-    </Scroll>
+      <If when={phone() ? own() : undefined}>
+        {(a) => (
+          <View class="gap-2">
+            <Button large label="它的设置" onPress={() => props.onEdit?.(a().id)} />
+            <Button large label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
+            <Button large kind="danger" label="移除" onPress={() => props.onRemove?.(a().id, a().name)} />
+          </View>
+        )}
+      </If>
+    </Page>
   );
 }
