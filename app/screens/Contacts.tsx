@@ -255,7 +255,7 @@ function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | u
   const set = (to: () => void) => (to(), error.set(null));
   return (
     <View style={{ ...panel(), gap: 16 }}>
-      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个应用：在${platform()}开放平台创建企业自建应用，加上机器人；事件订阅选「长连接」，添加「接收消息」；开通读取和以应用身份发送消息的权限，发布一个版本。然后把凭证里的 App ID 和 App Secret 粘到这里。`}</Text>
+      <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个应用：在${platform()}开放平台创建企业自建应用，加上机器人；事件和回调都选「长连接」，事件添加「接收消息」「撤回消息」，回调添加「卡片回传交互」；开通读取、发送、更新、撤回消息和表情回复的权限，发布一个版本。然后把凭证里的 App ID 和 App Secret 粘到这里。`}</Text>
       <Field label="在哪个平台">
         <Choices label="在哪个平台" items={[{ id: "feishu", label: "飞书" }, { id: "lark", label: "Lark" }]} value={region()} onChange={(v) => set(() => region.set(v as LarkRegion))} />
       </Field>

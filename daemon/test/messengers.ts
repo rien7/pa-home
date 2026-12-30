@@ -212,7 +212,10 @@ export function fakeLark() {
       if (path.startsWith("/open-apis/contact/v3/users/")) return json({ code: 41050, msg: "no user authority" }, 400);
       if (path === "/open-apis/im/v1/messages" || path.endsWith("/reply")) {
         const p = (await req.json()) as Json;
-        state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(JSON.parse(String(p.content)).text ?? "") });
+        const content = JSON.parse(String(p.content));
+        // Text, or a post's Markdown.
+        const text = content.text ?? content.zh_cn?.content?.[0]?.[0]?.text ?? "";
+        state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(text) });
         return json({ code: 0, data: { message_id: `om_out_${ids++}` } });
       }
       return json({ code: 0, data: {} });

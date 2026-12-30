@@ -27,6 +27,7 @@ import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/b
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
+import { ffmpegPcm, type Pcm } from "./lark-cli.ts";
 import type { BridgeKind, BridgeConnection, BridgeView, ContactSpec, ContactView, LarkRegion, StrangerView } from "../../protocol/src/index.ts";
 import { messengerWords } from "./approval-text.ts";
 import { contactNote } from "./contact-notes.ts";
@@ -45,7 +46,8 @@ const SYNC_MS = 10_000;
 export interface MessengerServers {
   telegram?: { baseUrl?: string; fetch?: Fetch; pollSeconds?: number };
   wechat?: { baseUrl?: string; cdnUrl?: string; fetch?: Fetch; gapMs?: number };
-  lark?: { baseUrl?: string; fetch?: Fetch };
+  /** `transcribe`: instead of ffmpeg's, where there is one. */
+  lark?: { baseUrl?: string; fetch?: Fetch; transcribe?: Pcm | null };
   reconnectMs?: readonly number[];
   emptyPollGapMs?: number;
 }
@@ -110,6 +112,8 @@ export interface Channels {
   view(live: boolean): { bridges: BridgeView[]; contacts: ContactView[]; strangers: StrangerView[] };
   /** Whose bot (Telegram) or app (Lark) it is here, to tell two agents with one apart. */
   bot(bridge: "telegram" | "lark"): string | null;
+  /** The Feishu or Lark app it has, while it has one. */
+  larkApp(): LarkAccount | null;
   /** Whose conversation a stream is, when it is a contact's. */
   contactOf(stream: string): string | null;
   /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
@@ -251,12 +255,14 @@ export function createChannels(o: ChannelsOptions): Channels {
     ...(servers.wechat?.cdnUrl ? { cdnUrl: servers.wechat.cdnUrl } : {}),
     ...(servers.wechat?.fetch ? { fetch: servers.wechat.fetch } : {}),
   });
+  const { transcribe = ffmpegPcm(), ...larkServers } = servers.lark ?? {};
   const lk: LarkBridge = larkBridge({
     ...shared("lark"),
     account: null,
     // Who may write is decided by `identify` and `route`.
     from: "anyone",
-    ...servers.lark,
+    ...(transcribe ? { transcribe } : {}),
+    ...larkServers,
   });
 
   const keepStrangers = () => o.kv.put("strangers", strangers);
@@ -495,6 +501,7 @@ export function createChannels(o: ChannelsOptions): Channels {
       };
     },
     bot: (bridge) => (bridge === "telegram" ? (telegram?.bot.id ?? null) : (lark?.app.appId ?? null)),
+    larkApp: () => lark?.app ?? null,
     contactOf: (stream) => book.of(stream)?.name ?? null,
     runOf,
     ours: (stream, chat) =>
