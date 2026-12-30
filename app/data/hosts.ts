@@ -312,6 +312,10 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [desk, there] = at(agent);
       return desk?.trust(there, hostOf(plugin)[1], name) ?? null;
     },
+    options: async (agent, plugin, setting, over) => {
+      const [desk, there] = at(agent);
+      return desk?.options(there, hostOf(plugin)[1], setting, over) ?? null;
+    },
     fetch: async ({ agent, plugin, part }, ask) => {
       const [desk, there] = at(agent);
       return desk?.fetch({ agent: there, plugin: hostOf(plugin)[1], part }, ask) ?? { error: "no such host", reason: "not_found" };

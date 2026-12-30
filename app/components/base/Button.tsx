@@ -7,11 +7,12 @@ import { type } from "../theme";
 
 export type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
-export function Button(props: { label: string; kind?: ButtonKind; small?: boolean; grow?: boolean; onPress?: () => void }) {
+export function Button(props: { label: string; /** What a screen reader says, where several say the same. */ name?: string; kind?: ButtonKind; small?: boolean; grow?: boolean; onPress?: () => void }) {
   const k = () => props.kind ?? "secondary";
   return (
     <View
       role="button"
+      accessibilityLabel={props.name}
       onPress={props.onPress}
       class="items-center justify-center px-3"
       style={{

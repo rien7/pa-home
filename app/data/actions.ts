@@ -151,6 +151,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让插件 ${d.package} 的 ${d.server} 运行` };
     case "package_untrust":
       return { text: `不让插件 ${d.package} 的 ${d.server} 运行了` };
+    case "package_code_trust":
+      return { text: `批准了插件 ${d.package} 的代码` };
+    case "package_code_untrust":
+      return { text: `收回了对插件 ${d.package} 的代码的批准` };
     case "project_add":
       return { text: `建了项目${quoted(d.project)}` };
     case "project_change":
