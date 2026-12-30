@@ -62,7 +62,7 @@ export function Welcome(props: { desk: Desk; draft: Draft; onDraft: (d: Draft) =
 
 function Step(props: { title: string; done: boolean; later?: boolean; line?: string; action?: { label: string; press: () => void }; children?: any }) {
   return (
-    <Card gap={16} pad={20}>
+    <Card gap={16}>
       <View class="flex-row items-center gap-3">
         <Glyph status={props.done ? "done" : props.later ? "planned" : "waiting"} />
         <View class="flex-1 flex-row flex-wrap items-center gap-2" style={{ minWidth: 0 }}>

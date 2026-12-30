@@ -89,7 +89,7 @@ function You(props: { s: Snapshot; change: (c: Change) => Promise<boolean>; said
     return [{ id: "", label: "跟着对话" }, ...languages, ...(on && !languages.some((l) => l.id === on) ? [{ id: on, label: on }] : [])];
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="你" />
       <Field label="agent 怎么叫你" error={props.nameWrong ? "起个名字，最多 40 个字" : null}>
         <Kept label="agent 怎么叫你" placeholder="你的名字" width={280} value={props.s.owner.name ?? ""} onSave={props.onName} />
@@ -131,7 +131,7 @@ function Notices(props: { s: Snapshot; alerts?: Alerts; change: (c: Change) => P
     return props.change({ quiet: { ...quiet()!, [which]: m ?? -1 } });
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="通知" />
       <Field label="有事等你、额度快用完时" hint="只在你没看着应用的时候弹。应用要开着">
         <View class="gap-2">
@@ -189,7 +189,7 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
     void go().then((t) => props.onFailed(typeof t === "string" ? null : t.failed));
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="批准" />
       <Field label="agent 要跑命令、改文件时" hint={modeWord[on()].body}>
         <Choices label="agent 要跑命令、改文件时" items={MODES.map((id) => ({ id, label: modeWord[id].label }))} value={on()} onChange={(id) => pick(id as ApprovalMode)} />
@@ -222,7 +222,7 @@ function Data(props: { s: Snapshot }) {
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (
-    <Card pad={20} gap={12}>
+    <Card gap={12}>
       <CardHead title="数据和隐私" />
       <View>
         <Each of={facts()} key={(f) => f.title}>
@@ -262,7 +262,7 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
     { name: "@botiverse/oar", version: h().versions.oar },
   ];
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="daemon 和版本" />
       <Field label="登录时启动 daemon" hint={atLoginWord(h())}>
         <If when={h().service} else={<Text style={{ ...type.body, color: token("foreground") }}>设不了</Text>}>

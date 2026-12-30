@@ -21,10 +21,10 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
   const ticks = () => [0, 1 / 3, 2 / 3, 1].map((f) => `${String(Math.round(from() + f * (to() - from()))).padStart(2, "0")}:00`);
   const strips = () => !narrow(900);
   return (
-    <Card pad={8} gap={0}>
+    <Card gap={0}>
       <Each of={props.agents}>
         {(a, i) => (
-          <View class="flex-row items-center gap-3 px-2" style={{ minHeight: 56, borderTopWidth: i() ? 1 : 0, borderColor: token("border") }}>
+          <View class="flex-row items-center gap-3" style={{ minHeight: 56, borderTopWidth: i() ? 1 : 0, borderColor: token("border") }}>
             <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
             <View style={{ width: strips() ? 132 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1 }}>
               <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>

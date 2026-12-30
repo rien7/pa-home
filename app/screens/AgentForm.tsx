@@ -394,7 +394,7 @@ function Again(props: { desk: Desk; agent: string; onLike?: (agent: string) => v
     said.set(`存好了。建新 agent 时能照着「${called}」来`);
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="再建一个像它的" />
       <Field label="现在就建" hint="设置照抄，记忆和插件可以选带不带">
         <View class="flex-row">
@@ -432,7 +432,7 @@ function Elsewhere(props: { desk: Desk; hosts: Hosts; agent: string; onMove: (ag
     ];
   };
   return (
-    <Card pad={20} gap={20}>
+    <Card gap={20}>
       <CardHead title="搬到别的电脑" />
       <If when={to()} else={<Quiet text="别的电脑现在都连不上，连上了再搬" />}>
         {(h) => (
@@ -468,7 +468,7 @@ export function AgentPage(props: Props & { /** The computers, and the way to ano
   return (
     <>
       <PageHead title={props.draft.agent ? nameThen(agentOf(s(), props.draft.agent)?.name ?? "", "的设置") : "新 agent"} sub={props.draft.agent ? "它的记忆、对话和任务都不受影响" : "它有自己的记忆、对话和任务，和别的 agent 互不相干"} />
-      <Card pad={20}>
+      <Card>
         <AgentForm {...props} />
       </Card>
       <If when={props.draft.agent} else={<><Templates desk={props.desk} /><RemovedList desk={props.desk} onBack={props.onDone} /></>}>

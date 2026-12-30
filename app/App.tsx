@@ -1,5 +1,6 @@
 // pa-home: the agents' desk. Follows the daemon on this machine.
 import { appInfo, mount } from "nsh";
+import { Window } from "nsh/desktop";
 import { Extensions } from "nsh/extensions";
 import * as updater from "nsh/updater";
 
@@ -23,7 +24,12 @@ const updates = updatesOf(updater);
 
 const extended = extensionHost(desk, ui);
 
-mount(() => <Root desk={desk} hosts={hosts} alerts={alerts} extended={extended} updates={updates} />);
+// The app draws its own title bar: the sidebar's plane runs up to the window's top edge (AppShell's TitleBar).
+mount(() => (
+  <Window id="main" title="pa-home" titleBar={{ style: "hidden", height: 40 }} defaultSize={{ width: 1280, height: 860 }} minSize={{ width: 380, height: 560 }} restoreBounds>
+    <Root desk={desk} hosts={hosts} alerts={alerts} extended={extended} updates={updates} />
+  </Window>
+));
 
 void Extensions.activate(extended.home).then((done) => {
   extended.went(done, Extensions.list());
