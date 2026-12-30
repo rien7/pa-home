@@ -48,6 +48,8 @@ if (words.length) {
 }
 
 const log = demo ? (line: string) => console.log(line) : openLog(home);
+// A runtime's process does not always go when its session is closed, and is then waited for, 10 s: with that a conversation is not opened anew, nor another in its place.
+process.env.OAR_KILL_GRACE_MS ??= "1000";
 if (!demo) {
   if (!holdHome(home)) {
     console.log(`another daemon runs on ${home}`);

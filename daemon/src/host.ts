@@ -13,8 +13,9 @@ import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, mountAct } from "./actions.ts";
+import { ownerAsks } from "./memory.ts";
 import { handedText } from "./approval-text.ts";
-import { CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
+import { APP, CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
@@ -23,6 +24,7 @@ import { heldCalls } from "./held-calls.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
 import { outsidePlugin } from "./outside.ts";
+import { sessionPlugin } from "./session-plugin.ts";
 import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
@@ -35,6 +37,9 @@ import type { TemplateStore } from "./templates.ts";
 type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
 const DAY_MS = 24 * 3_600_000;
+
+/** Of an agent's directory, where its conversations with others than the owner work (`sessions.ts`). Nothing is in there to keep. */
+const APART = "sessions";
 
 /** How long an agent that is let go waits for what still reads its data, and then for what still writes in it. */
 const DRAIN_MS = 5000;
@@ -155,8 +160,8 @@ const idleRuntime = () => scriptedRuntime({ id: "idle", model: "none", turn: (t)
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** It, or a worker of its, is in a turn, or something it began runs beside one. A worker that waits for its turn is taken up again after a restart. */
-export const atWork = (a: Activity): boolean => !!a.turn || a.calls.length > 0 || a.tasks.length > 0 || a.work.some((w) => w.plugin !== "crew") || a.workers.some(atWork);
+/** It, in any of its conversations, or a worker of its, is in a turn, or something it began runs beside one. A worker that waits for its turn is taken up again after a restart. */
+export const atWork = (a: Activity): boolean => !!a.turn || a.calls.length > 0 || a.tasks.length > 0 || !!a.runs?.some((r) => r.activity && (r.activity.turn || r.activity.calls.length > 0 || r.activity.tasks.length > 0)) || a.work.some((w) => w.plugin !== "crew") || a.workers.some(atWork);
 
 /** An id from the name's Latin letters, else `agent`; numbered when it is taken. */
 export function newId(name: string, taken: (id: string) => boolean, tail: () => string = randomTail): string {
@@ -248,6 +253,7 @@ export function createHost(o: HostOptions): Host {
       installed: packages,
       kept: join(row.dir, "packages"),
       cwd,
+      apart: join(row.dir, APART),
       ...(o.servers ? { servers: o.servers } : {}),
       log,
       // Only an agent that runs has its MCP servers.
@@ -271,7 +277,8 @@ export function createHost(o: HostOptions): Host {
             changed();
           },
         }),
-        outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space() }),
+        outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space(), withWhom: async (run) => (await e.hosted?.channels.audience(run))?.name ?? "" }),
+        sessionPlugin({ projects, agent: row.id, by: APP, has: async (run) => !!(await e.hosted?.channels.audience(run)), now, asks: () => ownerAsks(memory.space()) }),
         ...(use.extra?.plugins ?? []),
       ],
     });
@@ -569,7 +576,7 @@ export function createHost(o: HostOptions): Host {
         if (!row.removed || row.removed.purgeAt > now()) continue;
         // What the daemon made, by name: the directory may hold more, and a chosen work directory is the owner's.
         for (const f of ["agent.db", "agent.db-wal", "agent.db-shm"]) rmSync(join(row.dir, f), { force: true });
-        for (const d of ["files", "packages"]) rmSync(join(row.dir, d), { recursive: true, force: true });
+        for (const d of ["files", "packages", APART]) rmSync(join(row.dir, d), { recursive: true, force: true });
         if (!row.cwd) rmSync(join(row.dir, "work"), { recursive: true, force: true });
         if (existsSync(row.dir) && !readdirSync(row.dir).length) rmdirSync(row.dir);
         o.store.forget(row.id);

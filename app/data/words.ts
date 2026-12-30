@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -222,6 +222,7 @@ export const agentSub = (a: AgentView, s: Snapshot) => (well(a) ? hostName(a) : 
 export function moodOf(a: AgentView, s: Snapshot): Mood {
   if (!well(a)) return "offline";
   if (a.turn) return a.calls.length ? "working" : "thinking";
+  if (a.apart.some((x) => x.busy)) return "thinking";
   if (openAsks(s, a.id).length) return "parked";
   return "idle";
 }
@@ -232,11 +233,37 @@ export function statusOf(a: AgentView, s: Snapshot): string {
   if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a, s);
   if (!well(a)) return stateWord[a.state];
   if (a.turn) return `正在回复：${streamName(s, a.id, a.turn.focus[0] ?? "chat")} · ${since(a.turn.startedAt, s.now)}`;
-  const parts = ["没在回复谁"];
+  const to = a.apart.filter((x) => x.busy).map(apartName);
+  const parts = [to.length ? `正在回复：${to.join("、")}` : "没在回复谁"];
   if (a.workers) parts.push(`${a.workers} 个 worker 在做事`);
   if (a.background) parts.push("后台 1 件事");
   return parts.join(" · ");
 }
+
+/** Whom a conversation held apart is with. */
+export const apartName = (x: ApartView): string => ("contact" in x ? x.contact : `${x.name} 的群`);
+export const apartKey = (x: ApartView) => ("contact" in x ? `c/${x.contact}` : `g/${x.group}`);
+
+export const apartStatus = (x: ApartView): Status => (x.state === "failed" ? "failed" : x.busy ? "live" : x.state === "open" ? "done" : x.state === "closing" ? "held" : "planned");
+
+/** How it stands: "正在回复", or why it does not. */
+export function apartWord(x: ApartView, now: number): string {
+  switch (x.state) {
+    case "opening":
+      return "正在打开";
+    case "open":
+      return x.busy ? "正在回复" : `都回完了，${since(x.since, now)}前打开的`;
+    case "closing":
+      return "正在关上，有新消息会再打开";
+    case "waiting":
+      return "有新消息，开着的对话太多，等空出一个";
+    case "failed":
+      return `没能打开${x.retryAt ? `，${hm(x.retryAt)} 再试` : "，有新消息时再试"}${x.error ? `：${x.error}` : ""}`;
+  }
+}
+/** What goes wrong comes first, then what is under way. */
+const APART_ORDER: Status[] = ["failed", "live", "planned", "done", "held"];
+export const apartList = (a: AgentView) => [...a.apart].sort((x, y) => APART_ORDER.indexOf(apartStatus(x)) - APART_ORDER.indexOf(apartStatus(y)) || y.since - x.since);
 
 export function taskStatus(t: TaskStatus): Status {
   switch (t) {
@@ -302,6 +329,7 @@ export function turnStatus(t: TurnView): Status {
 
 /** What the agent's own tools did, by name: their results are written for the model, so they are not shown as what a turn came to. */
 const ownDid: Record<string, (n: number) => string> = {
+  ask_owner: (n) => (n > 1 ? `替别人问了你 ${n} 件事` : "替别人问了你一件事"),
   ask_person: (n) => (n > 1 ? `问了你 ${n} 件事` : "问了你一件事"),
   task_start: (n) => (n > 1 ? `开了 ${n} 个任务` : "开了一个任务"),
   task_stop: () => "停下了任务",
@@ -607,8 +635,12 @@ export function openWord(a: AgentView, s: Snapshot, most = 2): string {
 
 // Grants.
 
-/** Who a grant is for: the agent, or its workers of one profile. */
-export const grantWho = (g: GrantView, agent: string) => (g.worker ? nameThen(agent, `的 worker（${g.worker}）`) : agent);
+/** Who a grant is for: the agent, its workers of one profile, or it in one of its conversations with others. */
+export function grantWho(g: GrantView, agent: string, s: Snapshot): string {
+  if (g.worker) return nameThen(agent, `的 worker（${g.worker}）`);
+  const x = g.apart;
+  return x ? nameThen(agent, `在和「${"contact" in x ? x.contact : streamName(s, g.agent, x.group)}」的对话里`) : agent;
+}
 
 /** What a grant lets through, as the approvals name it: a tool, or a runtime's own permission; where, when it is good in one project alone. */
 export function grantWhat(g: GrantView, s: Snapshot): string {

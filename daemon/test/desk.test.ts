@@ -4,6 +4,7 @@ import type { Snapshot } from "../../protocol/src/index.ts";
 import { callWords } from "../src/approval-text.ts";
 import { parseConfig } from "../src/config.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
+import type { Host } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { serveDesk } from "../src/server.ts";
 import { makePlace, type Place, until } from "./place.ts";
@@ -19,11 +20,12 @@ const serve = (d: Desk) => {
   return { url: served.url, headers, get: (path: string, init: RequestInit = {}) => fetch(`${served!.url}${path}`, { ...init, headers }) };
 };
 
+let host: Host;
 /** A desk with one agent, `work`, on the demo runtime. */
 async function demoDesk(): Promise<Desk> {
   place = makePlace();
   place.add({ id: "work", name: "Work" });
-  const host = place.host();
+  host = place.host();
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 10, tickMs: 200 });
   await host.idle();
   return desk;
@@ -91,6 +93,16 @@ describe("desk over the demo runtime", () => {
     expect((await d.snapshot()).tasks).toEqual([]);
     // Twice is refused, not appended again.
     expect(await d.command({ kind: "answer", agent: "work", stream: ask.stream, seq: ask.seq, choice: answer })).toMatchObject({ ok: false, code: "settled" });
+  });
+
+  test("someone else is answered in their own conversation, and what they ask goes to the owner", async () => {
+    const d = await demoDesk();
+    expect(await d.command({ kind: "contact_save", agent: "work", contact: { name: "妈妈", description: "", kind: "person", identities: [{ bridge: "telegram", id: "8" }] } })).toEqual({ ok: true });
+    const { inbox } = host.agents()[0]!.hosted!;
+    await inbox.append("contact:telegram:8", { author: "妈妈", body: { text: "周六来吗？" } }, { basis: null });
+    const ask = await until(async () => (await d.snapshot()).asks.find((a) => a.decision.state === "open"), "the owner is asked");
+    expect(ask).toMatchObject({ stream: "chat", title: "和「妈妈」的对话 · Work 问你：妈妈问：周六来吗？你回的话它会转告对方" });
+    await until(async () => (await d.history("work", "contact:telegram:8")).some((m) => m.text === "我问问，回头告诉你"), "they are answered");
   });
 
   test("a fresh agent lists its chat before anyone wrote in it", async () => {

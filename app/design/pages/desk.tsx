@@ -3,7 +3,7 @@ import type { Snapshot, TrustView } from "../../../protocol/src/index.ts";
 import { Card } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
-import { actions, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
+import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting } from "../../data/fixture";
 import { extensionHost } from "../../data/extensions";
 import { notesDesk, notesExtended, playedShop, sourced, troubled } from "../../data/field-notes";
 import { fixedUpdates, type UpdateState } from "../../data/update";
@@ -40,6 +40,7 @@ const which = defineParams({
       { value: "linking", label: "Messengers being connected", labelZh: "正在接消息平台" },
       { value: "unlinked", label: "No messenger", labelZh: "没接消息平台" },
       { value: "broken", label: "Messengers with problems", labelZh: "消息平台出了问题" },
+      { value: "apart", label: "Conversations with others, in every state", labelZh: "和别人的对话各种状态" },
       { value: "servers", label: "Plugins with problems", labelZh: "插件出了问题" },
       { value: "short", label: "Limits running out", labelZh: "额度快用完" },
       { value: "untouched", label: "Projects that may stand elsewhere by now", labelZh: "有项目的现状可能过时" },
@@ -53,7 +54,7 @@ const which = defineParams({
 });
 
 const unmet: Record<string, Link> = { never: "down", nodaemon: "down", refused: "refused", old: "daemon_old", renew: "daemon_old", stale: "daemon_old" };
-const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, untouched: projectsUntouched, journal: journalWrong, templated };
+const data: Record<string, Snapshot> = { usual, fresh, down: lifeDown, link: usual, apart: apartWrong, busy: runtimesBusy, wrong: runtimesWrong, none: runtimesNone, first: firstRun, first_agent: firstAgent, removed: oneRemoved, linking: contactsLinking, unlinked: contactsNone, broken: contactsWrong, servers: pluginsWrong, short: quotaShort, own: settingsOwn, untouched: projectsUntouched, journal: journalWrong, templated };
 const deskOf = (d: string): Desk => {
   const notes = d === "fresh" ? Object.fromEntries(Object.keys(memory).map((a) => [a, { project: a, notes: [], findings: [] }])) : d === "down" ? { "home:work": memory["home:work"]! } : d === "untouched" ? memoryUntouched : memory;
   const desk = fixedDesk(data[d] ?? usual, messages, notes, models, d === "link" ? null : diagnostics, d === "fresh" ? [] : d === "link" ? null : actions, d === "fresh" ? [] : d === "link" ? null : backups);
@@ -162,7 +163,7 @@ function Look(props: { desk: Desk }) {
     </View>
   );
 }
-const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "servers" | "short" | "own" | "untouched" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
+const screen = (nav: Nav, d?: "usual" | "fresh" | "down" | "link" | "never" | "nodaemon" | "refused" | "old" | "renew" | "stale" | "busy" | "wrong" | "none" | "first" | "first_agent" | "removed" | "linking" | "unlinked" | "broken" | "apart" | "servers" | "short" | "own" | "untouched" | "journal" | "templated") => which.frame((p) => <Root desk={deskOf(p.data)} alerts={p.data === "fresh" || p.data === "own" ? unasked : undefined} nav={nav} />, d ? { data: d } : undefined);
 
 export default definePage({
   title: "App",
@@ -172,6 +173,7 @@ export default definePage({
   frames: [
     { id: "now", title: "Now", titleZh: "现在", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "all" }) },
     { id: "agent", title: "One agent", titleZh: "一个 agent", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work" }) },
+    { id: "agent-apart", title: "One agent · conversations with others", titleZh: "一个 agent · 和别人的对话", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "work" }, "apart") },
     { id: "ask", title: "An ask, from its notification", titleZh: "从通知打开的一件事", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work", ask: { agent: "work", id: "k2" } }) },
     { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },

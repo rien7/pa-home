@@ -19,7 +19,7 @@ test("only the agent's own server counts, by its whole name", () => {
 test("the runtime may use the agent's own tools; anything else goes to the owner", async () => {
   const asked: string[] = [];
   const store = kv();
-  const approve = Object.assign(async (r: Parameters<Approve>[0]) => (asked.push(r.kind), "deny" as const), { applies: () => () => {}, knowsOnlyFor: true as const }) as Approve;
+  const approve = Object.assign(async (r: Parameters<Approve>[0]) => (asked.push(r.kind), "deny" as const), { applies: () => () => {}, knowsOnlyFor: true as const, withdraw: async () => {} }) as Approve;
   const own = passOwn(approve, store);
   expect(await own.approve(request("mcp__agent__message_post", "mine"))).toBe("allow");
   expect(asked).toEqual([]);
@@ -31,7 +31,8 @@ test("the runtime may use the agent's own tools; anything else goes to the owner
   // Held calls can still be run on their answer, and what is always allowed for one thing alone is kept so: also by what goes by the owner's setting.
   expect(own.approve.applies).toBe(approve.applies);
   expect(own.approve.knowsOnlyFor).toBe(true);
-  expect(byMode(approve, () => "ask")).toMatchObject({ applies: approve.applies, knowsOnlyFor: true });
+  expect(byMode(approve, () => "ask")).toMatchObject({ applies: approve.applies, knowsOnlyFor: true, withdraw: approve.withdraw });
+  expect(own.approve.withdraw).toBe(approve.withdraw);
   // Remembered past a restart.
   await new Promise((r) => setTimeout(r, 5));
   expect([...(await passOwn(approve, store).passed())]).toEqual(["mine"]);

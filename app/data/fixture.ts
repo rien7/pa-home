@@ -108,6 +108,7 @@ export const usual: Snapshot = {
       held: [{ stream: "邮件 · 行业周刊", by: "screen_later" }],
       background: null,
       workers: 2,
+      apart: [{ contact: "Ann", state: "open", since: at(14, 2) }],
       projects: [],
     },
     {
@@ -125,6 +126,7 @@ export const usual: Snapshot = {
       held: [],
       background: { name: "比较周末去杭州的高铁车次", startedAt: at(14, 12) },
       workers: 1,
+      apart: [],
       projects: ["p-move"],
     },
   ],
@@ -513,7 +515,7 @@ export const messages: Record<string, Message[]> = {
 /** The daemon just started: no turns, tasks or asks yet. */
 export const fresh: Snapshot = {
   ...usual,
-  agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0, projects: [] })),
+  agents: usual.agents.map((a) => ({ ...a, turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [], projects: [] })),
   projects: usual.projects.filter((p) => p.kind !== "project").map((p) => ({ ...p, mounts: [{ plugin: "memory", private: p.kind === "owner", notes: 0, lines: 0, updatedAt: null, findings: 0 }] })),
   removed: [],
   backup: { making: false },
@@ -565,6 +567,27 @@ export const contactsWrong: Snapshot = {
     { agent: "life", bridge: "wechat", state: "expired", linked: true },
   ],
   contacts: usual.contacts.map((c) => (c.budget ? { ...c, budget: { ...c.budget, turns: 40, parked: true } } : c)),
+};
+
+/** Conversations with others, in every state, on a runtime that keeps its own tools there. */
+export const apartWrong: Snapshot = {
+  ...usual,
+  agents: usual.agents.map((a) =>
+    a.id === "work"
+      ? {
+          ...a,
+          runtime: "codex",
+          turn: null,
+          calls: [],
+          apart: [
+            { contact: "Ann", state: "open" as const, since: at(14, 2), busy: true as const, unlimited: true as const },
+            { group: "contact:telegram:-100200303", name: "Ann、周予", state: "failed" as const, since: at(14, 15), error: "codex exited with code 1", retryAt: at(14, 23), unlimited: true as const },
+            { contact: "设计组助理", state: "waiting" as const, since: at(14, 19) },
+            { contact: "周予", state: "open" as const, since: at(13, 48), unlimited: true as const },
+          ],
+        }
+      : a,
+  ),
 };
 
 /** Turns that went wrong the same way again and again, one its process left in the middle, and a runtime that says what it costs. */
@@ -657,7 +680,7 @@ export const runtimesBusy: Snapshot = {
 /** Runtimes with things wrong: too old, an install that failed, one signed out that only signs in by itself. */
 export const runtimesWrong: Snapshot = {
   ...usual,
-  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, runtime: "codex", state: "error" as const, up: false, problem: { kind: "runtime_unsupported" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, runtime: "codex", state: "error" as const, up: false, problem: { kind: "runtime_unsupported" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [] } : a)),
   runtimes: [
     claude,
     { ...codex, install: { state: "unsupported", reason: "too old", installed: "0.90.0", required: "0.120.0" }, auth: undefined, can: can({ upgrade: true }) },
@@ -695,7 +718,7 @@ export const models: Record<string, ModelsView> = {
 export const lifeDown: Snapshot = {
   ...usual,
   runtimes: usual.runtimes.map((r) => (r.id === "claude" ? none("claude", "Claude Code") : r)),
-  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, state: "error" as const, up: false, problem: { kind: "runtime_missing" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0 } : a)),
+  agents: usual.agents.map((a) => (a.id === "life" ? { ...a, state: "error" as const, up: false, problem: { kind: "runtime_missing" as const }, turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [] } : a)),
 };
 
 // Memory: notes line by line, each with the write that brought it in.
@@ -939,7 +962,7 @@ export const mini: Snapshot = {
   ...fresh,
   settings: { ...usual.settings, approvals: "allow" },
   host: { ...usual.host, home: "/Users/owner/.pa-home", service: { kind: "launchd", on: true } },
-  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, projects: [] }],
+  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [], projects: [] }],
   projects: [{ ...fresh.projects[0]!, agents: ["work"] }, home("work", "家务 PA"), { id: "p-tank", kind: "project", name: "鱼缸换水", agents: ["work"], open: false, mounts: [{ plugin: "memory", private: false, notes: 1, lines: 1, updatedAt: at(9, 0), findings: 0 }, todos(todo("t-filter", "周末换滤芯", "owner", at(9, 0), { from: "work" }))], status: { text: "滤芯到了，等周末", at: at(9, 0) } }],
   runtimes: usual.runtimes.filter((r) => r.id === "claude"),
   asks: [{ agent: "work", stream: "chat", seq: 4, id: "m1", kind: "agent", title: "滤芯到了，今天换吗？", options: [{ id: "a", label: "今天换" }, { id: "b", label: "周末再说" }], at: at(13, 20), decision: { state: "open" } }],

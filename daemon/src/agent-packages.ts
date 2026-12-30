@@ -149,6 +149,7 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
   const guarded = (p: LoadedPlugin, own: boolean): AgentPlugin => ({
     name: p.name,
     ...(p.about ? { about: p.about } : {}),
+    ...(p.runs ? { runs: p.runs } : {}),
     async setup(ctx) {
       const making = Promise.resolve(p.setup(ctx));
       let timer: ReturnType<typeof setTimeout> | undefined;

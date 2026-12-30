@@ -10,7 +10,7 @@
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
 import { kitDefaults } from "@rien7/agent/kit";
-import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
+import { createSqliteStore, type MemorySpace, type NamedSpace, narrowSpace, openMemory, type Revision } from "@rien7/agent/memory";
 import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
 import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE, type HungOn, type OnProject } from "../../protocol/src/index.ts";
 import { memoryView, notesBrief, type NotesBrief } from "./memory.ts";
@@ -82,6 +82,8 @@ export interface ProjectStore {
   /** An agent's call is held, for this project (`held-calls.ts`). `was`: where that stands now, when the call writes it. */
   hold(agent: string, call: string, project: string, was: string | undefined, at: number): void;
   held(agent: string, call: string): { project: string; was?: string } | undefined;
+  /** It stands otherwise now, by one of those calls: `now` in place of `was` for its others. */
+  stands(agent: string, project: string, was: string, now: string): void;
   /** Whose turn wrote to its notes: a turn's id does not say. */
   wrote(project: string, turn: string, agent: string): void;
   /** That, by turn. */
@@ -93,6 +95,8 @@ export interface ProjectStore {
   space(id: string): Promise<MemorySpace>;
   /** The same, when it was opened before; undefined: it was not. */
   opening(id: string): MemorySpace | undefined;
+  /** That one to read only. */
+  reading(id: string): MemorySpace | undefined;
   /** While `f` runs its notes stay as they are: what is being written is finished before, and what comes meanwhile waits. */
   still<T>(id: string, f: () => Promise<T>): Promise<T>;
   /** For one that is here, in `still`. Other notes in place of those it has: `fill` writes them into a new space, and `then` is done together with the change. When either fails it stays as it was. What is not used any more is erased. */
@@ -112,6 +116,8 @@ const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defa
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
 interface Handed {
   space: MemorySpace;
+  /** The same to read only: nothing can be written through it. */
+  read: MemorySpace;
   /** Nothing is written from here until it is let go, by what this gives. */
   hold(): Promise<() => void>;
   /** Others are in their place: nothing is written to these any more. A write that waited, or comes later, is told as one on a note that changed, which it is. */
@@ -135,6 +141,7 @@ function handOut(space: MemorySpace): Handed {
   };
   return {
     space: { ...space, apply, write: (key, content, attribution, options) => apply(new Map([[key, content]]), attribution, options) },
+    read: narrowSpace(space, { read: () => true, write: () => false }),
     async hold() {
       let free = () => {};
       const mine = new Promise<void>((r) => (free = r));
@@ -157,7 +164,7 @@ export function projectStore(db: Database): ProjectStore {
     for (const a of new Set(agents)) db.query("insert into project_agents (project, agent) values (?, ?)").run(id, a);
   };
   const spaces = new Map<string, Promise<Handed>>();
-  const there = new Map<string, MemorySpace>();
+  const there = new Map<string, Handed>();
   const spaceOf = (id: string) => (db.query("select space from project_spaces where project = ?").get(id) as { space: string } | null)?.space ?? id;
   // In its turn: a store is not made while another's write is under way on this connection.
   const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id), health: healthOf(id) } }));
@@ -166,7 +173,7 @@ export function projectStore(db: Database): ProjectStore {
     if (!s) {
       s = opening(id, spaceOf(id)).then(handOut);
       s.then(
-        (x) => there.set(id, x.space),
+        (x) => there.set(id, x),
         () => spaces.delete(id),
       );
       spaces.set(id, s);
@@ -242,6 +249,7 @@ export function projectStore(db: Database): ProjectStore {
       const r = db.query("select project, was from held_calls where agent = ? and call = ?").get(agent, call) as { project: string; was: string | null } | null;
       return r ? { project: r.project, ...(r.was === null ? {} : { was: r.was }) } : undefined;
     },
+    stands: (agent, project, was, now) => void db.query("update held_calls set was = ? where agent = ? and project = ? and was = ?").run(now, agent, project, was),
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
     space: async (id) => (await handed(id)).space,
@@ -253,7 +261,8 @@ export function projectStore(db: Database): ProjectStore {
         free();
       }
     },
-    opening: (id) => there.get(id),
+    opening: (id) => there.get(id)?.space,
+    reading: (id) => there.get(id)?.read,
     async replace(id, fill, then) {
       // A new one each time, and the old one erased after: cut off in between, it has its notes, those or these.
       const name = `${id}@${crypto.randomUUID()}`;
@@ -274,7 +283,7 @@ export function projectStore(db: Database): ProjectStore {
         const was = spaces.get(id);
         const now = handOut(s);
         spaces.set(id, Promise.resolve(now));
-        there.set(id, now.space);
+        there.set(id, now);
         // Before they are erased: nobody writes there again.
         (await was?.catch(() => undefined))?.over();
       } finally {
@@ -451,6 +460,12 @@ export interface Projects {
   ready(agent: string): Promise<void>;
   /** The notes an agent has beside its own, as they are now: those about the owner (`OWNER`), and of each project it has open. */
   spaces(agent: string): (NamedSpace & { id: string })[];
+  /** What an agent has of them in a conversation with others than the owner (`sessions.ts`): whatever hangs there and is not private, whether or not it opened the project. */
+  shown(agent: string, what: OnProject): Reached[];
+  /** The notes of those, to read only, once `shownList` gave them. */
+  shownSpaces(agent: string): NamedSpace[];
+  /** Those whose notes are shown, but for the agent's own, with the first line of where each stands. */
+  shownList(agent: string): Promise<{ id: string; name: string; line: string }[]>;
   /** For an agent: those it takes part in, with the first line of where each stands. */
   list(agent: string): Promise<{ id: string; name: string; line: string }[]>;
   /** `context`: the one of the agent's it is given in; null: not known now, and taken to be the next one `reset` names. */
@@ -462,6 +477,8 @@ export interface Projects {
   close(agent: string, id: string): boolean;
   /** An agent's call is held, for this project; `was`: where that stands now, when the call writes it. */
   hold(agent: string, call: string, id: string, was?: string): void;
+  /** A call the owner agreed to wrote where this stands: those that are held still, over the same words, are over what it wrote. */
+  stands(agent: string, id: string, was: string, now: string): void;
   held(agent: string, call: string): { project: string; was?: string } | undefined;
   /** Closes what it opened in another context than this one, as that is not in there; without one, all. */
   reset(agent: string, context?: string): void;
@@ -583,6 +600,9 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       ...store.all().flatMap((p) => (!p.archivedAt && p.agents.includes(agent) ? [{ id: p.id, name: calledBy(p.name), open: open.has(p.id) }] : [])),
     ];
   };
+  const shown = (agent: string, what: OnProject): Reached[] => reach(agent).flatMap((p) => (hangs(p.id, what) && !mounts.isPrivate(p.id, what) ? [{ ...p, open: true }] : []));
+  /** The agent's own are told of apart: of those there is one note for each conversation. */
+  const shownNotes = (agent: string) => shown(agent, NOTES).filter((p) => p.id !== homeOf(agent));
   return {
     async views(homes, owner, plugins) {
       const ids = homes.map((h) => h.id);
@@ -723,6 +743,13 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         const name = id === OWNER ? id : get(id)?.name;
         return space && name !== undefined ? [{ id, name: id === OWNER ? id : calledBy(name), space }] : [];
       }),
+    shown,
+    shownSpaces: (agent) =>
+      shownNotes(agent).flatMap(({ id, name }) => {
+        const space = store.reading(id);
+        return space ? [{ name, space }] : [];
+      }),
+    shownList: (agent) => Promise.all(shownNotes(agent).map(async ({ id, name }) => ({ id, name, line: id === OWNER ? "" : firstLine((await statusOf(await store.space(id))).text) }))),
     async list(agent) {
       const mine = store.all().filter((p) => !p.archivedAt && p.agents.includes(agent));
       return Promise.all(mine.map(async ({ id, name }) => ({ id, name: calledBy(name), line: firstLine((await statusOf(await store.space(id))).text) })));
@@ -734,6 +761,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     seen: (agent, id) => store.opened(agent).find((x) => x.project === id)?.seen ?? null,
     read: store.saw,
     hold: (agent, call, id, was) => store.hold(agent, call, id, was, o.now()),
+    stands: store.stands,
     held: store.held,
     close(agent, id) {
       const had = store.close(agent, id);

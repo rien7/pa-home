@@ -196,7 +196,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
           />
         )}
       </If>
-      <If when={selected()}>{(x) => <NoteCard note={x().note} author={author()} now={s().now} shared={props.shared} />}</If>
+      <If when={selected()}>{(x) => <NoteCard note={x().note} author={author()} now={s().now} shared={props.shared} outside={!props.shared && !s().projects.some((p) => p.id === props.project && p.mounts.some((m) => m.plugin === "memory" && m.private))} />}</If>
     </>
   );
 
@@ -512,15 +512,17 @@ function LineDetail(props: {
   );
 }
 
+/** What is added to that of an agent's own: the owner's lines go to its conversations with others too. */
+const HEARD_OUTSIDE = "。你写的那几条，它和别人说话时也看得到，也会照做";
 /** What the entry note is to those who read it. */
 const ENTRY_WORD = { home: "每次开始干活前它都会先读这一份", owner: "以后每个 agent 开始干活前都会先读这一份", project: "agent 打开这个项目时先读这一份" };
 
-function NoteCard(props: { note: MemoryNote; author: Author; now: number; shared?: "owner" | "project" }) {
+function NoteCard(props: { note: MemoryNote; author: Author; now: number; shared?: "owner" | "project"; /** What the owner wrote in it is known in the conversations with others too. */ outside?: boolean }) {
   return (
     <Card gap={0}>
       <CardHead title={noteName(props.note)} count={`第 ${props.note.version} 版`} />
       <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>
-        {props.note.entry ? ENTRY_WORD[props.shared ?? "home"] : `${textLines(props.note).length} 条 · ${props.note.key}`}
+        {props.note.entry ? `${ENTRY_WORD[props.shared ?? "home"]}${props.outside ? HEARD_OUTSIDE : ""}` : `${textLines(props.note).length} 条 · ${props.note.key}`}
       </Text>
       <Each of={props.note.revisions} key={(r) => r.version}>
         {(r, i) => (

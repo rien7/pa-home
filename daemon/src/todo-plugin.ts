@@ -8,6 +8,9 @@
 // points, as the servers' tools do: the kit lets a call name none where there is
 // one only, which here is the owner's, and says of a project that is not open
 // no more than which are; here it is told to open it first.
+// In a conversation with others than the owner (`sessions.ts`) it has those of
+// every project where they are not private, whether or not it opened it, and
+// hangs nothing anywhere; what it would change is asked about (`outside.ts`).
 // All here is read by the model only, so it is in the kit's own language.
 
 import type { AgentPlugin, ToolSet, TurnScope } from "@rien7/agent/kit";
@@ -28,6 +31,9 @@ export const MOUNT_TOOLS = { on: "plugin_mount", off: "plugin_unmount" } as cons
 
 const ABOUT = `What there is to do is kept as todos, by project (the domain ${TODO}): in \`${OWNER}\` what is the owner's own affair, in \`home\` what is about how you work, else in the project it is about. Each says who does it: the owner, or one of the agents. Put there what is to be done later and asked for or agreed on, not the steps of what you do now. When the owner gives you one, your chat says so, as something that happened, with its project and its id: you were asked to do it, and todo_list says what it is.`;
 const HOW = `\`project\` is \`${OWNER}\`, \`home\`, or a project you have open, where ${TODO} hangs on it; plugin_mount hangs it on one. What the owner wrote stays as they wrote it: you may say that it is done, not change its words or remove it.`;
+
+const ABOUT_APART = `What there is to do is kept as todos, by project (the domain ${TODO}): todo_list says in which you can see them here.`;
+const HOW_APART = `What you add, change or remove here is done once the owner agrees. What they wrote stays as they wrote it: you may say that it is done, not change its words or remove it.`;
 
 /** One, as the agent `self` reads it. */
 export const todoLine = (t: Todo, self: string, nameOf: Projects["nameOf"]) => {
@@ -52,6 +58,9 @@ const refused = (e: unknown): ToolResult<never> => {
   return fail(e.code === "not_found" ? "not_found" : e.code === "changed" || e.code === "too_much" ? "conflict" : "denied", e.message, { retry: "fix_input" });
 };
 
+/** What a tool here is run with. */
+type Ctx = { call: { id: string }; scope: unknown };
+
 export interface TodoPluginOptions {
   projects: Projects;
   /** Its calls that the owner was asked about. */
@@ -64,13 +73,15 @@ export interface TodoPluginOptions {
 }
 
 export function todoPlugin({ projects, held, agent, given: plugins, mounted }: TodoPluginOptions): AgentPlugin {
-  /** What it can work in now, with todos. */
-  const those = () => projects.reach(agent).filter((p) => p.open && projects.mounted(p.id, TODOS));
-  const there = () => `They are in: ${those().map((p) => p.name).join(", ") || "none"}`;
-  const on = async (call: string, name: string, f: (todos: Todos, project: string) => ToolResult): Promise<ToolResult> => {
-    const agreed = held.at(call, name);
+  /** What it can work in now, with todos; `apart`: in a conversation with others. */
+  const those = (apart: boolean) => (apart ? projects.shown(agent, TODOS) : projects.reach(agent).filter((p) => p.open && projects.mounted(p.id, TODOS)));
+  const on = async ({ call, scope }: Ctx, name: string, f: (todos: Todos, project: string) => ToolResult): Promise<ToolResult> => {
+    const apart = (scope as TurnScope).run !== undefined;
+    const there = () => `They are in: ${those(apart).map((p) => p.name).join(", ") || "none"}`;
+    const agreed = held.at(call.id, name);
     if (agreed && "gone" in agreed) return fail("denied", agreed.gone);
-    const p = agreed ? { ...agreed, open: true } : projects.named(agent, name);
+    const named = projects.named(agent, name);
+    const p = agreed ? { ...agreed, open: true } : apart ? those(true).find((x) => x.id === named?.id) : named;
     if (!p) return fail("not_found", `no project ${name}. ${there()}`, { retry: "fix_input" });
     if (!p.open) return fail("denied", `${p.name} is not open: project_open it first`, { retry: "fix_input" });
     if (!projects.mounted(p.id, TODOS)) return fail("denied", `${TODO} does not hang on ${p.name}: plugin_mount it first. ${there()}`, { retry: "fix_input" });
@@ -83,16 +94,16 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
   const whose = s.string({ min: 1 }).describe("With `by` agent: which one, by name, of those that take part in the project. Without it: you.");
   const line = (t: Todo) => todoLine(t, agent, projects.nameOf);
   /** `f` on the project, with the agent the call names, by id. */
-  const given = <T extends { project: string; by?: TodoBy; agent?: string }>(call: string, input: T, f: (todos: Todos, who: { agent?: string }) => ToolResult): Promise<ToolResult> =>
+  const given = <T extends { project: string; by?: TodoBy; agent?: string }>(call: Ctx, input: T, f: (todos: Todos, who: { agent?: string }) => ToolResult): Promise<ToolResult> =>
     on(call, input.project, (t, project) => {
       const who = doerOf(projects, project, input);
       return typeof who === "string" ? fail("invalid_input", who, { retry: "fix_input" }) : f(t, who);
     });
 
-  const todos: ToolSet<TurnScope> = {
+  const todos = (how: string): ToolSet<TurnScope> => ({
     exposure: "discover",
     domain: { name: TODO, about: "What there is to do, by project, and who does it." },
-    instructions: HOW,
+    instructions: how,
     scope: (t) => t,
     tools: [
       defineTool({
@@ -104,8 +115,8 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
         run: async (input, c) => {
           const read = (todos: Todos) => ok(todos.all().filter((t) => input.done || !t.doneAt));
           const said: { project: string; todos: Todo[] }[] = [];
-          for (const name of input.project === undefined ? those().map((p) => p.name) : [input.project]) {
-            const r = await on(c.call.id, name, read);
+          for (const name of input.project === undefined ? those((c.scope as TurnScope).run !== undefined).map((p) => p.name) : [input.project]) {
+            const r = await on(c, name, read);
             if (!r.ok) return r;
             said.push({ project: name, todos: r.value as Todo[] });
           }
@@ -118,7 +129,7 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
         input: s.object({ project, text, by, agent: whose.optional() }),
         effect: "write",
         run: (input, c) =>
-          given(c.call.id, input, (t, who) => {
+          given(c, input, (t, who) => {
             const { now } = t.add({ text: input.text, by: input.by, ...who }, agent);
             return ok({ id: now!.id, todo: now! }, `Added:\n${line(now!)}`);
           }),
@@ -130,7 +141,7 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
         effect: "write",
         idempotent: true,
         run: (input, c) =>
-          given(c.call.id, input, (t, who) => {
+          given(c, input, (t, who) => {
             const was = t.all().find((x) => x.id === input.id);
             if (was && isOwners(was) && ((who.agent !== undefined && who.agent !== was.agent) || (input.text !== undefined && input.text.trim() !== was.text) || (input.by !== undefined && input.by !== was.by))) return fail("denied", "the owner wrote it, so what it says is theirs to change: tell them. You may say that it is done");
             const { now } = t.change(input.id, { ...(input.done === undefined ? {} : { done: input.done }), ...(input.by === undefined ? {} : { by: input.by }), ...who, ...(input.text === undefined ? {} : { text: input.text }) }, agent);
@@ -143,7 +154,7 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
         input: s.object({ project, id }),
         effect: "destructive",
         run: (input, c) =>
-          on(c.call.id, input.project, (t) => {
+          on(c, input.project, (t) => {
             const was = t.all().find((x) => x.id === input.id);
             if (was && isOwners(was)) return fail("denied", "the owner wrote it, so it is theirs to remove: tell them. You may say that it is done");
             t.remove(input.id);
@@ -151,7 +162,7 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
           }),
       }),
     ],
-  };
+  });
 
   const mount = (to: boolean) =>
     defineTool({
@@ -182,6 +193,12 @@ export function todoPlugin({ projects, held, agent, given: plugins, mounted }: T
 
   return {
     name: TODO,
-    setup: () => ({ instructions: ABOUT, tools: [todos, { tools: [mount(true), mount(false)], scope: (t: TurnScope) => t }] }),
+    runs: true,
+    setup: () => ({
+      run: (r) =>
+        r.id === null
+          ? { instructions: ABOUT, tools: [todos(HOW), { tools: [mount(true), mount(false)], scope: (t: TurnScope) => t }] }
+          : { instructions: ABOUT_APART, tools: [todos(HOW_APART)] },
+    }),
   };
 }

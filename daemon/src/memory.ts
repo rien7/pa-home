@@ -47,6 +47,13 @@ const ownerWrote = (key: string, m: LineMeta) => ownersLine(m) && (!m.notes || m
 /** Whether the kit keeps a line of this note from everyone but the owner. */
 export const theirsIn = (space: MemorySpace, key: string, m: LineMeta | undefined): boolean => !!m && ownerWrote(key, m) && !space.policy.guard.ownerLinesExempt?.includes(key);
 
+/** What the owner wrote in the note that is read first: what they ask of the agent. */
+export async function ownerAsks(space: MemorySpace): Promise<string[]> {
+  const key = space.policy.layout.entry;
+  const [{ snapshot }, meta] = await Promise.all([space.load(), space.meta()]);
+  return splitLines(snapshot.get(key) ?? "").flatMap((l) => (l.raw.trim() && theirsIn(space, key, l.id ? meta.get(l.id) : undefined) ? [l.raw] : []));
+}
+
 type Earlier = (meta: LineMeta | undefined) => MemoryLine["was"];
 
 export function lineView(raw: { index: number; raw: string; kind: MemoryLine["kind"]; id: string | null }, meta: LineMeta | undefined, earlier: Earlier = () => [], who: Writer = nobody, theirs = false): MemoryLine {

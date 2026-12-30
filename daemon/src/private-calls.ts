@@ -6,7 +6,8 @@
 // used. A lasting answer for the one never answers the other.
 //
 // Each plugin is wrapped, so whose a tool is is known of the plugin that gives
-// it, not read off its name.
+// it, not read off its name. A plugin gives its tools to all of the agent's
+// conversations, or to each as it is opened (`PluginParts.run`).
 
 import type { AgentPlugin, PluginParts, TurnScope } from "@rien7/agent/kit";
 import type { ToolPolicy } from "@rien7/agent/tools";
@@ -23,14 +24,12 @@ export interface PrivateCalls {
 }
 
 export function privateCalls(isPrivate: (project: string, m: GivenPlugin) => boolean): PrivateCalls {
-  const all: { m: GivenPlugin; sets: readonly ToolEntry[] }[] = [];
+  /** By the plugin, and the conversation when it is that one's alone. */
+  const all = new Map<string, { m: GivenPlugin; sets: readonly ToolEntry[] }>();
   return {
     of: (m, p) => ({
       ...p,
       async setup(ctx) {
-        const parts = await p.setup(ctx);
-        all.push({ m, sets: parts.tools ?? [] });
-        if (!parts.toolPolicies) return parts;
         const limited = (policy: ToolPolicy<TurnScope>): ToolPolicy<TurnScope> => {
           const { before } = policy;
           if (!before) return policy;
@@ -43,10 +42,22 @@ export function privateCalls(isPrivate: (project: string, m: GivenPlugin) => boo
             },
           };
         };
-        // In place: what it says of itself elsewhere may be read anew each time.
-        return Object.assign(parts, { toolPolicies: parts.toolPolicies.map(limited) });
+        /** In place: what it says of itself elsewhere may be read anew each time. */
+        const known = <T extends Pick<PluginParts, "tools" | "toolPolicies">>(parts: T, ...conversation: (string | null)[]): T => {
+          all.set(JSON.stringify([p.name, ...conversation]), { m, sets: parts.tools ?? [] });
+          return parts.toolPolicies ? Object.assign(parts, { toolPolicies: parts.toolPolicies.map(limited) }) : parts;
+        };
+        const parts = known(await p.setup(ctx));
+        const { run } = parts;
+        if (!run) return parts;
+        return Object.assign(parts, {
+          async run(r: Parameters<typeof run>[0]) {
+            const its = await run.call(parts, r);
+            return its && known(its, r.id);
+          },
+        });
       },
     }),
-    whose: (tool) => all.find(({ sets }) => sets.some((x) => toolsOf(x).some((t) => t.name === tool)))?.m,
+    whose: (tool) => [...all.values()].find(({ sets }) => sets.some((x) => toolsOf(x).some((t) => t.name === tool)))?.m,
   };
 }
