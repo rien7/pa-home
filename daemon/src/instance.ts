@@ -2,8 +2,9 @@
 // it listens, and can be found, started and stopped by it.
 
 import { Database } from "bun:sqlite";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Hello } from "../../protocol/src/index.ts";
 
@@ -110,24 +111,70 @@ export async function stopDaemon(home: string, ms = 25_000): Promise<boolean> {
  * The PATH of the owner's login shell: a daemon started by an app or a service
  * manager gets a bare one, without the runtimes. Null: the shell did not say.
  */
-export function shellPath(shell = process.env.SHELL, ms = 5000): Promise<string | null> {
+export function shellPath(shell = process.env.SHELL || loginShell(), ms = 5000): Promise<string | null> {
   if (!shell) return Promise.resolve(null);
   return new Promise((done) => {
     let out = "";
-    // `env` says it the same way whatever the shell is.
-    const child = spawn(shell, ["-lic", "/usr/bin/env"], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+    // `env` says it the same way whatever the shell is; what a profile prints before it is not read.
+    const mark = `pa-home-path-${process.pid}-${Date.now()}`;
+    // A profile finds itself by HOME, which a daemon the app started may not have either.
+    const env = { ...process.env, HOME: process.env.HOME || homedir() };
+    const child = spawn(shell, ["-lic", `echo ${mark}; /usr/bin/env`], { stdio: ["ignore", "pipe", "ignore"], detached: true, env });
+    const read = () => {
+      const after = out.indexOf(`${mark}\n`);
+      return after < 0 ? null : (/^PATH=(.+)\n/m.exec(out.slice(after))?.[1] ?? null);
+    };
+    let settled = false;
     const end = (v: string | null) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      // Something the profile left running may hold the pipe open: it is not waited for.
+      child.stdout.destroy();
+      child.unref();
       done(v);
     };
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      end(null);
+      end(read());
     }, ms);
-    child.stdout.on("data", (d) => (out += d));
+    child.stdout.on("data", (d) => {
+      out += d;
+      const path = read();
+      if (path) end(path);
+    });
     child.on("error", () => end(null));
-    child.on("close", () => end(/^PATH=(.+)$/m.exec(out)?.[1] ?? null));
+    child.on("exit", () => setTimeout(() => end(read()), 50));
   });
+}
+
+/**
+ * The owner's shell as the system has it, for a process started without SHELL
+ * (the app starts the daemon with none). Bun's `userInfo()` reads SHELL and
+ * USER again, or says "unknown": passwd is read here, and on macOS, which
+ * keeps its users in Directory Services, that is asked.
+ */
+export function loginShell(uid = process.getuid?.(), passwd = "/etc/passwd", platform = process.platform, directory = directoryShell): string | undefined {
+  try {
+    const line = readFileSync(passwd, "utf8").split("\n").find((l) => l.split(":")[2] === String(uid));
+    const shell = line?.split(":")[6]?.trim();
+    if (shell?.startsWith("/")) return shell;
+  } catch {}
+  if (platform !== "darwin") return undefined;
+  const said = directory();
+  // Its shell since 10.15.
+  return said?.startsWith("/") ? said : "/bin/zsh";
+}
+
+/** `UserShell` of this user in macOS's Directory Services. */
+function directoryShell(): string | undefined {
+  try {
+    const ask = (command: string, args: string[]) => execFileSync(command, args, { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
+    const name = ask("/usr/bin/id", ["-un"]).trim();
+    return /^UserShell:\s*(\S+)/m.exec(ask("/usr/bin/dscl", [".", "-read", `/Users/${name}`, "UserShell"]))?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 /** What was there first, then what the shell adds. */

@@ -345,8 +345,6 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
           if (tool.effect === "read" || isApplied(call.id)) return allow;
           const apart = scope.run !== undefined;
           if (apart && WRITES_NOTES.has(call.tool)) await written.put(scope.turn, scope.run);
-          // It is not known there which files there are, nor whose: one that is guessed is not sent.
-          if (apart && (call.input as { files?: unknown[] } | null)?.files?.length) return { deny: "no files can be sent from this conversation: ask the owner to send it" };
           const change = await changeOf(call.tool, call.input, scope.mount, apart);
           if (change === null) return allow;
           if (apart) {

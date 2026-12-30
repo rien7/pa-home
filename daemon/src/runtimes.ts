@@ -3,9 +3,11 @@
 // the runtime's own program through oar. One thing at a time per runtime.
 // What a sign-in is given goes to the runtime and nowhere else.
 
-import type { AccountUsageSnapshot, AvailableInstallation, ExecutableInstallation, InstallationSnapshot, Runtime, VersionUnsupportedInstallation } from "@botiverse/oar";
-import type { AgentProblem, InstallPlanView, ModelsView, QuotaView, RuntimeAuth, RuntimeInstall, RuntimeJob, RuntimeView } from "../../protocol/src/index.ts";
+import type { AccountUsageSnapshot, AvailableInstallation, ExecutableInstallation, InstallationSnapshot, ModelEntry, Runtime, VersionUnsupportedInstallation } from "@botiverse/oar";
+import type { AgentProblem, InstallPlanView, ModelOption, ModelsView, QuotaView, RuntimeAuth, RuntimeInstall, RuntimeJob, RuntimeView } from "../../protocol/src/index.ts";
 import { Refused } from "./refused.ts";
+
+type ModelOptionDetail = NonNullable<ModelEntry["effortDetails"]>[number];
 
 export type RuntimeCheck = { ok: true; installation: AvailableInstallation } | { ok: false; problem: AgentProblem };
 
@@ -120,6 +122,15 @@ export function quotaView(got: AccountUsageSnapshot | null, at: number, was?: Qu
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A model's levels or tiers with the runtime's names for them; undefined: none. `default` opts out of a tier, it is none. */
+export function optionsOf(ids: readonly string[] | undefined, details: readonly ModelOptionDetail[] | undefined): ModelOption[] | undefined {
+  const list = (ids ?? []).filter((id) => id && id !== "default").map((id) => {
+    const name = details?.find((d) => d.id === id)?.displayName;
+    return { id, ...(name ? { name } : {}) };
+  });
+  return list.length ? list : undefined;
+}
 
 function installOf(f: InstallationSnapshot): RuntimeInstall {
   if (f.kind === "not_found") return { state: "not_found" };
@@ -371,7 +382,19 @@ export function createRuntimes(o: RuntimesOptions): Runtimes {
           ok: true,
           models: got.models.map((m) => {
             const provider = m.provider?.displayName ?? m.provider?.id;
-            return { id: m.id, ...(m.displayName ? { name: m.displayName } : {}), ...(m.default ? { default: true as const } : {}), ...(provider ? { provider } : {}), ...(m.disabled ? { disabled: m.disabled.reason } : {}) };
+            const efforts = optionsOf(m.effortLevels, m.effortDetails);
+            const tiers = optionsOf(m.serviceTiers, m.serviceTierDetails);
+            return {
+              id: m.id,
+              ...(m.displayName ? { name: m.displayName } : {}),
+              ...(m.default ? { default: true as const } : {}),
+              ...(provider ? { provider } : {}),
+              ...(m.disabled ? { disabled: m.disabled.reason } : {}),
+              ...(efforts ? { efforts } : {}),
+              ...(efforts && m.defaultEffort ? { effort: m.defaultEffort } : {}),
+              ...(tiers ? { tiers } : {}),
+              ...(tiers && m.defaultServiceTier && tiers.some((t) => t.id === m.defaultServiceTier) ? { tier: m.defaultServiceTier } : {}),
+            };
           }),
         };
       };

@@ -12,6 +12,7 @@ import type { Host } from "../src/host.ts";
 import { holdHome, runApart, runningDaemon } from "../src/instance.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import type { Service } from "../src/service.ts";
+import { openStore } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
 const later = () => Date.now() + 60_000;
@@ -111,9 +112,11 @@ describe("the restart", () => {
   });
   const main = resolve(import.meta.dir, "../src/main.ts");
   /** A daemon on its own process, with an agent on the scripted runtime. */
-  const real = async () => {
+  const real = async (port: number) => {
     const home = newHome();
-    writeFileSync(join(home, "host.db"), "");
+    const store = openStore(join(home, "host.db"));
+    store.set("port", String(port));
+    store.close();
     const run = (words: string[], o: Partial<Parameters<typeof cli>[1]> = {}) => cli(words, { home, say: () => {}, command: [process.execPath, main], service: null, ...o });
     ends.push(() => run(["stop"]));
     expect(await run(["start"])).toBe(0);
@@ -133,8 +136,14 @@ describe("the restart", () => {
   };
 
   test("waits for the work, or cuts it off when the time is up and it is taken up again", async () => {
+    // Ports of their own: at the usual one, which of them gets it back would be a matter of who is first. That of the second is another program's all along.
+    const [free, taken] = [0, 0].map(() => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") }));
+    const [own, held] = [free!.port!, taken!.port!];
+    await free!.stop(true);
+    ends.push(() => taken!.stop(true));
     // Side by side: the scripted worker takes its time.
-    const [a, b] = await Promise.all([real(), real()]);
+    const [a, b] = await Promise.all([real(own), real(held)]);
+    expect([new URL(a.url).port, new URL(b.url).port]).toEqual([String(own), expect.not.stringMatching(`^${held}$`)]);
     const told: string[] = [];
     const [one, two] = await Promise.all([a.run(["restart"], { waiting: (l) => told.push(l) }), b.run(["restart"], { settleMs: 300 }).then(async (code) => [code, (await b.look()).tasks.filter((t) => t.status === "done")])]);
     // The second was not over when it was cut off.
@@ -143,7 +152,7 @@ describe("the restart", () => {
     for (const x of [a, b]) {
       const on = (await runningDaemon(x.home))!;
       expect(on.pid).not.toBe(x.pid);
-      // Also the one that did not get the usual port: other computers' tunnels end there.
+      // Also the one that did not get the port it is set to: other computers' tunnels end there.
       expect(on.url).toBe(x.url);
     }
     // The first was let finish by the daemon it began on, and is not done again.

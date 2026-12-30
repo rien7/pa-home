@@ -99,6 +99,9 @@ export const usual: Snapshot = {
       host: "公司笔记本",
       tone: "blue",
       runtime: "claude",
+      model: "opus",
+      effort: "xhigh",
+      serviceTier: "fast",
       version: 1,
       state: "running",
       up: true,
@@ -726,8 +729,17 @@ export const templated: Snapshot = {
 /** One agent was removed two days ago. */
 export const oneRemoved: Snapshot = { ...usual, removed: [{ id: "read", name: "读书 PA", tone: "violet", removedAt: at(9, 30, 0, 27), purgeAt: later(5, 9, 30), export: "/home/owner/.pa-home/exports/read-20261227.tar.gz" }] };
 
+const levels = (...ids: string[]) => ids.map((id) => ({ id }));
 export const models: Record<string, ModelsView> = {
-  claude: { ok: true, models: [{ id: "opus", name: "Opus", default: true }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "old", name: "Old", disabled: "retired" }] },
+  claude: {
+    ok: true,
+    models: [
+      { id: "opus", name: "Opus", default: true, efforts: levels("low", "medium", "high", "xhigh", "max"), effort: "high", tiers: [{ id: "fast" }] },
+      { id: "sonnet", name: "Sonnet", efforts: levels("low", "medium", "high", "xhigh"), effort: "medium" },
+      { id: "haiku", name: "Haiku", efforts: levels("low", "medium", "high") },
+      { id: "old", name: "Old", disabled: "retired" },
+    ],
+  },
   pi: { ok: true, models: Array.from({ length: 24 }, (_, i) => ({ id: `lab/model-${i + 1}`, provider: i % 2 ? "Lab" : "Other" })) },
 };
 

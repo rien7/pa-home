@@ -96,6 +96,10 @@ export interface AgentSpec {
   runtime: string;
   /** Absent: the runtime's own default. */
   model?: string;
+  /** How hard it thinks: one of the model's `ModelView.efforts`, in the runtime's spelling. Absent: what the runtime uses for the model. */
+  effort?: string;
+  /** One of the model's `ModelView.tiers` (`fast`, …). Absent: the runtime's standard service. */
+  serviceTier?: string;
   /** Where it works; absent: a directory of its own. */
   cwd?: string;
   /** How many workers may run at once; absent: the kit's default. */
@@ -921,6 +925,20 @@ export interface ModelView {
   provider?: string;
   /** Listed, but the runtime refuses it: why. */
   disabled?: string;
+  /** The levels of thinking it takes, lowest first, as the runtime spells them; absent: none to pick. */
+  efforts?: ModelOption[];
+  /** The level it uses when none is named, where the runtime says. */
+  effort?: string;
+  /** The service tiers it takes besides the standard one (`fast`, `priority`); absent: none. */
+  tiers?: ModelOption[];
+  /** The tier it uses when none is named, where the runtime says. */
+  tier?: string;
+}
+
+/** One of a model's levels or tiers: its id as the runtime spells it, and the runtime's own name for it. */
+export interface ModelOption {
+  id: string;
+  name?: string;
 }
 
 /** The models a runtime takes now. */

@@ -7,6 +7,7 @@ import { createDesk, type Desk } from "../src/desk.ts";
 import { sealingKey } from "../src/home.ts";
 import type { Host } from "../src/host.ts";
 import { createRuntimes } from "../src/runtimes.ts";
+import { specOf } from "../src/templates.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, type Place, until } from "./place.ts";
 
@@ -39,7 +40,7 @@ beforeEach(async () => {
   mcp = fakeMcp();
   place.add({ id: "work", name: "Work" });
   await up();
-  await ok({ kind: "agent_update", agent: "work", version: 1, spec: { name: "Work", tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", maxWorkers: 3, approvals: "deny", cwd: place.dir } });
+  await ok({ kind: "agent_update", agent: "work", version: 1, spec: { name: "Work", tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", serviceTier: "fast", maxWorkers: 3, approvals: "deny", cwd: place.dir } });
   await host.idle();
   await ok({ kind: "text", agent: "work", text: "记住：用公司邮箱" });
   await see((s) => s.memory[0]?.lines === 1, "it is noted");
@@ -93,8 +94,10 @@ test("only what is asked for comes along", async () => {
 test("a template keeps an agent as it was, without its place and its secrets, after it is gone and a restart", async () => {
   await ok({ kind: "template_save", agent: "work", name: "  做  研究的 " });
   const [t] = (await desk.snapshot()).templates;
-  expect(t).toMatchObject({ name: "做 研究的", spec: { tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", maxWorkers: 3, approvals: "deny" }, lines: 1, plugins: ["notes", "tracker"] });
+  expect(t).toMatchObject({ name: "做 研究的", spec: { tone: "blue", host: "Laptop", runtime: "demo", model: "m-1", serviceTier: "fast", maxWorkers: 3, approvals: "deny" }, lines: 1, plugins: ["notes", "tracker"] });
   expect(t!.spec).not.toHaveProperty("cwd");
+  // How hard it thinks goes along too (the scripted runtime here takes none to run on).
+  expect(specOf({ name: "x", tone: "blue", host: "", runtime: "claude", model: "opus", effort: "high", cwd: "/w" })).toEqual({ tone: "blue", host: "", runtime: "claude", model: "opus", effort: "high" });
   expect(JSON.stringify(place.store.templates.all())).not.toContain("synthetic-secret");
   expect(await send({ kind: "template_save", agent: "work", name: "做 研究的" })).toMatchObject({ ok: false, code: "taken", field: "name" });
   expect(await send({ kind: "template_save", agent: "work", name: " " })).toMatchObject({ ok: false, code: "invalid", field: "name" });

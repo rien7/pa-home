@@ -242,7 +242,7 @@ export function createHost(o: HostOptions): Host {
       owner: o.store.owner(),
       runtime: use.runtime,
       installation,
-      sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), env: { CONVERSATION: conversation } }),
+      sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
       about: () => ownerNote(o.store.settings()),

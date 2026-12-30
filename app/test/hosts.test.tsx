@@ -8,6 +8,8 @@ import { grantWhat, todosFor } from "../data/words";
 const MINI = { key: "h1", name: "家里的 Mac mini", url: "http://127.0.0.1:4320", token: "t-mini" };
 const page = async (kept: object[] = [MINI], network: Record<string, object> = {}) => {
   const app = await open("./Hosts.app.tsx", { clock: {}, width: 1280, height: 2000, platform: "macos", storage: { hosts: JSON.stringify(kept) }, network: network as never });
+  // Those it keeps are there once its storage is read, which the clock does not know of.
+  if (kept.length) await app.waitUntil(() => app.texts().some((t) => t.includes("2 台电脑")));
   await app.wait(50);
   return app;
 };
@@ -69,7 +71,7 @@ test("what was kept before the app had its id is taken over, once, and kept unde
   };
   const set = (name: string) => JSON.stringify(["set", "hosts", JSON.stringify([{ ...MINI, name }])]);
   const app = await start({ "storage.json": JSON.stringify({ hosts: JSON.stringify([{ ...MINI, name: "从前的" }]) }), "storage.log": `${set("后来的")}\n["set","ho` });
-  expect(app.texts()).toContain("后来的");
+  await app.waitFor("text:后来的");
   expect(app.texts()).toContain(`kept: ${JSON.stringify([{ ...MINI, name: "后来的" }])}`);
   // Its own is there, also an empty one: the old directory is not asked again.
   expect(has(await start({ "storage.log": set("后来的") }, { hosts: "[]" }), "后来的")).toBe(false);
