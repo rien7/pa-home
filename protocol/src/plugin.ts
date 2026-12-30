@@ -28,6 +28,7 @@ export interface PluginTool {
   name: string;
   /** For the model: what it does, when to use it. */
   description: string;
+  /** No field called `project`: pa-home calls a plugin's tools for one of its projects with a parameter of that name, and leaves out a tool whose input has one (its plugin shows why). */
   input: InputSchema;
   /** `read`: changes nothing anywhere; the owner's ask for the plugin goes by this. */
   effect: "read" | "write";

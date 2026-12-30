@@ -2,7 +2,12 @@
 // the session is done, the agent is told where it handed it over. The tools
 // answer at once. What runs Lody is its CLI (`cli.ts`); what watches is
 // `watch.ts`. The workspace is the owner's choice (`LODY_WORKSPACE`), and so
-// is the computer used when none is named (`LODY_MACHINE`).
+// are the computer used when none is named (`LODY_MACHINE`) and the agent on it
+// (`LODY_AGENT`).
+//
+// No tool has a field called `project`: pa-home hangs a plugin's tools on its
+// projects with a parameter of that name, and the kit leaves out a tool whose
+// input has one.
 
 import type { Plugin, PluginApi, PluginCode, PluginTool, SettingOption, ToolOutcome, Where } from "../../../protocol/src/plugin.ts";
 import { type Lody, lodyCli } from "./cli.ts";
@@ -30,6 +35,7 @@ export function makePlugin(deps: Deps = {}): Plugin {
     const lody = deps.lody ?? lodyCli();
     const workspace = str(api.values.LODY_WORKSPACE);
     const machine = str(api.values.LODY_MACHINE);
+    const agentConfig = str(api.values.LODY_AGENT);
     const W = workspace ? ["--workspace", workspace] : [];
     const watch: Watcher | null = workspace
       ? watcher({ lody, workspace, store: api.store, tell: api.tell, log: api.log, signal: api.signal, ...(deps.backoff ? { backoff: deps.backoff } : {}) })
@@ -62,7 +68,8 @@ export function makePlugin(deps: Deps = {}): Plugin {
           prompt: { type: "string", description: "The task, whole: the session knows nothing else of this conversation." },
           title: { type: "string", description: "A short title for the session." },
           machine: { type: "string", description: "The computer, by id or name; the owner's default when left out." },
-          project: { type: "string", description: "A local project on that computer, by id, name or root path." },
+          agent: { type: "string", description: "The agent configuration on that computer (such as Claude Code or Codex), by id or name. Needed when the computer has several and the owner chose none for it; Lody's error lists them." },
+          local_project: { type: "string", description: "A local project on that computer, by id, name or root path." },
           repo: { type: "string", description: "A GitHub repository (owner/repo) to work in, instead of a local project." },
           worktree: { type: "boolean", description: "Work in a new git worktree of the local project." },
           role: { type: "string", description: "A Lody Agent Role by id or name; it chooses the computer and agent." },
@@ -75,11 +82,16 @@ export function makePlugin(deps: Deps = {}): Plugin {
         if (!prompt) return failed("prompt is empty");
         const title = str(input.title);
         const on = str(input.machine) ?? machine;
+        // The owner's agent is of the owner's computer.
+        const agent = str(input.agent) ?? (str(input.machine) ? undefined : agentConfig);
         const args = ["session", "create", ...W, "--standalone", "--json", "--prompt-file", "-"];
         if (title) args.push("--title", title);
         if (str(input.role)) args.push("--agent-role", str(input.role)!);
-        else if (on) args.push("--machine", on);
-        if (str(input.project)) args.push("--local-project", str(input.project)!);
+        else {
+          if (on) args.push("--machine", on);
+          if (agent) args.push("--agent-config", agent);
+        }
+        if (str(input.local_project)) args.push("--local-project", str(input.local_project)!);
         if (str(input.repo)) args.push("--repo", str(input.repo)!);
         if (input.worktree === true) args.push("--worktree");
         const r = await lody.json(args, { input: prompt, signal });
@@ -218,6 +230,15 @@ export function makePlugin(deps: Deps = {}): Plugin {
           return ((r.workspaces ?? []) as Space[])
             .filter((s) => typeof s.id === "string")
             .map((s) => ({ value: s.id!, label: s.name || s.slug || s.id!, ...(s.isDefault || s.id === r.defaultWorkspaceId ? { default: true as const } : {}) }));
+        }
+        if (setting === "LODY_AGENT") {
+          const w = str(values.LODY_WORKSPACE);
+          if (!w) throw new Error("Choose LODY_WORKSPACE first.");
+          const m = str(values.LODY_MACHINE);
+          if (!m) throw new Error("Choose LODY_MACHINE first: each computer has its own.");
+          const r = await lody.json(["agent-config", "list", "--workspace", w, "--machine", m, "--json", "--all-pages"], { signal });
+          type Config = { id?: string; name?: string };
+          return ((r.items ?? []) as Config[]).filter((c) => typeof c.id === "string").map((c) => ({ value: c.id!, label: c.name || c.id! }));
         }
         if (setting === "LODY_MACHINE") {
           const w = str(values.LODY_WORKSPACE);

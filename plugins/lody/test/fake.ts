@@ -81,6 +81,12 @@ export function fakeLody() {
               { id: "ws-c", name: "", slug: "gamma", isDefault: false },
             ],
           };
+        case "agent-config list":
+          return {
+            ok: true,
+            items: args[args.indexOf("--machine") + 1] === "m-1" ? [{ id: "ac-claude", name: "Claude Code", machineId: "m-1" }, { id: "ac-codex", name: "Codex", machineId: "m-1" }] : [],
+            hasMore: false,
+          };
         case "machine list":
           return {
             ok: true,

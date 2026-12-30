@@ -38,7 +38,7 @@ describe("lody plugin", () => {
 
   test("start answers at once; the end is told where it was asked, with the reply", async () => {
     const { fake, call, told } = await setup({ values: { LODY_WORKSPACE: "ws-b", LODY_MACHINE: "m-1" } });
-    const r = ok(await call("start", { prompt: "Fix the build", title: "Build", project: "home" }, "chat-7"));
+    const r = ok(await call("start", { prompt: "Fix the build", title: "Build", local_project: "home" }, "chat-7"));
     const { session, turn } = r.data;
     expect(r.text).toContain(`lody://session/${session}?workspace=ws-b`);
     const create = fake.calls.find((c) => c[1] === "create")!;
@@ -57,6 +57,26 @@ describe("lody plugin", () => {
     // Nothing left: following stops.
     await until(() => fake.following === 0);
     expect(ok(await call("list", {})).text).toBe("Nothing handed to Lody waits.");
+  });
+
+  test("no input has a field called project: pa-home calls a plugin's tools for a project by one of that name", async () => {
+    const { code } = await setup();
+    for (const t of code.tools) expect(Object.keys(t.input.properties ?? {})).not.toContain("project");
+  });
+
+  test("the agent of the owner's computer goes with it; one named for a call wins, and none goes to another computer", async () => {
+    const { fake, call } = await setup({ values: { LODY_WORKSPACE: "ws-b", LODY_MACHINE: "m-1", LODY_AGENT: "ac-codex" } });
+    ok(await call("start", { prompt: "a" }));
+    ok(await call("start", { prompt: "b", agent: "Claude Code" }));
+    ok(await call("start", { prompt: "c", machine: "m-2" }));
+    ok(await call("start", { prompt: "d", role: "reviewer" }));
+    const tail = (c: string[]) => c.slice(c.indexOf("-") + 1);
+    expect(fake.calls.filter((c) => c[1] === "create").map(tail)).toEqual([
+      ["--machine", "m-1", "--agent-config", "ac-codex"],
+      ["--machine", "m-1", "--agent-config", "Claude Code"],
+      ["--machine", "m-2"],
+      ["--agent-role", "reviewer"],
+    ]);
   });
 
   test("failed and cancelled are told so, without a reason it cannot read", async () => {
@@ -236,8 +256,8 @@ describe("lody plugin", () => {
     expect(read).toContain("[reply (not finished)");
   });
 
-  test("the workspaces and computers to choose from", async () => {
-    const { code } = await setup();
+  test("the workspaces, computers and agents to choose from", async () => {
+    const { code, fake } = await setup();
     const signal = new AbortController().signal;
     expect(await code.options!("LODY_WORKSPACE", {}, signal)).toEqual([
       { value: "ws-a", label: "Alpha" },
@@ -250,6 +270,12 @@ describe("lody plugin", () => {
       { value: "m-4", label: "far" },
     ]);
     await expect(code.options!("LODY_MACHINE", {}, signal)).rejects.toThrow("Choose LODY_WORKSPACE first.");
+    expect(await code.options!("LODY_AGENT", { LODY_WORKSPACE: "ws-a", LODY_MACHINE: "m-1" }, signal)).toEqual([
+      { value: "ac-claude", label: "Claude Code" },
+      { value: "ac-codex", label: "Codex" },
+    ]);
+    expect(fake.calls.at(-1)).toEqual(["agent-config", "list", "--workspace", "ws-a", "--machine", "m-1", "--json", "--all-pages"]);
+    await expect(code.options!("LODY_AGENT", { LODY_WORKSPACE: "ws-a" }, signal)).rejects.toThrow("Choose LODY_MACHINE first");
     expect(await code.options!("OTHER", {}, signal)).toEqual([]);
   });
 });
