@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 27;
+export const PROTOCOL = 28;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -397,7 +397,10 @@ export interface ReminderView {
 }
 
 /** The messengers an agent can be reached in. */
-export type BridgeKind = "telegram" | "wechat";
+export type BridgeKind = "telegram" | "wechat" | "lark";
+
+/** Whose platform a Lark app is on: Feishu's (China) or Lark's. */
+export type LarkRegion = "feishu" | "lark";
 
 /** Why a message could not be sent there (`MessengerErrorCode`). */
 export type UnsentReason = "disconnected" | "window_closed" | "refused" | "unavailable";
@@ -429,11 +432,14 @@ export interface BridgeView {
   state: "none" | "trying" | "open" | "expired" | "stopped";
   /** How the connection stands, whatever the account's `state`. Absent: there is nothing to connect. */
   connection?: BridgeConnection;
-  account?: { name?: string; username?: string };
+  /** `region`: Lark's, where the app is. */
+  account?: { name?: string; username?: string; region?: LarkRegion };
   /** The owner's own chat there is known: it is the same conversation as the app's. */
   linked: boolean;
-  /** Telegram, not linked yet: opens the bot with the code that says who the owner is. Works once. */
+  /** Not linked yet. Telegram: opens the bot with the code that says who the owner is; works once. Lark: opens a chat with the bot. */
   link?: string;
+  /** Lark, not linked yet: what the owner sends the bot, in a chat of their own with it, to say who they are. Works once. */
+  code?: string;
   /** WeChat: a sign-in under way, or the last one that came to nothing. */
   login?: {
     state: "waiting" | "scanned" | "confirmed" | "expired" | "cancelled" | "failed";
@@ -1279,6 +1285,8 @@ export type Command =
   | { kind: "agent_restore"; agent: string }
   /** Give the agent a Telegram bot, or another one. Refused (`invalid`, `token`) when Telegram does not take the token, `taken` when another agent here has the bot. */
   | { kind: "telegram_connect"; agent: string; token: string }
+  /** Give the agent a Feishu or Lark app's bot, or another one. Refused (`invalid`; `app`, `secret`, or `bot` when the app has no bot turned on) when the platform does not take it, `taken` when another agent here has the app. */
+  | { kind: "lark_connect"; agent: string; appId: string; appSecret: string; region: LarkRegion }
   /** Begin a sign-in to WeChat; it goes on as the bridge's `login`. */
   | { kind: "wechat_login"; agent: string }
   /** The number the owner's phone shows. */
@@ -1379,8 +1387,8 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
  */
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
-/** What a refused command was about: a setting of an agent, a bot's token, a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents";
+/** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

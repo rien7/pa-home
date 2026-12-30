@@ -241,6 +241,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return [{ agent: c.agent, topic: `run:${c.agent}`, did: { kind: c.kind } }];
     case "telegram_connect":
       return [{ agent: c.agent, did: { kind: "bridge_connect", bridge: "telegram" } }];
+    case "lark_connect":
+      return [{ agent: c.agent, did: { kind: "bridge_connect", bridge: "lark" } }];
     case "bridge_disconnect":
       return [{ agent: c.agent, did: { kind: c.kind, bridge: c.bridge } }];
     case "contact_save":

@@ -122,3 +122,135 @@ export function fakeWechat() {
     close: () => server.stop(true),
   };
 }
+
+// The open platform of Feishu and Lark, with one app: its REST API, and its
+// long connection, a WebSocket of protobuf frames (`pbbp2.Frame`).
+
+type Frame = { seq: bigint; log: bigint; service: number; method: number; headers: [string, string][]; payload?: Uint8Array };
+
+const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
+
+function encodeFrame(f: Frame): Uint8Array {
+  const out: number[] = [];
+  const varint = (n: bigint) => {
+    let v = BigInt.asUintN(64, n);
+    while (v > 0x7fn) (out.push(Number(v & 0x7fn) | 0x80), (v >>= 7n));
+    out.push(Number(v));
+  };
+  const chunk = (field: number, b: Uint8Array | number[]) => (varint(BigInt((field << 3) | 2)), varint(BigInt(b.length)), out.push(...b));
+  const int = (field: number, n: bigint | number) => (varint(BigInt(field << 3)), varint(BigInt(n)));
+  int(1, f.seq);
+  int(2, f.log);
+  int(3, f.service);
+  int(4, f.method);
+  for (const [k, v] of f.headers) {
+    const key = utf8.encode(k);
+    const value = utf8.encode(v);
+    chunk(5, [0x0a, key.length, ...key, 0x12, value.length, ...value]);
+  }
+  if (f.payload) chunk(8, f.payload);
+  return Uint8Array.from(out);
+}
+
+function decodeFrame(b: Uint8Array): Frame {
+  let at = 0;
+  const varint = () => {
+    let v = 0n;
+    for (let s = 0n; ; s += 7n) {
+      const x = b[at++]!;
+      v |= BigInt(x & 0x7f) << s;
+      if (x < 0x80) return v;
+    }
+  };
+  const f: Frame = { seq: 0n, log: 0n, service: 0, method: 0, headers: [] };
+  while (at < b.length) {
+    const tag = Number(varint());
+    if ((tag & 7) === 0) {
+      const v = varint();
+      if (tag >> 3 === 1) f.seq = v;
+      else if (tag >> 3 === 2) f.log = v;
+      else if (tag >> 3 === 3) f.service = Number(v);
+      else if (tag >> 3 === 4) f.method = Number(v);
+      continue;
+    }
+    const n = Number(varint());
+    const part = b.subarray(at, (at += n));
+    if (tag >> 3 === 5) {
+      const key = fromUtf8.decode(part.subarray(2, 2 + part[1]!));
+      const rest = part.subarray(2 + part[1]!);
+      f.headers.push([key, fromUtf8.decode(rest.subarray(2, 2 + rest[1]!))]);
+    } else if (tag >> 3 === 8) f.payload = part.slice();
+  }
+  return f;
+}
+
+export const LARK_APP = { appId: "cli_0000000000000001", appSecret: "larksecret0001" };
+
+export function fakeLark() {
+  const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0 };
+  const sockets = new Set<import("bun").ServerWebSocket<undefined>>();
+  const pending = new Map<string, Uint8Array>();
+  let ids = 1;
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  const server: Bun.Server<undefined> = Bun.serve({
+    port: 0,
+    async fetch(req, srv) {
+      const path = new URL(req.url).pathname;
+      if (path === "/ws") return srv.upgrade(req, { data: undefined }) ? undefined : new Response("no", { status: 400 });
+      if (path === "/open-apis/auth/v3/tenant_access_token/internal") {
+        const p = (await req.json()) as Json;
+        return p.app_id === LARK_APP.appId && p.app_secret === state.secret ? json({ code: 0, tenant_access_token: "t-1", expire: 7200 }) : json({ code: 10014, msg: "app secret invalid" }, 400);
+      }
+      if (path === "/callback/ws/endpoint") {
+        const p = (await req.json()) as Json;
+        if (p.AppSecret !== state.secret) return json({ code: 514, msg: "auth failed" });
+        return json({ code: 0, data: { URL: `ws://localhost:${srv.port}/ws?device_id=d&service_id=1`, ClientConfig: { PingInterval: 120 } } });
+      }
+      if (req.headers.get("authorization") !== "Bearer t-1") return json({ code: 99991663, msg: "invalid token" }, 400);
+      if (path === "/open-apis/bot/v3/info") return json({ code: 0, bot: { open_id: "ou_bot", app_name: "Lark Bot" } });
+      if (path.startsWith("/open-apis/contact/v3/users/")) return json({ code: 41050, msg: "no user authority" }, 400);
+      if (path === "/open-apis/im/v1/messages" || path.endsWith("/reply")) {
+        const p = (await req.json()) as Json;
+        state.sent.push({ to: String(p.receive_id ?? "reply"), text: String(JSON.parse(String(p.content)).text ?? "") });
+        return json({ code: 0, data: { message_id: `om_out_${ids++}` } });
+      }
+      return json({ code: 0, data: {} });
+    },
+    websocket: {
+      open(ws) {
+        state.connections++;
+        sockets.add(ws);
+        for (const f of pending.values()) ws.send(f);
+      },
+      close: (ws) => void sockets.delete(ws),
+      message(ws, data) {
+        const f = decodeFrame(new Uint8Array(data as Buffer));
+        const type = f.headers.find(([k]) => k === "type")?.[1];
+        if (f.method === 0 && type === "ping") ws.send(encodeFrame({ ...f, headers: [["type", "pong"]] }));
+        else if (f.method === 1 && JSON.parse(fromUtf8.decode(f.payload)).code === 200) pending.delete(f.headers.find(([k]) => k === "message_id")?.[1] ?? "");
+      },
+    },
+  });
+  return {
+    state,
+    url: `http://localhost:${server.port}`,
+    open: () => sockets.size,
+    /** Someone writes to the bot, in a chat of their own unless `group` says where. */
+    say(from: string, text: string, group?: string) {
+      const id = `ev_${ids++}`;
+      const event = {
+        schema: "2.0",
+        header: { event_id: id, event_type: "im.message.receive_v1" },
+        event: {
+          sender: { sender_id: { open_id: from }, sender_type: "user" },
+          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: "text", content: JSON.stringify({ text }) },
+        },
+      };
+      const f = encodeFrame({ seq: 1n, log: 1n, service: 1, method: 1, headers: [["type", "event"], ["message_id", id], ["sum", "1"], ["seq", "0"]], payload: utf8.encode(JSON.stringify(event)) });
+      pending.set(id, f);
+      for (const ws of sockets) ws.send(f);
+    },
+    close: () => server.stop(true),
+  };
+}

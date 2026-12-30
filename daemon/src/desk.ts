@@ -394,9 +394,17 @@ export function createDesk(o: DeskOptions): Desk {
         return data(c.agent, async (h) => {
           const account = await h.channels.checkTelegram(String(c.token ?? ""));
           // Two agents on one bot would take each other's messages.
-          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot() === account.bot.id);
+          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot("telegram") === account.bot.id);
           if (other) throw new Refused("taken", `${other.row.name} has that bot`, "token");
           await h.channels.useTelegram(account);
+        });
+      case "lark_connect":
+        return data(c.agent, async (h) => {
+          const kept = await h.channels.checkLark({ appId: String(c.appId ?? ""), appSecret: String(c.appSecret ?? ""), region: c.region === "lark" ? "lark" : "feishu" });
+          // Two agents on one app would take each other's messages: the platform gives each to one connection.
+          const other = o.host.agents().find((a) => a.row.id !== c.agent && a.hosted?.channels.bot("lark") === kept.app.appId);
+          if (other) throw new Refused("taken", `${other.row.name} has that app`, "app");
+          await h.channels.useLark(kept);
         });
       case "wechat_login":
         return data(c.agent, (h) => h.channels.loginWechat());

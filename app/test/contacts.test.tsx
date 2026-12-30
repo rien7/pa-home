@@ -21,15 +21,43 @@ test("a messenger says whose it is, whether it works and what did not go out", a
 
 test("Telegram takes a token, and a refused one can be put right", async () => {
   const app = await page("./Desk.app.tsx");
-  await app.press("接上 >> nth=1");
+  await app.press("接上 >> nth=2");
   await app.type("机器人的口令", "taken-0");
-  await app.press("接上 >> nth=1");
+  await app.press("接上 >> nth=2");
   expect(app.texts()).toContain("另一个 agent 在用这个机器人，给它单独建一个");
   await app.clear("机器人的口令");
   await app.type("机器人的口令", "synthetic-1");
-  await app.press("接上 >> nth=1");
+  await app.press("接上 >> nth=2");
   expect(sent(app)).toBe("sent: telegram_connect life taken-0 | telegram_connect life synthetic-1");
   expect(app.texts()).not.toContain("先不接");
+});
+
+test("Lark takes an app's id and secret on the platform it is on, and a refused one can be put right", async () => {
+  const app = await page("./Desk.app.tsx");
+  expect(app.texts()).toContain("没接上。要先建一个飞书应用");
+  await app.press("接上 >> nth=1");
+  await app.press("接上 >> nth=1");
+  expect(app.texts()).toContain("先粘上 App ID");
+  await app.type("App ID", "cli_taken");
+  await app.type("App Secret", "synthetic-secret");
+  await app.press("Lark");
+  expect(app.texts().some((t) => t.includes("在Lark开放平台创建企业自建应用"))).toBe(true);
+  await app.press("接上 >> nth=1");
+  expect(app.texts()).toContain("另一个 agent 在用这个应用，给它单独建一个");
+  await app.clear("App ID");
+  await app.type("App ID", "cli_synthetic");
+  await app.press("接上 >> nth=1");
+  expect(sent(app)).toBe("sent: lark_connect work cli_taken synthetic-secret lark | lark_connect work cli_synthetic synthetic-secret lark");
+  expect(app.texts()).not.toContain("先不接");
+});
+
+test("the owner is made known to the Lark bot by a code they send it", async () => {
+  const app = await page();
+  expect(app.texts()).toContain("pa-synthetic0005");
+  await app.press("拷贝");
+  await app.waitFor("text:拷贝好了");
+  await app.press("在飞书里打开");
+  expect(app.openedUrls()).toEqual(["https://applink.feishu.cn/client/bot/open?appId=cli_0000000000000001"]);
 });
 
 test("the owner is made known by a link that opens the bot", async () => {
@@ -60,12 +88,12 @@ test("unreachable is tried again; disconnecting is held and can be taken back", 
   expect(app.texts()).toContain("@life_pa_example_bot · 从 14:02 起连不上，试了 19 次，一直在重试");
   expect(app.texts()).toContain("Telegram answered getUpdates with HTTP 502 and no JSON");
   await app.press("马上重试");
-  await app.press("断开 >> nth=1");
+  await app.press("断开 >> nth=2");
   await app.wait(2000);
   await app.press("撤回");
   await app.wait(6000);
   expect(sent(app)).toBe("sent: bridge_retry life telegram");
-  await app.press("断开 >> nth=1");
+  await app.press("断开 >> nth=2");
   await app.wait(5200);
   expect(sent(app)).toBe("sent: bridge_retry life telegram | bridge_disconnect life telegram");
 });
