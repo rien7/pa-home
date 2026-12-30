@@ -35,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 32;
+export const PROTOCOL = 33;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
