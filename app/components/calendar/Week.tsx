@@ -6,7 +6,6 @@ import { Text, token, View } from "nsh";
 import { Face } from "../agent/Face";
 import { Card } from "../base/Card";
 import { Fitted } from "../base/Fitted";
-import { Row } from "../base/Row";
 import { Glyph } from "../status/Glyph";
 import { num, type } from "../theme";
 import { DayBadge } from "./DayBadge";
@@ -31,18 +30,21 @@ function Grid(props: { days: WeekDay[] }) {
   );
 }
 
-function List(props: { days: WeekDay[] }) {
+/** The day beside what is on it from here on; under it there is no room, so it is over it. */
+const BESIDE = 480;
+
+function List(props: { days: WeekDay[]; beside: boolean }) {
   const busy = () => props.days.filter((d) => d.items.length);
   const empty = () => props.days.filter((d) => !d.items.length).map((d) => d.day);
   return (
     <View style={{ padding: 16 }}>
       <Each of={busy()}>
         {(d, i) => (
-          <Row top gap={16} first={!i()}>
-            <View style={{ width: 88, paddingTop: 2 }}>
+          <View style={{ flexDirection: props.beside ? "row" : "column", gap: props.beside ? 16 : 8, paddingVertical: 10, borderTopWidth: i() ? 1 : 0, borderColor: token("border") }}>
+            <View style={{ width: props.beside ? 88 : undefined, paddingTop: 2 }}>
               <DayBadge date={d().date} day={d().day} today={d().today} />
             </View>
-            <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+            <View class="gap-2" style={props.beside ? { flex: 1, minWidth: 0 } : {}}>
               <Each of={d().items}>
                 {(x) => (
                   <View class="flex-row items-center gap-3" style={{ minHeight: 28 }}>
@@ -64,7 +66,7 @@ function List(props: { days: WeekDay[] }) {
                 )}
               </Each>
             </View>
-          </Row>
+          </View>
         )}
       </Each>
       <If when={empty().length}>
@@ -82,7 +84,7 @@ export function Week(props: { days: WeekDay[]; layout?: "auto" | "grid" | "list"
     <Fitted from={props.gridFrom ?? GRID}>
       {(wide) => (
         <Card pad={0} gap={0} clip>
-          <If when={props.layout === "grid" || (props.layout !== "list" && wide())} else={<List days={props.days} />}>
+          <If when={props.layout === "grid" || (props.layout !== "list" && wide())} else={<Fitted from={BESIDE}>{(beside) => <List days={props.days} beside={beside()} />}</Fitted>}>
             <Grid days={props.days} />
           </If>
         </Card>

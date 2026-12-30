@@ -3,11 +3,11 @@
 // quiet block; danger stops or removes.
 import { Text, token } from "nsh";
 
-import { type } from "../theme";
+import { phone, type } from "../theme";
 
 export type TextLinkTone = "plain" | "strong" | "danger";
 
-export function TextLink(props: { label: string; /** What a screen reader says, where several say the same. */ name?: string; tone?: TextLinkTone; onPress?: () => void }) {
+export function TextLink(props: { label: string; /** What a screen reader says, where several say the same. */ name?: string; tone?: TextLinkTone; /** In a line of small text: as small on a phone too. */ inline?: boolean; onPress?: () => void }) {
   const t = () => props.tone ?? "plain";
   const color = () => (t() === "danger" ? token("destructive") : t() === "strong" ? token("foreground") : token("foreground-secondary"));
   return (
@@ -15,8 +15,8 @@ export function TextLink(props: { label: string; /** What a screen reader says, 
       role="button"
       accessibilityLabel={props.name}
       onPress={props.onPress}
-      hitSlop={10}
-      style={{ ...type.caption, color: color(), fontWeight: t() === "strong" ? "600" : "400", numberOfLines: 1, flexShrink: 1 }}
+      hitSlop={phone() ? 12 : 10}
+      style={{ ...(phone() && !props.inline ? type.body : type.caption), color: color(), fontWeight: t() === "strong" ? "600" : "400", numberOfLines: 1, flexShrink: 1 }}
       hoverStyle={{ color: t() === "danger" ? token("destructive") : token("foreground"), textDecorationLine: "underline" }}
       focusVisibleStyle={{ color: t() === "danger" ? token("destructive") : token("foreground"), textDecorationLine: "underline" }}
     >

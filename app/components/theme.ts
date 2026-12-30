@@ -8,7 +8,8 @@ type Size = "micro" | "caption" | "body" | "read" | "title" | "display";
 const sizes = {
   micro: () => [token("text-micro"), token("leading-micro")],
   caption: () => [token("text-caption"), token("leading-caption")],
-  body: () => [token("text-body"), token("leading-body")],
+  // A phone is held further from the eye than it is wide: what is read there is the reading size.
+  body: () => (phone() ? [token("text-read"), token("leading-read")] : [token("text-body"), token("leading-body")]),
   read: () => [token("text-read"), token("leading-read")],
   title: () => [token("text-title"), token("leading-title")],
   display: () => [token("text-display"), token("leading-display")],
