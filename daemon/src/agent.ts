@@ -20,7 +20,8 @@ import { createSqliteStore as sqliteNotes, type NamedSpace, narrowSpace } from "
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import { type ApprovalMode, type GivenPlugin, PROJECT_FIELD } from "../../protocol/src/index.ts";
-import { approvalText, peersText, reminderText } from "./approval-text.ts";
+import { approvalText, groupCallText, peersText, reminderText } from "./approval-text.ts";
+import { groupsPlugin } from "./groups-plugin.ts";
 import { larkEnv, larkNote } from "./lark-cli.ts";
 import { type Channels, createChannels, type MessengerServers } from "./channels.ts";
 import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
@@ -153,6 +154,10 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     onChange: () => {
       for (const l of heard) l();
     },
+    // The owner's own conversation answers them there; what they said in the group is in their words.
+    onOwnerCall(group, entry) {
+      void postAs(inbox, CHAT, APP, { text: groupCallText(group.name, group.stream, entry.body.text), data: { group: group.stream, seq: entry.seq } }, undefined, { kind: "event" }).catch((e) => o.log?.(`[${o.id}] was not told of a call in ${group.stream}: ${e instanceof Error ? e.message : String(e)}`));
+    },
     onContacts(gone) {
       const failed = (e: unknown) => o.log?.(`[${o.id}] its conversations were not taken as they are now: ${e instanceof Error ? e.message : String(e)}`);
       void kit.runsChanged().catch(failed);
@@ -168,7 +173,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     route: (input) => channels.route(input),
     deliver: (out) => channels.deliver(out),
     // What the owner did in the app is no message: it is not shown as said by anyone, nor sent to a messenger. It waits for the agent like one. So does what a plugin's code tells it, and what a rule of its says.
-    awaits: (e, stream, reader, replied) => (e.kind === "event" && (e.author.id === APP.id || e.author.id === RULE_MEMBER.id || pluginOfMember(e.author) !== null) && e.author.kind === "system" && reader === o.id) || defaultAwaits(e, stream, reader, replied),
+    awaits: (e, stream, reader, replied) =>
+      (e.kind === "event" && (e.author.id === APP.id || e.author.id === RULE_MEMBER.id || pluginOfMember(e.author) !== null) && e.author.kind === "system" && reader === o.id) ||
+      (channels.awaits(e, stream, reader, replied) ?? defaultAwaits(e, stream, reader, replied)),
   });
   // The chat's members carry the names people go by now.
   const nameChat = async (owner: string | undefined) => {
@@ -321,6 +328,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   const peers = agentPeers({ text: peersText });
   const remind = reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) });
   const choices = asks();
+  const groups = groupsPlugin({ channels, owner: o.owner.id, agent: o.id });
   const apart =
     o.apart === undefined
       ? null
@@ -328,7 +336,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
           runOf: channels.runOf,
           audience: channels.audience,
           // `host`: what it is told of the owner's time zone. No workers, and nobody else to write to.
-          plugins: ["host", ...[notes, remind, choices, turns, peers, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
+          plugins: ["host", ...[notes, remind, choices, turns, peers, groups, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
           chat: CHAT,
           dir: o.apart,
           ready: () => o.projects.shownList(o.id),
@@ -360,11 +368,11 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     secrets,
     bridges: channels.bridges,
     bridging: { onError: channels.failed, ...(o.servers?.reconnectMs ? { reconnectMs: o.servers.reconnectMs } : {}) },
-    // The owner is no contact of its own: their chat is always one it may write in, and so is a group they are in with contacts alone.
+    // The owner is no contact of its own: their chat is always one it may write in, and so is a group it reads.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every((chat) => known(chat) || channels.ours(stream, chat)),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
-    plugins: [rest, notes, remind, rules.plugin, team, choices, turns, channels.contacts, peers, ...hosts, ...hanging.map((x) => x.plugin)],
+    plugins: [rest, notes, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, ...hosts, ...hanging.map((x) => x.plugin)],
     ...(apart ? { runs: apart.runs } : {}),
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),

@@ -179,6 +179,10 @@ export const usual: Snapshot = {
     { agent: "work", name: "设计组助理", description: "设计组的 agent，约评审时间", kind: "agent", identities: [{ bridge: "telegram", id: "telegram:100200301" }], budget: { turns: 6, notice: 20, limit: 40, parked: false }, note: "notes/c-设计组助理.md" },
   ],
   strangers: [{ agent: "work", bridge: "telegram", id: "telegram:100200302", name: "周予", text: "你好，我是供应商 B 的周予，报价单改了一版，发给你可以吗？", at: at(13, 41), times: 2 }],
+  groups: [
+    { agent: "work", stream: "group:telegram:-1001001", bridge: "telegram", name: "设计评审", mode: "called", people: ["Ann", "郑工"], at: at(13, 20) },
+    { agent: "work", stream: "group:telegram:-1001002:7", bridge: "telegram", name: "供应商对接", topic: true, mode: "self", people: ["李经理"], at: at(11, 40) },
+  ],
   plugins: [
     { agent: "work", name: "notes", kind: "command", at: "npx -y @example/notes-server ~/Notes", values: ["NOTES_KEY"], ask: "writes", on: true, state: "ready", since: at(14, 2), tools: 12, mounts: on("home:work") },
     { agent: "work", name: "tracker", kind: "url", at: "https://mcp.example.com/tracker", values: [], ask: "always", on: true, state: "idle", since: at(13, 40), tools: 23, login: "done", mounts: [...on("home:work"), { project: "p-bids", private: true }] },
@@ -569,6 +573,7 @@ export const fresh: Snapshot = {
   bridges: usual.bridges.map((b) => off(b.agent, b.bridge)),
   contacts: [],
   strangers: [],
+  groups: [],
   plugins: [],
   packages: [],
   uses: [],
@@ -592,7 +597,7 @@ const running = (job: Partial<RuntimeView["job"]> & { kind: "install" | "login" 
 
 /** Runtimes with things going on: one installing, one signing in with a code, one that asks for a key. */
 /** No messenger yet, and nobody known. */
-export const contactsNone: Snapshot = { ...usual, bridges: usual.bridges.map((b) => off(b.agent, b.bridge)), contacts: [], strangers: [] };
+export const contactsNone: Snapshot = { ...usual, bridges: usual.bridges.map((b) => off(b.agent, b.bridge)), contacts: [], strangers: [], groups: [] };
 
 /** One bot that does not know its owner yet, one code to scan. */
 export const contactsLinking: Snapshot = {

@@ -5,7 +5,7 @@
 import { Clipboard, openUrl, Scroll, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Choices, Face, Field, Glyph, Mark, Meter, Notice, num, PageHead, padX, QrCode, Row, TextField, TextLink, type } from "../components";
-import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
+import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, GroupView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
 import { ContactNote } from "./ContactNote";
@@ -76,6 +76,7 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
               </If>
               <Messengers s={s()} agent={a()} send={send} hold={hold} desk={props.desk} open={props.open?.bridge} />
               <People s={s()} agent={a()} desk={props.desk} form={form()?.agent === a().id && !form()?.from ? form() : null} onForm={(f) => form.set(f)} send={send} hold={hold} held={held} open={props.open?.note} />
+              <Groups s={s()} agent={a()} send={send} hold={hold} />
             </View>
           )}
         </Each>
@@ -434,6 +435,60 @@ function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form |
         )}
       </Each>
     </Card>
+  );
+}
+
+/** The groups it reads, and how it is with each: shown once there is one. */
+function Groups(props: { s: Snapshot; agent: AgentView; send: Send; hold: Hold }) {
+  const mine = () => props.s.groups.filter((g) => g.agent === props.agent.id);
+  return (
+    <If when={mine().length}>
+      <Card gap={0}>
+        <CardHead icon="streams" title="它在的群" count={mine().length} />
+        <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>有人叫过它的群，它会读那里的每句话。你在群里叫它，由和你的这段对话来回，群里的人都看得到</Text>
+        <Each of={mine()} key={(g) => g.stream}>
+          {(g, i) => (
+            <GroupRow
+              g={g()}
+              s={props.s}
+              first={i() === 0}
+              onMode={(mode) => void props.send({ kind: "group_mode", agent: g().agent, stream: g().stream, mode }, "没改成")}
+              onStop={() => props.hold(`不再读「${groupName(g())}」`, { kind: "group_mode", agent: g().agent, stream: g().stream, mode: "off" }, `不再读「${groupName(g())}」了；你在那里叫它一声，它就又开始读`, `还在读「${groupName(g())}」`)}
+            />
+          )}
+        </Each>
+      </Card>
+    </If>
+  );
+}
+
+const groupName = (g: GroupView) => g.name ?? (g.topic ? "一个话题" : "一个群");
+
+function GroupRow(props: { g: GroupView; s: Snapshot; first: boolean; onMode: (mode: GroupView["mode"]) => void; onStop: () => void }) {
+  const g = () => props.g;
+  const where = () => [bridgeName[g().bridge], g().topic ? "话题" : "", g().people.length ? g().people.join("、") : "还只有你", g().at === undefined ? "" : `${dayWord(g().at!, props.s.now)} ${hm(g().at!)}`].filter(Boolean).join(" · ");
+  return (
+    <Row first={props.first} top>
+      <Mark name={groupName(g())} size={24} />
+      <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+        <View>
+          <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{groupName(g())}</Text>
+          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{where()}</Text>
+        </View>
+        <Choices
+          label={`在「${groupName(g())}」里怎么回`}
+          items={[
+            { id: "called", label: "被叫到才回" },
+            { id: "self", label: "自己看着回", note: "每小时最多几次" },
+          ]}
+          value={g().mode}
+          onChange={(id) => props.onMode(id as GroupView["mode"])}
+        />
+        <View class="flex-row">
+          <TextLink label="不再读" onPress={props.onStop} />
+        </View>
+      </View>
+    </Row>
   );
 }
 

@@ -35,7 +35,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 33;
+export const PROTOCOL = 34;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -849,6 +849,31 @@ export interface StrangerView extends IdentityView {
   times: number;
 }
 
+/** `called`: it answers there when called (mentioned, or answered); `self`: it reads along and decides itself when to say something. */
+export type GroupMode = "called" | "self";
+
+/**
+ * A group (or a topic in one) the agent reads, all that is said there, since
+ * the owner or a contact first called it there. A conversation of its own,
+ * with what may be known to all of them; what the owner says to it there
+ * their own conversation answers.
+ */
+export interface GroupView {
+  agent: string;
+  /** Its conversation's stream. */
+  stream: string;
+  bridge: BridgeKind;
+  /** What it is called there; absent: not known. */
+  name?: string;
+  /** A topic in a topic group. */
+  topic?: true;
+  mode: GroupMode;
+  /** Who wrote there, but for the owner and the agent, as they are called. */
+  people: string[];
+  /** When something was last said there. */
+  at?: number;
+}
+
 /** A conversation the agent is in. */
 export interface StreamView {
   agent: string;
@@ -1364,6 +1389,8 @@ export interface Snapshot {
   bridges: BridgeView[];
   contacts: ContactView[];
   strangers: StrangerView[];
+  /** Newest first. */
+  groups: GroupView[];
   plugins: PluginView[];
   /** Installed on this machine, by name; which agents have them; and every part of what the agents have. */
   packages: PackageView[];
@@ -1466,6 +1493,8 @@ export type Command =
   /** What the agent keeps of them (`ContactView.note`) goes too, and both are back when it is undone. */
   | { kind: "contact_remove"; agent: string; name: string }
   | { kind: "stranger_forget"; agent: string; bridge: BridgeKind; id: string }
+  /** How it is with a group; `off`: it no longer reads it, until the owner calls it there again. */
+  | { kind: "group_mode"; agent: string; stream: string; mode: GroupMode | "off" }
   /** The owner looked: a conversation with another agent that was stopped may go on. */
   | { kind: "peer_continue"; agent: string; name: string }
   /** Give the agent an MCP server. The agent starts again with it once it was tried. */

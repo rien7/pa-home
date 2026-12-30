@@ -103,7 +103,7 @@ export type Whole = Pick<Snapshot, "now" | "owner" | "settings" | "quietUntil" |
 
 /** An agent whose data is not open now: what it is and its state, beside what it last showed. */
 export const stillAgent = (a: DeskAgent, last?: Part): Part => ({
-  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], rules: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], plugins: [], uses: [], parts: [], usage: [] }),
+  ...(last ?? { asks: [], tasks: [], turns: [], reminders: [], rules: [], streams: [], memory: [], grants: [], bridges: [], contacts: [], strangers: [], groups: [], plugins: [], uses: [], parts: [], usage: [] }),
   agents: [agentView(a, null)],
 });
 
@@ -373,6 +373,7 @@ export function merge(whole: Whole, parts: Part[], opened: (agent: string) => st
     uses: parts.flatMap((p) => p.uses),
     parts: parts.flatMap((p) => p.parts),
     strangers: parts.flatMap((p) => p.strangers).sort((a, b) => b.at - a.at),
+    groups: parts.flatMap((p) => p.groups).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
     grants: parts.flatMap((p) => p.grants).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)),
   });
 }

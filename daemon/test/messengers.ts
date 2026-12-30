@@ -188,7 +188,7 @@ function decodeFrame(b: Uint8Array): Frame {
 export const LARK_APP = { appId: "cli_0000000000000001", appSecret: "larksecret0001" };
 
 export function fakeLark() {
-  const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0, /** What a send is answered with instead, while set. */ refuse: null as { code: number; msg: string } | null };
+  const state = { secret: LARK_APP.appSecret, sent: [] as { to: string; text: string }[], connections: 0, /** What a send is answered with instead, while set. */ refuse: null as { code: number; msg: string } | null, /** Groups' names, by chat id. */ chats: new Map<string, string>([["oc_team", "ACAR 开发"]]) };
   const sockets = new Set<import("bun").ServerWebSocket<undefined>>();
   const pending = new Map<string, Uint8Array>();
   /** What each forward holds, as the platform gives it. */
@@ -212,6 +212,10 @@ export function fakeLark() {
       if (req.headers.get("authorization") !== "Bearer t-1") return json({ code: 99991663, msg: "invalid token" }, 400);
       if (path === "/open-apis/bot/v3/info") return json({ code: 0, bot: { open_id: "ou_bot", app_name: "Lark Bot" } });
       if (path.startsWith("/open-apis/contact/v3/users/")) return json({ code: 41050, msg: "no user authority" }, 400);
+      if (path.startsWith("/open-apis/im/v1/chats/")) {
+        const name = state.chats.get(decodeURIComponent(path.split("/").at(-1) ?? ""));
+        return name ? json({ code: 0, data: { name } }) : json({ code: 232011, msg: "operator not in chat" }, 400);
+      }
       if (path === "/open-apis/im/v1/messages" || path.endsWith("/reply")) {
         if (state.refuse) return json(state.refuse, 400);
         const p = (await req.json()) as Json;
@@ -251,15 +255,15 @@ export function fakeLark() {
       forwards.set(id, [{ message_id: id, msg_type: "merge_forward" }, ...items.map((m, i) => ({ message_id: `om_sub_${i}`, msg_type: "text", body: { content: JSON.stringify({ text: m.text }) }, create_time: String(m.at), sender: { id: "ou_x", name: m.name }, upper_message_id: id }))]);
       this.say(from, "Merged and Forwarded Message", undefined, "merge_forward");
     },
-    /** Someone writes to the bot, in a chat of their own unless `group` says where. */
-    say(from: string, text: string, group?: string, type = "text") {
+    /** Someone writes to the bot, in a chat of their own unless `group` says where; `at`: whom it @s, by open_id (the bot is `ou_bot`). */
+    say(from: string, text: string, group?: string, type = "text", at: string[] = []) {
       const id = `ev_${ids++}`;
       const event = {
         schema: "2.0",
         header: { event_id: id, event_type: "im.message.receive_v1" },
         event: {
           sender: { sender_id: { open_id: from }, sender_type: "user" },
-          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: type, content: JSON.stringify(type === "text" ? { text } : { content: text }) },
+          message: { message_id: `om_in_${ids++}`, create_time: String(Date.now()), chat_id: group ?? `oc_p2p_${from}`, chat_type: group ? "group" : "p2p", message_type: type, content: JSON.stringify(type === "text" ? { text } : { content: text }), ...(at.length ? { mentions: at.map((open_id, i) => ({ key: `@_user_${i + 1}`, name: open_id === "ou_bot" ? "Lark Bot" : open_id, id: { open_id } })) } : {}) },
         },
       };
       const f = encodeFrame({ seq: 1n, log: 1n, service: 1, method: 1, headers: [["type", "event"], ["message_id", id], ["sum", "1"], ["seq", "0"]], payload: utf8.encode(JSON.stringify(event)) });
