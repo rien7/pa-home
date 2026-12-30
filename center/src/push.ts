@@ -4,6 +4,7 @@
 //   CENTER_URL     the center
 //   CENTER_TOKEN   a principal's token there, with `push:send`
 //   POLL_MS        how often it asks; 3000 unless given
+//   HEALTH_PORT    on this machine alone, `GET /healthz` says whether it still asks; no port unless given
 
 import type { Due, Failure, Operation, Operations, Target, Wake } from "./contract.ts";
 
@@ -17,6 +18,8 @@ export interface PushOptions {
   tries?: number;
   /** How long an answer is waited for. */
   waitMs?: number;
+  /** How long after its time a look may end before `alive` says no. */
+  lateMs?: number;
   log?: (line: string) => void;
 }
 
@@ -60,7 +63,7 @@ const wakes = (t: Target, w: Wake) => t.via !== "ntfy" || w.count > 0;
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest] = RETRY, tries = TRIES, waitMs = 10_000, log = () => {} }: PushOptions): { stop(): Promise<void> } {
+export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest] = RETRY, tries = TRIES, waitMs = 10_000, lateMs = 60_000, log = () => {} }: PushOptions): { stop(): Promise<void>; alive(): boolean } {
   const base = url.replace(/\/+$/, "");
   const call = async <K extends Operation>(op: K, input: Operations[K]["in"]): Promise<Operations[K]["out"]> => {
     const res = await fetch(`${base}/v1/ops/${op}`, {
@@ -139,6 +142,7 @@ export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest
   };
 
   let over = false;
+  let looked = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let looking: Promise<void> = Promise.resolve();
   const again = () => {
@@ -155,11 +159,14 @@ export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest
         },
       )
       .then(() => {
+        looked = Date.now();
         if (!over) timer = setTimeout(again, pollMs);
       });
   };
   again();
   return {
+    /** It goes on looking. Not that the center answers: that is the center's to say, and this one's log has it. */
+    alive: () => Date.now() - looked < pollMs + lateMs,
     /** What is being sent is finished and marked first. */
     async stop() {
       over = true;
@@ -170,14 +177,15 @@ export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest
 }
 
 if (import.meta.main) {
-  const { CENTER_URL = "", CENTER_TOKEN = "", POLL_MS: poll } = process.env;
+  const { CENTER_URL = "", CENTER_TOKEN = "", POLL_MS: poll, HEALTH_PORT: port } = process.env;
   const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
-  const wrong = !/^https?:$/.test(URL.parse(CENTER_URL.trim())?.protocol ?? "") ? "CENTER_URL is missing or not an http(s) address" : !CENTER_TOKEN.trim() ? "CENTER_TOKEN is missing: a principal's token with push:send" : poll && !/^[1-9]\d{1,7}$/.test(poll) ? "POLL_MS: milliseconds are expected, 10 or more" : null;
+  const wrong = !/^https?:$/.test(URL.parse(CENTER_URL.trim())?.protocol ?? "") ? "CENTER_URL is missing or not an http(s) address" : !CENTER_TOKEN.trim() ? "CENTER_TOKEN is missing: a principal's token with push:send" : poll && !/^[1-9]\d{1,7}$/.test(poll) ? "POLL_MS: milliseconds are expected, 10 or more" : port && !/^[1-9]\d{0,4}$/.test(port) ? "HEALTH_PORT: a port is expected" : null;
   if (wrong) {
     console.error(wrong);
     process.exit(2);
   }
   const push = startPush({ url: CENTER_URL.trim(), token: CENTER_TOKEN.trim(), ...(poll ? { pollMs: Number(poll) } : {}), log });
+  if (port) Bun.serve({ hostname: "127.0.0.1", port: Number(port), fetch: () => (push.alive() ? new Response("ok\n") : new Response("it no longer asks the center\n", { status: 503 })) });
   log(`pa-home push, by the center at ${new URL(CENTER_URL.trim()).host}`);
   const stop = () => void push.stop().then(() => process.exit(0));
   process.on("SIGINT", stop);

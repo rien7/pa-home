@@ -8,6 +8,7 @@ daemon/    hosts the agents (kit + oar runtimes) and serves them on 127.0.0.1
 app/       the nsh desktop app; also the Seji design project (app/design)
 relay/     joins a daemon and an app that are not on one network; optional, yours to run
 center/    knows which daemon may open which channel at a relay; optional too
+deploy/    runs the published image of both on a server, and follows it by itself
 sealed/    the encrypted channel the two have through it, the same code on both sides
 examples/  a made-up plugin, and an extension that shows its data in the app
 plugins/   plugins to install, with their index: a source the app can be given
@@ -313,7 +314,7 @@ the app after a download, as it is not signed with an Apple Developer ID;
 ## Check
 
 ```sh
-bun run check   # daemon typecheck + tests, the relay's and the center's, app typecheck + tests
+bun run check   # daemon typecheck + tests, the relay's, the center's and deploy's (Python 3), app typecheck + tests
 ```
 
 Design: `seji hub add app`, then the `desk` page shows the real screens on

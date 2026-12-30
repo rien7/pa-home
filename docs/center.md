@@ -304,12 +304,32 @@ Three processes behind one TLS proxy, on a machine both sides reach:
 |---|---|---|---|
 | center | `bun center/src/main.ts` | `DATABASE_PATH`, `PORT`, `HOST` | 8788: `/v1/ops/*`, `/v1/changes` |
 | relay | `bun relay/src/main.ts` | `CENTER_URL`, `CENTER_TOKEN`, `BEHIND_PROXY` | 8787: everything else |
-| push | `bun center/src/push.ts` | `CENTER_URL`, `CENTER_TOKEN`, `POLL_MS` (3000) | none |
+| push | `bun center/src/push.ts` | `CENTER_URL`, `CENTER_TOKEN`, `POLL_MS` (3000), `HEALTH_PORT` | none |
+
+`GET /healthz` at the center reads its database and answers 503 when it cannot;
+`/health` there and at the relay says only that the process answers. Push has no
+port unless `HEALTH_PORT` gives it one, for its own machine alone: `/healthz`
+there says that it goes on asking. That its token is a good one, its log says.
 
 The proxy's configuration, and the first two without Docker, are in
-[relay.md](relay.md#with-a-center). With Docker, `center/compose.yml` runs all
-three; the proxy stays outside. The tokens come from the center itself, so it is
-begun with that:
+[relay.md](relay.md#with-a-center). With Docker there are two ways. Both have
+the same three services, and the proxy stays outside:
+
+- **`center/compose.yml`** builds the images from a checkout, and changes when
+  you say so. For any machine, and for trying it out.
+- **`deploy/`** runs the image this repository publishes and [follows it by
+  itself](#updated-by-itself). For a server with systemd and a proxy that is in
+  Docker too.
+
+Use one of them on a machine, not both: they share their name, `pa-home-center`,
+and with it the volume with the database. That also makes it easy to go from the
+first to the second: `docker compose down` in `center/` (without `-v`), then
+install the second and take over the two tokens from `center/.env`. Principals
+and channels are still there.
+
+### Built here
+
+The tokens come from the center itself, so it is begun with that:
 
 ```sh
 cd center
@@ -333,7 +353,131 @@ Then `docker compose up -d`. The database is in the volume `data`. A daemon that
 was made with `relay:open` alone cannot use `push`: it needs a token with all
 three scopes, as above.
 
-The command line, without Docker:
+### Updated by itself
+
+A tag `center-*` makes GitHub build one image with all three in it,
+`ghcr.io/rien7/pa-home-center`. About once a minute the server looks at what
+`production` is there and, when that is new, runs it by its digest.
+
+It takes Linux on x86-64 with systemd, Python 3, Docker with Compose v2, and a
+proxy (Caddy here) in a Docker network named `edge`.
+
+**The first release.** Tag it as below. GHCR makes a new package private: on
+GitHub, under the package's *Package settings → Change visibility*, make it
+public. That cannot be taken back, and there is nothing in the image that is not
+in this repository. To keep it private, log the server in instead, as root, with
+a classic token that has `read:packages`: `sudo docker login ghcr.io -u <you>`.
+
+**Install.** From a checkout, which is not needed afterwards:
+
+```sh
+sudo python3 deploy/install.py
+sudo systemctl start pa-home-center-auto-deploy.service
+curl --fail http://127.0.0.1:18788/healthz
+```
+
+All of it is in `/etc/pa-home-center`, which only root can enter. The center now
+runs alone, as the other two have no tokens yet. The command line is in its
+container:
+
+```sh
+sudo -i
+cd /etc/pa-home-center
+export APP_IMAGE=$(python3 -c 'import json; print(json.load(open("state.json"))["current"]["image"])')
+alias center='docker compose exec center bun center/src/cli.ts'
+center init --name me
+center principal:create --kind service --name relay --scopes relay:check
+center principal:create --kind service --name push --scopes push:send
+center principal:create --kind daemon --name home --scopes relay:open,push:wake,push:target
+nano .env                                          # RELAY_TOKEN and PUSH_TOKEN, as above
+systemctl start pa-home-center-auto-deploy.service
+docker compose logs --tail 20 relay push           # a token that is not good is said here
+```
+
+`APP_IMAGE` is needed for every `docker compose` there. Whenever `.env` or
+`compose.yaml` is changed, the next look puts it to work; a service whose token
+is taken out is removed.
+
+**The proxy.** Both are in the network `edge`, under names of their own. In the
+shared Caddyfile, then reload Caddy:
+
+```
+relay.example.com {
+	@center path /v1/ops/* /v1/changes
+	handle @center {
+		reverse_proxy pa-home-center:8788
+	}
+	# WebSockets, sealed: nothing to compress, and nothing may be held back.
+	handle {
+		reverse_proxy pa-home-relay:8787 {
+			flush_interval -1
+		}
+	}
+}
+```
+
+No `encode` for the whole site; where it is wanted, it goes into the first
+`handle`. `curl --fail https://relay.example.com/health` is answered by the
+relay. The center's `/healthz` is for the machine itself: from outside it is a 404.
+
+**Notifications.** To be told on an iPhone when a new release runs, put a
+[Bark](https://bark.day.app) key into `/etc/pa-home-center/notify.json`
+(`chmod 600`); `url` is what a tap opens, and may be left out:
+
+```json
+{ "device_key": "…", "url": "https://relay.example.com" }
+```
+
+It is sent when all that runs is healthy, and tried five times at most. Whether
+it gets through changes nothing about the release.
+
+**Then turn it on:**
+
+```sh
+sudo systemctl enable --now pa-home-center-auto-deploy.timer
+```
+
+**A release**, from then on, is a tag on a commit that is in main:
+
+```sh
+git switch main && git pull
+git tag center-2026-01-31 && git push origin center-2026-01-31
+```
+
+When the workflow *Publish the center* is through, its summary has the revision
+and the digest. A minute or two later they are under `current` on the server:
+
+```sh
+sudo cat /etc/pa-home-center/state.json
+sudo journalctl -u pa-home-center-auto-deploy.service -n 50 --no-pager
+```
+
+**When a release fails.** The center is started first, and the relay and push
+when it is healthy. One that does not get healthy within two minutes is stopped:
+
+- **the center**: the relay and push stay as they were, with the image from
+  before. The old center is not simply put back, as the database may have been
+  changed for the new version already.
+- **the relay or push**: only that one. The center and the other go on with the
+  new image.
+
+Either way `state.json` has the release under `failed`, with the `services` it
+was, and nothing is tried again, not even a newer release. Look into it
+(`docker compose logs push`, say; the image for `APP_IMAGE` is then under
+`failed`), publish a repaired release if it takes one, and then:
+
+```sh
+sudo python3 /etc/pa-home-center/auto-deploy.py --retry
+```
+
+The script and `compose.yaml` in `/etc/pa-home-center` are copies; a release does
+not change them. When `deploy/` has changed, run `install.py` again: tokens,
+state and the Bark key stay. Never `docker compose down -v`: the database is in
+the volume.
+
+### The command line
+
+Without Docker:
 
 ```sh
 bun center/src/cli.ts init --name me                 # the tenant and its owner token

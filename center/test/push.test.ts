@@ -329,6 +329,18 @@ test("what was sent and could not be marked is only marked later", async () => {
   expect(got).toEqual(["phone: 1 件事等你"]);
 });
 
+test("it is alive while it goes on asking, answered or not", async () => {
+  let hang = false;
+  const center = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => (hang ? new Promise<Response>(() => {}) : new Response("no", { status: 500 })) });
+  const p = startPush({ url: `http://127.0.0.1:${center.port}`, token: "x", pollMs: 5, waitMs: 1000, lateMs: 200 });
+  push = p;
+  expect(p.alive()).toBe(false);
+  await until(() => p.alive());
+  hang = true;
+  await until(() => !p.alive());
+  await center.stop(true);
+});
+
 test("by itself it asks for what it needs, sends, and stops when told", async () => {
   const run = (env: Record<string, string>) => Bun.spawn(["bun", join(import.meta.dir, "../src/push.ts")], { env: { PATH: process.env.PATH!, ...env }, stdout: "pipe", stderr: "pipe" });
   const said = async (env: Record<string, string>) => {
@@ -342,8 +354,13 @@ test("by itself it asks for what it needs, sends, and stops when told", async ()
   await claim(t.daemon);
   await target(t.daemon, local("phone"));
   await wake(t.daemon, 4);
-  const p = run({ CENTER_URL: core.url, CENTER_TOKEN: t.reactor, POLL_MS: "20" });
+  // A port that was free a moment ago.
+  const free = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const { port } = free;
+  await free.stop(true);
+  const p = run({ CENTER_URL: core.url, CENTER_TOKEN: t.reactor, POLL_MS: "20", HEALTH_PORT: String(port) });
   await settled(t.reactor, 4, "sent");
+  await until(() => fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false));
   p.kill("SIGTERM");
   expect(await p.exited).toBe(0);
   expect(await new Response(p.stdout).text()).not.toContain(t.reactor);

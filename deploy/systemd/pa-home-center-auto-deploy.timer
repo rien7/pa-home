@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a newly published pa-home center
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

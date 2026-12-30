@@ -154,6 +154,7 @@ test("what is wrong is said in one form", async () => {
   const get = await fetch(`${core.url}/v1/ops/${op}`);
   expect([get.status, ((await get.json()) as Failure).error.code]).toEqual([404, "not_found"]);
   expect((await fetch(`${core.url}/health`)).status).toBe(200);
+  expect((await fetch(`${core.url}/healthz`)).status).toBe(200);
   // What nobody foresaw is in the log, not in the answer.
   store.claim = () => {
     throw new Error("the disk is full");
@@ -181,4 +182,11 @@ test("changes are read on from the last one seen", async () => {
   expect((await changes(token, `?after=${page.nextCursor}`)).body).toEqual({ items: all.items.slice(2), nextCursor: null } as never);
   expect((await changes(token, `?after=${all.items[2]!.seq}`)).body.items).toEqual([]);
   for (const q of ["?after=-1", "?after=x", "?limit=0", "?limit=501"]) expect(await changes(token, q)).toMatchObject({ status: 400, body: { error: { code: "validation" } } });
+});
+
+test("it is not well when its database cannot be read, and says so in the log", async () => {
+  store.close();
+  expect((await fetch(`${core.url}/healthz`)).status).toBe(503);
+  expect((await fetch(`${core.url}/health`)).status).toBe(200);
+  expect(lines.some((l) => l.startsWith("/healthz: "))).toBe(true);
 });
