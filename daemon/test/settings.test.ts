@@ -141,6 +141,8 @@ test("a store from before the settings is taken over with its agents", () => {
   db.run("drop table project_spaces");
   db.run("drop table spaces_over");
   db.run("drop table project_mounts");
+  db.run("drop table private_mounts");
+  db.run("drop table held_calls");
   db.run("drop table todos");
   db.run("pragma user_version = 1");
   db.close();

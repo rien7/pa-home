@@ -14,7 +14,7 @@
 
 import { type Agent, type AgentPlugin, type KeyValue, type PartRef, type PartStatus, prefixKv, type SecretStore, type ToolSet } from "@rien7/agent/kit";
 import { connectMcp, type McpPool, mcpPlugin } from "@rien7/agent/kit/external";
-import { type AskMode, type PartView, type PluginSpec, type PluginState, type PluginView, PROJECT_FIELD } from "../../protocol/src/index.ts";
+import { type AskMode, type HungOn, type PartView, type PluginSpec, type PluginState, type PluginView, PROJECT_FIELD } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
 import { canonical, type SignIns } from "./sign-ins.ts";
@@ -57,8 +57,8 @@ export interface PluginsOptions {
   pool: McpPool;
   /** Whether a plugin of the agent's has tools that could be called as this server's. */
   clash(name: string): boolean;
-  /** The projects one hangs on, by id, and whether the agent can work in any of those that are not put away. */
-  hangsOn(name: string): { mounts: string[]; used: boolean };
+  /** The projects one hangs on, and whether the agent can work in any of those that are not put away. */
+  hangsOn(name: string): { mounts: HungOn[]; used: boolean };
   /** It is there newly, or no more: it hangs where it does by default. */
   unhang(name: string): void;
   onChange(): void;

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sqlTransaction } from "@rien7/agent/index";
 import type { AgentSpec, AgentView, Command } from "../../protocol/src/index.ts";
 import { importConfig } from "../src/config.ts";
 import { demoRuntime, demoTools } from "../src/demo.ts";
@@ -277,6 +278,43 @@ describe("removing", () => {
     await inState("work", "running");
     expect(host.removed()).toEqual([]);
   });
+});
+
+test("an agent that is stopped in the middle of a write of its is let finish it, and starts again on the same data", async () => {
+  place.add({ id: "work", name: "Work" });
+  start();
+  await inState("work", "running");
+  const { db, hosted } = host.agents()[0] as unknown as { db: Database; hosted: { close(): Promise<void> } };
+  let over = false;
+  // It comes as the agent has closed, which waits for the ones before.
+  const close = hosted.close.bind(hosted);
+  hosted.close = async () => {
+    await close();
+    void sqlTransaction(db, async () => {
+      await Bun.sleep(50);
+      over = true;
+    });
+  };
+  expect(await send({ kind: "agent_pause", agent: "work" })).toEqual({ ok: true });
+  expect(over).toBe(true);
+  expect(await send({ kind: "agent_resume", agent: "work" })).toEqual({ ok: true });
+  await inState("work", "running");
+});
+
+test("a write that never ends is given up when an agent is stopped, and it starts again on the same data", async () => {
+  place.add({ id: "work", name: "Work" });
+  start({ drainMs: 100 });
+  await inState("work", "running");
+  const { db, hosted } = host.agents()[0] as unknown as { db: Database; hosted: { close(): Promise<void> } };
+  const close = hosted.close.bind(hosted);
+  hosted.close = async () => {
+    await close();
+    void sqlTransaction(db, () => new Promise(() => undefined));
+  };
+  expect(await send({ kind: "agent_pause", agent: "work" })).toEqual({ ok: true });
+  expect(() => db.query("select 1").get()).toThrow();
+  expect(await send({ kind: "agent_resume", agent: "work" })).toEqual({ ok: true });
+  await inState("work", "running");
 });
 
 test("ids come from the name's Latin letters, and are nobody else's, here or on another machine", () => {

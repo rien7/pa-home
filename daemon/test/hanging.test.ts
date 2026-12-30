@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { s } from "@rien7/agent/tools";
-import type { Command, GivenPlugin, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, GivenPlugin, HungOn, Snapshot } from "../../protocol/src/index.ts";
 import { approvalText } from "../src/approval-text.ts";
 import { calledBy } from "../src/project-ids.ts";
 import { fakeMcp } from "./mcp.ts";
@@ -25,7 +25,9 @@ const hang = (u: Up, project: string, on = true, m: GivenPlugin = NOTES) => u.se
 const kit = (u: Up, id = "work") => u.host.agents().find((a) => a.row.id === id)!.hosted!.kit;
 /** At which projects each domain of tools can be used, by the names the model has for them. */
 const at = (u: Up, domain = "notes") => kit(u).domains().find((d) => d.name === domain)?.mounts;
-const on = (s: Snapshot, id: string) => s.projects.find((p) => p.id === id)!.mounts.flatMap((m) => (m.plugin === "server" || m.plugin === "package" ? [m] : []));
+const on = (s: Snapshot, id: string) => s.projects.find((p) => p.id === id)!.mounts.flatMap((m) => (m.plugin === "server" || m.plugin === "package" ? [{ plugin: m.plugin, agent: m.agent, name: m.name }] : []));
+/** The projects it hangs on, by id. */
+const where = (x: { mounts: HungOn[] } | undefined) => x?.mounts.map((m) => m.project);
 const one = (s: Snapshot, name = "notes") => s.plugins.find((p) => p.name === name)!;
 const codes = (all: { ok: boolean; code?: string }[]) => all.map((r) => r.code ?? r.ok);
 const last = async (u: Up) => (await u.desk.actions())[0]!;
@@ -46,7 +48,7 @@ test("a server hangs on the agent's own project, and where the owner hangs it; i
   expect((await u.turn(async (call) => [await look(call), await look(call, "老房翻新")])).did.map((r) => r.code ?? r.ok)).toEqual([true, "invalid_input"]);
   expect(await hang(u, id)).toEqual({ ok: true });
   expect(await last(u)).toMatchObject({ agent: { id: "work" }, did: { kind: "plugin_mount", plugin: "server", name: "notes", on: true, project: "老房翻新" }, undo: true });
-  await u.shows((s) => Bun.deepEquals([on(s, "home:work"), on(s, id), on(s, "owner"), one(s).mounts], [[NOTES], [NOTES], [], ["home:work", id]]), "it is shown on both");
+  await u.shows((s) => Bun.deepEquals([on(s, "home:work"), on(s, id), on(s, "owner"), where(one(s))], [[NOTES], [NOTES], [], ["home:work", id]]), "it is shown on both");
   const { did } = await u.turn(async (call) => {
     const closed = await look(call, "老房翻新");
     const opened = await call("project_open", { project: "老房翻新" });
@@ -106,11 +108,11 @@ test("one that hangs nowhere is not connected to, says so, and is used again onc
   await u.send({ kind: "agent_pause", agent: "work" });
   await u.send({ kind: "agent_resume", agent: "work" });
   await u.host.idle();
-  await u.shows((s) => s.agents.every((a) => a.state === "running") && Bun.deepEquals(one(s).mounts, [id]) && one(s).state === "idle" && one(s).tools === 2, "it hangs on what is not open");
+  await u.shows((s) => s.agents.every((a) => a.state === "running") && Bun.deepEquals(where(one(s)), [id]) && one(s).state === "idle" && one(s).tools === 2, "it hangs on what is not open");
   // On one that is put away it is of no use either.
   await hang(u, id);
   await u.send({ kind: "project_archive", project: id });
-  await u.shows((s) => Bun.deepEquals(one(s).mounts, [id]) && one(s).state === "idle", "it hangs on what is put away");
+  await u.shows((s) => Bun.deepEquals(where(one(s)), [id]) && one(s).state === "idle", "it hangs on what is put away");
   await hang(u, "home:work");
   expect((await u.turn((call) => look(call))).did).toMatchObject({ ok: true });
 });
@@ -141,7 +143,7 @@ test("an agent hangs its own server on a project and takes it off; the owner see
   ]);
   expect(codes(did)).toEqual([true, true, true, "not_found"]);
   expect(did[3]!.text).toContain("There are: todo, notes");
-  await u.shows((s) => Bun.deepEquals(one(s).mounts, [id]), "it is shown");
+  await u.shows((s) => Bun.deepEquals(where(one(s)), [id]), "it is shown");
   const [b, a] = await u.desk.actions();
   expect([a, b].map((x) => [x!.agent?.id, x!.did])).toEqual([
     ["work", { kind: "plugin_mount", plugin: "server", name: "notes", on: true, self: true, project: "老房翻新" }],
@@ -178,7 +180,7 @@ test("the owner is asked before an agent hangs anything on what is about them, w
   expect(codes(did)).toEqual(["held", true]);
   const a = await answer(u, "allow");
   expect([a.title, ...a.options.map((o) => o.label)]).toEqual(["Work 想给「我」挂上 notes", "改", "不改", "不改，并停下"]);
-  await u.shows((s) => one(s).mounts.includes("owner"), "it hangs there");
+  await u.shows((s) => where(one(s))!.includes("owner"), "it hangs there");
   // Off it needs no asking.
   expect((await u.turn((call) => call("plugin_unmount", { project: "owner", plugin: "notes" }))).did).toMatchObject({ ok: true });
   // What a server said is from outside: it is asked wherever it is.
@@ -220,7 +222,7 @@ test("where they hang stays over a restart, and is in a backup; one that is remo
   await hang(first.u, "home:work", false);
   await down(first.u);
   const u = await up(place);
-  const mounts = async () => one(await u.see())?.mounts;
+  const mounts = async () => where(one(await u.see()));
   await until(async () => Bun.deepEquals(await mounts(), [id]), "it hangs there still");
   await u.send({ kind: "backup_make" });
   const { path } = (await until(async () => (await u.see()).backup.last, "it is made"))!;
@@ -277,7 +279,7 @@ test("an installed plugin hangs on projects as a server does; what it has beside
   expect(await u.send({ kind: "package_install", path: dir })).toMatchObject({ ok: true });
   expect(await u.send({ kind: "package_set", agent: "work", package: "field-notes", on: true, ask: "never" })).toMatchObject({ ok: true });
   await u.host.idle();
-  await u.shows((s) => Bun.deepEquals(s.uses.find((x) => x.agent === "work" && x.package === "field-notes")?.mounts, ["home:work"]), "it hangs with the agent alone");
+  await u.shows((s) => Bun.deepEquals(where(s.uses.find((x) => x.agent === "work" && x.package === "field-notes")), ["home:work"]), "it hangs with the agent alone");
   expect(on(await u.see(), id)).toEqual([]);
 });
 

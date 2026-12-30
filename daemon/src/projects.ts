@@ -9,11 +9,12 @@
 
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
+import { kitDefaults } from "@rien7/agent/kit";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
 import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
-import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE, type HungOn, type OnProject } from "../../protocol/src/index.ts";
 import { memoryView, notesBrief, type NotesBrief } from "./memory.ts";
-import { isGiven, type KeptMounts, type MountStore, mountStore } from "./mounts.ts";
+import { isGiven, type KeptMounts, type MountStore, mountStore, nameOfPlugin } from "./mounts.ts";
 import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
 import { cleanName } from "./templates.ts";
@@ -78,6 +79,9 @@ export interface ProjectStore {
   /** Nothing is left to tell of it: it is back. */
   back(project: string): void;
   forget(agent: string): void;
+  /** An agent's call is held, for this project (`held-calls.ts`). `was`: where that stands now, when the call writes it. */
+  hold(agent: string, call: string, project: string, was: string | undefined, at: number): void;
+  held(agent: string, call: string): { project: string; was?: string } | undefined;
   /** Whose turn wrote to its notes: a turn's id does not say. */
   wrote(project: string, turn: string, agent: string): void;
   /** That, by turn. */
@@ -101,6 +105,8 @@ const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaul
 /** Where a project stands is written anew as it goes on: two weeks without that, and it may be true no more. Other notes keep for as long as the kit has it. */
 const STATUS_STALE_DAYS = 14;
 const DAY = 86_400_000;
+/** What is known of a held call is kept for longer than the kit runs one on its answer. */
+const HELD_MS = 2 * kitDefaults.approvals.applyMs;
 const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defaultHealthPolicy, staleDaysOf: { [STATUS_NOTE]: STATUS_STALE_DAYS } });
 
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
@@ -222,9 +228,19 @@ export function projectStore(db: Database): ProjectStore {
     forget(agent) {
       db.query("delete from project_open where agent = ?").run(agent);
       db.query("delete from project_agents where agent = ?").run(agent);
+      db.query("delete from held_calls where agent = ?").run(agent);
       mounts.replace(homeOf(agent), []);
       mounts.dropOf(agent);
       todos.replace(homeOf(agent), []);
+    },
+    hold(agent, call, project, was, at) {
+      // Those are over, whatever the owner said.
+      db.query("delete from held_calls where at < ?").run(at - HELD_MS);
+      db.query("insert into held_calls (agent, call, project, was, at) values (?, ?, ?, ?, ?) on conflict (agent, call) do update set project = excluded.project, was = coalesce(excluded.was, was), at = excluded.at").run(agent, call, project, was ?? null, at);
+    },
+    held(agent, call) {
+      const r = db.query("select project, was from held_calls where agent = ? and call = ?").get(agent, call) as { project: string; was: string | null } | null;
+      return r ? { project: r.project, ...(r.was === null ? {} : { was: r.was }) } : undefined;
     },
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
@@ -331,7 +347,9 @@ async function bringBack(space: MemorySpace, kept: KeptNotes): Promise<void> {
   await space.store.meta?.save(kept.lines);
 }
 
-const TODOS: Mountable = { plugin: "todo" };
+/** What a project may have, by name. */
+export const TODOS: Mountable = { plugin: "todo" };
+export const NOTES: OnProject = { plugin: "memory" };
 
 /** What is about the owner, as one of them. */
 export const OWNERS: ProjectRow = { id: OWNER, name: "", agents: [], at: 0 };
@@ -345,7 +363,7 @@ function alike(a: KeptProject, b: KeptProject): boolean {
       p.archivedAt ?? null,
       p.revisions.map((r) => JSON.stringify([r.key, r.version, r.at, r.content])).sort(),
       p.lines.map((l) => JSON.stringify([l.lineId, l.origin, l.retiredAt ?? null])).sort(),
-      p.mounts.map((m) => JSON.stringify(isGiven(m) ? [m.plugin, m.agent, m.name, m.on] : [m.plugin, m.on])).sort(),
+      p.mounts.map((m) => JSON.stringify([m.plugin, ...(isGiven(m) ? [m.agent, m.name] : []), m.on ?? null, m.private ?? null])).sort(),
       p.todos.map((t) => JSON.stringify([t.id, t.text, t.by, t.agent ?? null, t.at, t.from ?? null, t.doneAt ?? null])).sort(),
     ]);
   return of(a) === of(b);
@@ -397,8 +415,12 @@ export interface Projects {
   mount(id: string, plugin: Mountable, on: boolean, agent?: string): Promise<boolean>;
   /** What `mount` would do: true, false as it does, or in words why it would refuse. */
   wouldMount(id: string, plugin: Mountable, on: boolean, agent?: string): boolean | string;
-  /** The projects something an agent was given hangs on, of those it takes part in, by id: put away too. */
-  hangsOn(plugin: GivenPlugin): string[];
+  /** It hangs there, and is private there. */
+  isPrivate(id: string, what: OnProject): boolean;
+  /** Makes what hangs there private, or not; false: so it was. For the owner alone. */
+  setPrivate(id: string, what: OnProject, on: boolean): Promise<boolean>;
+  /** The projects something an agent was given hangs on, of those it takes part in: put away too. */
+  hangsOn(plugin: GivenPlugin): HungOn[];
   /** The agent has it no more, or has it newly: it hangs where it does by default. */
   unhang(plugin: GivenPlugin): void;
   /** Changes what there is to do in one, or reads it: refused (`not_found`) where `todo` does not hang on it. One after another, as with the notes. */
@@ -438,6 +460,9 @@ export interface Projects {
   /** It read that version of its status, of one it has open. */
   read(agent: string, id: string, seen: number): void;
   close(agent: string, id: string): boolean;
+  /** An agent's call is held, for this project; `was`: where that stands now, when the call writes it. */
+  hold(agent: string, call: string, id: string, was?: string): void;
+  held(agent: string, call: string): { project: string; was?: string } | undefined;
   /** Closes what it opened in another context than this one, as that is not in there; without one, all. */
   reset(agent: string, context?: string): void;
   untold(agent: string): { project: string; name: string; why: Shut; at: number }[];
@@ -469,7 +494,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
   const summaries = new Map<string, () => Promise<NotesBrief>>();
   const { mounts, todos } = store;
   /** What is there of pa-home's own, `notes` being its notes in brief. */
-  const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, TODOS) ? [todoMount(todos.all(id))] : [])];
+  const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", private: mounts.isPrivate(id, NOTES), ...notes }, ...(mounts.has(id, TODOS) ? [{ ...todoMount(todos.all(id)), private: mounts.isPrivate(id, TODOS) }] : [])];
   /** When the owner said that what was written `at` still stands. Written anew since, it was said of what is not there any more. */
   const confirmedOf = (at: number, said: number | undefined) => (said !== undefined && said > at ? said : undefined);
   /** For how many days nobody wrote it anew (`old`) or said that it still stands, when that is long. */
@@ -526,6 +551,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     mounts.replace(id, r.mounts);
     todos.replace(id, r.todos);
   };
+  const hangs = (id: string, what: OnProject) => what.plugin === "memory" || mounts.has(id, what);
   /** Something is still to do there that the owner wrote, or that is theirs to do. */
   const holdsOwners = (id: string) => todos.all(id).some((t) => !t.doneAt && (isOwners(t) || t.by === "owner"));
   /** What a plugin on a project would become; a string: why an agent may not do it. */
@@ -638,7 +664,16 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         if (!mounts.has(id, TODOS)) throw new Refused("not_found", "todo does not hang on it");
         return f(todosIn(todos, id, o.now, agentsOf(id).map((a) => a.id)));
       }),
-    hangsOn: (plugin) => [OWNER, homeOf(plugin.agent), ...store.all().flatMap((p) => (p.agents.includes(plugin.agent) ? [p.id] : []))].filter((id) => mounts.has(id, plugin)),
+    isPrivate: (id, what) => hangs(id, what) && mounts.isPrivate(id, what),
+    setPrivate: (id, what, on) =>
+      after(id, async () => {
+        there(id);
+        if (!hangs(id, what)) throw new Refused("not_found", `${nameOfPlugin(what)} does not hang on it`);
+        const would = mounts.isPrivate(id, what) !== on;
+        if (would) mounts.setPrivate(id, what, on);
+        return would;
+      }),
+    hangsOn: (plugin) => [OWNER, homeOf(plugin.agent), ...store.all().flatMap((p) => (p.agents.includes(plugin.agent) ? [p.id] : []))].filter((id) => mounts.has(id, plugin)).map((project) => ({ project, private: mounts.isPrivate(project, plugin) })),
     unhang(plugin) {
       mounts.drop(plugin);
       o.changed();
@@ -698,6 +733,8 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     seen: (agent, id) => store.opened(agent).find((x) => x.project === id)?.seen ?? null,
     read: store.saw,
+    hold: (agent, call, id, was) => store.hold(agent, call, id, was, o.now()),
+    held: store.held,
     close(agent, id) {
       const had = store.close(agent, id);
       if (had) o.changed();

@@ -264,11 +264,55 @@ test("what the agents of a project were given hangs there or could, each told wh
   expect(sent(app)).toBe("sent: plugin_mount p-bids package work/field-notes on | plugin_mount p-bids server work/tracker off");
 });
 
+test("what hangs on a project, and its notes, is made private there after a hold; about the owner all is, until they say otherwise", async () => {
+  const app = await start();
+  await app.press("供应商年审");
+  // Its server is, its notes are not; what does not hang there has no such choice.
+  expect(app.texts().filter((t) => t === "私密")).toHaveLength(1);
+  expect(app.texts().filter((t) => t === "设为私密")).toHaveLength(1);
+  await app.press("笔记设为私密");
+  await app.press("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("笔记设为私密");
+  await app.wait(5200);
+  expect(app.texts()).toContain("把「供应商年审」的笔记设成了私密");
+  expect(app.texts().filter((t) => t === "私密")).toHaveLength(2);
+  await app.press("tracker 不再私密");
+  await app.wait(5200);
+  expect(app.texts()).toContain("把「供应商年审」的 tracker 改成了不再私密");
+  expect(sent(app)).toBe("sent: mount_set p-bids memory private | mount_set p-bids server work/tracker open");
+  await app.press("‹ 项目");
+  await app.press("我");
+  const open = "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它";
+  expect(app.texts().filter((t) => t === "私密")).toHaveLength(2);
+  expect(app.texts()).not.toContain(open);
+  await app.press("笔记不再私密");
+  await app.wait(5200);
+  expect(app.texts()).toContain(open);
+  await app.press("待办不再私密");
+  await app.wait(5200);
+  expect(sent(app)).toContain("| mount_set owner memory open | mount_set owner todo open");
+  expect(app.texts()).not.toContain("私密");
+});
+
+test("of an agent's own notes made private, those about contacts and groups are said not to be", async () => {
+  const app = await open(entry, desktop);
+  await app.press("生活 PA >> nth=0");
+  await app.press("记忆");
+  expect(app.texts()).toContain("一直都在");
+  await app.press("笔记设为私密");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: mount_set home:life memory private");
+  expect(app.texts()).toContain("一直都在；关于联系人和群的那几篇不算私密");
+});
+
 test("nothing is hung on a project that is put away, or taken off it", async () => {
   const app = await start();
   await app.press("国庆去云南");
   expect(app.texts()).toContain("没挂 · 生活 PA 的 MCP 服务器");
   expect(app.texts()).not.toContain("挂上 maps");
+  expect(app.texts()).not.toContain("设为私密");
 });
 
 test("a task and a reminder say which project they are for; one of the agent's own says nothing", async () => {

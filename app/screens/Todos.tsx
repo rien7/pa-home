@@ -5,11 +5,11 @@
 import { signal, Text, token, View } from "nsh";
 import { Toggle } from "nsh/base";
 
-import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, TextField, TextLink, type } from "../components";
-import { type Command, type CommandResult, type GivenPlugin, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
+import { Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, Row, Tag, TextField, TextLink, type } from "../components";
+import { type Command, type CommandResult, type GivenPlugin, type OnProject, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, authorIn, doesWord, hangable, mountThen, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
-import type { Held } from "./hold";
+import { agentOf, authorIn, doesWord, hangable, mountThen, nameThen, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
+import { type Held, holdPrivate } from "./hold";
 import { Failed, Quiet } from "./parts";
 
 /** Who does an item: the owner, or an agent by its id. */
@@ -182,16 +182,24 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
 const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "todos" }];
 
 /** One plugin, hung or not. `still`: the project is put away, and nothing changes there. */
-function Hung(props: { icon: IconName; name: string; line: string; on: boolean; first?: boolean; still: boolean; label: string; onPress: () => void }) {
+function Hung(props: { icon: IconName; name: string; line: string; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
   return (
     <Row first={props.first}>
       <Icon name={props.icon} />
       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-        <Text style={{ ...type.body, color: props.on ? token("foreground") : token("muted-foreground") }}>{props.name}</Text>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Text style={{ ...type.body, color: props.on ? token("foreground") : token("muted-foreground") }}>{props.name}</Text>
+          <If when={props.private}>
+            <Tag text="私密" />
+          </If>
+        </View>
         <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
       </View>
       <If when={!props.still}>
-        <TextLink label={props.label} onPress={props.onPress} />
+        <If when={props.on}>
+          <TextLink label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
+        </If>
+        <If when={props.label}>{(label) => <TextLink label={label()} onPress={props.onPress} />}</If>
       </If>
     </Row>
   );
@@ -200,13 +208,17 @@ function Hung(props: { icon: IconName; name: string; line: string; on: boolean; 
 /** What hangs on a project and what could: pa-home's own plugins, and those of the agents that take part. Its notes are none of them: they are always there. */
 export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
   const s = () => props.desk.snapshot() as Snapshot;
-  const on = (plugin: OwnPlugin) => props.p.mounts.some((m) => m.plugin === plugin);
+  const own = (plugin: OwnPlugin) => props.p.mounts.find((m) => m.plugin === plugin);
+  const notes = () => props.p.mounts.find((m) => m.plugin === "memory");
+  /** Every agent begins with what is written about the owner. */
+  const open = () => props.p.kind === "owner" && notes()?.private === false;
   const under = () => {
     const m = todoMount(props.p);
     if (!m) return "没挂。挂上就能在这里记要做的事";
     const n = m.items.filter((t) => !t.doneAt).length;
     return n ? `${n} 件没做完` : "没有要做的";
   };
+  const hide = (m: OnProject, to: boolean, name = "") => holdPrivate(props.desk, props.held, props.p, m, to, name);
   /** `name`: what one that an agent was given is called. */
   const set = (m: { plugin: OwnPlugin } | GivenPlugin, to: boolean, name = "") => {
     const { id } = props.p;
@@ -222,18 +234,20 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
     <Card gap={0}>
       <CardHead icon="plugins" title="挂着的插件" />
       <View style={{ paddingTop: 4 }}>
+        <Hung icon="memory" name={mountThen("", { plugin: "memory" })} line={open() ? "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它" : props.p.kind === "home" && notes()?.private ? "一直都在；关于联系人和群的那几篇不算私密" : "一直都在"} on first still={!!props.p.archivedAt} private={notes()?.private} onPrivate={(to) => hide({ plugin: "memory" }, to)} />
         <Each of={OWN} key={(x) => x.plugin}>
-          {(x, i) => (
-            <Hung icon={x().icon} name={mountThen("", x())} line={under()} on={on(x().plugin)} first={i() === 0} still={!!props.p.archivedAt} label={mountThen(on(x().plugin) ? "卸下" : "挂上", x())} onPress={() => set({ plugin: x().plugin }, !on(x().plugin))} />
+          {(x) => (
+            <Hung icon={x().icon} name={mountThen("", x())} line={under()} on={!!own(x().plugin)} still={!!props.p.archivedAt} private={own(x().plugin)?.private} onPrivate={(to) => hide({ plugin: x().plugin }, to)} label={mountThen(own(x().plugin) ? "卸下" : "挂上", x())} onPress={() => set({ plugin: x().plugin }, !own(x().plugin))} />
           )}
         </Each>
         <Each of={hangable(s(), props.p)} key={(x) => `${x.m.plugin}/${x.m.agent}/${x.m.name}`}>
           {(x) => (
-            <Hung icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
+            <Hung icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} private={x().private} onPrivate={(to) => hide(x().m, to, x().name)} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
           )}
         </Each>
       </View>
       <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 8 }}>agent 也会自己挂上和卸下，日志里看得到，也能在那里撤销</Text>
+      <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4 }}>标着「私密」的，agent 读过外来的内容（别人或 worker 的话、网页、外部工具的结果）以后要往里写，会先问你</Text>
     </Card>
   );
 }

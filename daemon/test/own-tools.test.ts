@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { HostTool } from "@botiverse/oar/mcp";
 import type { Approve } from "@rien7/agent/kit";
-import { ownTool, passOwn, serveOwn } from "../src/own-tools.ts";
+import { byMode, ownTool, passOwn, serveOwn } from "../src/own-tools.ts";
 import { turnView } from "../src/snapshot.ts";
 
 const request = (tool: string | undefined, requestId = "r1") =>
@@ -19,7 +19,7 @@ test("only the agent's own server counts, by its whole name", () => {
 test("the runtime may use the agent's own tools; anything else goes to the owner", async () => {
   const asked: string[] = [];
   const store = kv();
-  const approve = Object.assign(async (r: Parameters<Approve>[0]) => (asked.push(r.kind), "deny" as const), { applies: () => () => {} }) as Approve;
+  const approve = Object.assign(async (r: Parameters<Approve>[0]) => (asked.push(r.kind), "deny" as const), { applies: () => () => {}, knowsOnlyFor: true as const }) as Approve;
   const own = passOwn(approve, store);
   expect(await own.approve(request("mcp__agent__message_post", "mine"))).toBe("allow");
   expect(asked).toEqual([]);
@@ -28,8 +28,10 @@ test("the runtime may use the agent's own tools; anything else goes to the owner
   // The kit's own hold on a call is not the runtime's ask: it stays the owner's.
   expect(await own.approve({ kind: "tool", tool: { name: "mcp__agent__publish" } } as never)).toBe("deny");
   expect(asked).toEqual(["runtime", "runtime", "tool"]);
-  // Held calls can still be run on their answer.
+  // Held calls can still be run on their answer, and what is always allowed for one thing alone is kept so: also by what goes by the owner's setting.
   expect(own.approve.applies).toBe(approve.applies);
+  expect(own.approve.knowsOnlyFor).toBe(true);
+  expect(byMode(approve, () => "ask")).toMatchObject({ applies: approve.applies, knowsOnlyFor: true });
   // Remembered past a restart.
   await new Promise((r) => setTimeout(r, 5));
   expect([...(await passOwn(approve, store).passed())]).toEqual(["mine"]);

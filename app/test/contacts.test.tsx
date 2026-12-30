@@ -104,8 +104,53 @@ test("a contact is changed, and removed after a hold; a second removal does not 
   expect(sent(app)).toBe('sent: contact_save work {"name":"Ann","description":"周会","kind":"person","identities":[{"bridge":"telegram","id":"telegram:100200300"}]}');
   await app.press("移除 >> nth=0");
   await app.press("移除 >> nth=1");
+  expect(app.texts()).toContain("5 秒后移除「Ann」和记下的关于对方的事");
   await app.wait(5200);
   expect(sent(app)).toContain("| contact_remove work 设计组助理 | contact_remove work Ann");
+});
+
+test("what the agent keeps of a contact is read where they are; the owner's lines are fixed, and each is changed or removed after a hold", async () => {
+  const app = await page("./Desk.app.tsx");
+  expect(app.texts()).not.toContain("报价表要 PDF，不要在线表格");
+  await app.press("Ann 的记忆");
+  expect(app.texts()).toContain("报价表要 PDF，不要在线表格");
+  // Nothing of the agent's other notes, and which line is whose.
+  expect(app.texts()).not.toContain("A：报价最低，交期三周");
+  expect(app.texts().filter((t) => /^(你写的|工作 PA 记下的) · /.test(t))).toEqual(["你写的 · 今天 10:12", "工作 PA 记下的 · 今天 14:07"]);
+  expect(app.texts().filter((t) => t === "固定")).toHaveLength(1);
+  await app.press("修改「报价表要 PDF，不要在线表格」");
+  await app.type("改这一条", "，也不要截图");
+  await app.press("保存");
+  await app.press("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: none");
+  await app.press("修改「报价表要 PDF，不要在线表格」");
+  await app.type("改这一条", "，也不要截图");
+  await app.press("保存");
+  await app.wait(5200);
+  await app.press("删掉「只在工作日回消息，周五下午不找对方」");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: memory_edit home:work notes/c-Ann.md:2=- 报价表要 PDF，不要在线表格，也不要截图 | memory_edit home:work notes/c-Ann.md:1=-");
+  await app.press("Ann 收起记忆");
+  expect(app.texts()).not.toContain("报价表要 PDF，不要在线表格");
+});
+
+test("the owner adds what the agent should know of a contact; the first line begins the note with their name, and what was refused is in the field again", async () => {
+  const app = await page();
+  await app.press("设计组助理的记忆");
+  expect(app.texts()).toContain("还没有记下什么。工作 PA 跟对方来往时知道的事会写在这里");
+  await app.type("写一条关于设计组助理", "太晚了");
+  await app.press("写下");
+  await app.wait(5200);
+  expect(app.texts().some((t) => t.startsWith("没改成："))).toBe(true);
+  await app.type("写一条关于设计组助理", "，先别约");
+  await app.press("写下");
+  await app.wait(5200);
+  await app.press("Ann 的记忆");
+  await app.type("写一条关于 Ann", "- 叫 Ann 就行");
+  await app.press("写下 >> nth=0");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: memory_edit home:work notes/c-设计组助理.md:0=# 设计组助理,notes/c-设计组助理.md:0=- 太晚了 | memory_edit home:work notes/c-设计组助理.md:0=# 设计组助理,notes/c-设计组助理.md:0=- 太晚了，先别约 | memory_edit home:work notes/c-Ann.md:0=- 叫 Ann 就行");
 });
 
 test("two agents that talked too long go on when the owner says so", async () => {

@@ -25,6 +25,7 @@ import { type Channels, createChannels, type MessengerServers } from "./channels
 import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-packages.ts";
 import { createPlugins, pluginOf, type Plugins } from "./plugins.ts";
 import type { Packages } from "./packages.ts";
+import { type PrivateCalls, privateCalls } from "./private-calls.ts";
 import type { Projects } from "./projects.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
@@ -76,9 +77,9 @@ export interface HostedAgentOptions {
   /** The notes it has beside its own, as they are now. */
   spaces?: () => readonly NamedSpace[];
   /** What it works in, and what of its plugins hangs on each. */
-  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "hangsOn" | "unhang">;
-  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, and what it was given that can hang on projects; and policies over every kit call. */
-  plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[]) => AgentPlugin[];
+  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang">;
+  /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, what it was given that can hang on projects, and whose of these a tool is; and policies over every kit call. */
+  plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[], whose: PrivateCalls["whose"]) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
 }
 
@@ -189,7 +190,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     clash: (name) => name === TODO || packages.uses(o.id).some((u) => wouldClash(u.package, name)),
     hangsOn(name) {
       const mounts = hangs("server").on(name);
-      return { mounts, used: o.projects.reach(o.id).some((p) => mounts.includes(p.id)) };
+      return { mounts, used: o.projects.reach(o.id).some((p) => mounts.some((m) => m.project === p.id)) };
     },
     unhang: hangs("server").unhang,
     ...(o.tryMs ? { tryMs: o.tryMs } : {}),
@@ -220,11 +221,12 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     },
   };
   const given = [rest, ...mcp.map((s) => s.plugin), ...more.workers];
-  /** What of these hangs on projects, by the kit's names for them. */
-  const hanging: { kit: string; m: GivenPlugin }[] = [
-    ...mcp.map((s) => ({ kit: pluginOf(s.name), m: { plugin: "server" as const, agent: o.id, name: s.name } })),
-    ...more.own.map((p) => ({ kit: p.name, m: { plugin: "package" as const, agent: o.id, name: p.name } })),
-  ];
+  /** What of these hangs on projects, by the kit's names for them. The workers' do not: a worker's call is for none. */
+  const calls = privateCalls(o.projects.isPrivate);
+  const hanging = [
+    ...mcp.map((s) => ({ kit: pluginOf(s.name), m: { plugin: "server" as const, agent: o.id, name: s.name }, plugin: s.plugin })),
+    ...more.own.map((p) => ({ kit: p.name, m: { plugin: "package" as const, agent: o.id, name: p.name }, plugin: p })),
+  ].map((x) => ({ ...x, plugin: calls.of(x.m, x.plugin) }));
   /** Every project there is: what the agent set or began for one keeps its name, whether or not it can still work there. */
   const points = (): MountPoint[] => {
     const mine = o.projects.reach(o.id);
@@ -266,7 +268,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     // The owner is no contact of its own: their chat is always one it may write in.
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
     files: channels.files,
-    plugins: [rest, notes, reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...mcp.map((s) => s.plugin), ...more.own, ...(o.plugins?.(notes, all) ?? [])],
+    // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
+    plugins: [rest, notes, reminders({ store: due, text: (r, name) => reminderText(r.text, r.mount, name) }), team, asks(), turns, channels.contacts, agentPeers({ text: peersText }), ...(o.plugins?.(notes, all, calls.whose) ?? []), ...hanging.map((x) => x.plugin)],
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
   });

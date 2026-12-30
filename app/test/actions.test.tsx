@@ -43,6 +43,13 @@ test("what was done to todos and plugins, and that an agent hung one up itself",
   expect(word({ kind: "plugin_mount", plugin: "todo", on: false, owner: true })[0]).toBe("从「我」卸下了待办");
   expect(word({ kind: "plugin_mount", plugin: "server", name: "tracker", on: true, self: true, project: "老房翻新" })[0]).toBe("它自己动手，给「老房翻新」挂上了 tracker");
   expect(word({ kind: "plugin_mount", plugin: "package", name: "field-notes", on: false })[0]).toBe("从它自己卸下了 field-notes");
+  expect(word({ kind: "contact_remove", contact: "小林", note: true })).toEqual(["删了联系人「小林」，连同记下的关于对方的事", undefined]);
+  expect(word({ kind: "contact_remove", contact: "小林" })[0]).toBe("删了联系人「小林」");
+  expect(word({ kind: "mount_set", plugin: "memory", private: false, owner: true })).toEqual(["把「我」的笔记改成了不再私密", undefined]);
+  expect(word({ kind: "mount_set", plugin: "server", name: "tracker", private: true, project: "老房翻新" })[0]).toBe("把「老房翻新」的 tracker 设成了私密");
+  expect(word({ kind: "revoke_grant", what: "write", project: "老房翻新" })).toEqual(["收回了长期允许的 write", "只在「老房翻新」里有效的"]);
+  expect(word({ kind: "revoke_grant", what: "write", home: true, worker: "research" })[1]).toBe("给它的 worker（research）的，只在它自己那里有效的");
+  expect(word({ kind: "revoke_grant", what: "write" })[1]).toBeUndefined();
   expect(word({ kind: "todo_add", text: "交物业费", by: "agent", agent: "生活 PA" })).toEqual(["在它自己的待办里加了一件", "交物业费（生活 PA 做）"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, done: true } })).toEqual(["把「我」的一件待办标成做完了", "交物业费"]);
   expect(word({ kind: "todo_change", owner: true, was: todo, now: { ...todo, text: "交水费", by: "agent", agent: "生活 PA" } })).toEqual(["改了「我」的一件待办", "交物业费\n→ 交水费（你做 → 生活 PA 做）"]);

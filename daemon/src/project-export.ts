@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
 import { OWNER } from "./project-ids.ts";
-import { type KeptMounts, mountable } from "./mounts.ts";
+import { type KeptMounts, onProject } from "./mounts.ts";
 import { type KeptProject, type KeptProjects, type KeptRest, madeId, OWNERS } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { keptTodos } from "./todos.ts";
@@ -48,8 +48,9 @@ export async function exportedProject(path: string): Promise<ExportedProject | n
 export function keptRest(x: KeptRest): KeptRest {
   if (!Array.isArray(x?.mounts)) throw new Error("it does not say what hangs on it");
   const mounts = x.mounts.flatMap((given): KeptMounts => {
-    const m = mountable(given);
-    return m && typeof given.on === "boolean" ? [{ ...m, on: given.on }] : [];
+    const m = onProject(given);
+    const said = { ...(typeof given.on === "boolean" ? { on: given.on } : {}), ...(typeof given.private === "boolean" ? { private: given.private } : {}) };
+    return m && Object.keys(said).length ? [{ ...m, ...said }] : [];
   });
   return { mounts, todos: keptTodos(x.todos) };
 }

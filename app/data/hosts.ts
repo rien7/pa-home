@@ -5,7 +5,7 @@
 // a command goes to the host its id names.
 import { computed, signal, Storage, type StorageModule } from "nsh";
 
-import type { ActionView, Command, CommandResult, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
+import type { ActionView, Command, CommandResult, HungOn, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk } from "./desk";
@@ -142,6 +142,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
   const id = (x: string) => mark(h.key, x);
   const of = <T extends { agent: string }>(all: T[]): T[] => all.map((x) => ({ ...x, agent: id(x.agent) }));
   const at = (project: string | undefined) => (project === undefined ? {} : { project: id(project) });
+  const hung = (m: HungOn): HungOn => ({ ...m, project: id(m.project) });
   const raw = new Set(s.agents.map((a) => a.id));
   const live = h.desk.link() === "live";
   const mounted = (m: MountView): MountView =>
@@ -170,13 +171,13 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     reminders: of(s.reminders).map((r) => ({ ...r, ...at(r.project) })),
     streams: of(s.streams),
     memory: of(s.memory),
-    grants: of(s.grants),
+    grants: of(s.grants).map((g) => ({ ...g, ...at(g.project) })),
     bridges: of(s.bridges),
     contacts: of(s.contacts),
     strangers: of(s.strangers),
-    plugins: of(s.plugins).map((p) => ({ ...p, mounts: p.mounts.map(id) })),
+    plugins: of(s.plugins).map((p) => ({ ...p, mounts: p.mounts.map(hung) })),
     packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
-    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(id) })),
+    uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(hung) })),
     // The servers given by hand are no plugin of a host's.
     parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin) })),
     usage: of(s.usage),
@@ -264,7 +265,7 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       : c.kind === "agent_create" ? { ...c, spec: { ...c.spec, runtime: there }, ...(c.from ? { from: { ...c.from, ...(c.from.agent ? { agent: hostOf(c.from.agent)[1] } : {}), ...(c.from.template ? { template: hostOf(c.from.template)[1] } : {}) } } : {}) }
       : c.kind === "project_save" ? { ...c, ...(c.project ? { project: there } : {}), agents: c.agents.map((a) => hostOf(a)[1]) }
       : todo ? { ...c, project: there, ...(c.agent === undefined ? {} : { agent: hostOf(c.agent)[1] }) }
-      : c.kind === "plugin_mount" && c.plugin !== "todo" ? { ...c, project: hostOf(c.project)[1], agent: there, ...(c.plugin === "package" ? { name: hostOf(c.name)[1] } : {}) }
+      : (c.kind === "plugin_mount" || c.kind === "mount_set") && (c.plugin === "server" || c.plugin === "package") ? { ...c, project: hostOf(c.project)[1], agent: there, ...(c.plugin === "package" ? { name: hostOf(c.name)[1] } : {}) }
       : "project" in c ? ({ ...c, project: there } as Command)
       : c.kind === "template_remove" ? { ...c, template: there }
       : c.kind === "package_remove" ? { ...c, package: there }

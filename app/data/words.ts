@@ -9,7 +9,7 @@ import type { NotIn } from "./shop";
 import { hostOf, awayOf, onOf } from "./ids";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
+import type { ApprovalMode, HostView, Settings, AgentField, AgentState, AgentView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -517,9 +517,9 @@ export function todosFor(s: Snapshot, p: ProjectView): TodoItem[] {
 /** Who does it, as the owner reads it; `agent`: which one, by name. */
 export const doesWord = (by: TodoBy, agent = "agent") => (by === "owner" ? "你做" : nameThen(agent, "做"));
 /** pa-home's own plugins, by what is in them. */
-const ownMount: Record<OwnPlugin, string> = { todo: "待办" };
+const ownMount: Record<OwnPlugin | "memory", string> = { todo: "待办", memory: "笔记" };
 /** What hangs on a project, by name, after a verb: "挂上待办", "挂上 notes". */
-export const mountThen = (verb: string, m: { plugin: OwnPlugin } | { plugin: GivenPlugin["plugin"]; name: string }) => (m.plugin === "todo" ? `${verb}${ownMount[m.plugin]}` : /^[A-Za-z0-9]/.test(m.name) ? `${verb} ${m.name}` : `${verb}${m.name}`);
+export const mountThen = (verb: string, m: { plugin: OwnPlugin | "memory" } | { plugin: GivenPlugin["plugin"]; name: string }) => (!("name" in m) ? `${verb}${ownMount[m.plugin]}` : /^[A-Za-z0-9]/.test(m.name) ? `${verb} ${m.name}` : `${verb}${m.name}`);
 
 /** What of an agent's can hang on a project: its servers, and the installed plugins that have some. What else a plugin has is had everywhere. */
 export interface Hangable {
@@ -527,33 +527,46 @@ export interface Hangable {
   /** On a page of one computer's: not also which computer. */
   name: string;
   on: boolean;
+  /** It hangs there, and is private. */
+  private: boolean;
   /** Whose it is, and what. */
   line: string;
 }
 export function hangable(s: Snapshot, p: ProjectView): Hangable[] {
-  const on = (m: GivenPlugin) => p.mounts.some((x) => x.plugin === m.plugin && x.agent === m.agent && x.name === m.name);
+  const at = (m: GivenPlugin) => p.mounts.find((x) => x.plugin === m.plugin && x.agent === m.agent && x.name === m.name);
   return s.agents
     .filter((a) => p.agents.includes(a.id))
     .flatMap((a) => [
       ...s.uses.filter((u) => u.agent === a.id && s.packages.find((x) => x.id === u.package)?.servers.length).map((u) => ({ m: { plugin: "package" as const, agent: a.id, name: u.package }, name: hostOf(u.package)[1], use: u.on, what: "的插件" })),
       ...s.plugins.filter((x) => x.agent === a.id).map((x) => ({ m: { plugin: "server" as const, agent: a.id, name: x.name }, name: x.name, use: x.on, what: "的 MCP 服务器" })),
-    ].map(({ m, name, use, what }) => ({ m, name, on: on(m), line: `${nameThen(a.name, what)}${use ? "" : "，停用了"}` })));
+    ].map(({ m, name, use, what }) => ({ m, name, on: !!at(m), private: !!at(m)?.private, line: `${nameThen(a.name, what)}${use ? "" : "，停用了"}` })));
 }
 
 /** Of the projects something hangs on, those where it is of use: not the ones put away. */
-export const hangsOn = (s: Snapshot, mounts: string[]) => s.projects.filter((p) => mounts.includes(p.id) && !p.archivedAt);
+export const hangsOn = (s: Snapshot, mounts: HungOn[]) => s.projects.filter((p) => mounts.some((m) => m.project === p.id) && !p.archivedAt);
+/** A project as a place, to one of the agents that are in it. */
+export const placeName = (p: ProjectView) => (p.kind === "home" ? "它自己" : `「${p.kind === "owner" ? "我" : p.name}」`);
+/** What is done to make it private, or not any more. */
+export const privateWord = (to: boolean) => (to ? "设为私密" : "不再私密");
+/** The same of one thing somewhere, about to be done or done: "把「我」的笔记设为私密". */
+export const privateThen = (where: string, m: Parameters<typeof mountThen>[1], to: boolean, done = false) => nameThen(mountThen(`把${where}的`, m), to ? (done ? "设成了私密" : "设为私密") : done ? "改成了不再私密" : "改成不再私密");
+/** Where something is private, and what that does. */
+export function privateLine(s: Snapshot, mounts: HungOn[]): string | undefined {
+  const there = hangsOn(s, mounts.filter((m) => m.private));
+  return there.length ? `在${there.map((p) => (p.kind === "home" ? "它自己那里" : placeName(p))).join("、")}是私密的：读过外来的内容以后，要往里写会先问你` : undefined;
+}
 /** Where it hangs, unless it is where everything new does: with the agent itself, and nowhere else. On projects the agent has not open it is there, and waits. */
-export function hangsLine(s: Snapshot, a: AgentView, mounts: string[]): string | undefined {
+export function hangsLine(s: Snapshot, a: AgentView, mounts: HungOn[]): string | undefined {
   const on = hangsOn(s, mounts);
   if (!on.length) return "没挂在任何项目上，它的工具现在用不了。在项目页里挂上";
   if (on.every((p) => p.kind === "home")) return undefined;
-  return `挂在${on.map((p) => (p.kind === "home" ? "它自己" : `「${p.kind === "owner" ? "我" : p.name}」`)).join("、")}${on.some((p) => p.kind !== "project" || a.projects.includes(p.id)) ? "" : "，agent 打开项目后才能用"}`;
+  return `挂在${on.map(placeName).join("、")}${on.some((p) => p.kind !== "project" || a.projects.includes(p.id)) ? "" : "，agent 打开项目后才能用"}`;
 }
 
 /** Which project something is for; nothing for what is the agent's own. */
 export function forProject(s: Snapshot, id: string | undefined): string | undefined {
   const p = s.projects.find((x) => x.id === id);
-  return !p || p.kind === "home" ? undefined : `「${p.kind === "owner" ? "我" : p.name}」`;
+  return !p || p.kind === "home" ? undefined : placeName(p);
 }
 
 /** Under an item: who does it, whose words it is, and since when: "你做 · 生活 PA 记下的 · 今天 12:20". */
@@ -597,8 +610,13 @@ export function openWord(a: AgentView, s: Snapshot, most = 2): string {
 /** Who a grant is for: the agent, or its workers of one profile. */
 export const grantWho = (g: GrantView, agent: string) => (g.worker ? nameThen(agent, `的 worker（${g.worker}）`) : agent);
 
-/** What a grant lets through, as the approvals name it: a tool, or a runtime's own permission. */
-export const grantWhat = (g: GrantView) => g.tool ?? (g.runtime ? `运行环境的 ${g.runtime}` : g.what);
+/** What a grant lets through, as the approvals name it: a tool, or a runtime's own permission; where, when it is good in one project alone. */
+export function grantWhat(g: GrantView, s: Snapshot): string {
+  const what = g.tool ?? (g.runtime ? `运行环境的 ${g.runtime}` : g.what);
+  if (!g.project) return what;
+  const p = s.projects.find((x) => x.id === g.project);
+  return `${!p ? "一个找不到的项目" : p.kind === "home" ? "它自己那里" : placeName(p)}的 ${what}`;
+}
 
 /** How it came to be: "12 月 20 日你在「把周会挪到周三上午」时选了以后都允许". */
 export function grantSource(g: GrantView, s: Snapshot): string {

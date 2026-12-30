@@ -8,8 +8,9 @@
 import { cleanup, signal, Text, token, untracked, View } from "nsh";
 
 import { Meter, padX, TextLink, type } from "../components";
+import type { OnProject, ProjectView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { refusalWord } from "../data/words";
+import { placeName, privateThen, refusalWord } from "../data/words";
 
 export type Pending = { what: string; left: number; seconds: number };
 
@@ -96,6 +97,17 @@ export const stillSo = (desk: Desk, held: Held, project: { id: string; name: str
     },
     after,
   );
+
+/** What hangs on a project, or its notes, is made private there, or not any more. `name`: what one that an agent was given is called. */
+export const holdPrivate = (desk: Desk, held: Held, p: ProjectView, m: OnProject, to: boolean, name = "") => {
+  const it = m.plugin === "server" || m.plugin === "package" ? { plugin: m.plugin, name } : { plugin: m.plugin };
+  const what = privateThen(placeName(p), it, to);
+  const project = p.id;
+  held.start(what, async () => {
+    const r = await desk.command({ kind: "mount_set", project, private: to, ...m });
+    return r.ok ? privateThen(placeName(p), it, to, true) : { failed: `没${what}：${refusalWord(r)}` };
+  });
+};
 
 /** What came of changes that went as their page was left, on top of the page that is open now. */
 export function LeftBehind(props: { /** There at first (a design frame). */ first?: { title: string; text: string }[] }) {

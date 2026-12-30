@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
+import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, mountAct } from "./actions.ts";
@@ -18,6 +19,7 @@ import type { MessengerServers } from "./channels.ts";
 import { exportAgent, putInPlace, unpack } from "./export.ts";
 import { expand } from "./home.ts";
 import { createPackages, type Packages } from "./packages.ts";
+import { heldCalls } from "./held-calls.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
 import { outsidePlugin } from "./outside.ts";
@@ -34,7 +36,7 @@ type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
 
 const DAY_MS = 24 * 3_600_000;
 
-/** How long an agent that is let go waits for what still reads its data. */
+/** How long an agent that is let go waits for what still reads its data, and then for what still writes in it. */
 const DRAIN_MS = 5000;
 
 /** An agent as the desk reads it. */
@@ -72,6 +74,8 @@ export interface HostOptions {
   tail?: () => string;
   /** How long a new MCP server is waited for. */
   tryMs?: number;
+  /** How long an agent that is let go waits for its data (`DRAIN_MS`). */
+  drainMs?: number;
   /** How long `prepare` is good for. */
   keepMs?: number;
   now?: () => number;
@@ -201,9 +205,15 @@ export function createHost(o: HostOptions): Host {
     for (const off of e.offs.splice(0)) off();
     await was?.close().catch((x) => log(`[${e.row.id}] did not close cleanly: ${message(x)}`));
     // Bounded: what was asked of a run that is over may never answer.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(e.using), new Promise((r) => (timer = setTimeout(r, DRAIN_MS)))]);
-    clearTimeout(timer);
+    const settled = async (what: Promise<unknown>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([what, new Promise((r) => (timer = setTimeout(r, o.drainMs ?? DRAIN_MS)))]);
+      clearTimeout(timer);
+    };
+    await settled(Promise.all(e.using));
+    // A write begun before it closed may be under way still. Closed in the middle of that, the file stays locked, and the agent could not start again on it. One that never ends is given up: what it wrote goes, and the file is free.
+    if (e.db) await settled(sqlQueue(e.db, () => undefined));
+    if (e.db?.inTransaction) e.db.exec("ROLLBACK");
     e.db?.close();
     e.db = null;
   };
@@ -220,6 +230,7 @@ export function createHost(o: HostOptions): Host {
     if (!row.cwd) mkdirSync(cwd, { recursive: true });
     const db = connect(e);
     await projects.ready(row.id);
+    const held = heldCalls(projects, row.id);
     const hosted = await hostAgent({
       id: row.id,
       name: row.name,
@@ -244,14 +255,15 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      spaces: () => projects.spaces(row.id),
+      spaces: held.spaces,
       projects,
       // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
-      plugins: (memory, given) => [
-        projectPlugin({ projects, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
-        ownerLinePlugin({ projects, agent: row.id, home: () => memory.space(), now }),
+      plugins: (memory, given, whose) => [
+        projectPlugin({ projects, held, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+        ownerLinePlugin({ projects, held, agent: row.id, home: () => memory.space(), now }),
         todoPlugin({
           projects,
+          held,
           agent: row.id,
           given,
           mounted(project, plugin, on) {
@@ -259,7 +271,7 @@ export function createHost(o: HostOptions): Host {
             changed();
           },
         }),
-        outsidePlugin({ projects, agent: row.id, owner: o.store.owner().id, chat: CHAT, given }),
+        outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space() }),
         ...(use.extra?.plugins ?? []),
       ],
     });

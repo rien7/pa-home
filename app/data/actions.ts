@@ -1,6 +1,6 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountThen, refusalWord, runtimeName, zones } from "./words";
+import { askModeWord, bridgeName, clockWord, dayWord, doesWord, hm, languages, modeWord, mountThen, privateThen, refusalWord, runtimeName, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
@@ -57,7 +57,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "answer":
       return { text: `答了${quoted(d.title)}`, detail: d.choice && d.text ? `${d.choice}，还说：${d.text}` : (d.choice ?? d.text) };
     case "revoke_grant":
-      return { text: `收回了长期允许的 ${d.what}`, ...(d.worker ? { detail: `给它的 worker（${d.worker}）的` } : {}) };
+      return { text: `收回了长期允许的 ${d.what}`, ...(d.worker || d.home || d.owner || d.project ? { detail: [d.worker ? `给它的 worker（${d.worker}）的` : "", d.home || d.owner || d.project ? `只在${placeOf(d)}${d.home ? "那里" : "里"}有效的` : ""].filter(Boolean).join("，") } : {}) };
     case "stop_task":
       return { text: `停下了任务${quoted(d.title)}` };
     case "memory_edit": {
@@ -73,6 +73,8 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       const where = placeOf(d);
       return { text: `${d.self ? "它自己动手，" : ""}${mountThen(d.on ? `给${where}挂上了` : `从${where}卸下了`, d)}` };
     }
+    case "mount_set":
+      return { text: privateThen(placeOf(d), d, d.private, true) };
     case "todo_add":
       return { text: `在${placeOf(d)}的待办里加了一件`, detail: `${d.text}（${doesWord(d.by, d.agent)}）` };
     case "todo_remove":
@@ -124,7 +126,7 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
     case "contact_change":
       return { text: `改了联系人${quoted(d.contact)}` };
     case "contact_remove":
-      return { text: `删了联系人${quoted(d.contact)}` };
+      return { text: `删了联系人${quoted(d.contact)}${d.note ? "，连同记下的关于对方的事" : ""}` };
     case "plugin_add":
       return { text: `加了插件 ${d.plugin}` };
     case "plugin_update":

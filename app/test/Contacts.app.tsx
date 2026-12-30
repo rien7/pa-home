@@ -12,7 +12,9 @@ mount(() => (
   <Recorded
     snapshot={{ ...contactsWrong, bridges: [...work, ...life.map((b) => (b.bridge === "wechat" ? contactsLinking.bridges.find((x) => x.agent === "life" && x.bridge === "wechat")! : b))], strangers: usual.strangers }}
     apply={(c, s) => {
-      if (c.kind === "contact_save") return { snapshot: { ...s, contacts: [...s.contacts.filter((x) => x.agent !== c.agent || x.name !== c.contact.name), { ...c.contact, agent: c.agent }], strangers: s.strangers.filter((x) => !c.contact.identities.some((i) => i.id === x.id)) } };
+      if (c.kind === "contact_save") return { snapshot: { ...s, contacts: [...s.contacts.filter((x) => x.agent !== c.agent || x.name !== c.contact.name), { ...c.contact, agent: c.agent, note: `notes/c-${c.contact.name}.md` }], strangers: s.strangers.filter((x) => !c.contact.identities.some((i) => i.id === x.id)) } };
+      // The agent wrote in that note a moment ago.
+      if (c.kind === "memory_edit" && c.edits.some((e) => e.text === "- 太晚了")) return { result: { ok: false, error: "changed", code: "changed" } };
       return {};
     }}
   />

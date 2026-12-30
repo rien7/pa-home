@@ -14,16 +14,17 @@ mount(() => (
       if (c.kind === "project_save") {
         if (s.projects.some((p) => p.kind === "project" && p.name === c.name && p.id !== c.project)) return { result: { ok: false, error: "taken", code: "taken", field: "name" } };
         if (c.project) return change(c.project, (p) => ({ ...p, name: c.name, agents: c.agents }));
-        const made: ProjectView = { id: "p-new", kind: "project", name: c.name, agents: c.agents, open: false, mounts: [{ plugin: "memory", notes: 0, lines: 0, updatedAt: null, findings: 0 }] };
+        const made: ProjectView = { id: "p-new", kind: "project", name: c.name, agents: c.agents, open: false, mounts: [{ plugin: "memory", private: false, notes: 0, lines: 0, updatedAt: null, findings: 0 }] };
         return { snapshot: { ...s, projects: [...s.projects, made] }, result: { ok: true, project: made.id } };
       }
       if (c.kind === "project_archive") return change(c.project, (p) => ({ ...p, open: false, archivedAt: s.now }));
       if (c.kind === "project_restore") return change(c.project, ({ archivedAt: _, ...p }) => p);
       if (c.kind === "plugin_mount" && c.plugin !== "todo") {
         const { plugin, agent, name } = c;
-        return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
+        return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, private: p.kind === "owner", agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
       }
-      if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
+      if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", private: p.kind === "owner", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
+      if (c.kind === "mount_set") return change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || ("name" in c && "name" in m && (m.agent !== c.agent || m.name !== c.name)) ? m : { ...m, private: c.private })) }));
       const items = (project: string, f: (all: TodoView[]) => TodoView[]) => change(project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin === "todo" ? { ...m, items: f(m.items) } : m)) }));
       // There is no room for more.
       if (c.kind === "todo_add") return c.text === "太多了" ? { result: { ok: false, error: "full", code: "too_much" } } : items(c.project, (all) => [...all, { id: `t-${all.length}`, text: c.text, by: c.by, agent: c.agent, at: s.now, version: 1 }]);

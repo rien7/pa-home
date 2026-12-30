@@ -64,8 +64,8 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
   await app.press("工作 PA >> nth=0");
   await app.press("记忆");
   expect(app.texts()).toContain("要你看一眼");
-  // The one line of the owner's: the agent asks before it changes it.
-  expect(app.texts().filter((t) => t === "固定")).toHaveLength(1);
+  // The owner's lines, one here and one about a contact: the agent asks before it changes them.
+  expect(app.texts().filter((t) => t === "固定")).toHaveLength(2);
   await app.press("报价对比用公司模板，放在共享盘「采购」");
   // The line before the owner's edit, struck through on the rail.
   expect(app.texts()).toContain("报价对比用公司模板");
@@ -132,6 +132,11 @@ test("grants: each lasting grant says how it came; 收回 is held, then sent", a
   await app.wait(5200);
   expect(sent(app)).toBe("sent: revoke_grant work work tool:calendar_write");
   expect(app.texts().some((t) => t.startsWith("收回了 calendar_write"))).toBe(true);
+  // One for a project alone says which.
+  await app.press("收回 >> nth=3");
+  await app.wait(5200);
+  expect(app.texts()).toContain("收回了「供应商年审」的 tracker__add_row：下次要用时会再问你");
+  expect(sent(app)).toContain("| revoke_grant work work tool:tracker__add_row@p-bids");
 });
 
 test("a line being taken out of one agent's notes is taken out of that one's when another is picked", async () => {
