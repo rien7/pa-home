@@ -124,8 +124,8 @@ export interface HostedAgent {
   given(): GivenPlugin[];
   /** `resting` says otherwise now. */
   wake(): void;
-  /** The owner says something in the chat. */
-  text(text: string, stream?: string): Promise<void>;
+  /** The owner says something in the chat; `files`: given first (`Channels.takeFile`), they go with it. */
+  text(text: string, stream?: string, files?: readonly string[]): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -398,8 +398,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       for (const poke of pokes) poke();
     },
     setOwnerName: async (name) => void (await nameChat(name)),
-    async text(text, stream = CHAT) {
-      await inbox.append(stream, { author: o.owner.id, body: { text } }, { basis: null });
+    async text(text, stream = CHAT, files = []) {
+      const attachments = files.length ? channels.keepGiven(files) : [];
+      await inbox.append(stream, { author: o.owner.id, body: { text, ...(attachments.length ? { attachments } : {}) } }, { basis: null });
     },
     async happened(text, data) {
       await postAs(inbox, CHAT, APP, { text, data }, undefined, { kind: "event" });

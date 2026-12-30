@@ -202,8 +202,9 @@ test("two agents that talked too long go on when the owner says so", async () =>
 test("a message says which messenger it came through and what came with it", async () => {
   const app = await open("./Desk.app.tsx", desktop);
   await app.press("对话");
-  expect(app.texts()).toContain("你 · Telegram");
-  expect(app.texts()).toContain("附件：报价单-B.pdf");
+  expect(app.texts()).toContain("从 Telegram");
+  expect(app.texts()).toContain("报价单-B.pdf");
+  expect(app.texts()).toContain("PDF");
 });
 
 // The three finders and the two timing lines, and the size for the length.

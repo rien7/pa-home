@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "page": "im",
+  "moves": [
+    [
+      "pages/im.tsx",
+      "archive/im/im.tsx"
+    ],
+    [
+      "sketches/im/Bubbles.tsx",
+      "archive/im/sketches/im/Bubbles.tsx"
+    ],
+    [
+      "sketches/im/data.ts",
+      "archive/im/sketches/im/data.ts"
+    ]
+  ],
+  "archivedAt": "2026-12-30T10:32:08.407Z"
+}

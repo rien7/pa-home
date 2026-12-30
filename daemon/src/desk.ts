@@ -81,6 +81,8 @@ export interface Desk {
   piece(path: string, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number }>;
   /** Takes a piece of one from another machine; `path` once it is whole. */
   take(piece: { id?: string; from: number; size: number; bytes: Uint8Array }): Promise<{ id: string; path?: string }>;
+  /** Takes a piece of a file the owner gives an agent, for the message it goes with. */
+  takeFile(agent: string, piece: { id?: string; from: number; size: number; name?: string; type?: string; bytes: Uint8Array }): Promise<{ id: string }>;
   /** The archives there are, newest first. */
   backups(): Promise<BackupView[]>;
   /** One anywhere on this machine; rejects when it is none. */
@@ -364,9 +366,11 @@ export function createDesk(o: DeskOptions): Desk {
           if (state.decision.state !== "open") throw new Refused("settled", "already settled");
           await answerAsk(h.inbox, c.stream, { ask: state.ask, seq: c.seq, by: owner(), choice: c.choice });
         });
-      case "text":
-        if (!c.text.trim()) throw new Error("empty");
-        return live(c.agent, (h) => h.text(c.text, c.stream));
+      case "text": {
+        const files = Array.isArray(c.files) ? c.files.filter((f): f is string => typeof f === "string") : [];
+        if (!String(c.text ?? "").trim() && !files.length) throw new Error("empty");
+        return live(c.agent, (h) => h.text(String(c.text ?? ""), c.stream, files));
+      }
       case "stop_task":
         return live(c.agent, async (h) => {
           if (!(await h.crew.crew().stop(c.task, undefined, { by: owner() }))) throw new Error("not running");
@@ -708,6 +712,7 @@ export function createDesk(o: DeskOptions): Desk {
     backup: (path) => backups.look(path),
     piece: (path, from) => backups.piece(path, from),
     take: (p) => backups.take(p),
+    takeFile: (agent, p) => live(agent, async (h) => h.channels.takeFile(p)),
     actions: async () => scrubActions(o.host.actions.list()),
     trust: (agent, plugin, server) => live(agent, (h) => h.packages.subject(plugin, server)),
     async options(agent, plugin, setting, signal, over) {

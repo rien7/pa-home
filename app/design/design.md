@@ -3,7 +3,7 @@
 ## Product & people
 
 - One person runs several personal agents and opens this many times a day, on desktop and phone, in Chinese first; they come to see what each agent is doing, what it needs from them and what it did (user, 2026-12-28).
-- The lasting impression is a calm, precise instrument with its own character, in the family of mole.fit, laper.ai and cromma.ai, never a chat client with extra panels (user, 2026-12-28).
+- The lasting impression is a calm, precise instrument with its own character, in the family of mole.fit, laper.ai and cromma.ai, never a chat client with extra panels (user, 2026-12-28). 对话 alone reads as an IM, in bubbles (user, 2026-12-30).
 - Every plugin's state must be readable, not only the agent's messages (user, 2026-12-28).
 
 ## Order
@@ -15,7 +15,7 @@
 
 - The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center).
 - Every card has one inset, 20; a row that tints on hover reaches past it by its own padding, so the text of every card starts at the same place (user, 2026-12-30).
-- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center). A field of several lines is a panel: `radius-row` (agent facts, 2026-12-29).
+- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center). A field of several lines is a panel: `radius-row` (agent facts, 2026-12-29). A message bubble takes `radius`, with the corner toward its author 4 on the last of a run (user, 2026-12-30).
 - Shadows come only from `cardShadow` (in-flow cards) and `floatShadow` (things floating over content); there is no third (round center).
 - Dark mode keeps every hue and lifts the lightness, so each `*-face` still reads at 3:1 or better on its `agent-*` fill (round center).
 
@@ -50,6 +50,8 @@
 - Lists inside a card are `<Row>`s split by hairlines; lists that open something are `<ListRow>`s (round center).
 - The sidebar groups its sections by how often they are opened: 现在 对话 任务 提醒 with no heading, then 它记着的, 回头看 and extensions under a heading each, and setup (插件 运行时 设置) small at its foot; wide, the page sits on the sidebar's plane as a raised sheet (`radius`, `floatShadow`), with no hairline between them; on a desktop the app draws its own title bar, so that plane runs up under the window's buttons (user, 2026-12-30).
 - 全部 is drawn with the agents' own faces, side by side, never a mark of its own (user, 2026-12-30).
+- 对话 is bubbles. The near side (right) is ours: you in your chat, your agent where it speaks for you; the far side is the others. The agent's bubbles are in its own tone fill, yours and other people's white or grey with a hairline. A run (one author, within five minutes) is 2pt apart with one tail and one face; one line under it says the time, the messenger (in your chat only), and the turn with the way to it. An ask is answered in its card under the message that asked. Only your chat has a field, with + beside it to give files: picked files wait above it as chips (how each is going, 移除) and go with the next message. The others say they are read here, with the way to your chat (user, 2026-12-30).
+- Who a conversation is with is drawn as them: your chat as the agent's face, a person as their mark, a group as its initial on a darker circle with people in the corner (user, 2026-12-30).
 - Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).
 
 ## Words

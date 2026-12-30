@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 import { localWire, type Request, type Missing, type Wire } from "./wire";
@@ -60,6 +60,8 @@ export interface Desk {
   piece(path: string, from: number): Promise<{ bytes: ArrayBuffer; size: number } | null>;
   /** Hands the daemon a piece of an archive from another machine; `path` comes with the last. */
   give(piece: { id?: string; from: number; size: number; bytes: ArrayBuffer }): Promise<ArchiveTaken>;
+  /** Hands the daemon a piece of a file for the owner's next message to an agent; the first names it, those after carry its `id`. */
+  file(agent: string, piece: { id?: string; name?: string; type?: string; from: number; size: number; bytes: ArrayBuffer }): Promise<FileTaken>;
   /** What the sources of extensions have; null when the daemon cannot be asked. */
   extensions(): Promise<SourceView[] | null>;
   /** The package of one of them. */
@@ -324,6 +326,17 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return { error: e instanceof Error ? e.message : String(e), reason: "no_daemon" };
       }
     },
+    async file(agent, { id, name, type, from, size, bytes }) {
+      try {
+        const q = Object.entries({ agent, size: String(size), from: String(from), id, name, type })
+          .flatMap(([k, v]) => (v ? [`${k}=${encodeURIComponent(v)}`] : []))
+          .join("&");
+        const res = await send(`/file?${q}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
+        return (await res.json()) as FileTaken;
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
     async give({ id, from, size, bytes }) {
       try {
         const res = await send(`/archive?size=${size}&from=${from}${id ? `&id=${id}` : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
@@ -360,6 +373,7 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
 /** A desk that holds one snapshot: for design frames and tests. Commands are recorded and succeed. */
 export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {}, memory: Record<string, MemoryView> = {}, models: Record<string, ModelsView> = {}, diagnostics: DiagnosticsView | null = null, actions: ActionView[] | null = [], backups: BackupView[] | null = []): Desk & { sent: Command[] } {
   const sent: Command[] = [];
+  let files = 0;
   return {
     snapshot: () => s,
     link: () => "live",
@@ -412,6 +426,10 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
     },
     async give() {
       return { ok: false, error: "nothing is kept here" };
+    },
+    // Taken whole at once, as a daemon would after the last piece.
+    async file(_agent, p) {
+      return { ok: true, id: p.id ?? `file-${++files}` };
     },
     async extensions() {
       return (s.settings.sources ?? []).map((source) => ({ source, offers: [], plugins: fixedPlugins(source) }));

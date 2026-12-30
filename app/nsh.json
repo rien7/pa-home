@@ -53,6 +53,7 @@
     "application": true,
     "homeDir": true,
     "clipboard": true,
+    "picker": true,
     "notifications": true,
     "windows": {
       "max": 1

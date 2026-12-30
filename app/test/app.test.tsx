@@ -59,6 +59,80 @@ test("narrow: the sections are tabs under the top bar", async () => {
   expect(app.texts()).toContain("最近 3 小时");
 });
 
+test("narrow: 对话 lists the conversations first; one opens as its own screen, and back returns to the list", async () => {
+  const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
+  await app.press("对话 >> nth=0");
+  expect(app.texts()).toContain("工作 PA · 飞书 · Ann");
+  expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
+  await app.press("工作 PA · 和你的对话");
+  expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
+  await app.press("‹");
+  expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
+  expect(app.texts()).not.toContain("设计评审的纪要整理一下发给 Ann");
+});
+
+test("a conversation says the agent is answering only when its turn is about that conversation", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  // 工作 PA's turn is about Ann, not about the owner's chat.
+  expect(app.texts()).not.toContain("工作 PA · 正在回复");
+  expect(app.texts()).not.toContain("正在想怎么回");
+  await app.press("飞书 · Ann");
+  expect(app.texts()).toContain("工作 PA · 正在回复");
+});
+
+test("an ask in a conversation is answered under the message that asked", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  expect(app.texts()).toContain("第 52 周周报写好了，发到团队频道前要你点头");
+  await app.press("允许一次 · 推荐");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: answer work chat 41 allow");
+  expect(app.texts()).toContain("已允许，它会接着做");
+});
+
+test("someone else's conversation is read, not written in, and leads to your chat; a group names who said what", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  await app.press("飞书 · Ann");
+  expect(app.texts()).toContain("报价表今天能给吗？");
+  expect(app.texts()).toContain("工作 PA在这里替你说话，你在这里只看");
+  expect(app.texts()).not.toContain("发送");
+  await app.press("飞书 · 设计评审");
+  expect(app.texts()).toContain("周予");
+  expect(app.texts()).toContain("设计组助理");
+  expect(app.texts()).toContain("评审纪要模板.docx");
+  await app.press("去跟工作 PA说");
+  expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
+  expect(app.texts()).toContain("发送");
+});
+
+test("files picked in your chat go to the daemon at once and with what you say; one can be taken out first, and files go without words too", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  app.onPick(() => [
+    { name: "报价单-C.pdf", type: "application/pdf", data: new Uint8Array([1, 2, 3]) },
+    { name: "旧的.txt", data: new Uint8Array([4]) },
+  ]);
+  await app.press("加文件");
+  expect(app.picks()[0]).toMatchObject({ kind: "files", multiple: true, limit: 10, maxSize: 50 * 1024 * 1024 });
+  expect(app.texts()).toContain("报价单-C.pdf");
+  await app.press("移除旧的.txt");
+  expect(app.texts()).not.toContain("旧的.txt");
+  await app.type("消息", "这份也收好");
+  await app.press("发送");
+  expect(sent(app)).toBe("sent: text work 这份也收好 file-1");
+  expect(app.texts()).not.toContain("报价单-C.pdf");
+  app.onPick(() => [{ name: "合同.docx", data: new Uint8Array([5]) }]);
+  await app.press("加文件");
+  await app.press("发送");
+  expect(sent(app)).toBe("sent: text work 这份也收好 file-1 | text work  file-3");
+});
+
 test("narrow: a task in the list keeps its steps and start under its title, and still opens", async () => {
   const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
   await app.press("任务 >> nth=0");
