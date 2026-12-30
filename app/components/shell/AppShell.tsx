@@ -1,23 +1,45 @@
 // The app's skeleton. Wide: a sidebar whose top picks the scope (all agents, or
-// one) and whose list picks a plugin. Below 720pt the sidebar folds into a top
+// one) and whose list picks a plugin, in groups, setup small at its foot; the
+// page sits on it as a raised sheet. Below 720pt the sidebar folds into a top
 // bar: the plugin you are on, and scope as faces. What the agents are, the
-// counts and the footer come from the host; the shell knows no agent.
+// counts, the groups and the footer come from the host; the shell knows no agent.
 import { effect, Scroll, type ScrollRef, Text, token, View } from "nsh";
 
 import { Face } from "../agent/Face";
 import { Icon, type IconName } from "../base/Icon";
-import { narrow, num, toneFill, type, type Mood, type Tone } from "../theme";
+import { floatShadow, narrow, num, type, type Mood, type Tone } from "../theme";
 
 export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
-export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean };
+export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean; /** The group it is in, said above its first; sections of one group come together. Left out: the first group, which has no heading. */ group?: string; /** Setup: small, at the sidebar's foot. */ foot?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
 type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
 
-function AllMark(props: { tones: Tone[] }) {
+/** All agents in one mark, their faces side by side: none yet, an empty outline; one large; two, three or four small in a square; past four, three and how many more. */
+function AllMark(props: { agents: ShellAgent[] }) {
+  const n = () => props.agents.length;
+  // Where each small face sits in the 24pt square, by how many there are.
+  const spots = (): [number, number][] => (n() === 2 ? [[0, 6.5], [13, 6.5]] : n() === 3 ? [[0, 0], [13, 0], [6.5, 13]] : [[0, 0], [13, 0], [0, 13], [13, 13]]);
   return (
     <View style={{ width: 24, height: 24 }}>
-      <View style={{ position: "absolute", left: 0, top: 4, width: 16, height: 16, borderRadius: 6, backgroundColor: toneFill(props.tones[0] ?? "blue") }} />
-      <View style={{ position: "absolute", left: 8, top: 4, width: 16, height: 16, borderRadius: 6, backgroundColor: toneFill(props.tones[1] ?? "green"), borderWidth: 1.5, borderColor: token("sidebar") }} />
+      <If when={n() === 0}>
+        <View style={{ width: 24, height: 24, borderRadius: 24 * 0.34, borderWidth: 1.5, borderColor: token("border") }} />
+      </If>
+      <If when={n() === 1} else={
+        <Each of={props.agents.slice(0, n() > 4 ? 3 : 4)}>
+          {(a, i) => (
+            <View style={{ position: "absolute", left: spots()[i()]![0], top: spots()[i()]![1] }}>
+              <Face tone={a().tone} mood={a().mood} size={11} />
+            </View>
+          )}
+        </Each>
+      }>
+        <Face tone={props.agents[0]!.tone} mood={props.agents[0]!.mood} size={24} />
+      </If>
+      <If when={n() > 4}>
+        <View class="items-center justify-center" style={{ position: "absolute", left: 13, top: 13, width: 11, height: 11, borderRadius: 11 * 0.34, backgroundColor: token("sidebar-accent") }}>
+          <Text style={{ fontFamily: token("font-mono"), fontSize: 8, lineHeight: 10, color: token("foreground-secondary"), fontWeight: "600" }}>{`+${n() - 3}`}</Text>
+        </View>
+      </If>
     </View>
   );
 }
@@ -44,13 +66,48 @@ function ScopeRow(props: { label: string; sub?: string; selected: boolean; lead:
   );
 }
 
+/** The sections in runs of one group, in their order. */
+function runs(list: ShellSection[]): ShellSection[][] {
+  const out: ShellSection[][] = [];
+  for (const x of list) {
+    const last = out[out.length - 1];
+    if (last && last[0]!.group === x.group) last.push(x);
+    else out.push([x]);
+  }
+  return out;
+}
+
+/** A section in the sidebar: its icon, label and count; `quiet`: setup, small, at the foot. */
+function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
+  const on = () => props.section === props.s.id;
+  return (
+    <View
+      role="button"
+      onPress={() => props.onSection?.(props.s.id)}
+      accessibilityState={{ selected: on() }}
+      class="flex-row items-center gap-3 px-2"
+      style={{ height: props.quiet ? token("height-control-sm") : token("height-control"), borderRadius: token("radius-row"), backgroundColor: on() ? token("sidebar-accent") : "transparent" }}
+      hoverStyle={{ backgroundColor: token("sidebar-accent") }}
+      focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
+    >
+      <Icon name={props.s.icon} size={props.quiet ? 14 : 16} color={on() ? token("sidebar-foreground") : props.quiet ? token("muted-foreground") : token("foreground-secondary")} />
+      <Text class="flex-1" style={{ ...(props.quiet ? type.caption : type.body), color: on() ? token("sidebar-foreground") : props.quiet ? token("muted-foreground") : token("foreground-secondary"), fontWeight: on() ? "600" : "400", numberOfLines: 1 }}>
+        {props.s.label}
+      </Text>
+      <If when={props.s.count}>
+        <Text style={{ ...type.caption, ...num, color: props.s.urgent ? token("wait") : token("muted-foreground"), fontWeight: props.s.urgent ? "600" : "400" }}>{props.s.count}</Text>
+      </If>
+    </View>
+  );
+}
+
 function Sidebar(props: Props) {
   return (
-    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), borderRightWidth: 1, borderColor: token("sidebar-border"), paddingVertical: 16, paddingHorizontal: 12 }}>
+    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingVertical: 16, paddingHorizontal: 12 }}>
       {/* Agents and plugins scroll when there are many agents; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
         <View class="gap-1">
-          <ScopeRow label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark tones={props.agents.map((a) => a.tone)} />} onPress={() => props.onScope?.("all")} />
+          <ScopeRow label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark agents={props.agents} />} onPress={() => props.onScope?.("all")} />
           <Each of={props.agents}>
             {(a, i) => (
               <>
@@ -65,34 +122,26 @@ function Sidebar(props: Props) {
             <ScopeRow label="新 agent" selected={!!props.adding} lead={<View class="items-center justify-center" style={{ width: 24, height: 24 }}><Icon name="add" /></View>} onPress={() => props.onAdd?.()} />
           </If>
         </View>
-        <View class="gap-1">
-          <Each of={props.sections}>
-            {(s) => (
-              <View
-                role="button"
-                onPress={() => props.onSection?.(s().id)}
-                accessibilityState={{ selected: props.section === s().id }}
-                class="flex-row items-center gap-3 px-2"
-                style={{ height: token("height-control"), borderRadius: token("radius-row"), backgroundColor: props.section === s().id ? token("sidebar-accent") : "transparent" }}
-                hoverStyle={{ backgroundColor: token("sidebar-accent") }}
-                focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
-              >
-                <Icon name={s().icon} color={props.section === s().id ? token("sidebar-foreground") : token("foreground-secondary")} />
-                <Text class="flex-1" style={{ ...type.body, color: props.section === s().id ? token("sidebar-foreground") : token("foreground-secondary"), fontWeight: props.section === s().id ? "600" : "400", numberOfLines: 1 }}>
-                  {s().label}
-                </Text>
-                <If when={s().count}>
-                  <Text style={{ ...type.caption, ...num, color: s().urgent ? token("wait") : token("muted-foreground"), fontWeight: s().urgent ? "600" : "400" }}>{s().count}</Text>
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
+        <Each of={runs(props.sections.filter((x) => !x.foot))}>
+          {(run) => (
+            <View class="gap-1">
+              <If when={run()[0]!.group}>
+                <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingBottom: 4, numberOfLines: 1 }}>{run()[0]!.group}</Text>
+              </If>
+              <Each of={run()}>{(s) => <SectionRow {...props} s={s()} />}</Each>
+            </View>
+          )}
+        </Each>
       </Scroll>
-      <If when={props.footer}>
-        <View class="flex-row flex-wrap gap-2 px-2">
-          <Icon name="bridges" size={14} color={token("muted-foreground")} />
-          <Text style={{ ...type.micro, color: token("muted-foreground") }}>{props.footer}</Text>
+      <If when={props.sections.some((x) => x.foot) || props.footer}>
+        <View class="gap-0.5" style={{ borderTopWidth: props.sections.some((x) => x.foot) ? 1 : 0, borderColor: token("sidebar-border"), paddingTop: 8 }}>
+          <Each of={props.sections.filter((x) => x.foot)}>{(s) => <SectionRow {...props} s={s()} quiet />}</Each>
+          <If when={props.footer}>
+            <View class="flex-row flex-wrap gap-2 px-2" style={{ paddingTop: 6 }}>
+              <Icon name="bridges" size={14} color={token("muted-foreground")} />
+              <Text style={{ ...type.micro, color: token("muted-foreground") }}>{props.footer}</Text>
+            </View>
+          </If>
         </View>
       </If>
     </View>
@@ -180,9 +229,12 @@ export function AppShell(props: Props & { children: any }) {
     <If
       when={narrow()}
       else={
-        <View class="flex-1 flex-row" style={{ backgroundColor: token("background") }}>
+        <View class="flex-1 flex-row" style={{ backgroundColor: token("sidebar") }}>
           <Sidebar {...props} />
-          <View class="flex-1">{props.children}</View>
+          {/* The page: a sheet on the sidebar's plane, so where you are and what you read are two layers. */}
+          <View class="flex-1" style={{ marginVertical: 8, marginRight: 8, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
+            {props.children}
+          </View>
         </View>
       }
     >
