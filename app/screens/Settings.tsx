@@ -4,7 +4,7 @@
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, Scroll, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, num, PageHead, padX, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, num, PageHead, padX, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
 import type { ApprovalMode, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -262,34 +262,38 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
     { name: "@botiverse/oar", version: h().versions.oar },
   ];
   return (
-    <Card gap={20}>
-      <CardHead title="daemon 和版本" />
-      <Field label="登录时启动 daemon" hint={atLoginWord(h())}>
-        <If when={h().service} else={<Text style={{ ...type.body, color: token("foreground") }}>设不了</Text>}>
-          {(v) => (
-            <View class="flex-row">
-              <Segmented items={["启动", "不启动"]} on={v().on ? 0 : 1} onChange={(i) => props.onService(i === 0)} />
+    <Fitted>
+      {(wide) => (
+        <Card gap={20}>
+          <CardHead title="daemon 和版本" />
+          <Field label="登录时启动 daemon" hint={atLoginWord(h())}>
+            <If when={h().service} else={<Text style={{ ...type.body, color: token("foreground") }}>设不了</Text>}>
+              {(v) => (
+                <View class="flex-row">
+                  <Segmented items={["启动", "不启动"]} on={v().on ? 0 : 1} onChange={(i) => props.onService(i === 0)} />
+                </View>
+              )}
+            </If>
+          </Field>
+          <View>
+            <Each of={rows()} key={(r) => r.name}>
+              {(r, i) => (
+                <Row first={i() === 0} dense>
+                  <Text class={wide() ? "flex-1" : undefined} style={{ ...type.body, color: token("foreground"), minWidth: 0 }}>{r().name}</Text>
+                  <Text style={{ ...type.caption, ...num, color: token("foreground-secondary") }}>{r().version}</Text>
+                </Row>
+              )}
+            </Each>
+          </View>
+          <If when={differs()}>
+            <View class="flex-row flex-wrap items-center gap-3">
+              <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{busy() ? "正在换成应用这边的，手上的事做完就换" : `在运行的 daemon 是 ${h().versions.daemon}，应用是 ${mine}`}</Text>
+              <If when={!busy() ? props.desk.replace() : null}>{(replace) => <Button small label="换成应用这边的" onPress={() => replace()()} />}</If>
             </View>
-          )}
-        </If>
-      </Field>
-      <View>
-        <Each of={rows()} key={(r) => r.name}>
-          {(r, i) => (
-            <Row first={i() === 0} dense>
-              <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0 }}>{r().name}</Text>
-              <Text style={{ ...type.caption, ...num, color: token("foreground-secondary") }}>{r().version}</Text>
-            </Row>
-          )}
-        </Each>
-      </View>
-      <If when={differs()}>
-        <View class="flex-row flex-wrap items-center gap-3">
-          <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{busy() ? "正在换成应用这边的，手上的事做完就换" : `在运行的 daemon 是 ${h().versions.daemon}，应用是 ${mine}`}</Text>
-          <If when={!busy() ? props.desk.replace() : null}>{(replace) => <Button small label="换成应用这边的" onPress={() => replace()()} />}</If>
-        </View>
-      </If>
-      <Failed text={lost()} />
-    </Card>
+          </If>
+          <Failed text={lost()} />
+        </Card>
+      )}
+    </Fitted>
   );
 }

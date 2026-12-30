@@ -52,6 +52,7 @@
 - 全部 is drawn with the agents' own faces, side by side, never a mark of its own (user, 2026-12-30).
 - 对话 is bubbles. The near side (right) is ours: you in your chat, your agent where it speaks for you; the far side is the others. The agent's bubbles are in its own tone fill, yours and other people's white or grey with a hairline. A run (one author, within five minutes) is 2pt apart with one tail and one face; one line under it says the time, the messenger (in your chat only), and the turn with the way to it. An ask is answered in its card under the message that asked. Only your chat has a field, with + beside it to give files: picked files wait above it as chips (how each is going, 移除) and go with the next message. The others say they are read here, with the way to your chat (user, 2026-12-30).
 - Who a conversation is with is drawn as them: your chat as the agent's face, a person as their mark, a group as its initial on a darker circle with people in the corner (user, 2026-12-30).
+- A list with columns is a table while it is given 720pt itself, and lines when it is given less, whatever the window's width (a detail pane beside it counts): `<Fitted>` measures it, and no page asks the window. As lines: the name and, small at the end of that line, when; then what it is doing; then who (a 14pt face), where and how far as one sentence. One thing at most ends the row (user, 2026-12-30).
 - Below 720pt the sidebar becomes the top bar and columns stack; on a phone a list and its detail are two screens joined by `<Back>` (round center).
 
 ## Words

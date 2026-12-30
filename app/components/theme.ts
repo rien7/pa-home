@@ -1,7 +1,7 @@
 // Shared style values, all read from the theme in nsh.json (`token()` is
 // reactive to the appearance). Text styles are getters, so `...type.body`
 // inside JSX follows a theme change.
-import { token, windowSize } from "nsh";
+import { platform, token, windowSize } from "nsh";
 
 type Size = "micro" | "caption" | "body" | "read" | "title" | "display";
 // Literal names, so a reader (and `seji tokens`) can see every token in use.
@@ -52,6 +52,8 @@ export const num = {
 export const cardShadow = "0 1px 2px rgba(0,0,0,0.05)";
 export const floatShadow = "0 2px 8px rgba(0,0,0,0.08)";
 
+/** A phone or a tablet held in the hand: the system's bars and stacks, rows a finger finds (PhoneShell). Never by the window's width: a narrow window on a desktop is not a phone. */
+export const phone = () => !platform.desktop;
 /** Below 720pt the sidebar folds into a top bar and side-by-side columns stack. */
 export const narrow = (below = 720) => windowSize().width < below;
 /** A row of columns that stacks below a window width (720 by default; pages with fixed panes stack sooner). */

@@ -2,7 +2,7 @@
 // report to hand to someone else, shown before it goes anywhere.
 import { Clipboard, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Glyph, narrow, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Button, Card, CardHead, Face, Fitted, Glyph, num, PageHead, padX, Row, TextLink, type } from "../components";
 import type { DiagnosticsView, LogLine, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayShort, hm, linkSaid, refusalWord, type Trouble, troublesOf } from "../data/words";
@@ -84,38 +84,50 @@ function Log(props: { s: Snapshot; scope: Scope; view: DiagnosticsView | null | 
   const shown = () => (all() ? lines() : lines().slice(0, SHOWN));
   const empty = () => (props.unreachable ? `${props.unreachable}，读不到它的日志` : props.view === undefined ? "正在读" : props.view === null ? "没读到，再读一次试试" : "还没记过什么");
   const who = (l: LogLine) => (l.agent ? (agentOf(props.s, l.agent)?.name ?? l.agent) : "daemon");
+  const at = (l: LogLine) => `${dayShort(l.at, props.s.now)} ${hm(l.at)}`;
   return (
-    <Card gap={0}>
-      <View class="flex-row items-center gap-3">
-        <View class="flex-1">
-          <CardHead title="daemon 日志" count={props.view ? "新的在上" : ""} />
-        </View>
-        <TextLink label="再读一次" onPress={props.onRead} />
-      </View>
-      <If when={shown().length} else={<Quiet text={empty()} />}>
-        <Each of={shown()} key={(l, i) => `${l.at}/${i}/${l.text}`}>
-          {(l, i) => (
-            <Row first={i() === 0} top dense>
-              <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: narrow() ? 40 : 88, flexShrink: 0 }}>{narrow() ? hm(l().at) : `${dayShort(l().at, props.s.now)} ${hm(l().at)}`}</Text>
-              <View class="flex-1" style={{ minWidth: 0 }}>
-                <Text style={{ ...type.micro, color: token("muted-foreground") }}>{who(l())}</Text>
-                <View selectable>
-                  <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{l().text}</Text>
-                </View>
-              </View>
-            </Row>
-          )}
-        </Each>
-        <If when={lines().length > shown().length}>
-          <View class="flex-row" style={{ paddingTop: 8 }}>
-            <TextLink label={`再看 ${lines().length - shown().length} 行`} onPress={() => all.set(true)} />
+    <Fitted>
+      {(wide) => (
+        <Card gap={0}>
+          <View class="flex-row items-center gap-3">
+            <View class="flex-1">
+              <CardHead title="daemon 日志" count={props.view ? "新的在上" : ""} />
+            </View>
+            <TextLink label="再读一次" onPress={props.onRead} />
           </View>
-        </If>
-      </If>
-      <If when={props.view?.path}>
-        <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), paddingTop: 8 }}>{props.view!.path}</Text>
-      </If>
-    </Card>
+          <If when={shown().length} else={<Quiet text={empty()} />}>
+            <Each of={shown()} key={(l, i) => `${l.at}/${i}/${l.text}`}>
+              {(l, i) => (
+                <Row first={i() === 0} top dense>
+                  <If when={wide()}>
+                    <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 88, flexShrink: 0 }}>{at(l())}</Text>
+                  </If>
+                  <View class="flex-1" style={{ minWidth: 0 }}>
+                    <View class="flex-row items-center gap-2">
+                      <Text class="flex-1" style={{ ...type.micro, color: token("muted-foreground"), numberOfLines: 1 }}>{who(l())}</Text>
+                      <If when={!wide()}>
+                        <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{at(l())}</Text>
+                      </If>
+                    </View>
+                    <View selectable>
+                      <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{l().text}</Text>
+                    </View>
+                  </View>
+                </Row>
+              )}
+            </Each>
+            <If when={lines().length > shown().length}>
+              <View class="flex-row" style={{ paddingTop: 8 }}>
+                <TextLink label={`再看 ${lines().length - shown().length} 行`} onPress={() => all.set(true)} />
+              </View>
+            </If>
+          </If>
+          <If when={props.view?.path}>
+            <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), paddingTop: 8 }}>{props.view!.path}</Text>
+          </If>
+        </Card>
+      )}
+    </Fitted>
   );
 }
 

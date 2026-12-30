@@ -7,6 +7,7 @@ export * from "./agent/AgentBrief";
 export * from "./base/Button";
 export * from "./base/Card";
 export * from "./base/CardHead";
+export * from "./base/Fitted";
 export * from "./base/Icon";
 export * from "./base/TextField";
 export * from "./base/Segmented";

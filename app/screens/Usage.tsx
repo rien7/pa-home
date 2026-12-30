@@ -2,7 +2,7 @@
 // tokens each agent used by day, and what they cost where the runtime says it.
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Card, CardHead, DayBars, Face, Meter, narrow, Notice, num, PageHead, padX, Row, TextLink, type } from "../components";
+import { Card, CardHead, DayBars, Face, Fitted, Meter, narrow, Notice, num, PageHead, padX, Row, TextLink, type } from "../components";
 import type { AgentView, QuotaView, QuotaWindow, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { type DayUse, fresh, lastDays, paceOf, quotaWarnings, short } from "../data/usage";
@@ -28,22 +28,26 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
       <PageHead title="用量" sub={`账号的额度，和每个 agent 每天用掉的 token。${priced() ? "有的运行时还报了花多少钱" : "这些运行时只报 token，不报花了多少钱"}`} />
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
-        <Card gap={0}>
-          <View class="flex-row items-center gap-3">
-            <View class="flex-1">
-              <CardHead icon="runtimes" title="额度" />
-            </View>
-            <If when={runtimes().length}>
-              <TextLink label={reading() ? "正在读" : "再读一次"} onPress={() => void read()} />
-            </If>
-          </View>
-          <If when={!runtimes().length}>
-            <Quiet text="还没有 agent 在用运行时" />
-          </If>
-          <Each of={runtimes()} key={(r) => r.id}>
-            {(r, i) => <Account s={s()} r={r()} first={i() === 0} />}
-          </Each>
-        </Card>
+        <Fitted>
+          {(wide) => (
+            <Card gap={0}>
+              <View class="flex-row items-center gap-3">
+                <View class="flex-1">
+                  <CardHead icon="runtimes" title="额度" />
+                </View>
+                <If when={runtimes().length}>
+                  <TextLink label={reading() ? "正在读" : "再读一次"} onPress={() => void read()} />
+                </If>
+              </View>
+              <If when={!runtimes().length}>
+                <Quiet text="还没有 agent 在用运行时" />
+              </If>
+              <Each of={runtimes()} key={(r) => r.id}>
+                {(r, i) => <Account s={s()} r={r()} wide={wide()} first={i() === 0} />}
+              </Each>
+            </Card>
+          )}
+        </Fitted>
         <Each of={agents()} key={(a) => a.id}>
           {(a) => <Days s={s()} agent={a()} />}
         </Each>
@@ -53,7 +57,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
 }
 
 /** One account's limits. */
-function Account(props: { s: Snapshot; r: RuntimeView; first: boolean }) {
+function Account(props: { s: Snapshot; r: RuntimeView; wide: boolean; first: boolean }) {
   const q = () => props.r.quota;
   const credit = () => (q()?.credits?.unlimited ? "另有不限量的额外额度" : q()?.credits?.available && q()?.credits?.balance ? `额外额度还有 ${q()!.credits!.balance}` : "");
   return (
@@ -64,7 +68,7 @@ function Account(props: { s: Snapshot; r: RuntimeView; first: boolean }) {
           <Text style={{ ...type.caption, color: token("muted-foreground") }}>{quotaTitle(props.r, props.s.now)}</Text>
         </View>
         <Each of={q()?.windows ?? []} key={(w) => w.id ?? w.label}>
-          {(w) => <Limit w={w()} quota={q()} now={props.s.now} />}
+          {(w) => <Limit wide={props.wide} w={w()} quota={q()} now={props.s.now} />}
         </Each>
         <If when={q()?.problem}>
           <Text style={{ ...type.caption, color: q()!.problem === "unsupported" ? token("muted-foreground") : token("destructive") }}>{quotaProblemWord[q()!.problem!]}</Text>
@@ -77,7 +81,8 @@ function Account(props: { s: Snapshot; r: RuntimeView; first: boolean }) {
   );
 }
 
-function Limit(props: { w: QuotaWindow; quota?: QuotaView; now: number }) {
+/** With the room, columns: its name, the bar, how much, when it starts again. Without, those words on one line and the bar under them, as long as the line. */
+function Limit(props: { w: QuotaWindow; wide: boolean; quota?: QuotaView; now: number }) {
   const w = () => props.w;
   const pace = () => paceOf(w(), props.now);
   const over = () => w().resetsAt !== undefined && w().resetsAt! <= props.now;
@@ -85,30 +90,28 @@ function Limit(props: { w: QuotaWindow; quota?: QuotaView; now: number }) {
   const percent = () => `${Math.round(share() * 100)}%`;
   const warn = () => warningWord(pace(), w(), props.quota, props.now);
   const reset = () => (over() ? "重新开始了，还没再读" : resetWord(w(), props.now));
-  const name = () => <Text style={{ ...type.caption, color: token("foreground"), width: 132, numberOfLines: 2 }}>{windowName(w())}</Text>;
-  const when = () => <Text style={{ ...type.caption, color: token("muted-foreground") }}>{reset()}</Text>;
-  const bar = (width: number) => <Meter value={share()} width={width} track tone={pace().level === "out" ? "failed" : pace().level === "soon" ? "wait" : "plain"} label={`${windowName(w())}用了 ${percent()}`} />;
-  const said = () => <Text style={{ ...type.caption, ...num, color: token("foreground"), width: 36 }}>{percent()}</Text>;
+  const bar = (width?: number) => <Meter value={share()} width={width} fill={!width} track tone={pace().level === "out" ? "failed" : pace().level === "soon" ? "wait" : "plain"} label={`${windowName(w())}用了 ${percent()}`} />;
   return (
     <View class="gap-1">
       <If
-        when={narrow()}
+        when={props.wide}
         else={
-          <View class="flex-row items-center gap-3">
-            {name()}
-            {bar(160)}
-            {said()}
-            <View class="flex-1">{when()}</View>
+          <View class="gap-2">
+            <View class="flex-row items-baseline gap-2">
+              <Text style={{ ...type.caption, color: token("foreground"), flexShrink: 1 }}>{windowName(w())}</Text>
+              <Text style={{ ...type.caption, ...num, color: token("foreground"), fontWeight: "600" }}>{percent()}</Text>
+              <View class="flex-1" />
+              <Text style={{ ...type.micro, color: token("muted-foreground"), flexShrink: 0, maxWidth: "60%", textAlign: "right" }}>{reset()}</Text>
+            </View>
+            {bar()}
           </View>
         }
       >
-        <View class="flex-row items-center justify-between gap-3">
-          {name()}
-          {when()}
-        </View>
-        <View class="flex-row items-center justify-between gap-3">
-          {bar(240)}
-          {said()}
+        <View class="flex-row items-center gap-3">
+          <Text style={{ ...type.caption, color: token("foreground"), width: 132, numberOfLines: 2 }}>{windowName(w())}</Text>
+          {bar(160)}
+          <Text style={{ ...type.caption, ...num, color: token("foreground"), width: 36 }}>{percent()}</Text>
+          <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{reset()}</Text>
         </View>
       </If>
       <If when={warn()}>

@@ -6,7 +6,7 @@
 // is the owner's own log (Actions.tsx).
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Back, Card, CardHead, DayStrip, Face, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, Segmented, TextLink, type } from "../components";
+import { Back, Card, CardHead, DayStrip, Face, Fitted, Glyph, ListRow, Meter, narrow, num, PageHead, padX, Row, Segmented, TextLink, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayMarks, dayShort, hm, money, reasonWord, repeated, seconds, streamName, turnResult, turnStatus } from "../data/words";
@@ -95,29 +95,17 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
             </Each>
           </Card>
         </If>
-        <Card gap={0}>
-          <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
-            <Each of={listed()} key={keyOf}>
-              {(t) => (
-                <ListRow fixed inCard selected={!narrow() && sel() === t()} onPress={() => picked.set(keyOf(t()))}>
-                  <Glyph status={turnStatus(t())} />
-                  <Face tone={agentOf(s(), t().agent)?.tone ?? "blue"} mood="idle" size={16} />
-                  <View class="flex-1" style={{ minWidth: 0 }}>
-                    <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${t().focus.map((f) => streamName(s(), t().agent, f)).join("、") || "没有对象"}`}</Text>
-                  </View>
-                  <If when={!narrow()}>
-                    <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
-                  </If>
-                  <If when={!t().abandoned} else={<View style={{ width: narrow() ? 32 : 64 }} />}>
-                    <Meter track={false} width={narrow() ? 32 : 64} value={(t().ms ?? 0) / maxMs()} lead={leadOf(t())} tone={meterTone(t())} />
-                  </If>
-                  <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : t().abandoned ? "" : "…"}</Text>
-                </ListRow>
-              )}
-            </Each>
-          </If>
-        </Card>
+        <Fitted>
+          {(wide) => (
+            <Card gap={0}>
+              <If when={turns().length} else={<Quiet text="还没有记下的轮次" />}>
+                <Each of={listed()} key={keyOf}>
+                  {(t) => <TurnRow s={s()} t={t()} wide={wide()} share={(t().ms ?? 0) / maxMs()} selected={!narrow() && sel() === t()} onPress={() => picked.set(keyOf(t()))} />}
+                </Each>
+              </If>
+            </Card>
+          )}
+        </Fitted>
       </Scroll>
       <If when={!narrow() && sel()}>
         <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
@@ -129,6 +117,50 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
         <Back label="日志" onPress={() => picked.set(null)} />
         <TurnDetail s={s()} t={sel()!} onStream={props.onStream} />
       </View>
+    </If>
+  );
+}
+
+/** With the room, columns: how many steps, how long as a bar and in seconds. Without, when it was at the end of its first line and the rest one sentence under it. */
+function TurnRow(props: { s: Snapshot; t: TurnView; wide: boolean; /** Of the longest one's time. */ share: number; selected: boolean; onPress: () => void }) {
+  const t = () => props.t;
+  const about = () => t().focus.map((f) => streamName(props.s, t().agent, f)).join("、") || "没有对象";
+  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
+  const result = () => <Text class={props.wide ? undefined : "flex-1"} style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>;
+  return (
+    <If
+      when={props.wide}
+      else={
+        <ListRow inCard selected={props.selected} onPress={props.onPress}>
+          <View style={{ paddingTop: 3 }}>
+            <Glyph status={turnStatus(t())} />
+          </View>
+          <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+            <View class="flex-row items-center gap-2">
+              {result()}
+              <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), flexShrink: 0 }}>{hm(t().startedAt)}</Text>
+            </View>
+            <View class="flex-row items-center gap-2">
+              {face(14)}
+              <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[reasonWord[t().reason], about(), `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "还在进行"].filter(Boolean).join(" · ")}</Text>
+            </View>
+          </View>
+        </ListRow>
+      }
+    >
+      <ListRow fixed inCard selected={props.selected} onPress={props.onPress}>
+        <Glyph status={turnStatus(t())} />
+        {face(16)}
+        <View class="flex-1" style={{ minWidth: 0 }}>
+          {result()}
+          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${about()}`}</Text>
+        </View>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
+        <If when={!t().abandoned} else={<View style={{ width: 64 }} />}>
+          <Meter track={false} width={64} value={props.share} lead={leadOf(t())} tone={meterTone(t())} />
+        </If>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, textAlign: "right" }}>{t().ms !== undefined ? `${Math.round(t().ms! / 1000)}s` : t().abandoned ? "" : "…"}</Text>
+      </ListRow>
     </If>
   );
 }

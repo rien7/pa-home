@@ -230,6 +230,7 @@ export default definePage({
     { id: "agent-apart", title: "One agent · conversations with others", titleZh: "一个 agent · 和别人的对话", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "work" }, "apart") },
     { id: "ask", title: "An ask, from its notification", titleZh: "从通知打开的一件事", size: [1280, 900], category: "usage", ...screen({ section: "now", scope: "work", ask: { agent: "work", id: "k2" } }) },
     { id: "tasks", title: "Tasks", titleZh: "任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
+    { id: "tasks-list", title: "Tasks · a list where a table has no room", titleZh: "任务 · 放不下表格时是列表", size: [900, 900], category: "usage", ...screen({ section: "tasks", scope: "all" }) },
     { id: "task", title: "A task", titleZh: "一个任务", size: [1280, 900], category: "usage", ...screen({ section: "tasks", scope: "all", task: { agent: "work", id: "t2" } }) },
     { id: "journal", title: "Journal", titleZh: "日志", size: [1280, 900], category: "usage", ...screen({ section: "journal", scope: "all" }) },
     { id: "journal-wrong", title: "Journal · failures that came back", titleZh: "日志 · 反复没做成", size: [1280, 1100], category: "state", ...screen({ section: "journal", scope: "all" }, "journal") },

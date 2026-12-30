@@ -1,13 +1,14 @@
 // Seven days of reminders. Wide: one column per day, weekends on the page tint.
-// Below `listBelow` (1200pt by default) seven columns would squeeze, so the
-// same week reads as a list by day, and the empty days are named once at the end.
+// Given less than `gridFrom` (840pt) seven columns would squeeze, so the same
+// week reads as a list by day, and the empty days are named once at the end.
 import { Text, token, View } from "nsh";
 
 import { Face } from "../agent/Face";
 import { Card } from "../base/Card";
+import { Fitted } from "../base/Fitted";
 import { Row } from "../base/Row";
 import { Glyph } from "../status/Glyph";
-import { narrow, num, type } from "../theme";
+import { num, type } from "../theme";
 import { DayBadge } from "./DayBadge";
 import { ReminderChip, type WeekItem } from "./ReminderChip";
 
@@ -73,13 +74,19 @@ function List(props: { days: WeekDay[] }) {
   );
 }
 
-export function Week(props: { days: WeekDay[]; layout?: "auto" | "grid" | "list"; listBelow?: number }) {
-  const list = () => (props.layout === "list" ? true : props.layout === "grid" ? false : narrow(props.listBelow ?? 1200));
+/** Seven columns of 120. */
+const GRID = 840;
+
+export function Week(props: { days: WeekDay[]; layout?: "auto" | "grid" | "list"; gridFrom?: number }) {
   return (
-    <Card pad={0} gap={0} clip>
-      <If when={list()} else={<Grid days={props.days} />}>
-        <List days={props.days} />
-      </If>
-    </Card>
+    <Fitted from={props.gridFrom ?? GRID}>
+      {(wide) => (
+        <Card pad={0} gap={0} clip>
+          <If when={props.layout === "grid" || (props.layout !== "list" && wide())} else={<List days={props.days} />}>
+            <Grid days={props.days} />
+          </If>
+        </Card>
+      )}
+    </Fitted>
   );
 }

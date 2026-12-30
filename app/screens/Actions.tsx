@@ -3,7 +3,7 @@
 // nothing done since was about the same thing.
 import { effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Card, CardHead, Face, num, PageHead, padX, Row, TextField, TextLink, type } from "../components";
+import { Card, CardHead, Face, Fitted, num, PageHead, padX, Row, TextField, TextLink, type } from "../components";
 import type { ActionView, Snapshot } from "../../protocol/src/index.ts";
 import { didWord, findActions, undoRefused } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -62,12 +62,16 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
         <If when={found().length} else={<Card><Quiet text={empty()} /></Card>}>
           <Each of={days()} key={(d) => d.day}>
             {(d) => (
-              <Card gap={0}>
-                <CardHead title={d().day} />
-                <Each of={d().items} key={(a) => a.id}>
-                  {(a, i) => <Done first={i() === 0} a={a()} s={s()} all={props.scope === "all"} failed={failed()?.id === a().id ? failed()!.text : null} onUndo={() => void undo(a())} />}
-                </Each>
-              </Card>
+              <Fitted>
+                {(wide) => (
+                  <Card gap={0}>
+                    <CardHead title={d().day} />
+                    <Each of={d().items} key={(a) => a.id}>
+                      {(a, i) => <Done wide={wide()} first={i() === 0} a={a()} s={s()} all={props.scope === "all"} failed={failed()?.id === a().id ? failed()!.text : null} onUndo={() => void undo(a())} />}
+                    </Each>
+                  </Card>
+                )}
+              </Fitted>
             )}
           </Each>
           <If when={found().length > shown()}>
@@ -81,19 +85,27 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
   );
 }
 
-function Done(props: { a: ActionView; s: Snapshot; all: boolean; first: boolean; failed: string | null; onUndo: () => void }) {
+/** With the room, when it was and whose in columns before it; without, the time ends its first line. */
+function Done(props: { a: ActionView; s: Snapshot; all: boolean; wide: boolean; first: boolean; failed: string | null; onUndo: () => void }) {
   const word = () => didWord(props.a.did, props.s);
   const under = () => [props.all ? props.a.agent?.name : undefined, word().detail].filter(Boolean).join(word().detail?.includes("\n") ? "\n" : " · ");
   return (
     <Row first={props.first} top>
-      <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, flexShrink: 0, paddingTop: 2 }}>{hm(props.a.at)}</Text>
+      <If when={props.wide}>
+        <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 40, flexShrink: 0, paddingTop: 2 }}>{hm(props.a.at)}</Text>
+      </If>
       <If when={props.all}>
         <View style={{ width: 16, paddingTop: 3 }}>
           <If when={props.a.agent && agentOf(props.s, props.a.agent.id)}>{(g) => <Face tone={g().tone} mood="idle" size={16} />}</If>
         </View>
       </If>
       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-        <Text style={{ ...type.body, color: props.a.undoneAt ? token("muted-foreground") : token("foreground") }}>{word().text}</Text>
+        <View class="flex-row items-start gap-2">
+          <Text class="flex-1" style={{ ...type.body, color: props.a.undoneAt ? token("muted-foreground") : token("foreground") }}>{word().text}</Text>
+          <If when={!props.wide}>
+            <Text style={{ ...type.micro, ...num, color: token("muted-foreground"), flexShrink: 0, paddingTop: 2 }}>{hm(props.a.at)}</Text>
+          </If>
+        </View>
         <If when={under()}>
           <Text style={{ ...type.caption, color: token("muted-foreground") }}>{under()}</Text>
         </If>
