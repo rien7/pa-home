@@ -4,14 +4,15 @@
 import { Scroll, signal, Text, token, View } from "nsh";
 
 import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, padX, type Status, Steps, TextLink, type } from "../components";
-import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
+import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, well } from "../data/words";
+import { brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, openAsks, openWord, projectName, reasonWord, refusalWord, routine, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, untouchedWord, well } from "../data/words";
 import { AskList } from "./Asks";
+import { HeldBar, heldChange, stillSo } from "./hold";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
 import { UpdateNotice } from "./Update";
@@ -186,10 +187,34 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
   );
 }
 
-export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void }) {
+/** 有空看看: what is off and does not press: projects nobody wrote for long where they stand. */
+export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: string) => void; onStill: (p: ProjectView) => void }) {
+  return (
+    <Each of={staleIn(props.s, props.scope)} key={(p) => p.id}>
+      {(p, i) => (
+        <Entry
+          first={i() === 0}
+          lead={<Glyph status="waiting" />}
+          title={`「${projectName(p())}」的现状${p().status!.confirmed ? "，" : " "}${untouchedWord(p().status!)}`}
+          sub={`可能过时了，写的还是：${p().status!.text}`}
+          tail={<Source icon="projects" scope={props.scope} />}
+        >
+          <View class="flex-row items-center gap-4" style={{ paddingTop: 2 }}>
+            <TextLink label="还是这样" name={`「${projectName(p())}」的现状还是这样`} onPress={() => props.onStill(p())} />
+            <TextLink label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
+          </View>
+        </Entry>
+      )}
+    </Each>
+  );
+}
+const staleIn = (s: Snapshot, scope: Scope) => s.projects.filter((p) => untouched(p) && (scope === "all" || p.agents.includes(scope))).sort((a, b) => untouched(b)! - untouched(a)!);
+
+export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
+  const still = heldChange();
   const hold = async (a: AgentView) => {
     const paused = a.state === "paused";
     const r = await props.desk.command({ kind: paused ? "agent_resume" : "agent_pause", agent: a.id });
@@ -257,6 +282,17 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <Next s={s()} scope={props.scope} limit={5} />
           </Card>
           <Overviews extended={props.extended} scope={props.scope} onOpen={(id) => props.onSection?.(ofExtension(id))} />
+          <If when={staleIn(s(), props.scope).length || still.pending() || still.note()}>
+            <Card gap={0}>
+              <CardHead title="有空看看" />
+              <If when={still.pending() || still.note()}>
+                <View style={{ paddingTop: 8 }}>
+                  <HeldBar held={still} />
+                </View>
+              </If>
+              <Glance s={s()} scope={props.scope} onProject={props.onProject} onStill={(p) => stillSo(props.desk, still, { id: p.id, name: projectName(p) }, p.status!.at)} />
+            </Card>
+          </If>
         </View>
       </View>
     </Scroll>

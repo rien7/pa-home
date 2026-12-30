@@ -30,11 +30,13 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
     if (!r.ok) failed.set(`${not}：${refusalWord(r)}`);
     return r.ok;
   };
-  const hold = (what: string, c: Command, done: string, not: string) =>
+  const hold = (what: string, c: Command, done: string, not: string) => {
+    const { desk } = props;
     held.start(what, async () => {
-      const r = await props.desk.command(c);
-      return r.ok ? done : `${not}：${refusalWord(r)}`;
+      const r = await desk.command(c);
+      return r.ok ? done : { failed: `${not}：${refusalWord(r)}` };
     });
+  };
   return (
     <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
       <PageHead title="联系人" sub="在别处也能找到 agent，那边和这里是同一段对话；它只和你加过的人说话" />

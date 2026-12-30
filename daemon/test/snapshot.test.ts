@@ -10,7 +10,9 @@ import { logPath, openLog } from "../src/log.ts";
 import { scrub } from "../src/scrub.ts";
 import { lineView } from "../src/memory.ts";
 import { collectAgent, entriesAt, turnView } from "../src/snapshot.ts";
-import { allDown, up } from "./up.ts";
+import { forgetMessages } from "../src/forget.ts";
+import { until } from "./place.ts";
+import { allDown, answer, asked, up } from "./up.ts";
 
 /** Shaped like a key, and nobody's. */
 const KEY = `sk-${"aB3".repeat(8)}`;
@@ -150,8 +152,8 @@ test("what a turn posted keeps its words, and an ask its time, however much was 
   expect(Date.now() - ask.at).toBeLessThan(60_000);
   await says(220);
   const part = await read();
-  // The ask is not listed any more; that it was one is still known.
-  expect(part.asks).toEqual([]);
+  // It waits, so it is still listed.
+  expect(part.asks).toEqual([ask]);
   const [said, asked] = part.turns.flatMap((t) => t.posted).filter((p) => p.stream === "chat").sort((a, b) => a.seq - b.seq);
   expect(said).toEqual({ stream: "chat", seq: said!.seq, text: "先说一句" });
   expect(asked).toMatchObject({ text: expect.stringContaining("周六去吗？"), ask: true });
@@ -168,4 +170,25 @@ test("entries are read by where they are, near ones at once, and one that cannot
   expect([...got].map(([seq, e]) => [seq, e.text])).toEqual([[3, "3"], [202, "202"], [203, "203"]]);
   expect(reads).toEqual([3, 203, 900, 5000]);
   expect(await entriesAt({ history }, "chat", [])).toEqual(new Map());
+});
+
+test("what waits for an answer is listed, kept and answered however much was said after it", async () => {
+  const u = await up();
+  await u.turn(async (call) => await call("message_post", { text: "好" }));
+  const h = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  await u.send({ kind: "memory_edit", project: "home:work", edits: [{ key: "notes/rules.md", index: 0, was: null, text: "- 报价先给我看" }] });
+  await u.turn(async (call) => (await call("message_post", { text: "问一下" }), call("memory_ask_owner", { key: "notes/rules.md", old: "- 报价先给我看", new: "- 报价不用给我看" })));
+  const ask = await asked(u);
+  for (let i = 0; i < 260; i++) await h.inbox.append("chat", { author: "work", body: { text: `第 ${i} 句` } }, { basis: null });
+  const seen = await until(async () => (await u.see()).asks.filter((a) => a.id === ask.id), "it is listed");
+  expect(seen).toEqual([ask]);
+  // Forgetting what is old leaves it, once the agent has caught up.
+  await h.inbox.read("work", "chat");
+  const later = Date.now() + 1000;
+  expect(await forgetMessages({ inbox: h.inbox, agent: "work", tasks: new Set(), before: later, now: later, files: "/nowhere" })).toBeGreaterThan(200);
+  expect((await u.see()).asks.filter((a) => a.decision.state === "open")).toEqual([ask]);
+  await answer(u, "allow");
+  await until(async () => (await h.memory.space().load()).snapshot.get("notes/rules.md")?.includes("- 报价不用给我看"), "it is done");
+  // Its answer is new, so it is still there, answered.
+  expect((await u.see()).asks.find((a) => a.id === ask.id)).toMatchObject({ seq: ask.seq, at: ask.at, title: ask.title, decision: { state: "answered", choice: "allow" } });
 });

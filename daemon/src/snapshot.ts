@@ -4,7 +4,7 @@
 import { parsePlanCall } from "@rien7/agent/context/core";
 import type { Inbox, ViewEntry } from "@rien7/agent/inbox";
 import type { AskState } from "@rien7/agent/kit";
-import { askOf, asksIn, kitDefaults, type LastingGrant } from "@rien7/agent/kit";
+import { askAt, askOf, kitDefaults, openAsks, type LastingGrant } from "@rien7/agent/kit";
 import type { TaskActivity } from "@rien7/agent/kit/crew";
 import type { Task, TimelineItem } from "@rien7/agent/run/crew";
 import type { Activity } from "@rien7/agent/kit";
@@ -222,6 +222,13 @@ export async function entriesAt(inbox: Pick<Inbox, "history">, stream: string, s
   return out;
 }
 
+/** The asks among the last entries of a conversation, and those an answer among them is to, which may be from long before. */
+async function lately(inbox: Inbox, stream: string): Promise<AskState[]> {
+  const last = await newest(inbox, stream, 50);
+  const seqs = new Set(last.flatMap((e) => (askOf(e) ? [e.seq] : e.replyTo !== undefined && e.replyTo < last[0]!.seq ? [e.replyTo] : [])));
+  return (await Promise.all([...seqs].map((seq) => askAt(inbox, stream, seq)))).filter((a) => a !== null);
+}
+
 /** Pages of 50 that are looked through for the last words in a conversation. */
 const PAGES = 4;
 
@@ -232,8 +239,11 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const streams = await h.inbox.streams(id).catch(() => []);
   const items = await h.inbox.list(id).catch(() => []);
   const asks: AskView[] = [];
+  // What waits for an answer is all of it here, however long ago it was asked; of what was settled, the last.
+  const open = await openAsks(h.inbox, { member: id }).catch(() => []);
   for (const s of streams) {
-    const states = await asksIn(h.inbox, s.id, 50).catch(() => [] as AskState[]);
+    const settled = await lately(h.inbox, s.id).catch(() => [] as AskState[]);
+    const states = [...new Map([...open.filter((o) => o.stream === s.id), ...settled].map((st) => [st.seq, st])).values()].sort((x, y) => x.seq - y.seq);
     if (!states.length) continue;
     const entries = await entriesAt(h.inbox, s.id, states.map((st) => st.seq));
     for (const st of states) asks.push(askView(id, s.id, st, ms(entries.get(st.seq)?.at ?? "") || 0));

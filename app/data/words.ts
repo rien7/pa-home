@@ -572,6 +572,13 @@ export function projectLine(p: ProjectView, s: Snapshot): string {
   return [...(p.status ? [p.status.text, `${dayWord(p.status.at, s.now)} ${hm(p.status.at)}`] : ["还没有现状", lines]), toDo].filter(Boolean).join(" · ");
 }
 
+/** Where it stands, of one that was not put away: of that it does not matter any more. */
+export const standsNow = (p: ProjectView) => (p.archivedAt ? undefined : p.status);
+/** For how many days nobody wrote it anew, or said that it is still so, when that is long. */
+export const untouched = (p: ProjectView) => standsNow(p)?.stale;
+/** That, after 现状. */
+export const untouchedWord = (st: { stale?: number; confirmed?: number }) => (st.confirmed ? `你说还是这样已经 ${st.stale} 天了` : `${st.stale} 天没更新`);
+
 /** Which agents have it open now; empty: none. */
 export const inHand = (s: Snapshot, p: ProjectView) => {
   const names = s.agents.filter((a) => a.projects.includes(p.id)).map((a) => a.name);

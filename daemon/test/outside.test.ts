@@ -393,10 +393,40 @@ test("a turn that goes on with the one before has what that one had", async () =
   expect((await asked(u)).title).toContain("用了外部工具 WebFetch");
 });
 
-test("a tool from outside that ended just before the call counts", async () => {
+test("a turn that goes on with one that had nothing of others in it writes freely: its record is all there as it ends", async () => {
   const u = await up();
-  const { did } = await u.turn(async (call, t) => (await t.tool("WebFetch", "{}"), add(call, "网页上说的")));
-  expect(did).toMatchObject({ code: "held" });
+  let next: Promise<{ input: string; did: string }> | undefined;
+  await u.turn(async (_call, t) => {
+    await t.tool("Read", "{}");
+    next = u.turn(async (call) => (await add(call, "交物业费")).code ?? "written", "work", async () => undefined);
+  });
+  const { input, did } = await next!;
+  expect(input).toContain("The turn ended without a reply");
+  expect(did).toBe("written");
+});
+
+test("a tool of the runtime's that was used just before counts at once, whatever is then written about the owner", async () => {
+  const u = await up();
+  const writes: Record<string, (call: Call, text: string) => ReturnType<Call>> = {
+    todo: add,
+    note: (call, text) => call("memory_write", { space: "owner", key: "notes/web.md", content: `- ${text}\n` }),
+  };
+  for (const tool of ["WebSearch", "WebFetch"])
+    for (const [what, write] of Object.entries(writes)) {
+      const { did } = await u.turn(async (call, t) => {
+        await call("message_post", { text: "好" });
+        // Nothing between the two, and much before them that is still being written down: the record has to be waited for.
+        const before = Array.from({ length: 50 }, () => t.tool("Read", "{}"));
+        await Promise.all([...before, t.tool(tool, "{}")]);
+        return write(call, `${tool} 说的`);
+      });
+      expect([tool, what, did.code]).toEqual([tool, what, "held"]);
+      expect((await asked(u)).title).toContain(`用了外部工具 ${tool}`);
+      await answer(u, "deny");
+      await until(async () => !(await asks(u)).length, "it is settled");
+    }
+  expect(await items(u)).toEqual([]);
+  expect(await lines(u, "owner")).toEqual([]);
 });
 
 test("what the runtime left running, and began a turn with, is not the owner's word", async () => {
@@ -445,9 +475,14 @@ const rule = async (u: Up) => {
   const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
   let now = "";
   /** Whether the turn's record has its end. */
-  const told = { ended: true, /** Its record takes a while to read, and is told as it is then. */ slow: false };
+  const told = { ended: true, /** Something is missing in it. */ partial: false, /** The turn it is of, when not the one that began last. */ of: "", /** It cannot be read. */ fails: false, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
   const plugin = outsidePlugin({ projects: u.host.projects, agent: "work", owner, chat: "chat", given: () => [] });
-  const trace = async () => (told.slow && (await Bun.sleep(5)), { turn: { id: now, calls: [], ...(told.ended ? { ended: true } : {}) } }) as unknown as Trace;
+  const trace = async () => {
+    if (told.fails) throw new Error("it cannot be read");
+    const turn = { id: told.of || now, ...(told.partial ? { partial: true } : {}), calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };
+    if (told.slow) await Bun.sleep(5);
+    return { turn } as unknown as Trace;
+  };
   const { observe, toolPolicies } = (await plugin.setup({ inbox, conversation: "lead", trace } as unknown as PluginContext))!;
   const [guard] = toolPolicies!;
   const scope = (turn: string) => ({ turn }) as TurnScope;
@@ -460,12 +495,15 @@ const rule = async (u: Up) => {
     },
     /** It is on its way, and has not begun. */
     sending: (id: string) => run({ kind: "turn_starting", turn: { id, focus: [], reason: "person" } }),
-    end(id: string) {
-      this.ending(id);
-      this.over(id);
-    },
+    /** Its end is not told yet; it never is when the kit cannot save it. */
     ending: (id: string) => run({ kind: "turn_ending", turn: { id, focus: [], reason: "person" } }),
-    over: (id: string) => run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null }),
+    told: (id: string) => run({ kind: "turn_ended", end: { turn: { id, focus: [], reason: "person" } }, next: null }),
+    /** `between`: what happens while what comes next is being settled. */
+    end(id: string, between?: () => void) {
+      this.ending(id);
+      between?.();
+      this.told(id);
+    },
     read: (id: string, target: string) => guard!.after!({ id: "c", tool: "inbox_read", input: { target } } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
     recalled: (id: string, ref: string) => guard!.after!({ id: "c", tool: "context_resolve", input: { ref } } as never, { effect: "read" } as never, scope(id), { ok: true, value: { ref } } as never),
     /** Calls of other turns: of workers, of other agents. */
@@ -502,17 +540,81 @@ test("a turn's calls that its record may lack are not taken for none", async () 
   expect(await r.add("t2")).toEqual([UNKNOWN]);
 });
 
-test("a turn that goes on before the record of the one before was read is not held for it", async () => {
+test("a turn that goes on before the record of the one before was read waits for what is in it", async () => {
+  const u = await up();
+  for (const [calls, from] of [[[], []], [["WebSearch"], [{ kind: "tool", name: "WebSearch" }]]] as const) {
+    const r = await rule(u);
+    r.slow = true;
+    r.calls = [...calls];
+    r.begin("t1");
+    r.end("t1");
+    // The next one's is there at once.
+    r.slow = false;
+    r.calls = [];
+    r.begin("t2", { parent: "t1" });
+    expect(await r.add("t2")).toEqual([...from]);
+  }
+});
+
+test("what is recorded of a turn while it ends counts for the one that goes on with it; a record that is another's by then says nothing of it", async () => {
+  const u = await up();
+  const after = async (between: (r: Awaited<ReturnType<typeof rule>>) => void) => {
+    const r = await rule(u);
+    r.begin("t1");
+    r.end("t1", () => between(r));
+    Object.assign(r, { calls: [], partial: false, of: "", fails: false });
+    r.begin("t2", { parent: "t1" });
+    return r.add("t2");
+  };
+  expect(await after(() => {})).toEqual([]);
+  expect(await after((r) => (r.calls = ["WebFetch"]))).toEqual([{ kind: "tool", name: "WebFetch" }]);
+  // As the kit marks a call that came after the end.
+  expect(await after((r) => (r.partial = true))).toEqual([UNKNOWN]);
+  expect(await after((r) => Object.assign(r, { of: "t9", calls: ["WebFetch"], partial: true }))).toEqual([]);
+  // What cannot be read may have had more.
+  expect(await after((r) => (r.fails = true))).toEqual([UNKNOWN]);
+});
+
+test("a turn whose end is never told counts by what was read of it as it ended", async () => {
+  const u = await up();
+  const after = async (was: object) => {
+    const r = await rule(u);
+    Object.assign(r, { slow: true, ...was });
+    r.begin("t1");
+    r.ending("t1");
+    Object.assign(r, { slow: false, calls: [], ended: true, fails: false, of: "" });
+    r.begin("t2", { parent: "t1" });
+    return r.add("t2");
+  };
+  expect(await after({})).toEqual([]);
+  // It is waited for.
+  expect(await after({ calls: ["WebFetch"] })).toEqual([{ kind: "tool", name: "WebFetch" }]);
+  expect(await after({ ended: false })).toEqual([UNKNOWN]);
+  expect(await after({ of: "t9" })).toEqual([UNKNOWN]);
+  expect(await after({ fails: true })).toEqual([UNKNOWN]);
+});
+
+test("the end of a turn may be in the later of the two readings, also when the first is being waited for", async () => {
   const u = await up();
   const r = await rule(u);
-  r.slow = true;
+  r.ended = false;
   r.begin("t1");
-  r.ending("t1");
-  // What comes next is settled meanwhile.
-  await Bun.sleep(20);
-  r.over("t1");
+  r.end("t1", () => (r.ended = true));
   r.begin("t2", { parent: "t1" });
   expect(await r.add("t2")).toEqual([]);
+
+  const s = await rule(u);
+  Object.assign(s, { ended: false, slow: true });
+  s.begin("t1");
+  s.ending("t1");
+  s.begin("t2", { parent: "t1" });
+  Object.assign(s, { ended: true, slow: false });
+  const asked = s.add("t2");
+  await Bun.sleep(1);
+  // Told only now, and with a call the first did not have.
+  Object.assign(s, { of: "t1", calls: ["WebFetch"], slow: true });
+  s.told("t1");
+  expect(await asked).toEqual([{ kind: "tool", name: "WebFetch" }]);
 });
 
 test("what a turn read is still known to it after calls of many other turns", async () => {

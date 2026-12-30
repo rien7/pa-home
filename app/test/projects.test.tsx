@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-import { usual } from "../data/fixture";
-import { authorIn, forProject, inHand, openWord, projectLine, projectName } from "../data/words";
+import { projectsUntouched, usual } from "../data/fixture";
+import { authorIn, forProject, inHand, openWord, projectLine, projectName, untouched } from "../data/words";
 
 const entry = "./Projects.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
@@ -353,4 +353,144 @@ test("where one agent takes part, it is that one's", async () => {
   await app.press("工作 PA 做");
   await app.press("加上");
   expect(sent(app)).toContain("todo_add p-bids work 催两家");
+});
+
+test("现在 says of which projects nobody wrote for long where they stand, the longest first, and leads there", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  const at = (t: string) => app.texts().indexOf(t);
+  expect(app.texts()).toContain("有空看看");
+  expect(at("「供应商年审」的现状，你说还是这样已经 17 天了")).toBeGreaterThan(at("刚才"));
+  expect(at("「老房翻新」的现状 16 天没更新")).toBeGreaterThan(at("「供应商年审」的现状，你说还是这样已经 17 天了"));
+  expect(app.texts()).toContain("可能过时了，写的还是：水电改完，等周四验收");
+  // One that was put away is over.
+  expect(app.texts().filter((t) => t.includes("国庆去云南"))).toEqual([]);
+  await app.press("去看看 >> nth=1");
+  expect(app.texts()).toContain("可能过时");
+  expect(app.texts()).toContain("16 天没更新");
+  expect(app.texts()).toContain("生活 PA 写的 · 12 月 12 日 20:10");
+});
+
+test("an agent's page says it of the projects it takes part in; the list marks those under way", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("项目 >> nth=0");
+  expect(app.texts().filter((t) => t === "可能过时")).toHaveLength(2);
+  await app.press("国庆去云南");
+  expect(app.texts()).not.toContain("可能过时");
+  await app.press("生活 PA >> nth=0");
+  await app.press("现在 >> nth=0");
+  expect(app.texts()).toContain("「老房翻新」的现状 16 天没更新");
+  expect(app.texts()).not.toContain("「供应商年审」的现状，你说还是这样已经 17 天了");
+  expect(untouched(projectsUntouched.projects.find((p) => p.id === "p-trip")!)).toBeUndefined();
+});
+
+test("while every project stands where it says, nothing is said of it", async () => {
+  const app = await open(entry, desktop);
+  expect(app.texts()).not.toContain("有空看看");
+  await app.press("项目 >> nth=0");
+  expect(app.texts()).not.toContain("可能过时");
+});
+
+test("the owner says on 现在 that a project still stands so: after a hold it is not told any more, and that is said", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  expect(app.texts()).toContain("5 秒后记下「老房翻新」的现状还是这样");
+  await app.press("撤回");
+  expect(sent(app)).toBe("sent: none");
+  await app.press("「老房翻新」的现状还是这样");
+  await app.wait(5200);
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${projectsUntouched.projects.find((p) => p.id === "p-move")!.status!.at}`);
+  expect(app.texts()).toContain("记下了，「老房翻新」的现状还是这样");
+  expect(app.texts()).not.toContain("「老房翻新」的现状 16 天没更新");
+  // Written anew meanwhile: it is not what they saw.
+  await app.press("「供应商年审」的现状还是这样");
+  await app.wait(5200);
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  expect(app.texts()).toContain("「供应商年审」的现状，你说还是这样已经 17 天了");
+});
+
+test("they say it on the project's page too, where it then says when they did", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("去看看「老房翻新」");
+  await app.press("现状还是这样");
+  await app.wait(5200);
+  expect(sent(app)).toContain("project_status_confirm p-move");
+  expect(app.texts()).not.toContain("可能过时");
+  expect(app.texts()).toContain("生活 PA 写的 · 12 月 12 日 20:10 · 今天 14:20 你说还是这样");
+  // The words are as they were.
+  expect(app.texts()).toContain("水电改完，等周四验收");
+});
+
+test("who leaves the page before the hold is over meant it: it goes then, once; what was taken back does not", async () => {
+  const at = (id: string) => projectsUntouched.projects.find((p) => p.id === id)!.status!.at;
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("撤回");
+  await app.press("去看看「老房翻新」");
+  expect(sent(app)).toBe("sent: none");
+  await app.press("现在 >> nth=0");
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("去看看「老房翻新」");
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+  expect(app.texts()).not.toContain("可能过时");
+  await app.wait(5200);
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+});
+
+test("what is held on a project's page is of that project, also when it goes as another is opened", async () => {
+  const at = (id: string) => projectsUntouched.projects.find((p) => p.id === id)!.status!.at;
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("去看看「老房翻新」");
+  await app.press("现状还是这样");
+  await app.press("‹ 项目");
+  await app.press("供应商年审");
+  expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
+});
+
+test("a change that went as its page was left says on the next one that it did not work, until that is read; one that worked says nothing", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「老房翻新」的现状还是这样");
+  await app.press("去看看「供应商年审」");
+  expect(sent(app)).toContain("project_status_confirm p-move");
+  expect(app.texts()).not.toContain("知道了");
+  await app.press("现状还是这样");
+  await app.press("日志");
+  expect(app.texts()).toContain("「记下「供应商年审」的现状还是这样」没做成");
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  // On whatever page.
+  await app.press("授权");
+  expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
+  await app.press("知道了");
+  expect(app.texts()).not.toContain("没记下：刚有人写了新的，先看看新的");
+});
+
+test("so does one that was under way as the page was left, and one that broke in the app; where the page is still there, it says so itself", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("项目 >> nth=0");
+  await app.press("老房翻新 >> nth=0");
+  await app.press("收起来");
+  await app.wait(5200);
+  expect(app.texts()).toContain("「收起「老房翻新」」没做成：应用里出错了，再试一次");
+  expect(app.texts()).not.toContain("知道了");
+  await app.press("收起来");
+  await app.press("日志");
+  expect(app.texts()).toContain("「收起「老房翻新」」没做成");
+  expect(app.texts()).toContain("应用里出错了，再试一次");
+  await app.press("知道了");
+  await app.press("项目 >> nth=0");
+  await app.press("国庆去云南");
+  await app.press("拿回来");
+  await app.wait(5200);
+  await app.press("日志");
+  expect(app.texts()).not.toContain("知道了");
+  await app.wait(1000);
+  expect(app.texts()).toContain("「拿回「国庆去云南」」没做成");
+});
+
+test("one that gives way to the next goes, and says that it did not work", async () => {
+  const app = await open("./Untouched.app.tsx", desktop);
+  await app.press("「供应商年审」的现状还是这样");
+  await app.press("「老房翻新」的现状还是这样");
+  expect(app.texts()).toContain("「记下「供应商年审」的现状还是这样」没做成");
+  await app.wait(5200);
+  expect(app.texts()).toContain("记下了，「老房翻新」的现状还是这样");
 });

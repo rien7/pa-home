@@ -50,9 +50,10 @@ export function TodoCard(props: { desk: Desk; p: ProjectView; held: Held; /** Th
   const remove = ({ p, t }: TodoItem) => {
     editing.set(null);
     const { id: project } = p;
+    const { desk } = props;
     props.held.start(`删掉待办「${t.text}」`, async () => {
-      const r = await props.desk.command({ kind: "todo_remove", project, todo: t.id, version: t.version });
-      return r.ok ? `删掉了「${t.text}」` : `没删掉「${t.text}」：${refused(r)}`;
+      const r = await desk.command({ kind: "todo_remove", project, todo: t.id, version: t.version });
+      return r.ok ? `删掉了「${t.text}」` : { failed: `没删掉「${t.text}」：${refused(r)}` };
     });
   };
   const row = (x: () => TodoItem, i: () => number) => (
@@ -211,9 +212,10 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held }) {
     const { id } = props.p;
     const say = (verb: string) => mountThen(verb, m.plugin === "todo" ? m : { plugin: m.plugin, name });
     const what = say(to ? "挂上" : "卸下");
+    const { desk } = props;
     props.held.start(what, async () => {
-      const r = await props.desk.command({ kind: "plugin_mount", project: id, ...m, on: to });
-      return r.ok ? (to ? say("挂上了") : `${say("卸下了")}${m.plugin === "todo" ? "，里面的都留着" : "，在这个项目里用不了它了"}`) : `没${what}：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "plugin_mount", project: id, ...m, on: to });
+      return r.ok ? (to ? say("挂上了") : `${say("卸下了")}${m.plugin === "todo" ? "，里面的都留着" : "，在这个项目里用不了它了"}`) : { failed: `没${what}：${refusalWord(r)}` };
     });
   };
   return (

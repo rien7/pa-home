@@ -10,9 +10,9 @@
 import type { Database } from "bun:sqlite";
 import { sqlQueue } from "@rien7/agent/index";
 import { createSqliteStore, type MemorySpace, type NamedSpace, openMemory, type Revision } from "@rien7/agent/memory";
-import { defaultGuardPolicy, type LineMeta } from "@rien7/agent/memory/core";
-import { type MemorySummary, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
-import { memorySummary } from "./memory.ts";
+import { defaultGuardPolicy, defaultHealthPolicy, type LineMeta } from "@rien7/agent/memory/core";
+import { type MemorySummary, type MemoryView, type GivenPlugin, type Mountable, type MountView, type ProjectView, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { memoryView, notesBrief, type NotesBrief } from "./memory.ts";
 import { isGiven, type KeptMounts, type MountStore, mountStore } from "./mounts.ts";
 import { agentOfHome, calledBy, HOME, homeOf, OWNER } from "./project-ids.ts";
 import { Refused } from "./refused.ts";
@@ -43,6 +43,8 @@ export interface ProjectRow {
   agents: string[];
   at: number;
   archivedAt?: number;
+  /** When the owner last said that it still stands as it is written. */
+  confirmedAt?: number;
 }
 
 /** Why it was closed for an agent that had it open. */
@@ -58,6 +60,7 @@ export interface ProjectStore {
   add(p: ProjectRow): boolean;
   set(id: string, name: string, agents: string[]): boolean;
   archive(id: string, at: number | null): void;
+  confirm(id: string, at: number | null): void;
   /** What an agent has open, the one opened first first. `seen`: the version of its status the agent knows. */
   opened(agent: string): { project: string; seen: number }[];
   /** `context`: the one it is given in (`project-plugin.ts`). */
@@ -94,6 +97,11 @@ export interface ProjectStore {
 
 /** Where a project stands is anyone's to write, as a whole. The other notes, and all about the owner, are kept as the kit keeps an agent's own. */
 const guardOf = (id: string) => (id === OWNER ? defaultGuardPolicy : { ...defaultGuardPolicy, massDeleteExempt: [STATUS_NOTE], ownerLinesExempt: [STATUS_NOTE] });
+
+/** Where a project stands is written anew as it goes on: two weeks without that, and it may be true no more. Other notes keep for as long as the kit has it. */
+const STATUS_STALE_DAYS = 14;
+const DAY = 86_400_000;
+const healthOf = (id: string) => (id === OWNER ? defaultHealthPolicy : { ...defaultHealthPolicy, staleDaysOf: { [STATUS_NOTE]: STATUS_STALE_DAYS } });
 
 /** Notes as they are handed out: agents' tools, their sessions and the app hold on to them, for as long as they like. */
 interface Handed {
@@ -136,7 +144,7 @@ function handOut(space: MemorySpace): Handed {
 }
 
 export function projectStore(db: Database): ProjectStore {
-  type Raw = { id: string; name: string; at: number; archived_at: number | null };
+  type Raw = { id: string; name: string; at: number; archived_at: number | null; confirmed_at: number | null };
   const agentsOf = (id: string) => (db.query("select agent from project_agents where project = ? order by rowid").all(id) as { agent: string }[]).map((r) => r.agent);
   const named = (id: string, agents: string[]) => {
     db.query("delete from project_agents where project = ?").run(id);
@@ -146,7 +154,7 @@ export function projectStore(db: Database): ProjectStore {
   const there = new Map<string, MemorySpace>();
   const spaceOf = (id: string) => (db.query("select space from project_spaces where project = ?").get(id) as { space: string } | null)?.space ?? id;
   // In its turn: a store is not made while another's write is under way on this connection.
-  const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id) } }));
+  const opening = (id: string, space: string) => sqlQueue(db, () => openMemory({ store: createSqliteStore({ db, space }), policy: { guard: guardOf(id), health: healthOf(id) } }));
   const handed = (id: string) => {
     let s = spaces.get(id);
     if (!s) {
@@ -177,10 +185,10 @@ export function projectStore(db: Database): ProjectStore {
   return {
     mounts,
     todos,
-    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}) })),
+    all: () => (db.query("select * from projects order by name").all() as Raw[]).map((r) => ({ id: r.id, name: r.name, agents: agentsOf(r.id), at: r.at, ...(r.archived_at ? { archivedAt: r.archived_at } : {}), ...(r.confirmed_at ? { confirmedAt: r.confirmed_at } : {}) })),
     add: (p) =>
       db.transaction(() => {
-        const { changes } = db.query("insert into projects (id, name, at, archived_at) values (?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null);
+        const { changes } = db.query("insert into projects (id, name, at, archived_at, confirmed_at) values (?, ?, ?, ?, ?) on conflict do nothing").run(p.id, p.name, p.at, p.archivedAt ?? null, p.confirmedAt ?? null);
         if (changes) named(p.id, p.agents);
         return changes === 1;
       })(),
@@ -191,6 +199,7 @@ export function projectStore(db: Database): ProjectStore {
         return changes === 1;
       })(),
     archive: (id, at) => void db.query("update projects set archived_at = ? where id = ?").run(at, id),
+    confirm: (id, at) => void db.query("update projects set confirmed_at = ? where id = ?").run(at, id),
     opened: (agent) => db.query("select project, seen from project_open where agent = ? and shut is null order by at, rowid").all(agent) as { project: string; seen: number }[],
     open: (agent, project, seen, at, context) =>
       void db
@@ -327,7 +336,7 @@ const TODOS: Mountable = { plugin: "todo" };
 /** What is about the owner, as one of them. */
 export const OWNERS: ProjectRow = { id: OWNER, name: "", agents: [], at: 0 };
 
-/** Whether two say the same, whatever order they came in. */
+/** Whether two say the same, whatever order they came in. Not when the owner last said that it still stands: that is put back without replacing anything. */
 function alike(a: KeptProject, b: KeptProject): boolean {
   const of = (p: KeptProject) =>
     JSON.stringify([
@@ -347,6 +356,14 @@ export interface Brought {
   id: string;
   name: string;
   was?: string;
+  /** All that was another: when the owner last said that it still stands. Nothing was replaced. */
+  confirmed?: ConfirmedBack;
+}
+
+/** When the owner had said that one still stands, before and after; null: never. */
+export interface ConfirmedBack {
+  was: number | null;
+  now: number | null;
 }
 
 /** A project as an agent has it. */
@@ -366,6 +383,10 @@ export interface Projects {
   save(p: { project?: string; name: string; agents: string[] }): string;
   archive(id: string): void;
   restore(id: string): void;
+  /** The owner says that it still stands as it was written `at`; gives the first line of that. */
+  confirm(id: string, at: number): Promise<string>;
+  /** Puts back when the owner had said so, unless they said it again since. */
+  confirmBack(id: string, back: ConfirmedBack): Promise<void>;
   /** The notes of one that is no agent's own. */
   space(id: string): Promise<MemorySpace>;
   /** Changes them, or reads what is acted on, one after another: what one decides by is still so when it writes, and is not replaced meanwhile. */
@@ -398,6 +419,8 @@ export interface Projects {
   home(agent: string): KeptRest;
   /** Puts it back; `f` is done with it, while nothing else changes it. */
   bringHome<T>(agent: string, kept: KeptRest, f: () => Promise<T>): Promise<T>;
+  /** The notes of one that is no agent's own, as they are shown. */
+  view(id: string): Promise<MemoryView>;
   /** An agent's turn wrote to them. */
   wrote(id: string, turn: string, agent: string): void;
   /** The agent whose turn it was; undefined: not known. */
@@ -443,18 +466,40 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     return p;
   };
   const known = (id: string) => (id === OWNER || need(id), store.space(id));
-  const summaries = new Map<string, () => Promise<MemorySummary>>();
+  const summaries = new Map<string, () => Promise<NotesBrief>>();
   const { mounts, todos } = store;
   /** What is there of pa-home's own, `notes` being its notes in brief. */
   const mountsOf = (id: string, notes: Omit<MemorySummary, "agent">): MountView[] => [{ plugin: "memory", ...notes }, ...(mounts.has(id, TODOS) ? [todoMount(todos.all(id))] : [])];
-  const notesOf = async (id: string) => {
+  /** When the owner said that what was written `at` still stands. Written anew since, it was said of what is not there any more. */
+  const confirmedOf = (at: number, said: number | undefined) => (said !== undefined && said > at ? said : undefined);
+  /** For how many days nobody wrote it anew (`old`) or said that it still stands, when that is long. */
+  const staleOf = (at: number, old: number | undefined, said: number | undefined) => {
+    const confirmed = confirmedOf(at, said);
+    const days = old === undefined || confirmed === undefined ? old : Math.min(old, Math.floor((o.now() - confirmed) / DAY));
+    return days !== undefined && days >= STATUS_STALE_DAYS ? days : undefined;
+  };
+  /** Where one stands, as it is shown; `old`: for how many days it was not written anew, when that is long. */
+  const standing = (text: string, at: number, old: number | undefined, said: number | undefined): ProjectView["status"] => {
+    const confirmed = confirmedOf(at, said);
+    const stale = staleOf(at, old, said);
+    return { text, at, ...(confirmed === undefined ? {} : { confirmed }), ...(stale === undefined ? {} : { stale }) };
+  };
+  const notesOf = async (id: string, confirmedAt?: number) => {
     const space = await store.space(id);
     let f = summaries.get(id);
-    if (!f) summaries.set(id, (f = memorySummary(id, () => space, o.now)));
-    const { agent: _, ...notes } = await f();
+    if (!f) summaries.set(id, (f = notesBrief(id, () => space, o.now)));
+    const { summary, stale } = await f();
+    const { agent: _, ...notes } = summary;
     const s = await statusOf(space);
     const text = firstLine(s.text, SHOWN_CHARS);
-    return { mounts: mountsOf(id, notes), ...(text ? { status: { text, at: s.at } } : {}) };
+    const old = stale.get(STATUS_NOTE);
+    // What the owner said still stands is nothing to look at.
+    const settled = old !== undefined && staleOf(s.at, old, confirmedAt) === undefined;
+    return { mounts: mountsOf(id, settled ? { ...notes, findings: notes.findings - 1 } : notes), ...(text ? { status: standing(text, s.at, old, confirmedAt) } : {}) };
+  };
+  const writer = (id: string) => {
+    const by = store.writers(id);
+    return (turn: string) => (Object.hasOwn(by, turn) ? by[turn] : undefined);
   };
   const queues = new Map<string, Promise<unknown>>();
   const after = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
@@ -518,7 +563,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       const open = new Set(ids.flatMap(opened));
       const others = await Promise.all(
         store.all().map(
-          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id)) }),
+          async (p): Promise<ProjectView> => ({ id: p.id, kind: "project", name: p.name, agents: p.agents.filter((a) => ids.includes(a)), open: open.has(p.id), ...(p.archivedAt ? { archivedAt: p.archivedAt } : {}), ...(await notesOf(p.id, p.confirmedAt)) }),
         ),
       );
       const all: ProjectView[] = [
@@ -560,6 +605,21 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       store.back(id);
       o.changed();
     },
+    confirm: (id, at) =>
+      inTurn(need(id).id, async (space) => {
+        const s = await statusOf(space);
+        const text = firstLine(s.text, SHOWN_CHARS);
+        if (!text) throw new Refused("not_found", "nobody wrote where it stands");
+        if (s.at !== at) throw new Refused("changed", `changed meanwhile: ${STATUS_NOTE}`);
+        store.confirm(id, o.now());
+        return text;
+      }),
+    confirmBack: (id, back) =>
+      inTurn(need(id).id, async () => {
+        if ((need(id).confirmedAt ?? null) !== back.now) throw new Refused("changed", `confirmed meanwhile: ${id}`);
+        store.confirm(id, back.was);
+        o.changed();
+      }),
     space: async (id) => known(id),
     inTurn,
     mounted: mounts.has,
@@ -607,9 +667,17 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
       store.wrote(id, turn, agent);
       o.changed();
     },
-    writer(id) {
-      const by = store.writers(id);
-      return (turn) => (Object.hasOwn(by, turn) ? by[turn] : undefined);
+    writer,
+    async view(id) {
+      const v = await memoryView(id, await known(id), writer(id));
+      const at = v.notes.find((n) => n.key === STATUS_NOTE)?.updatedAt ?? 0;
+      const said = get(id)?.confirmedAt;
+      const findings = v.findings.flatMap((f) => {
+        if (f.kind !== "stale" || f.path !== STATUS_NOTE) return [f];
+        const days = staleOf(at, f.days, said);
+        return days === undefined ? [] : [{ ...f, days }];
+      });
+      return { ...v, findings };
     },
     async ready(agent) {
       await Promise.all([OWNER, ...opened(agent)].map((id) => store.space(id)));
@@ -661,7 +729,12 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
         // Not written to from here on: what is saved is all there was.
         const did = await inTurn(p.id, () => store.still(p.id, async (): Promise<Brought | null> => {
           const now = await kept(get(p.id) ?? OWNERS);
-          if (alike(now, p)) return null;
+          if (alike(now, p)) {
+            const confirmed: ConfirmedBack = { was: now.confirmedAt ?? null, now: p.confirmedAt ?? null };
+            if (confirmed.was === confirmed.now) return null;
+            store.confirm(p.id, confirmed.now);
+            return { id: p.id, name: now.name, confirmed };
+          }
           // Nothing was written about the owner yet: there is nothing to lose.
           const was = p.id === OWNER && !now.revisions.length && !now.todos.length && !now.mounts.length ? undefined : await save(now);
           let name = p.name;
@@ -670,6 +743,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
             if (p.id === OWNER) return;
             name = named(p.name, (name) => store.set(p.id, name, p.agents));
             store.archive(p.id, p.archivedAt ?? null);
+            store.confirm(p.id, p.confirmedAt ?? null);
             if (!p.archivedAt) store.back(p.id);
             store.shut(p.id, "left", o.now(), now.agents.filter((a) => !p.agents.includes(a)));
             store.shut(p.id, p.archivedAt ? "archived" : "replaced", o.now());

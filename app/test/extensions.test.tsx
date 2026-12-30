@@ -129,3 +129,19 @@ test("servers are told by their plugin's name on every computer, and asked where
   expect(reason).toBe("needs_login");
   expect(asked).toEqual([`h1: ${mini.agents[0]!.id}/field-notes/server:web /notes`, "here: work/field-notes/server:web /none", "here: work/field-notes/server:web /gone"]);
 });
+
+test("what is held on an extension's page goes to the agent it was asked of, when the page is left or another agent picked", async () => {
+  for (const to of ["现在", "生活 PA"]) {
+    const app = await open("./Extended.app.tsx", desktop);
+    await app.press("工作 PA");
+    await app.press("野外笔记");
+    await app.press("登录");
+    await app.press("测试：登录好了");
+    await app.press("删掉 >> nth=0");
+    await app.press(`${to} >> nth=0`);
+    await app.wait(5200);
+    // An extension only says how it went: it is said where the owner is now.
+    expect([app.texts().includes("「删掉「山脊上的杜鹃开了第一批」」"), app.texts().includes("删掉了「山脊上的杜鹃开了第一批」")]).toEqual([to === "现在", true]);
+    expect([to, sent(app).match(/DELETE \S+/g)]).toEqual([to, ["DELETE work/field-notes/server:web"]]);
+  }
+});

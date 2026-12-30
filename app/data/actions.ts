@@ -156,6 +156,8 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       };
     case "project_status":
       return { text: `${d.text ? "改了" : "清空了"}${quoted(d.project)}的现状`, detail: d.text || d.was };
+    case "project_status_confirm":
+      return { text: `说${quoted(d.project)}的现状还是这样`, detail: d.text };
     case "project_archive":
       return { text: `收起了项目${quoted(d.project)}` };
     case "project_restore":

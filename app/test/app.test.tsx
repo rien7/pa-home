@@ -134,6 +134,24 @@ test("grants: each lasting grant says how it came; 收回 is held, then sent", a
   expect(app.texts().some((t) => t.startsWith("收回了 calendar_write"))).toBe(true);
 });
 
+test("a line being taken out of one agent's notes is taken out of that one's when another is picked", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA >> nth=0");
+  await app.press("记忆 >> nth=0");
+  await app.press("删掉 >> nth=0");
+  expect(app.texts().some((t) => t.startsWith("5 秒后删掉"))).toBe(true);
+  await app.press("生活 PA >> nth=0");
+  expect(sent(app)).toMatch(/^sent: memory_edit home:work /);
+});
+
+test("a grant that is being taken back is taken back when the page is left", async () => {
+  const app = await open(entry, desktop);
+  await app.press("授权");
+  await app.press("收回 >> nth=1");
+  await app.press("日志");
+  expect(sent(app)).toBe("sent: revoke_grant work work tool:calendar_write");
+});
+
 test("an agent that cannot run says why, and takes no message", async () => {
   const app = await open("./Refused.app.tsx", desktop);
   expect(app.texts()).toContain("Claude Code 没装");

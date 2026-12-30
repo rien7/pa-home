@@ -10,7 +10,7 @@ import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Updates } from "../data/update";
 import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, refusalWord, runtimeName, settingWord, zones } from "../data/words";
-import { HeldBar, heldChange } from "./hold";
+import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed } from "./parts";
 import { UpdateCard } from "./Update";
 
@@ -45,7 +45,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
-        <Leave s={s()} change={(m) => props.desk.command({ kind: "settings_update", settings: { approvals: m } })} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
+        <Leave desk={props.desk} s={s()} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
         <Data s={s()} />
         <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
         <About desk={props.desk} s={s()} onService={(on) => void send({ kind: "service_set", on })} />
@@ -172,18 +172,19 @@ function Notices(props: { s: Snapshot; alerts?: Alerts; change: (c: Change) => P
 const MODES: ApprovalMode[] = ["ask", "allow", "deny"];
 
 /** What agents may do by themselves. Letting them all is held: it is the one thing here that acts without you. */
-function Leave(props: { s: Snapshot; change: (m: ApprovalMode) => ReturnType<Desk["command"]>; onEdit: (agent: string) => void; onFailed: (text: string | null) => void }) {
+function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void; onFailed: (text: string | null) => void }) {
   const held = heldChange();
   const on = () => props.s.settings.approvals;
   const own = () => props.s.agents.filter((a) => a.approvals && a.approvals !== on());
   const pick = (m: ApprovalMode) => {
     if (m === on()) return;
-    const go = async () => {
-      const r = await props.change(m);
-      return r.ok ? `改成了「${modeWord[m].label}」` : `没改成：${refusalWord(r)}`;
+    const { desk } = props;
+    const go = async (): Promise<Sent> => {
+      const r = await desk.command({ kind: "settings_update", settings: { approvals: m } });
+      return r.ok ? `改成了「${modeWord[m].label}」` : { failed: `没改成：${refusalWord(r)}` };
     };
     if (m === "allow") return held.start("让所有 agent 直接放行", go);
-    void go().then((t) => props.onFailed(t.startsWith("没") ? t : null));
+    void go().then((t) => props.onFailed(typeof t === "string" ? null : t.failed));
   };
   return (
     <Card pad={20} gap={20}>

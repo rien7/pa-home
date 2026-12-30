@@ -7,10 +7,10 @@
 import { effect, Scroll, signal, Text, token, View } from "nsh";
 
 import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, PageHead, padX, Row, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
-import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, well, writerWord } from "../data/words";
-import { HeldBar, heldChange } from "./hold";
+import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
+import { HeldBar, heldChange, stillSo } from "./hold";
 import { Quiet, type Scope } from "./parts";
 import { MountsCard, TodoCard } from "./Todos";
 
@@ -101,7 +101,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
  * of a project of the owner's making: there the owner writes lines too, and
  * where a project stands is apart.
  */
-export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** What there is to say of where it stands. */ stands?: ProjectView["status"]; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const name = () => props.name;
   const author = () => authorIn(s(), props.name);
@@ -124,19 +124,30 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   const held = heldChange(HOLD);
   const hold = (what: string, edits: MemoryEdit[]) => {
     editing.set(null);
-    held.start(what, async () => {
-      const r = await props.desk.command({ kind: "memory_edit", project: props.project, edits });
-      load();
-      return r.ok ? `${what}，已经改好` : `没改成：${refusalWord(r)}`;
-    });
+    const { desk, project } = props;
+    held.start(
+      what,
+      async () => {
+        const r = await desk.command({ kind: "memory_edit", project, edits });
+        return r.ok ? `${what}，已经改好` : { failed: `没改成：${refusalWord(r)}` };
+      },
+      load,
+    );
   };
-  const setStatus = (text: string, version: number, done: () => void) =>
-    held.start(text ? "改掉现状" : "清空现状", async () => {
-      const r = await props.desk.command({ kind: "project_status", project: props.project, text, version });
-      load();
-      if (r.ok) return done(), "现状改好了";
-      return `现状没改成：${r.code === "changed" ? "刚有人写了新的。你写的还在，看过新的再点「修改」" : refusalWord(r)}`;
-    });
+  const setStatus = (text: string, version: number, done: () => void) => {
+    const { desk, project } = props;
+    held.start(
+      text ? "改掉现状" : "清空现状",
+      async () => {
+        const r = await desk.command({ kind: "project_status", project, text, version });
+        return r.ok ? "现状改好了" : { failed: `现状没改成：${r.code === "changed" ? "刚有人写了新的。你写的还在，看过新的再点「修改」" : refusalWord(r)}` };
+      },
+      (ok) => {
+        load();
+        if (ok) done();
+      },
+    );
+  };
   const add = () => {
     const text = adding().trim().replace(/^[-*]\s+/, "");
     if (!text) return;
@@ -199,7 +210,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
-                    <StatusCard note={status()} author={author()} now={s().now} writing={props.writing} onSave={setStatus} />
+                    <StatusCard note={status()} stands={props.stands} author={author()} now={s().now} writing={props.writing} onSave={setStatus} onStill={(at) => stillSo(props.desk, held, { id: props.project, name: props.title }, at, load)} />
                   </If>
                   {props.children}
                   <If when={findings().length}>
@@ -302,7 +313,7 @@ function Without(props: { text?: string; children?: any; aside?: any }) {
  * Where a project stands, as it was written last. Whoever writes it writes all
  * of it: the owner here, an agent with a tool of its own.
  */
-function StatusCard(props: { note?: MemoryNote; author: Author; now: number; writing?: boolean; /** `done`: it is there now. */ onSave: (text: string, version: number, done: () => void) => void }) {
+function StatusCard(props: { note?: MemoryNote; stands?: ProjectView["status"]; /** It is still as it was written then. */ onStill: (at: number) => void; author: Author; now: number; writing?: boolean; /** `done`: it is there now. */ onSave: (text: string, version: number, done: () => void) => void }) {
   const lines = () => (props.note?.lines ?? []).filter((l) => l.kind !== "blank");
   const whole = () => (props.note?.lines ?? []).map((l) => l.text).join("\n").trim();
   const last = () => props.note?.revisions[0];
@@ -340,7 +351,17 @@ function StatusCard(props: { note?: MemoryNote; author: Author; now: number; wri
                 {(l) => <Text style={{ ...type.body, fontWeight: l().kind === "heading" ? "600" : "400", color: token("foreground") }}>{l().text.replace(/^#+\s*/, "")}</Text>}
               </Each>
             </View>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}`}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}${props.stands?.confirmed && !props.stands.stale ? ` · ${when(props.stands.confirmed, props.now)} 你说还是这样` : ""}`}</Text>
+            <If when={props.stands?.stale ? props.stands : null}>
+              {(st) => (
+              <View class="flex-row items-center gap-2">
+                <Glyph status="waiting" size={10} />
+                <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600" }}>可能过时</Text>
+                <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{untouchedWord(st())}</Text>
+                <TextLink label="还是这样" name="现状还是这样" onPress={() => props.onStill(props.note?.updatedAt ?? 0)} />
+              </View>
+              )}
+            </If>
           </If>
         }
       >

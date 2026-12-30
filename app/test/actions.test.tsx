@@ -13,6 +13,7 @@ test("a line says what was done, and what it was before", () => {
 
 test("a project's status and one that is back from a backup are told by its name", () => {
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "新的" }, usual)).toEqual({ text: "改了「报价」的现状", detail: "新的" });
+  expect(didWord({ kind: "project_status_confirm", project: "报价", text: "等报价" }, usual)).toEqual({ text: "说「报价」的现状还是这样", detail: "等报价" });
   expect(didWord({ kind: "project_status", project: "报价", was: "旧的", text: "" }, usual)).toEqual({ text: "清空了「报价」的现状", detail: "旧的" });
   const at = { kind: "backup_restore" as const, madeAt: usual.now };
   expect([didWord({ ...at, project: "报价" }, usual), didWord({ ...at, owner: true }, usual), didWord(at, usual)].map((w) => w.text.split("恢复到")[0])).toEqual(["把「报价」", "把「我」", "把它"]);

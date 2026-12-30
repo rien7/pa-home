@@ -24,11 +24,13 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
   const lasting = () => s().grants.filter((g) => inScope(props.scope, g.agent));
   const refused = () => refusedAsks(s()).filter((a) => inScope(props.scope, a.agent)).slice(0, 8);
   const held = heldChange();
-  const revoke = (g: GrantView) =>
+  const revoke = (g: GrantView) => {
+    const { desk } = props;
     held.start(`收回 ${grantWhat(g)}`, async () => {
-      const r = await props.desk.command({ kind: "revoke_grant", agent: g.agent, principal: g.principal, what: g.what });
-      return r.ok ? `收回了 ${grantWhat(g)}：下次要用时会再问你` : r.code === "not_found" ? `${grantWhat(g)} 已经不在了` : `没收回：${refusalWord(r)}`;
+      const r = await desk.command({ kind: "revoke_grant", agent: g.agent, principal: g.principal, what: g.what });
+      return r.ok ? `收回了 ${grantWhat(g)}：下次要用时会再问你` : r.code === "not_found" ? `${grantWhat(g)} 已经不在了` : { failed: `没收回：${refusalWord(r)}` };
     });
+  };
   const sub = () => {
     const n = lasting().length;
     const who = props.scope === "all" ? "它们" : nameOf(props.scope);

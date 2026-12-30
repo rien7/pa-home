@@ -39,17 +39,22 @@ export function Extensions(props: { desk: Desk; s: Snapshot; extended: Extended;
   const nameOf = (id: string) => (shop()?.sources() ?? []).flatMap((s) => s.offers).find((o) => o.id === id)?.name ?? id;
   const takeOut = (id: string) => {
     const name = nameOf(id);
+    const from = shop()!;
     held.start(`卸载「${name}」`, async () => {
-      const why = await shop()!.takeOut(id);
-      return why === null ? `卸载了「${name}」` : `没卸载「${name}」：${why}`;
+      const why = await from.takeOut(id);
+      return why === null ? `卸载了「${name}」` : { failed: `没卸载「${name}」：${why}` };
     });
   };
   const change = (sources: string[]) => props.desk.command({ kind: "settings_update", settings: { sources } satisfies Partial<Settings> });
-  const drop = (source: string) =>
+  const drop = (source: string) => {
+    const { desk } = props;
     held.start(`去掉来源「${source}」`, async () => {
-      const r = await change(given().filter((x) => x !== source));
-      return r.ok ? "去掉了这个来源，从它装的扩展还在" : `没去掉：${refusalWord(r)}`;
+      // As they are by then: another may have been added meanwhile.
+      const sources = (desk.snapshot()?.settings.sources ?? []).filter((x) => x !== source);
+      const r = await desk.command({ kind: "settings_update", settings: { sources } });
+      return r.ok ? "去掉了这个来源，从它装的扩展还在" : { failed: `没去掉：${refusalWord(r)}` };
     });
+  };
   return (
     <>
       <HeldBar held={held} />

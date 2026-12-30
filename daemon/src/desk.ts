@@ -5,7 +5,7 @@
 // differ.
 
 import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
-import { answerAsk, asksIn } from "@rien7/agent/kit";
+import { answerAsk, askAt } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
 import type { HostedAgent } from "./agent.ts";
@@ -14,7 +14,7 @@ import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
 import { begin, cleanName, specOf, startOf } from "./templates.ts";
-import { editMemory, type LineBack, memorySummary, memoryView, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
+import { editMemory, type LineBack, memoryView, notesBrief, putBack, putStatusBack, type StatusBack, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
 import { isGiven, mountable } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
@@ -106,7 +106,8 @@ export function createDesk(o: DeskOptions): Desk {
   const summaryOf = (h: HostedAgent) => {
     let f = summaries.get(h);
     if (!f) {
-      f = memorySummary(h.id, h.memory.space, now);
+      const brief = notesBrief(h.id, h.memory.space, now);
+      f = async () => (await brief()).summary;
       summaries.set(h, f);
     }
     return f;
@@ -271,6 +272,7 @@ export function createDesk(o: DeskOptions): Desk {
     if (u.kind === "lines") await onNotes(u.project, (space) => putBack(space, u.back, now()));
     else if (u.kind === "todo") await o.host.projects.todos(u.project, (t) => t.putBack(u.back));
     else if (u.kind === "status") await onNotes(u.project, (space) => putStatusBack(space, u, now()));
+    else if (u.kind === "confirmed") await o.host.projects.confirmBack(u.project, u);
     // Its own undo is the last word on that agent's settings: whatever version they are at.
     else if (u.kind === "agent_update") await run({ ...u, version: o.host.agents().find((a) => a.row.id === u.agent)?.row.version ?? u.version });
     else await run(u, true);
@@ -297,11 +299,11 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
+  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; status?: StatusBack; stands?: string; mounted?: boolean; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
-          const state = (await asksIn(h.inbox, c.stream, 200)).find((s) => s.seq === c.seq);
+          const state = await askAt(h.inbox, c.stream, c.seq);
           if (!state) throw new Refused("not_found", "no such ask");
           if (state.decision.state !== "open") throw new Refused("settled", "already settled");
           await answerAsk(h.inbox, c.stream, { ask: state.ask, seq: c.seq, by: owner(), choice: c.choice });
@@ -326,6 +328,8 @@ export function createDesk(o: DeskOptions): Desk {
         // Of one of the owner's making: the others do not stand anywhere.
         if (!o.host.projects.all().some((p) => p.id === c.project)) throw new Refused("not_found", `no project ${c.project}`);
         return onNotes(c.project, async (space) => ({ status: await writeStatus(space, String(c.text ?? ""), Number(c.version), now()) }));
+      case "project_status_confirm":
+        return { stands: await o.host.projects.confirm(String(c.project), Number(c.at)) };
       case "project_save":
         return { project: o.host.projects.save(c) };
       case "project_archive":
@@ -494,8 +498,8 @@ export function createDesk(o: DeskOptions): Desk {
           agent({ id, madeAt, was }) {
             if (!undoing) note({ at: now(), agent: id, topic: `run:${id}`, did: { kind: "backup_restore", madeAt }, ...undoBy(was) });
           },
-          project({ id, name, madeAt, was }) {
-            if (!undoing) note({ at: now(), topic: `project:${id}`, did: { kind: "backup_restore", madeAt, ...(id === OWNER ? { owner: true as const } : { project: name }) }, ...undoBy(was) });
+          project({ id, name, madeAt, was, confirmed }) {
+            if (!undoing) note({ at: now(), topic: `project:${id}`, did: { kind: "backup_restore", madeAt, ...(id === OWNER ? { owner: true as const } : { project: name }) }, ...(confirmed ? { undo: { kind: "confirmed" as const, project: id, ...confirmed } } : undoBy(was)) });
           },
         });
         if (!whole) return;
@@ -534,8 +538,8 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, status, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
+      const { back, status, stands, mounted, todo, was: from, ...made } = (await run(c)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
       if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
@@ -573,7 +577,7 @@ export function createDesk(o: DeskOptions): Desk {
     history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
     async memory(project) {
       const agent = agentOfHome(project);
-      return agent === null ? memoryView(project, await o.host.projects.space(project), o.host.projects.writer(project)) : data(agent, (h) => memoryView(project, h.memory.space()));
+      return agent === null ? o.host.projects.view(project) : data(agent, (h) => memoryView(project, h.memory.space()));
     },
     async pair(code, name, key) {
       try {

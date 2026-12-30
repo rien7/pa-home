@@ -2,7 +2,7 @@
 // it gets on screen, so a test can read what was sent.
 import { signal, Text, View } from "nsh";
 
-import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
+import type { Command, CommandResult, MemoryView, Snapshot } from "../../protocol/src/index.ts";
 import { fixedDesk } from "../data/desk";
 import { actions, backups, diagnostics, memory, messages, models } from "../data/fixture";
 import { Root } from "../screens/Root";
@@ -22,16 +22,17 @@ const line = (c: Command) =>
   c.kind === "todo_remove" ? `todo_remove ${c.project} ${c.todo} v${c.version}` :
   c.kind === "revoke_grant" ? `revoke_grant ${c.agent} ${c.principal} ${c.what}` : c.kind === "memory_edit" ? `memory_edit ${c.project} ${c.edits.map((e) => `${e.key}:${e.index}=${e.text ?? "-"}`).join(",")}` : Object.values(c).join(" ");
 
-export function Recorded(props: { snapshot: Snapshot; /** What the daemon would do: the next snapshot, and what it answers. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult } }) {
+export function Recorded(props: { snapshot: Snapshot; /** By project. */ memory?: Record<string, MemoryView>; /** What the daemon would do: the next snapshot, and what it answers, `later`: after so many ms. */ apply?: (c: Command, s: Snapshot) => { snapshot?: Snapshot; result?: CommandResult; later?: number } }) {
   const sent = signal<Command[]>([]);
   const now = signal(props.snapshot);
   const desk = {
-    ...fixedDesk(props.snapshot, messages, memory, models, diagnostics, actions, backups),
+    ...fixedDesk(props.snapshot, messages, props.memory ?? memory, models, diagnostics, actions, backups),
     snapshot: () => now(),
     async command(c: Command) {
       sent.set([...sent(), c]);
       const did = props.apply?.(c, now());
       if (did?.snapshot) now.set(did.snapshot);
+      if (did?.later) await new Promise((r) => setTimeout(r, did.later));
       return did?.result ?? { ok: true as const };
     },
   };

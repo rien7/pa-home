@@ -8,12 +8,12 @@ import type { ActionView, AgentField, AskView, Command, ContactSpec, Did, InProj
 import type { LineBack, StatusBack } from "./memory.ts";
 import { isGiven, mountable, nameOfPlugin } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
-import { type ProjectRow } from "./projects.ts";
+import type { ConfirmedBack, ProjectRow } from "./projects.ts";
 import type { AgentRow, Owner } from "./store.ts";
 import { stateOf, type TodoBack } from "./todos.ts";
 
 /** What takes an action back: a command, or the notes as they were. */
-export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack };
+export type Undo = Command | { kind: "lines"; project: string; back: LineBack[] } | ({ kind: "status"; project: string } & StatusBack) | { kind: "todo"; project: string; back: TodoBack } | ({ kind: "confirmed"; project: string } & ConfirmedBack);
 
 export interface Act {
   did: Did;
@@ -122,7 +122,7 @@ export function mountAct(project: string, plugin: Mountable, on: boolean, projec
 /** A name somebody gave, on one line. */
 export const labelOf = (given: unknown): string | undefined => (typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, 40) : "") || undefined;
 
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** It hangs where it did not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or the other way round. */ mounted?: boolean; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -139,6 +139,10 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       const project = after.projects.find((p) => p.id === c.project)?.name;
       if (!project || !made.status || made.status.was === made.status.now) return [];
       return [{ topic: `status:${c.project}`, did: { kind: c.kind, project, was: made.status.was.trim(), text: made.status.now.trim() }, undo: { kind: "status", project: c.project, ...made.status } }];
+    }
+    case "project_status_confirm": {
+      const project = after.projects.find((p) => p.id === c.project)?.name;
+      return project && made.stands ? [{ did: { kind: c.kind, project, text: made.stands } }] : [];
     }
     case "plugin_mount":
       return made.mounted ? [mountAct(c.project, mountable(c)!, c.on, after.projects)] : [];

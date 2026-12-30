@@ -18,7 +18,7 @@ function Page(props: { children?: any }) {
 }
 
 /** Checked against what extensions are written against: a component that no longer takes what is said there does not compile here. */
-export const ui: Ui = { Page, PageHead, Card: (p) => <Card pad={p.pad} gap={p.gap}>{p.children}</Card>, CardHead, Row: (p) => <Row first={p.first} top={p.top} onPress={p.onPress}>{p.children}</Row>, Entry, ListRow: (p) => <ListRow selected={p.selected} inCard={p.inCard} onPress={p.onPress}>{p.children}</ListRow>, Notice, Quiet, Tag, Glyph, Icon, Meter, Button, TextLink, Field, TextField, Choices, Toggles, HeldBar, heldChange, type, narrow: () => narrow() };
+export const ui: Ui = { Page, PageHead, Card: (p) => <Card pad={p.pad} gap={p.gap}>{p.children}</Card>, CardHead, Row: (p) => <Row first={p.first} top={p.top} onPress={p.onPress}>{p.children}</Row>, Entry, ListRow: (p) => <ListRow selected={p.selected} inCard={p.inCard} onPress={p.onPress}>{p.children}</ListRow>, Notice, Quiet, Tag, Glyph, Icon, Meter, Button, TextLink, Field, TextField, Choices, Toggles, HeldBar, heldChange: (hold) => heldChange(hold, false), type, narrow: () => narrow() };
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 

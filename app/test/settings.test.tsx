@@ -84,3 +84,10 @@ test("the daemon starts at login or not", async () => {
   expect(sent(app)).toEqual(["service_set false"]);
   expect(app.texts()).toContain("现在要打开应用才会启动它。启动后关掉应用它也还在");
 });
+
+test("what is held goes when the page is left", async () => {
+  const app = await page();
+  await app.press("直接放行");
+  await app.press("诊断");
+  expect(sent(app)).toEqual(['settings_update {"approvals":"allow"}']);
+});

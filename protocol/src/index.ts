@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 22;
+export const PROTOCOL = 23;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -217,8 +217,8 @@ export interface ProjectView {
   open: boolean;
   /** The owner put it away: no agent sees it. Only of a `project`. */
   archivedAt?: number;
-  /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. */
-  status?: { text: string; at: number };
+  /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. `confirmed`: when the owner last said that it is still so, if that was after it was written. `stale`: nobody wrote it anew or said so for this many days, so many that it may be true no more; not there while it is not. */
+  status?: { text: string; at: number; confirmed?: number; stale?: number };
 }
 
 /** The note of a project that says where it stands. Whoever writes it, an agent or the owner, writes it anew. */
@@ -1042,6 +1042,8 @@ export type Did =
   | { kind: "project_add" | "project_archive" | "project_restore"; project: string }
   /** Where a project stands, in full, before and after; empty: nothing was written. */
   | { kind: "project_status"; project: string; was: string; text: string }
+  /** The owner said that it still stands so. */
+  | { kind: "project_status_confirm"; project: string; text: string }
   /** What changed of it: its name (`was`), or who takes part, by name. */
   | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
   /** `self`: the agent the line is about did it, by itself. */
@@ -1145,6 +1147,8 @@ export type Command =
   | { kind: "memory_edit"; project: string; edits: MemoryEdit[] }
   /** The owner writes where a project stands, in place of all that was there; empty: nothing is. Refused (`changed`) when it is not at `version` any more (0: nobody wrote it yet), `invalid` past `STATUS_MAX`. An agent may write over it again. */
   | { kind: "project_status"; project: string; text: string; version: number }
+  /** The owner says that it still stands as it was written `at` (`ProjectView.status`). Nothing is written, and no agent is told. Refused (`changed`) when it was written anew since, `not_found` when nothing is written. */
+  | { kind: "project_status_confirm"; project: string; at: number }
   /** A new project (the result names it), or another name and other agents for the one named. Refused (`taken`) when another has the name. An agent that no longer takes part has it closed. */
   | { kind: "project_save"; project?: string; name: string; agents: string[] }
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
