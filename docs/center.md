@@ -1,6 +1,8 @@
 # A center: one server that daemons and devices find each other through
 
-Status: design, nothing of it is built yet.
+Status: the core, its command line, the relay's end and the daemon's are built
+(steps 1 to 3 below). `push` is not: its operations are in the contract and
+answer `not_found`, and there is no reactor and no gateway yet.
 
 Today a daemon is reached from elsewhere through an SSH tunnel or through a
 relay the owner runs (`docs/relay.md`). The center is the next step: a server
@@ -62,7 +64,8 @@ From agent-center, as they are:
   `too_large` 413, `internal` 500.
 - Commands take an `Idempotency-Key`; the same key with the same input gives the
   first answer again, with another input `conflict`. A daemon that is not sure
-  its wake went through sends it again with the same key.
+  its wake went through sends it again with the same key. An answer is kept for
+  a day; a call that failed is not remembered, and is tried anew.
 - A command answers with what it changed, or a count, never `{ ok: true }`.
 - Changes are additive: a new field has a default or is nullable; a change of
   meaning is a new name, and the old one stays until every client moved.
@@ -81,7 +84,8 @@ input says.
 **tenant** — `{ id, name, limits, createdAt }`. `limits` are those the relay
 has as constants today (daemons, devices per daemon, waiting bytes,
 connections a minute), now per tenant. One owner's center has one, made by
-`center init`.
+`center init`, which is refused a second time: the other commands are about the
+one there is. `tenant:limits` changes them.
 
 **principal** — `{ id, tenant, name, kind, scopes, createdAt }` and tokens of
 which only the SHA-256 is kept, as in agent-center. Kinds: `owner` (the CLI),
@@ -96,12 +100,22 @@ which only the SHA-256 is kept, as in agent-center. Kinds: `owner` (the CLI),
 | `push:send` | reactor | read wakes and say what became of them |
 | `*` | owner | everything in its tenant |
 
+`principal:revoke` deletes a principal's tokens. Its channels stay its own, so
+nobody else gets them by that, and nobody opens them until `channel:release`.
+Without an id or a channel both commands say which there are.
+
 **channel** — `{ tenant, channel, principal, claimedAt, seenAt }`. A daemon
 claims its channel (made from its public key, as now) the first time, and from
-then on only it opens it. Today anyone with the relay's key can take any
-channel and push the daemon off it (`replaced`); bound to a principal, the
-relay refuses the other one, and `replaced` remains only for the same daemon
-copied to a second machine. `seenAt` is written at most every five minutes.
+then on only it opens it. It claims before it dials the relay: `check` is a
+question and claims nothing, and says no for a channel that is nobody's. A
+relay knows a channel by its number alone, so there is one of each number
+across all tenants, and one that is taken is a `conflict` whoever has it.
+Without a center anyone with the relay's key can take any channel and push the
+daemon off it (`replaced`); bound to a principal, the relay refuses the other
+one, and `replaced` remains only for the same daemon copied to a second machine. `seenAt` is written at most every five minutes; the
+relay says that the daemon is there (`relay.channel.seen`) when it connects and
+at most once a minute after. `channel:release` deletes the binding, and the next
+principal to claim the channel has it.
 
 **push** — two entities:
 
@@ -113,7 +127,8 @@ copied to a second machine. `seenAt` is written at most every five minutes.
   device is shut out (设置 → 电脑 → 收回) its target goes with it.
   A device gives its address to the daemon through the sealed channel, as one
   more call of the local API.
-- `wake` — `{ tenant, channel, count, at, state }`: something waits on this
+- `wake` — `{ id, tenant, channel, count, at, state }` (`id` is what
+  `push.wake.mark` names): something waits on this
   channel, `count` things in all. No words: what the phone shows is the
   phone app's. `state` is `waiting`, `sent` or `failed`; a newer wake replaces
   one not yet sent for the same channel.
@@ -133,8 +148,10 @@ push.wake.mark        reactor  { id, state }                     → wake
 ```
 
 The change feed is agent-center's: a `seq` that only grows, and
-`GET /v1/changes?after=` with `{ seq, uri, op }`. The reactor keeps its last
-`seq`; nothing else reads the feed yet.
+`GET /v1/changes?after=` with `{ seq, uri, op }`. It takes the scope `push:send`,
+as it names channels, and a channel's number lets one knock. That a daemon was
+seen is not in it: nobody waits for that, and it would be most of the feed. The
+reactor keeps its last `seq`; nothing else reads the feed yet.
 
 ## The relay
 
@@ -145,7 +162,15 @@ channel)` given to `serveRelay`:
 
 - without a center (`RELAY_KEY`, as now): the key, for every channel;
 - with one (`CENTER_URL`, `CENTER_TOKEN`): `relay.channel.check`, kept for a
-  minute, and the limits that come back are that tenant's.
+  minute, and the limits that come back are that tenant's. Only a yes is kept: a
+  daemon that was refused may have claimed its channel since.
+
+A daemon that is there is asked about again with what it says (a beat comes
+every 25 seconds) once the minute is over. One that may no longer open its
+channel is closed with `CODE.key` (4401), so a revoked principal is off within a
+minute and a half. When the center does not answer, a new daemon is closed with
+`CODE.away` (4404), which it takes for a relay that is not reached and tries
+again, and those that are there stay.
 
 The frames, the sealed channel and the app's end do not change. A daemon that
 moves from a plain relay to a center keeps its key pair and its channel, so its
@@ -165,23 +190,29 @@ token, a count and a time.
 
 ## The daemon
 
-- `daemon/src/center.ts` is the daemon's end: claim its channel, set and remove
-  targets, send a wake when the number of open asks changes (a fact; the words
-  stay in the app). It is called from where `relay.ts` and `devices.ts` act
-  today and fails quietly, as the relay does: the agents do not depend on it.
-- Settings → 电脑 → 中继 takes either a relay's key or a center's daemon token.
-  `RelayView` says which; that is changed with its mapper and the app in one
-  step.
+- `daemon/src/center.ts` is the daemon's end: it claims the channel; with `push`
+  it will set and remove targets and send a wake when the number of open asks
+  changes (a fact; the words stay in the app). It is called from where `relay.ts`
+  and `devices.ts` act and fails quietly, as the relay does: the agents do not
+  depend on it.
+- Settings → 电脑 → 中继 takes an address and either a relay's key or a center's
+  daemon token, told by its `pac_`. `RelayView.by` says which.
+- There is one address: relay and center are behind one host name, and the proxy
+  tells them apart by path. `wss://host` is the relay, `https://host` the center.
+- Before each dial it claims its channel, then shows the relay the same token. A
+  `conflict` is a state of its own (`taken`): it asks again every five
+  minutes, in case the channel was released, and never gets it from whom it is.
+  A center that is not reached is `unreachable`, tried again as a relay is.
 - `~/.pa-home/relay.json` keeps the token in place of the key, 0600, in no
   backup.
 
 ## Run
 
-One compose with three services behind one TLS proxy, on a machine both sides
-reach:
+Three services behind one TLS proxy, on a machine both sides reach. How the
+first two are set up is in [relay.md](relay.md#with-a-center):
 
 ```
-center   bun center/src/main.ts      DATABASE_PATH, PUBLIC_URL     /v1/ops, /v1/changes
+center   bun center/src/main.ts      DATABASE_PATH                 /v1/ops, /v1/changes
 relay    bun relay/src/main.ts       CENTER_URL, CENTER_TOKEN      /v1/daemon, /v1/app
 push     bun center/src/push.ts      CENTER_URL, CENTER_TOKEN, NTFY_URL | GATEWAY_URL
 ```
@@ -191,6 +222,9 @@ bun center/src/cli.ts init --name me                 # the tenant and its owner 
 bun center/src/cli.ts principal:create --kind daemon --name home --scopes relay:open,push:wake,push:target
 bun center/src/cli.ts principal:create --kind service --name relay --scopes relay:check
 bun center/src/cli.ts principal:create --kind service --name push --scopes push:send
+bun center/src/cli.ts principal:revoke --id <id>              # its token is good for nothing
+bun center/src/cli.ts channel:release --channel <channel>     # the next to claim it has it
+bun center/src/cli.ts tenant:limits --daemons 10 --per-minute 240    # also --apps, --waiting
 ```
 
 ## Many owners, later
@@ -199,9 +233,23 @@ What is left when one server holds many owners: a way to make a tenant other
 than the CLI, limits on who may, and someone who answers for abuse. Every row
 and every call is already a tenant's, the limits are already per tenant and
 the relay already asks per channel, so none of the stores or the operations
-change.
+change. What has to be settled first is under Open.
+
+## Open
+
+- **A claim does not prove that one has the channel's private key.** Who knows
+  the number, a device or a relay, can claim it first, and the daemon is told it
+  is taken. With one owner that is a `channel:release` away. Before there are
+  many, a claim has to answer a challenge: the center seals a number to the
+  X25519 public key the channel is made from, and only its daemon can open it.
+- **One relay for many tenants.** A call's tenant is its principal's, so a relay
+  may ask only about daemons of its own. The relay counts each tenant's daemons
+  and connections apart already; what is missing is a principal that may ask
+  `relay.channel.check` for all tenants, and who may make one.
 
 ## Steps
+
+The first three are done.
 
 1. `center/`: contract, core with `tenant`, `principal`, `channel`; the CLI;
    tests for scopes, tenants kept apart, claims, idempotency.

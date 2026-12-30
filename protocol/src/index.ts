@@ -66,14 +66,18 @@ export interface DeviceView {
 /**
  * The relay this daemon can be reached through. `connecting`: not tried to its
  * end yet; `key`: it does not take ours; `replaced`: another daemon with this
- * one's key pair answers there; `busy`: it takes no more. All but `open` are tried again.
+ * one's key pair answers there; `taken`: at the center, this one's channel is
+ * another principal's; `busy`: it takes no more. All but `open` are tried again,
+ * `replaced` and `taken` only every few minutes.
  */
 export interface RelayView {
   /** `wss://…` */
   url: string;
   /** This daemon's public key: what a device must know to find it, and to know it is this one. */
   key: string;
-  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "busy";
+  /** What it is let in with: the relay's own key, or a token of the center the relay asks (`docs/center.md`). */
+  by: "key" | "center";
+  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "busy";
 }
 
 export type Tone = "green" | "blue" | "violet";
@@ -1396,7 +1400,7 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
-  /** Be reachable through this relay, which takes daemons that have its key. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
+  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the center it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
   | { kind: "relay_set"; url: string; key: string }
   /** No longer; devices that came through it stay known. */
   | { kind: "relay_off" }

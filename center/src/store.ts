@@ -94,6 +94,7 @@ export function openStore(path: string) {
 
     tenants: () => (db.query("select * from tenants order by created_at").all() as TenantRow[]).map(tenantOf),
     tenant: (id: string) => tenantOf(db.query("select * from tenants where id = ?").get(id) as TenantRow),
+    setLimits: (id: string, limits: Limits) => void db.query("update tenants set limits = ? where id = ?").run(JSON.stringify(limits), id),
     addTenant(name: string, limits: Partial<Limits>, now: number): Tenant {
       const t: Tenant = { id: randomUUID(), name, limits: { ...LIMITS, ...limits }, createdAt: now };
       db.query("insert into tenants (id, name, limits, created_at) values (?, ?, ?, ?)").run(t.id, t.name, JSON.stringify(t.limits), t.createdAt);
@@ -110,12 +111,16 @@ export function openStore(path: string) {
       });
       return { principal, token };
     },
+    principals: (tenant: string) => (db.query("select * from principals where tenant = ? order by created_at").all(tenant) as PrincipalRow[]).map(principalOf),
+    /** Its tokens are gone; its channels stay its own, and nobody opens them. False: there were none. */
+    revoke: (tenant: string, principal: string) => db.query("delete from tokens where tenant = ? and principal = ?").run(tenant, principal).changes > 0,
     /** Whose token this is. */
     byToken(token: string): Principal | null {
       const r = db.query("select p.* from tokens t join principals p on p.id = t.principal where t.hash = ?").get(hash(token)) as PrincipalRow | null;
       return r && principalOf(r);
     },
 
+    channels: (tenant: string) => (db.query("select * from channels where tenant = ? order by claimed_at").all(tenant) as ChannelRow[]).map(channelOf),
     channel(tenant: string, channel: string): Channel | null {
       const r = db.query("select * from channels where tenant = ? and channel = ?").get(tenant, channel) as ChannelRow | null;
       return r && channelOf(r);
@@ -123,6 +128,8 @@ export function openStore(path: string) {
     /** False: it is somebody's, of this tenant or another. A relay knows a channel by its number alone, so there is one of each. */
     claim: (tenant: string, channel: string, principal: string, now: number) =>
       db.query("insert into channels (channel, tenant, principal, claimed_at) values (?, ?, ?, ?) on conflict (channel) do nothing").run(channel, tenant, principal, now).changes === 1,
+    /** False: there is no such channel. */
+    release: (tenant: string, channel: string) => db.query("delete from channels where tenant = ? and channel = ?").run(tenant, channel).changes === 1,
     seen: (tenant: string, channel: string, now: number) => void db.query("update channels set seen_at = ? where tenant = ? and channel = ?").run(now, tenant, channel),
 
     changed: (tenant: string, uri: string, op: Change["op"]) => void db.query("insert into changes (tenant, uri, op) values (?, ?, ?)").run(tenant, uri, op),

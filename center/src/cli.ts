@@ -3,7 +3,7 @@
 //   DATABASE_PATH  center.db, here, unless given; the same as the core's
 
 import { parseArgs } from "node:util";
-import type { PrincipalKind, Scope } from "./contract.ts";
+import type { Limits, PrincipalKind, Scope } from "./contract.ts";
 import { openStore, SCOPES, type Store } from "./store.ts";
 
 export const USAGE = `pa-home center
@@ -12,10 +12,17 @@ export const USAGE = `pa-home center
   principal:create --kind <kind> --name <name> --scopes <scope,scope>
                                  make one that may call the center:
 ${Object.entries(SCOPES).map(([kind, scopes]) => `                                   ${kind.padEnd(8)} ${scopes.join(",")}`).join("\n")}
+  principal:revoke --id <id>     its token is good for nothing from now on; its channels stay its own
+  channel:release --channel <channel>
+                                 the channel is nobody's: who claims it next has it
+  tenant:limits [--daemons <n>] [--apps <n>] [--waiting <bytes>] [--per-minute <n>]
+                                 change those given, and show them all
 
 A token is shown once, when it is made: only its hash is kept.`;
 
 class Wrong extends Error {}
+
+const LIMIT = { daemons: "daemons", apps: "apps", waiting: "waiting", "per-minute": "perMinute" } as const satisfies Record<string, keyof Limits>;
 
 /** Runs one of these; the exit code. `wrong` hears why it did not. */
 export function cli(words: string[], store: Store, say: (line: string) => void = console.log, wrong: (line: string) => void = console.error, now = Date.now()): number {
@@ -25,11 +32,17 @@ export function cli(words: string[], store: Store, say: (line: string) => void =
     say(`token, shown this once: ${token}`);
   };
   try {
-    const { positionals, values } = parseArgs({ args: words, allowPositionals: true, options: { name: { type: "string" }, kind: { type: "string" }, scopes: { type: "string" } } });
+    const { positionals, values } = parseArgs({ args: words, allowPositionals: true, options: { name: { type: "string" }, kind: { type: "string" }, scopes: { type: "string" }, id: { type: "string" }, channel: { type: "string" }, daemons: { type: "string" }, apps: { type: "string" }, waiting: { type: "string" }, "per-minute": { type: "string" } } });
     const name = () => {
       const n = values.name?.trim();
       if (!n || n.length > 100) throw new Wrong("--name: 1 to 100 characters are expected");
       return n;
+    };
+    /** A center's one; more of them have no command yet. */
+    const here = () => {
+      const [t] = store.tenants();
+      if (!t) throw new Wrong("there is no tenant yet: init --name <name>");
+      return t;
     };
     if (positionals.length !== 1) throw new Wrong(USAGE);
     if (positionals[0] === "init") {
@@ -48,9 +61,45 @@ export function cli(words: string[], store: Store, say: (line: string) => void =
       if (!values.kind || !Object.hasOwn(SCOPES, kind)) throw new Wrong(`--kind: one of ${Object.keys(SCOPES).join(", ")}`);
       const scopes = [...new Set((values.scopes ?? "").split(",").map((s) => s.trim()).filter(Boolean))] as Scope[];
       if (!scopes.length || scopes.some((s) => !SCOPES[kind].includes(s))) throw new Wrong(`--scopes: for ${kind}, any of ${SCOPES[kind].join(",")}`);
-      const [tenant] = store.tenants();
-      if (!tenant) throw new Wrong("there is no tenant yet: init --name <name>");
-      make(tenant.id, called, kind, scopes);
+      make(here().id, called, kind, scopes);
+      return 0;
+    }
+    if (positionals[0] === "principal:revoke") {
+      const { id: tenant } = here();
+      const all = store.principals(tenant);
+      const p = all.find((x) => x.id === values.id);
+      if (!p) throw new Wrong(`--id: one of\n${all.map((x) => `  ${x.id}  ${x.kind} ${x.name}`).join("\n")}`);
+      say(store.revoke(tenant, p.id) ? `${p.kind} ${p.name} (${p.id}) is revoked` : `${p.kind} ${p.name} (${p.id}) was revoked before`);
+      return 0;
+    }
+    if (positionals[0] === "channel:release") {
+      const { id: tenant } = here();
+      const { channel = "" } = values;
+      store.whole(() => {
+        if (!store.release(tenant, channel)) {
+          const names = new Map(store.principals(tenant).map((p) => [p.id, p.name]));
+          throw new Wrong(`--channel: one of\n${store.channels(tenant).map((c) => `  ${c.channel}  ${names.get(c.principal)}`).join("\n") || "  none is claimed"}`);
+        }
+        store.changed(tenant, `relay.channel/${channel}`, "delete");
+      });
+      say(`${channel} is nobody's now`);
+      return 0;
+    }
+    if (positionals[0] === "tenant:limits") {
+      const given: Partial<Limits> = {};
+      for (const [flag, limit] of Object.entries(LIMIT) as [keyof typeof LIMIT, keyof Limits][]) {
+        const v = values[flag];
+        if (v === undefined) continue;
+        if (!/^[1-9]\d{0,11}$/.test(v)) throw new Wrong(`--${flag}: a whole number from 1 is expected`);
+        given[limit] = Number(v);
+      }
+      const limits = store.whole(() => {
+        const t = here();
+        const next = { ...t.limits, ...given };
+        store.setLimits(t.id, next);
+        return next;
+      });
+      say(Object.entries(LIMIT).map(([flag, limit]) => `${flag} ${limits[limit]}`).join(", "));
       return 0;
     }
     throw new Wrong(USAGE);

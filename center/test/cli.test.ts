@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cli } from "../src/cli.ts";
 import type { Change, Page } from "../src/contract.ts";
+import { LIMITS, openStore } from "../src/store.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -50,3 +52,56 @@ test("a tenant and its principals are made at the command line, and a token is k
   core.kill("SIGTERM");
   expect(await core.exited).toBe(0);
 }, 30_000);
+
+/** The commands on one database, without a process for each. */
+function desk() {
+  const store = openStore(":memory:");
+  return {
+    store,
+    run(...words: string[]) {
+      const [out, err]: string[][] = [[], []];
+      const code = cli(words, store, (l) => out!.push(l), (l) => err!.push(l), 1000);
+      return { code, out: out!.join("\n"), err: err!.join("\n") };
+    },
+  };
+}
+const CHANNEL = "a".repeat(22);
+
+test("a revoked principal's token is nobody's, and its channel is still its own until it is released", () => {
+  const { store, run } = desk();
+  run("init", "--name", "me");
+  const made = run("principal:create", "--kind", "daemon", "--name", "home", "--scopes", "relay:open").out;
+  const [id, token] = [/\((\S+)\)/.exec(made)![1]!, /pac_\S+/.exec(made)![0]];
+  const { tenant } = store.byToken(token)!;
+  store.claim(tenant, CHANNEL, id, 1000);
+  // It says which there are: an id was only shown when it was made.
+  expect(run("principal:revoke", "--id", "x")).toMatchObject({ code: 2, err: expect.stringContaining(`${id}  daemon home`) });
+  expect(run("principal:revoke", "--id", id)).toMatchObject({ code: 0, out: `daemon home (${id}) is revoked` });
+  expect(store.byToken(token)).toBeNull();
+  expect(store.channel(tenant, CHANNEL)?.principal).toBe(id);
+  expect(run("principal:revoke", "--id", id)).toMatchObject({ code: 0, out: expect.stringContaining("before") });
+
+  // Nor is a channel's number shown anywhere else.
+  expect(run("channel:release")).toMatchObject({ code: 2, err: expect.stringContaining(`${CHANNEL}  home`) });
+  expect(run("channel:release", "--channel", CHANNEL).code).toBe(0);
+  expect(store.channel(tenant, CHANNEL)).toBeNull();
+  expect(store.changes(tenant, 0, 10).items).toMatchObject([{ uri: `relay.channel/${CHANNEL}`, op: "delete" }]);
+  expect(run("channel:release", "--channel", CHANNEL)).toMatchObject({ code: 2, err: expect.stringContaining("none is claimed") });
+  expect(store.claim(tenant, CHANNEL, store.principals(tenant)[0]!.id, 2000)).toBe(true);
+  store.close();
+});
+
+test("of a tenant's limits only those given change", () => {
+  const { store, run } = desk();
+  expect(run("tenant:limits", "--daemons", "3")).toMatchObject({ code: 2, err: expect.stringContaining("no tenant yet") });
+  run("init", "--name", "me");
+  const limits = () => store.tenants()[0]!.limits;
+  expect(run("tenant:limits", "--daemons", "3", "--per-minute", "60")).toMatchObject({ code: 0, out: `daemons 3, apps ${LIMITS.apps}, waiting ${LIMITS.waiting}, per-minute 60` });
+  expect(limits()).toEqual({ ...LIMITS, daemons: 3, perMinute: 60 });
+  run("tenant:limits", "--apps", "2", "--waiting", "1000000");
+  expect(limits()).toEqual({ daemons: 3, apps: 2, waiting: 1_000_000, perMinute: 60 });
+  for (const n of ["0", "-1", "1.5", "many", ""]) expect(run("tenant:limits", `--apps=${n}`)).toMatchObject({ code: 2, err: expect.stringContaining("--apps") });
+  expect(run("tenant:limits").code).toBe(0);
+  expect(limits().apps).toBe(2);
+  store.close();
+});
