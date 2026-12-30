@@ -2,7 +2,8 @@
 
 An agent hands work to [Lody](https://github.com/LodyAI/Lody) and goes on: a session is started
 (or given a message), the tool answers at once, and when the session is done the
-agent is told in the conversation it asked from, with the reply.
+agent is told in the conversation it asked from, with the reply. A session it
+handed nothing to can be watched the same way.
 
 ## What it needs
 
@@ -23,7 +24,9 @@ agent is told in the conversation it asked from, with the reply.
 | `lody-status` | How a session is now. |
 | `lody-read` | Its latest messages. |
 | `lody-cancel` | Cancels the turn it runs. |
-| `lody-list` | What was handed over and is not done. |
+| `lody-watch` | Tells when a session finishes a turn, though nothing was handed to it here: the one it runs now, or else the next it starts; with `every`, each from now on. |
+| `lody-unwatch` | Stops that; what was handed to it here is still told. |
+| `lody-list` | What was handed over and is not done, and the sessions watched. |
 
 `start`, `send` and `cancel` change something and are asked about as you set.
 
@@ -40,6 +43,13 @@ restart. It tells:
 - that the reply is where it stopped, when a steer took its turn over;
 - once, that the session waits for someone to allow something in Lody: that can
   only be answered there.
+
+A watched session's turns are jobs like these, told where it was watched from:
+one it runs when it is watched, one that starts later (from `turn.started`, or
+from a reading of the session with a turn not seen before, so one that began
+and ended while nothing followed is told too), but not the one already over.
+A session is watched by one conversation at a time: watching it again replaces
+the earlier. Watches are kept like jobs, and end when the session is deleted.
 
 Why it failed is not in what the CLI can read; the link shows it in Lody.
 Jobs are kept by workspace: those of another wait until it is chosen again.

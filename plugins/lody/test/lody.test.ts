@@ -33,6 +33,8 @@ describe("lody plugin", () => {
       ["read", "read"],
       ["cancel", "write"],
       ["list", "read"],
+      ["watch", "read"],
+      ["unwatch", "read"],
     ]);
   });
 
@@ -56,7 +58,7 @@ describe("lody plugin", () => {
     expect(told[0]!.text).toContain("Fixed: the lockfile was stale.");
     // Nothing left: following stops.
     await until(() => fake.following === 0);
-    expect(ok(await call("list", {})).text).toBe("Nothing handed to Lody waits.");
+    expect(ok(await call("list", {})).text).toBe("Nothing handed to Lody waits, and no Lody session is watched.");
   });
 
   test("no input has a field called project: pa-home calls a plugin's tools for a project by one of that name", async () => {
@@ -225,7 +227,7 @@ describe("lody plugin", () => {
     await one.call("start", { prompt: "x" });
     one.stop();
     const two = await setup({ store, fake, values: { LODY_WORKSPACE: "ws-a" } });
-    expect(ok(await two.call("list", {})).text).toBe("Nothing handed to Lody waits.");
+    expect(ok(await two.call("list", {})).text).toBe("Nothing handed to Lody waits, and no Lody session is watched.");
     expect((store.data.get("jobs/ws-b") as unknown[]).length).toBe(1);
   });
 
@@ -277,5 +279,155 @@ describe("lody plugin", () => {
     expect(fake.calls.at(-1)).toEqual(["agent-config", "list", "--workspace", "ws-a", "--machine", "m-1", "--json", "--all-pages"]);
     await expect(code.options!("LODY_AGENT", { LODY_WORKSPACE: "ws-a" }, signal)).rejects.toThrow("Choose LODY_MACHINE first");
     expect(await code.options!("OTHER", {}, signal)).toEqual([]);
+  });
+});
+
+describe("watching a session handed nothing to", () => {
+  const idle = (fake: ReturnType<typeof fakeLody>, sessionId = "s-x", title = "Theirs") => {
+    fake.add({ sessionId, title });
+    const t = fake.begin(sessionId, "earlier");
+    fake.end(sessionId, t, "completed", "earlier reply");
+    return sessionId;
+  };
+
+  test("the turn it runs now: told when it ends, and not watched after", async () => {
+    const store = memoryStore();
+    const { fake, call, told } = await setup({ store });
+    fake.add({ sessionId: "s-x", title: "Theirs" });
+    const turn = fake.begin("s-x");
+    const r = ok(await call("watch", { session: "s-x" }, "chat-w"));
+    expect(r.text).toContain(`It runs turn ${turn} now`);
+    expect(r.data).toEqual({ session: "s-x", turns: [turn], every: false, kept: false });
+    await until(() => fake.following === 1);
+    fake.end("s-x", turn, "completed", "their reply");
+    fake.push({ type: "turn.finished", sessionId: "s-x", userTurnId: turn, outcome: "completed", durationMs: 1500 });
+    await until(() => told.length === 1);
+    expect(told[0]!.where).toBe("chat-w");
+    expect(told[0]!.text).toContain('Lody session "Theirs" is done after 1.5 s.');
+    expect(told[0]!.text).toContain("You asked to be told of this turn (lody-watch).");
+    expect(told[0]!.text).toContain("their reply");
+    await until(() => fake.following === 0);
+    expect(store.data.get("watches/ws-b")).toEqual([]);
+  });
+
+  test("an idle one: the next turn it starts, that one alone", async () => {
+    const { fake, call, told } = await setup();
+    const sid = idle(fake);
+    const r = ok(await call("watch", { session: sid }));
+    expect(r.text).toContain("It runs nothing now: you are told here when the next turn it starts is done.");
+    // The one over before it was watched is not told.
+    await until(() => fake.following === 1);
+    expect(told).toEqual([]);
+    expect(ok(await call("list", {})).text).toContain(`watching "Theirs" session ${sid}: the next turn`);
+
+    const t = fake.begin(sid);
+    fake.push({ type: "turn.started", sessionId: sid, userTurnId: t });
+    fake.end(sid, t, "failed");
+    fake.push({ type: "turn.finished", sessionId: sid, userTurnId: t, outcome: "failed" });
+    await until(() => told.length === 1);
+    expect(told[0]!.text).toContain('Lody session "Theirs" failed');
+    await until(() => fake.following === 0);
+    // The one after: nobody watches.
+    const u = fake.begin(sid);
+    fake.push({ type: "turn.started", sessionId: sid, userTurnId: u });
+    fake.end(sid, u, "completed", "x");
+    fake.push({ type: "turn.finished", sessionId: sid, userTurnId: u, outcome: "completed" });
+    await Bun.sleep(30);
+    expect(told.length).toBe(1);
+  });
+
+  test("every: each turn, also one known only from a snapshot, until unwatched", async () => {
+    const { fake, call, told } = await setup();
+    const sid = idle(fake);
+    const r = ok(await call("watch", { session: sid, every: true }));
+    expect(r.text).toContain("You are told here of each turn it runs from now on, until lody-unwatch.");
+    await until(() => fake.following === 1);
+
+    // Its start and its end read at once.
+    const a = fake.begin(sid, "one");
+    fake.end(sid, a, "completed", "first reply");
+    fake.push({ type: "turn.started", sessionId: sid, userTurnId: a });
+    fake.push({ type: "turn.finished", sessionId: sid, userTurnId: a, outcome: "completed" });
+    await until(() => told.length === 1);
+    expect(told[0]!.text).toContain("You watch this session: you are told of each turn it runs, until lody-unwatch.");
+
+    // No turn.started: a turn that began and ended between two readings.
+    const b = fake.begin(sid, "two");
+    fake.push({ type: "session.changed", session: fake.end(sid, b, "completed", "second reply") });
+    await until(() => told.length === 2);
+    expect(told[1]!.text).toContain("second reply");
+
+    expect(ok(await call("unwatch", { session: sid })).text).toBe(`Lody session ${sid} is not watched any more.`);
+    await until(() => fake.following === 0);
+    expect(ok(await call("unwatch", { session: sid })).text).toBe(`Lody session ${sid} was not watched.`);
+    expect(ok(await call("list", {})).text).toBe("Nothing handed to Lody waits, and no Lody session is watched.");
+  });
+
+  test("unwatching leaves what the agent handed to it itself", async () => {
+    const { fake, call, told } = await setup();
+    fake.add({ sessionId: "s-x" });
+    const running = fake.begin("s-x");
+    ok(await call("watch", { session: "s-x", every: true }));
+    const mine = ok(await call("send", { session: "s-x", prompt: "and this" })).data.turn;
+    expect(ok(await call("unwatch", { session: "s-x" })).text).toContain("What you handed to it yourself is still told here.");
+    const left = ok(await call("list", {})).data;
+    expect(left.jobs.map((j: { turn: string }) => j.turn)).toEqual([mine]);
+    expect(left.watches).toEqual([]);
+    fake.end("s-x", running, "completed", "r");
+    fake.push({ type: "turn.finished", sessionId: "s-x", userTurnId: running, outcome: "completed" });
+    fake.end("s-x", mine, "completed", "m");
+    fake.push({ type: "turn.finished", sessionId: "s-x", userTurnId: mine, outcome: "completed" });
+    await until(() => told.length === 1);
+    expect(told[0]!.text).toContain("m");
+    expect(told[0]!.text).not.toContain("lody-watch");
+  });
+
+  test("a message the agent sends to a watched session is its own, even if it was seen first", async () => {
+    const { fake, call } = await setup();
+    const sid = idle(fake);
+    ok(await call("watch", { session: sid, every: true }));
+    await until(() => fake.following === 1);
+    fake.onChat((s, t) => fake.push({ type: "turn.started", sessionId: s, userTurnId: t }));
+    const turn = ok(await call("send", { session: sid, prompt: "mine" })).data.turn;
+    const jobs = ok(await call("list", {})).data.jobs;
+    expect(jobs).toEqual([expect.objectContaining({ turn, watched: false })]);
+    ok(await call("unwatch", { session: sid }));
+    expect(ok(await call("list", {})).data.jobs.map((j: { turn: string }) => j.turn)).toEqual([turn]);
+  });
+
+  test("after a restart, a watch goes on: a turn run meanwhile is told", async () => {
+    const store = memoryStore();
+    const fake = fakeLody();
+    const one = await setup({ store, fake });
+    const sid = idle(fake);
+    ok(await one.call("watch", { session: sid, every: true }, "chat-w"));
+    one.stop();
+    await until(() => fake.following === 0);
+    const t = fake.begin(sid);
+    fake.end(sid, t, "completed", "while away");
+    const two = await setup({ store, fake });
+    await until(() => two.told.length === 1);
+    expect(two.told[0]!.where).toBe("chat-w");
+    expect(two.told[0]!.text).toContain("while away");
+    expect(ok(await two.call("list", {})).data.watches).toEqual([expect.objectContaining({ session: sid, every: true })]);
+  });
+
+  test("a watched session deleted in Lody: told, and watched no more", async () => {
+    const { fake, call, told } = await setup();
+    const sid = idle(fake);
+    ok(await call("watch", { session: sid, every: true }));
+    await until(() => fake.following === 1);
+    fake.push({ type: "session.removed", sessionId: sid });
+    await until(() => told.length === 1);
+    expect(told[0]!.text).toBe('Lody session "Theirs" was deleted in Lody: it is not watched any more.');
+    await until(() => fake.following === 0);
+  });
+
+  test("a session Lody does not have is not watched", async () => {
+    const { call } = await setup();
+    const r = await call("watch", { session: "s-none" });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toContain("not found");
+    expect(ok(await call("list", {})).text).toBe("Nothing handed to Lody waits, and no Lody session is watched.");
   });
 });

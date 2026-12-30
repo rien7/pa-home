@@ -1,5 +1,6 @@
 // Lody, for an agent of pa-home: hand work to a Lody session and go on; when
-// the session is done, the agent is told where it handed it over. The tools
+// the session is done, the agent is told where it handed it over. A session it
+// handed nothing to can be watched the same way (`lody-watch`). The tools
 // answer at once. What runs Lody is its CLI (`cli.ts`); what watches is
 // `watch.ts`. The workspace is the owner's choice (`LODY_WORKSPACE`), and so
 // are the computer used when none is named (`LODY_MACHINE`) and the agent on it
@@ -205,24 +206,72 @@ export function makePlugin(deps: Deps = {}): Plugin {
       }),
     };
 
+    const watchTool: PluginTool = {
+      name: "watch",
+      description:
+        "Be told here when a Lody session you did not hand anything to finishes a turn, with its reply: the one it runs now, or else the next one it starts. With every, each turn it runs from now on, until lody-unwatch. Do not check on it in a loop.",
+      effect: "read",
+      input: {
+        type: "object",
+        properties: {
+          session: { type: "string", description: "The session's id." },
+          every: { type: "boolean", description: "Each turn from now on, not only the next one." },
+        },
+        required: ["session"],
+        additionalProperties: false,
+      },
+      run: using(async (input, where, signal, w) => {
+        const session = str(input.session);
+        if (!session) return failed("session is needed");
+        const s = await observe(session, signal);
+        const every = input.every === true;
+        const title = str(s.title);
+        const r = await w.watch({ where, session, every, ...(title ? { title } : {}) }, { ...s, sessionId: session });
+        const name = `Lody session ${session}${title ? ` "${title}"` : ""}`;
+        const now = r.turns.length ? `It runs turn ${r.turns.join(", ")} now: you are told here when that is done.` : "";
+        const then = every ? "You are told here of each turn it runs from now on, until lody-unwatch." : r.kept ? "It runs nothing now: you are told here when the next turn it starts is done." : "";
+        return done([`Watching ${name}.`, now, then, s.state === "waiting" ? "It waits for someone to allow what it asked, in Lody; nobody can answer that from here." : "", linkOf(workspace!, session)].filter(Boolean).join("\n"), { session, turns: r.turns, every, kept: r.kept });
+      }),
+    };
+
+    const unwatch: PluginTool = {
+      name: "unwatch",
+      description: "Stop being told of a Lody session you watch (lody-watch). What you handed to it yourself is still told.",
+      effect: "read",
+      input: { type: "object", properties: { session: { type: "string", description: "The session's id." } }, required: ["session"], additionalProperties: false },
+      run: using(async (input, _where, _signal, w) => {
+        const session = str(input.session);
+        if (!session) return failed("session is needed");
+        const r = await w.unwatch(session);
+        if (!r.watched && !r.turns) return done(`Lody session ${session} was not watched.`);
+        const ours = w.jobs().some((j) => j.session === session);
+        return done(`Lody session ${session} is not watched any more.${ours ? " What you handed to it yourself is still told here." : ""}`, r);
+      }),
+    };
+
     const list: PluginTool = {
       name: "list",
-      description: "What you handed to Lody that is not done yet.",
+      description: "What you handed to Lody that is not done yet, and the Lody sessions you watch.",
       effect: "read",
       input: { type: "object", properties: {}, additionalProperties: false },
       run: using(async (_input, _where, _signal, w) => {
         await w.ready;
         const jobs = w.jobs();
-        if (!jobs.length) return done("Nothing handed to Lody waits.");
-        return done(
-          jobs.map((j) => `- ${j.title ? `"${j.title}" ` : ""}session ${j.session}, turn ${j.turn}, since ${new Date(j.at).toISOString()}${j.waiting ? ", waiting for a permission" : ""}`).join("\n"),
-          jobs.map(({ session, turn, at, title }) => ({ session, turn, at, title })),
-        );
+        const watches = w.watches();
+        if (!jobs.length && !watches.length) return done("Nothing handed to Lody waits, and no Lody session is watched.");
+        const lines = [
+          ...jobs.map((j) => `- ${j.title ? `"${j.title}" ` : ""}session ${j.session}, turn ${j.turn}, since ${new Date(j.at).toISOString()}${j.watched ? ", watched" : ""}${j.waiting ? ", waiting for a permission" : ""}`),
+          ...watches.map((x) => `- watching ${x.title ? `"${x.title}" ` : ""}session ${x.session}: ${x.every ? "each turn" : "the next turn"}, since ${new Date(x.at).toISOString()}`),
+        ];
+        return done(lines.join("\n"), {
+          jobs: jobs.map(({ session, turn, at, title, watched }) => ({ session, turn, at, title, watched: watched === true })),
+          watches: watches.map(({ session, at, title, every }) => ({ session, at, title, every: every === true })),
+        });
       }),
     };
 
     return {
-      tools: [start, send, status, read, cancel, list],
+      tools: [start, send, status, read, cancel, list, watchTool, unwatch],
       async options(setting, values, signal): Promise<SettingOption[]> {
         if (setting === "LODY_WORKSPACE") {
           const r = await lody.json(["workspace", "list", "--json"], { signal });

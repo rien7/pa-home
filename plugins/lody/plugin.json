@@ -1,6 +1,6 @@
 {
   "name": "lody",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
   "daemon": "daemon/index.ts",
   "settings": [

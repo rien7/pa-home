@@ -27,6 +27,7 @@ export function fakeLody() {
   let follows = 0;
   const failing = new Map<string, string>();
   let delivery: string | undefined;
+  let chatted: ((sid: string, turn: string) => void) | undefined;
   const view = (s: FakeSession) => {
     const { entries: _, ...rest } = s;
     return structuredClone(rest);
@@ -61,6 +62,7 @@ export function fakeLody() {
           const turn = ask(s, o.input ?? "");
           const d = delivery ?? "dispatched";
           delivery = undefined;
+          chatted?.(id, turn);
           return { ok: true, sessionId: id, userTurnId: turn, delivery: d };
         }
         case "session observe":
@@ -134,6 +136,10 @@ export function fakeLody() {
     deliver(d: string) {
       delivery = d;
     },
+    /** Before `chat` answers: what Lody does meanwhile. */
+    onChat(f: (sid: string, turn: string) => void) {
+      chatted = f;
+    },
     fail(cmd: string, error: string) {
       failing.set(cmd, error);
     },
@@ -153,6 +159,15 @@ export function fakeLody() {
       s.activeTurns = s.activeTurns.filter((t) => t.userTurnId !== turn);
       s.state = s.activeTurns.length ? "running" : "idle";
       return view(s);
+    },
+    /** Someone in Lody gives the session a message, not here: the turn it runs. */
+    begin(sid: string, text = "from Lody") {
+      const s = sessions.get(sid)!;
+      const turn = ask(s, text);
+      s.latestTurn = { userTurnId: turn, state: "running" };
+      s.activeTurns = [...s.activeTurns, { userTurnId: turn, state: "running" }];
+      s.state = "running";
+      return turn;
     },
     /** A session made in Lody, not here. */
     add(s: Partial<FakeSession> & { sessionId: string }) {

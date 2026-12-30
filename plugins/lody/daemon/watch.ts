@@ -15,6 +15,11 @@
 // a later turn ran (it failed or was cancelled: which, the CLI does not say).
 // A session waiting for a permission in Lody is told once: nobody here can
 // answer it.
+//
+// A session can be watched too (`lody-watch`), one the agent did not hand
+// anything to: each turn of it that comes to be read (running, or new since)
+// is a job as above, told where it was watched from. Once, it is so for the
+// next turn alone; `every`, for each until it is unwatched.
 
 import type { PluginStore, Where } from "../../../protocol/src/plugin.ts";
 import type { Lody } from "./cli.ts";
@@ -31,13 +36,27 @@ export interface Job {
   waiting?: true;
   /** Another input took its turn over (a steer). */
   steeredBy?: string;
+  /** Of a session watched, not of something handed over here. */
+  watched?: true;
+}
+export interface Watch {
+  where: Where;
+  session: string;
+  at: number;
+  title?: string;
+  /** Each turn from now on, until unwatched; else the next one alone. */
+  every?: true;
+  /** The turns it has seen: those made jobs of, and the one over when it began. */
+  known: string[];
 }
 type Turn = { userTurnId?: string; state?: string; durationMs?: number };
-type Session = { sessionId?: string; title?: string; state?: string; freshness?: string; source?: string; latestTurn?: Turn; activeTurns?: Turn[] };
+export type Session = { sessionId?: string; title?: string; state?: string; freshness?: string; source?: string; latestTurn?: Turn; activeTurns?: Turn[] };
 type Entry = { id?: string; role?: string; text?: string; completedAt?: string };
 
 const TERMINAL = new Set(["completed", "failed", "canceled"]);
 const MAX_REPLY = 6000;
+/** Of the turns a watch has seen, the latest it keeps. */
+const MAX_KNOWN = 50;
 /** Between tries of following, after it ended by itself. */
 const BACKOFF = [1000, 5000, 15000, 60000];
 
@@ -62,6 +81,16 @@ export interface Watcher {
   jobs(): Job[];
   /** Another input (`by`) took over the turn of this job. */
   steered(session: string, turn: string, by: string): Promise<void>;
+  /**
+   * Watch a session, as it is read now: what it runs is watched at once. Says
+   * which turns are, and whether it is still watched for those to come. A
+   * session watched already is watched as this says from now on.
+   */
+  watch(w: { where: Where; session: string; every?: boolean; title?: string }, now: Session): Promise<{ turns: string[]; kept: boolean }>;
+  /** Not watched any more: nor are the turns that were of watching it. Says what there was. */
+  unwatch(session: string): Promise<{ watched: boolean; turns: number }>;
+  /** The sessions watched. */
+  watches(): Watch[];
   /** Done with what was kept, and following if there is something to follow. */
   ready: Promise<void>;
 }
@@ -70,6 +99,7 @@ export function watcher(o: WatchOptions): Watcher {
   const backoff = o.backoff ?? BACKOFF;
   const W = ["--workspace", o.workspace];
   let jobs: Job[] = [];
+  let watches: Watch[] = [];
   let loop: Promise<void> | null = null;
   let follow: AbortController | null = null;
   const ending = new Set<string>();
@@ -77,6 +107,10 @@ export function watcher(o: WatchOptions): Watcher {
   // Each workspace its own: those of another one wait until it is chosen again.
   const KEY = `jobs/${o.workspace}`;
   const keep = () => o.store.put(KEY, jobs);
+  const WATCHES = `watches/${o.workspace}`;
+  const keepWatches = () => o.store.put(WATCHES, watches);
+  /** Something to follow. */
+  const busy = () => jobs.length > 0 || watches.length > 0;
   const sleep = (ms: number) => new Promise<void>((r) => {
     const t = setTimeout(r, ms);
     o.signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
@@ -104,6 +138,7 @@ export function watcher(o: WatchOptions): Watcher {
     }[outcome];
     const lines = [head, `Session ${j.session}: ${linkOf(o.workspace, j.session)}`];
     if (j.steeredBy) lines.push(`Another message (${j.steeredBy}) took over its turn, so this reply is where it stopped; that one's result is told by itself.`);
+    if (j.watched) lines.push(watches.some((w) => w.session === j.session) ? `You watch this session: you are told of each turn it runs, until lody-unwatch.` : `You asked to be told of this turn (lody-watch).`);
     if (said) {
       const cut = said.length > MAX_REPLY ? `${said.slice(0, MAX_REPLY)}\n… (cut here: lody-read has all of it)` : said;
       lines.push("It replied:", cut);
@@ -123,7 +158,7 @@ export function watcher(o: WatchOptions): Watcher {
     } finally {
       ending.delete(key);
     }
-    if (!jobs.length) follow?.abort();
+    if (!busy()) follow?.abort();
   };
 
   const waiting = async (j: Job) => {
@@ -134,9 +169,31 @@ export function watcher(o: WatchOptions): Watcher {
     await o.tell(j.where, `${name} waits for someone to allow what it asked to do, in Lody. Nobody can answer that from here: tell the owner. It goes on once it is answered: ${linkOf(o.workspace, j.session)}`).catch((e) => o.log(`${j.session} was not told: ${(e as Error).message}`));
   };
 
-  /** What a reading of a session says of its jobs. */
+  /** Of its turns, those a watch has not seen: what it runs, and the latest. */
+  const fresh = (s: Session, known: readonly string[]) => [...new Set([...(s.activeTurns ?? []), ...(s.latestTurn ? [s.latestTurn] : [])].flatMap((t) => (t.userTurnId && !known.includes(t.userTurnId) ? [t.userTurnId] : [])))];
+
+  /**
+   * Turns of a watched session: each a job, told where it was watched from. A
+   * watch of the next one alone has done. All of it before it is kept, so an
+   * event read meanwhile finds the jobs.
+   */
+  const spawn = async (w: Watch, turns: string[], title?: string) => {
+    if (!turns.length) return;
+    w.known = [...w.known, ...turns].slice(-MAX_KNOWN);
+    if (!w.every) watches = watches.filter((x) => x !== w);
+    const name = title ?? w.title;
+    const made = turns.filter((t) => !jobs.some((j) => keyOf(j) === keyOf({ session: w.session, turn: t }))).map((turn): Job => ({ where: w.where, session: w.session, turn, at: Date.now(), watched: true, ...(name ? { title: name } : {}) }));
+    jobs = [...jobs, ...made];
+    await keepWatches();
+    if (made.length) await keep();
+  };
+  /** A turn of a session that may be watched: a job if it is and the turn is new. */
+  const started = (session: string, turn: string) => Promise.all(watches.filter((w) => w.session === session && !w.known.includes(turn)).map((w) => spawn(w, [turn])));
+
+  /** What a reading of a session says of its watches and jobs. */
   const seen = async (s: Session) => {
     if (s.source !== "persisted" || s.freshness !== "synced") return;
+    for (const w of watches.filter((x) => x.session === s.sessionId)) await spawn(w, fresh(s, w.known), s.title);
     for (const j of jobs.filter((x) => x.session === s.sessionId)) {
       const lt = s.latestTurn;
       if (lt?.userTurnId === j.turn && lt.state && TERMINAL.has(lt.state)) await finish(j, lt.state as Outcome, lt.durationMs);
@@ -162,15 +219,26 @@ export function watcher(o: WatchOptions): Watcher {
     if (entries.slice(at + 1).some((e) => e.role === "user" && replied.has(`assistant:${e.id}`))) return finish(j, "ended");
   };
 
-  /** One job, by itself: as its session is now. */
-  const look = async (j: Job) => {
+  /** A session it watched is deleted: so told, and watched no more. */
+  const removed = async (session: string) => {
+    const gone = watches.filter((w) => w.session === session);
+    if (!gone.length) return;
+    watches = watches.filter((w) => w.session !== session);
+    await keepWatches();
+    for (const w of gone) await o.tell(w.where, `Lody session ${w.title ? `"${w.title}"` : session} was deleted in Lody: it is not watched any more.`).catch((e) => o.log(`${session} was not told: ${(e as Error).message}`));
+    if (!busy()) follow?.abort();
+  };
+
+  /** One session, by itself: as it is now. */
+  const look = async (session: string) => {
     try {
-      const v = await o.lody.json(["session", "observe", j.session, ...W, "--json"], { signal: o.signal });
+      const v = await o.lody.json(["session", "observe", session, ...W, "--json"], { signal: o.signal });
       await seen((v.session ?? {}) as Session);
     } catch (e) {
       const m = (e as Error).message;
-      if (/not found|deleted|no such session/i.test(m)) return finish(j, "gone");
-      o.log(`${j.session} was not looked at: ${m}`);
+      if (!/not found|deleted|no such session/i.test(m)) return o.log(`${session} was not looked at: ${m}`);
+      await Promise.all(jobs.filter((j) => j.session === session).map((j) => finish(j, "gone")));
+      await removed(session);
     }
   };
 
@@ -178,25 +246,29 @@ export function watcher(o: WatchOptions): Watcher {
     const type = v.type;
     const session = typeof v.sessionId === "string" ? v.sessionId : undefined;
     let next: Promise<unknown> = Promise.resolve();
-    if (type === "turn.finished" && session) {
-      const j = jobs.find((x) => x.session === session && x.turn === v.userTurnId);
+    const turn = typeof v.userTurnId === "string" ? v.userTurnId : undefined;
+    if (type === "turn.started" && session && turn) next = started(session, turn);
+    else if (type === "turn.finished" && session && turn) {
+      // Of a watched session, one whose start was not read: it is new still.
+      const spawned = started(session, turn);
+      const j = jobs.find((x) => x.session === session && x.turn === turn);
       const outcome = typeof v.outcome === "string" && TERMINAL.has(v.outcome) ? (v.outcome as Outcome) : null;
-      if (j && outcome) next = finish(j, outcome, typeof v.durationMs === "number" ? v.durationMs : undefined);
+      next = spawned.then(() => (j && outcome ? finish(j, outcome, typeof v.durationMs === "number" ? v.durationMs : undefined) : undefined));
     } else if ((type === "snapshot" || type === "session.changed") && v.session) next = seen(v.session as Session);
-    else if (type === "session.removed" && session) next = Promise.all(jobs.filter((x) => x.session === session).map((j) => finish(j, "gone")));
+    else if (type === "session.removed" && session) next = Promise.all(jobs.filter((x) => x.session === session).map((j) => finish(j, "gone"))).then(() => removed(session));
     else if (type === "error") o.log(`following Lody: ${String(v.error)}`);
     void next.catch((e) => o.log(`following Lody: ${(e as Error).message}`));
   };
 
   const run = async () => {
     let tries = 0;
-    while (!o.signal.aborted && jobs.length) {
-      for (const j of [...jobs]) await look(j);
-      if (!jobs.length || o.signal.aborted) break;
+    while (!o.signal.aborted && busy()) {
+      for (const s of new Set([...jobs, ...watches].map((x) => x.session))) await look(s);
+      if (!busy() || o.signal.aborted) break;
       follow = new AbortController();
       const began = Date.now();
       const r = await o.lody.lines(["session", "observe", ...W, "--all", "--follow", "--jsonl"], onEvent, AbortSignal.any([o.signal, follow.signal]));
-      if (o.signal.aborted || !jobs.length) break;
+      if (o.signal.aborted || !busy()) break;
       if (Date.now() - began > 60_000) tries = 0;
       o.log(`following Lody ended (${r.error ?? `exit ${r.code}`}); again soon`);
       await sleep(backoff[Math.min(tries++, backoff.length - 1)]!);
@@ -207,22 +279,59 @@ export function watcher(o: WatchOptions): Watcher {
     loop ??= run().finally(() => {
       loop = null;
       // One added while it was ending.
-      if (jobs.length && !o.signal.aborted) ensure();
+      if (busy() && !o.signal.aborted) ensure();
     });
   };
 
   const ready = (async () => {
     const kept = await o.store.get(KEY);
     jobs = Array.isArray(kept) ? (kept as Job[]).filter((j) => j && typeof j.session === "string" && typeof j.turn === "string") : [];
-    if (jobs.length) ensure();
+    const held = await o.store.get(WATCHES);
+    watches = Array.isArray(held) ? (held as Watch[]).filter((w) => w && typeof w.session === "string" && Array.isArray(w.known)) : [];
+    if (busy()) ensure();
   })();
 
   return {
     ready,
     jobs: () => jobs.map((j) => ({ ...j })),
+    watches: () => watches.map((w) => ({ ...w, known: [...w.known] })),
+    async watch(w, now) {
+      await ready;
+      const over = now.latestTurn?.userTurnId && now.latestTurn.state && TERMINAL.has(now.latestTurn.state) ? [now.latestTurn.userTurnId] : [];
+      const turns = fresh(now, over);
+      watches = watches.filter((x) => x.session !== w.session);
+      const kept = w.every === true || turns.length === 0;
+      const it: Watch = { where: w.where, session: w.session, at: Date.now(), known: over, ...(w.every ? { every: true as const } : {}), ...(w.title ? { title: w.title } : {}) };
+      watches = [...watches, it];
+      await spawn(it, turns, w.title);
+      // Nothing spawned: it is kept for the next one.
+      if (!turns.length) await keepWatches();
+      ensure();
+      return { turns, kept };
+    },
+    async unwatch(session) {
+      await ready;
+      const watched = watches.some((w) => w.session === session);
+      const dropped = jobs.filter((j) => j.session === session && j.watched);
+      watches = watches.filter((w) => w.session !== session);
+      jobs = jobs.filter((j) => !dropped.includes(j));
+      await keepWatches();
+      await keep();
+      if (!busy()) follow?.abort();
+      return { watched, turns: dropped.length };
+    },
     async add(job) {
       await ready;
-      if (jobs.some((x) => keyOf(x) === keyOf(job))) return;
+      const had = jobs.find((x) => keyOf(x) === keyOf(job));
+      if (had) {
+        // Watched first, handed over here too: the agent's own, which unwatching keeps.
+        if (had.watched && !job.watched) {
+          delete had.watched;
+          if (job.title) had.title = job.title;
+          await keep();
+        }
+        return;
+      }
       jobs = [...jobs, job];
       await keep();
       ensure();
