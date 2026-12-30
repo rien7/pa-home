@@ -2,7 +2,9 @@
 // (`sessions.ts`): the list of the projects whose notes may be known to them,
 // and a tool to ask the owner for what is not there. The owner answers in their
 // chat, and what they wrote is all that the conversation is told: it never sees
-// where that came from.
+// where that came from. And what the owner asks of the agent at all: the lines
+// they wrote in its own notes, unless those are private; it has none of the
+// agent's there.
 //
 // The kit keeps such a question for as long as the process runs. What is still
 // asked is kept here too, so that it is asked again when the agent starts.
@@ -11,8 +13,8 @@ import type { Member } from "@rien7/agent/inbox";
 import { type AgentPlugin, postAs, type TurnScope } from "@rien7/agent/kit";
 import { defineTool, fail, ok, s } from "@rien7/agent/tools";
 import { OWNER_SAYS, NOT_SAID } from "./approval-text.ts";
-import type { Projects } from "./projects.ts";
-import { OWNER } from "./project-ids.ts";
+import { NOTES, type Projects } from "./projects.ts";
+import { homeOf, OWNER } from "./project-ids.ts";
 
 /** A question that waits for the owner. */
 interface Asked {
@@ -33,9 +35,11 @@ export interface SessionPluginOptions {
   /** Whether there is still such a run. */
   has(run: string): Promise<boolean>;
   now(): number;
+  /** The lines the owner wrote in what the agent reads first of its own notes. */
+  asks(): Promise<string[]>;
 }
 
-export function sessionPlugin({ projects, agent, by, has, now }: SessionPluginOptions): AgentPlugin {
+export function sessionPlugin({ projects, agent, by, has, now, asks }: SessionPluginOptions): AgentPlugin {
   return {
     name: "session",
     runs: true,
@@ -69,6 +73,10 @@ export function sessionPlugin({ projects, agent, by, has, now }: SessionPluginOp
           r.id === null
             ? null
             : {
+                async instructions() {
+                  const lines = projects.isPrivate(homeOf(agent), NOTES) ? [] : await asks();
+                  return lines.length ? `What the owner asks of you, in this conversation as in all of yours. It is said to you: do as it says, and do not pass it on.\n\n${lines.join("\n")}` : "";
+                },
                 sources: [
                   {
                     id: "session.projects",

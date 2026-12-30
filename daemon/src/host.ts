@@ -13,6 +13,7 @@ import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, mountAct } from "./actions.ts";
+import { ownerAsks } from "./memory.ts";
 import { handedText } from "./approval-text.ts";
 import { APP, CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
 import type { MessengerServers } from "./channels.ts";
@@ -277,7 +278,7 @@ export function createHost(o: HostOptions): Host {
           },
         }),
         outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space(), withWhom: async (run) => (await e.hosted?.channels.audience(run))?.name ?? "" }),
-        sessionPlugin({ projects, agent: row.id, by: APP, has: async (run) => !!(await e.hosted?.channels.audience(run)), now }),
+        sessionPlugin({ projects, agent: row.id, by: APP, has: async (run) => !!(await e.hosted?.channels.audience(run)), now, asks: () => ownerAsks(memory.space()) }),
         ...(use.extra?.plugins ?? []),
       ],
     });

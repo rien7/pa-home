@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Attachment, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route, Stream } from "@rien7/agent/inbox";
+import type { Attachment, Binding, Deliver, Identify, Inbox, InboxFiles, IngestInput, Route, Stream } from "@rien7/agent/inbox";
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
@@ -103,7 +103,9 @@ export interface Channels {
   contactOf(stream: string): string | null;
   /** Which of the agent's conversations a stream is of (`sessions.ts`); null: the owner's. */
   runOf(stream: Stream): string | null;
-  /** Whom one beside the owner's is with; null: with no contact any more. */
+  /** Whether a group has nobody in it but the owner and contacts, as far as can be told: only who wrote there is known. */
+  ours(stream: Stream, chat: Binding): boolean;
+  /** Whom one beside the owner's is with; null: with no contact. */
   audience(run: string): Promise<Audience | null>;
   /** Whose token it is; refuses one that Telegram does. */
   checkTelegram(token: string): Promise<TelegramAccount>;
@@ -257,6 +259,22 @@ export function createChannels(o: ChannelsOptions): Channels {
     await bind("wechat", { id: `wechat:${account.ownerUserId}`, chat: account.ownerUserId });
   };
 
+  /** Telegram gives a group an id below zero; WeChat has private chats alone. */
+  const isGroup = (b: { bridge: string; chat: string }) => b.bridge === "telegram" && b.chat.startsWith("-");
+  /** By their name, or as the stranger they were when they first wrote there. */
+  const isContact = (m: { id: string }) => book.list().some((c) => c.name === m.id || c.identities.some((i) => i.id === m.id));
+  const hasContact = (members: Stream["members"]) => members.some(isContact);
+  /** Whose each stream was when something was last said in it. */
+  const ran = new Map<string, string | null>();
+  const runOf = (stream: Stream): string | null => {
+    if (stream.id === o.chat || !stream.bindings.length) return null;
+    // A private chat has the id of who is in it.
+    const c = book.list().find((c) => stream.bindings.some((b) => c.identities.some((i) => i.bridge === b.bridge && i.id === `${b.bridge}:${b.chat}`)));
+    if (c) return runOfContact(c.name);
+    // A group with no contact in it is the owner's, who may well be the one that writes there. A private chat with someone who is no contact any more is nobody's: its run has no audience.
+    return stream.bindings.every(isGroup) && !hasContact(stream.members) ? null : runOfGroup(stream.id);
+  };
+
   return {
     bridges: [tg, wx],
     contacts: book,
@@ -316,7 +334,15 @@ export function createChannels(o: ChannelsOptions): Channels {
       tg.use(telegram?.token ?? null);
       wx.use(wechat);
       off = into.inbox.on((e) => {
-        if (e.kind === "appended") soon();
+        if (e.kind === "appended") {
+          soon();
+          // Whoever writes in a group for the first time is a member from then on: with a contact in it, it is another conversation's.
+          const run = runOf(e.stream);
+          if (e.stream.bindings.length && ran.get(e.stream.id) !== run) {
+            if (ran.has(e.stream.id)) o.onContacts?.();
+            ran.set(e.stream.id, run);
+          }
+        }
         else if (e.kind === "synced" && isKind(e.delivery.bridge)) {
           if (unsent.delete(e.delivery.bridge)) o.onChange();
         } else if (e.kind === "sync_failed" && isKind(e.delivery.bridge)) {
@@ -393,12 +419,11 @@ export function createChannels(o: ChannelsOptions): Channels {
     },
     bot: () => telegram?.bot.id ?? null,
     contactOf: (stream) => book.of(stream)?.name ?? null,
-    runOf(stream) {
-      if (stream.id === o.chat || !stream.bindings.length) return null;
-      // A private chat has the id of who is in it.
-      const c = book.list().find((c) => stream.bindings.some((b) => c.identities.some((i) => i.bridge === b.bridge && i.id === `${b.bridge}:${b.chat}`)));
-      return c ? runOfContact(c.name) : runOfGroup(stream.id);
-    },
+    runOf,
+    ours: (stream, chat) =>
+      isGroup(chat) &&
+      stream.bindings.some((b) => b.bridge === chat.bridge && b.chat === chat.chat && b.thread === chat.thread) &&
+      stream.members.every((m) => m.id === o.owner || m.id === o.agent || m.kind === "system" || isContact(m)),
     async audience(run) {
       const of = audienceIn(run);
       if ("contact" in of) {
@@ -406,7 +431,7 @@ export function createChannels(o: ChannelsOptions): Channels {
         return c ? { kind: "contact", name: c.name, description: c.description, agent: c.kind === "agent" } : null;
       }
       const members = (await inbox?.stream(of.group))?.members.filter((m) => m.id !== o.agent && m.kind !== "system") ?? [];
-      return members.some((m) => book.list().some((c) => c.name === m.id)) ? { kind: "group", stream: of.group, name: members.map((m) => m.name ?? m.id).join("、") } : null;
+      return hasContact(members) ? { kind: "group", stream: of.group, name: members.map((m) => m.name ?? m.id).join("、") } : null;
     },
 
     async checkTelegram(given) {

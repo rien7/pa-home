@@ -308,8 +308,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     secrets,
     bridges: channels.bridges,
     bridging: { onError: channels.failed, ...(o.servers?.reconnectMs ? { reconnectMs: o.servers.reconnectMs } : {}) },
-    // The owner is no contact of its own: their chat is always one it may write in.
-    writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every(known),
+    // The owner is no contact of its own: their chat is always one it may write in, and so is a group they are in with contacts alone.
+    writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every((chat) => known(chat) || channels.ours(stream, chat)),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
     plugins: [rest, notes, remind, team, choices, turns, channels.contacts, peers, ...hosts, ...hanging.map((x) => x.plugin)],

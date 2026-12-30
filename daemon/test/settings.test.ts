@@ -73,13 +73,9 @@ test("the mode answers the runtime's own requests, never what the kit holds, and
   expect(await approve(runtime)).toBe("allow");
   await approve({ kind: "tool" } as Parameters<Approve>[0]);
   expect(asked).toEqual(["runtime", "tool"]);
-  // Not in a conversation with others than the owner: what those have it do is asked about. None let through is none there too.
-  const apart = { kind: "runtime", turn: { run: "c:Ann" } } as Parameters<Approve>[0];
-  await approve(apart);
-  expect(asked).toEqual(["runtime", "tool", "runtime"]);
-  mode = "deny";
-  expect(await approve(apart)).toBe("deny");
-  expect(asked.length).toBe(3);
+  // In a conversation with others than the owner too: they chose it for all.
+  expect(await approve({ kind: "runtime", turn: { run: "c:Ann" } } as Parameters<Approve>[0])).toBe("allow");
+  expect(asked.length).toBe(2);
   // Calls held to run on their answer still are.
   expect(approve.applies).toBeFunction();
 });

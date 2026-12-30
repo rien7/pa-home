@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { atWork } from "../src/host.ts";
+import { defineTool, ok, s } from "@rien7/agent/tools";
 import { fakeMcp } from "./mcp.ts";
 import { until } from "./place.ts";
 import { allDown, answer, asked, down, lines, type Up, up, write } from "./up.ts";
@@ -29,7 +30,7 @@ const priv = async (u: Up, project: string, plugin: "memory" | "todo", on: boole
 test("a contact is answered in a session of their own, which has nothing of the owner's; the owner's is not begun by it, and is not told", async () => {
   const u = await withMum();
   await write(u, "owner", "- 住在杭州");
-  await write(u, HOME, "- 每周一写周报");
+  await write(u, HOME, "- 每周一写周报", "notes/a.md");
   await write(u, HOME, "- 爱吃笋", "notes/c-妈妈.md");
   await write(u, HOME, "- 欠他两百", "notes/c-小林.md");
   const owners = await u.turn((call) => call("message_post", { text: "周六去看牙" }));
@@ -110,6 +111,41 @@ test("in a group there is what is kept of the group, and nothing of what one of 
   expect(await lines(u, HOME)).toContain(`${key} - 周日聚餐`);
 });
 
+test("a group with no contact in it is the owner's conversation, and is held apart once one is there", async () => {
+  const u = await up();
+  const { inbox, owner } = hosted(u);
+  const run = `g:${GROUP}`;
+  const person = (id: string, name: string) => ({ id, kind: "person" as const, name });
+  /** Those who wrote there are its members. */
+  const members = (...who: ReturnType<typeof person>[]) => inbox.saveStream({ id: GROUP, kind: "chat", members: [{ id: "work", kind: "agent" }, person(owner, "Owner"), ...who], bindings: [{ bridge: "telegram", chat: "-100" }] });
+  const taken = (by: string, text: string, where?: string) => u.turn(async (call) => {
+    // What was said while it was another conversation's is new to this one.
+    await call("inbox_read", { target: GROUP });
+    return call("message_post", { target: GROUP, text: "好" });
+  }, "work", says(u, by, text, "-100"), where);
+  const apart = async () => (await u.see()).agents.find((a) => a.id === "work")!.apart.length;
+  await members();
+  expect((await taken(owner, "只有我们")).did).toMatchObject({ ok: true });
+  // With a stranger in it, it is still the owner's; nothing is written there, as before.
+  await members(person("telegram:9", "二姨"));
+  expect((await taken(owner, "二姨也在")).did).toMatchObject({ code: "denied" });
+  expect(await apart()).toBe(0);
+  // She was there before she was one.
+  await save(u, "二姨", "9");
+  expect((await taken(owner, "再问一次", run)).did).toMatchObject({ ok: true });
+  expect([await apart(), u.told("再问一次")]).toEqual([1, 0]);
+  expect(await u.send({ kind: "contact_remove", agent: "work", name: "二姨" })).toEqual({ ok: true });
+  await until(async () => (await apart()) === 0, "that one is closed");
+  expect((await taken(owner, "又是我们")).did).toMatchObject({ code: "denied" });
+  // One that is a contact writes there for the first time.
+  await save(u, "妈妈", "8");
+  await members();
+  expect((await taken(owner, "妈妈还没来")).did).toMatchObject({ ok: true });
+  await members(person("妈妈", "妈妈"));
+  expect((await taken("妈妈", "我来了", run)).did).toMatchObject({ ok: true });
+  expect(u.told("我来了")).toBe(0);
+}, 30_000);
+
 test("what there is to do is read where it is not private, and changed once the owner agrees, who is asked in their own chat", async () => {
   const u = await withMum();
   const id = await u.make("老房翻新");
@@ -162,6 +198,43 @@ test("of a server, what only reads is called, and what writes is asked about eac
   } finally {
     mcp.close();
   }
+}, 20_000);
+
+test("a tool that nobody says whose it is is asked about before it does anything; one that only reads is not", async () => {
+  const done: string[] = [];
+  const tool = (name: string, effect: "read" | "write") => defineTool({ name, description: name, input: s.object({ q: s.string() }), effect, run: async ({ q }) => (done.push(`${name} ${q}`), ok({ q })) });
+  // Given to each conversation as it is opened.
+  const u = await up(undefined, [{ name: "more", runs: true, setup: () => ({ run: () => ({ tools: [tool("more_look", "read"), tool("more_send", "write")] }) }) }]);
+  await save(u, "妈妈", "8");
+  const { did } = await u.turn(async (call) => [await call("more_look", { q: "a" }), await call("more_send", { q: "b" })], "work", says(u, "妈妈"), MUM);
+  expect(did.map((r) => r.code ?? "ok")).toEqual(["ok", "held"]);
+  expect(done).toEqual(["more_look a"]);
+  expect((await asked(u)).title).toBe("和「妈妈」的对话 · Work 想用 more_send「b」");
+  await answer(u, "allow");
+  await until(() => done.includes("more_send b"), "it is done");
+  // In the owner's nothing of others is in it.
+  expect((await u.turn((call) => call("more_send", { q: "c" }))).did).toMatchObject({ ok: true });
+});
+
+test("what the owner asks of the agent holds there too, as it is now; what the agent wrote for itself is not known there, nor is any of it when it is private", async () => {
+  const u = await withMum();
+  await write(u, HOME, "- 对外说话客气点");
+  await u.turn((call) => call("memory_edit", { key: "MEMORY.md", old: "- 对外说话客气点", new: "- 对外说话客气点\n- 主人周三要体检" }));
+  expect(await lines(u, HOME)).toEqual(["MEMORY.md - 对外说话客气点", "MEMORY.md - 主人周三要体检"]);
+  await write(u, HOME, "- 欠小林两百", "notes/a.md");
+  const given = async () => {
+    const { system, input } = await u.turn((call) => call("message_post", { text: "好" }), "work", says(u, "妈妈"), MUM);
+    return `${system}${input}`;
+  };
+  const first = await given();
+  expect(first).toContain("- 对外说话客气点");
+  for (const not of ["体检", "小林"]) expect(first).not.toContain(not);
+  await write(u, HOME, "- 别替我答应借钱");
+  expect(await given()).toContain("- 别替我答应借钱");
+  await priv(u, HOME, "memory", true);
+  await u.send({ kind: "contact_save", agent: "work", contact: { name: "小林", description: "", kind: "person", identities: [{ bridge: "telegram", id: "7" }] } });
+  const other = await u.turn(undefined, "work", says(u, "小林", "hi", "7"), "c:小林");
+  expect(`${other.system}${other.input}`).not.toContain("客气点");
 }, 20_000);
 
 test("what it does not have it asks the owner, and is told what they answered and no more; also that it is not to be said, and after a restart", async () => {

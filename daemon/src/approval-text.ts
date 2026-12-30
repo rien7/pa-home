@@ -90,13 +90,12 @@ function outsideAsk({ from, change: c }: OutsideHold, call: () => string): { wha
   const change = { once: "改", deny: "不改", stop: "不改，并停下" };
   const remove = { once: "删掉", deny: "不删", stop: "不删，并停下" };
   const ask = (what: string, options: typeof write) => ({ what: `${what}${fromWords(from)}`, options });
+  // What it does is said as for any other call of the tool.
+  if (c.kind === "call") return { what: `${call()}${fromWords(from)}` };
   const own = agentOfHome(c.project) !== null;
   const where = c.project === OWNER ? "「我」" : own ? "自己" : `「${c.name}」`;
   const its = `${where}的`;
   switch (c.kind) {
-    // One of a server's tools: what it does is said as for any other call of it.
-    case "call":
-      return { what: `${call()}${fromWords(from)}` };
     case "note": {
       const [a, r] = [c.added, c.removed];
       const notes = `${its}${c.key === STATUS_NOTE && c.project !== OWNER && agentOfHome(c.project) === null ? "现状" : "笔记"}`;

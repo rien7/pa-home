@@ -36,11 +36,11 @@ interface Kv {
   put(key: string, value: unknown): unknown;
 }
 
-/** The runtime's own requests go by what the owner set, read at each of them; what the kit holds is always asked about. So is a runtime's in a conversation with others than the owner, unless none is let through: those people are not to have it do things here. */
+/** The runtime's own requests go by what the owner set, read at each of them; what the kit holds is always asked about. */
 export const byMode = (approve: Approve, mode: () => ApprovalMode): Approve =>
   wrapApprove(approve, async (r) => {
     const m = r.kind === "runtime" ? mode() : "ask";
-    return m === "ask" || (m === "allow" && r.turn?.run !== undefined) ? approve(r) : m;
+    return m === "ask" ? approve(r) : m;
   });
 
 export interface OwnTools {

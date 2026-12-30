@@ -47,6 +47,7 @@ import { allow, type ToolPolicy, type ToolResult } from "@rien7/agent/tools";
 import { type GivenPlugin, type Mountable, type OnProject, STATUS_NOTE, type TodoBy, type TodoState } from "../../protocol/src/index.ts";
 import { theirsIn } from "./memory.ts";
 import { pluginNamed } from "./mounts.ts";
+import { OWNER_SAYS } from "./approval-text.ts";
 import { ownTool } from "./own-tools.ts";
 import { type HeldCalls, isApplied } from "./held-calls.ts";
 import { isAudienceNote } from "./contact-notes.ts";
@@ -64,19 +65,22 @@ export interface From {
 /** What the held call would do, for the words of the ask (`approval-text.ts`). */
 export type HeldChange =
   /** `project` by id, `name` as the agent calls it. */
-  { project: string; name: string } & (
+  | ({ project: string; name: string } & (
     | { kind: "note"; key: string; added: string[]; removed: string[] }
     | ({ kind: "todo_add" | "todo_remove" } & Omit<TodoState, "done">)
     | { kind: "todo_change"; was: TodoState; now: TodoState }
-    /** A tool of what the agent was given. The call says what. */
-    | { kind: "call" }
     | { kind: "mount"; plugin: Mountable; on: boolean }
-  );
+  ))
+  /** Any other tool, as those of what the agent was given. The call says what, and for which project. */
+  | { kind: "call" };
 export interface OutsideHold {
   /** Empty: it is asked about whatever the turn had in it. */
   from: From[];
   change: HeldChange;
 }
+
+/** What a conversation with others may do unasked, or is asked about by what it does: the tools of the kit and of this daemon it has that do more than read. */
+const APART = new Set<string>([OWNER_SAYS, ...Object.values(TODO_TOOLS), "memory_write", "memory_edit", "memory_delete", "inbox_read", "message_post", "inbox_done", "remind", "reminder_cancel", "ask_person", "tool_call"]);
 
 /** Of the runtimes' own tools, those that bring in nothing but what is on this machine, by name without case and marks. */
 const LOCAL = new Set(["read", "readfile", "notebookread", "viewimage", "glob", "grep", "ls", "edit", "multiedit", "write", "writefile", "notebookedit", "applypatch", "filechange", "todowrite", "updateplan", "enterplanmode", "exitplanmode", "toolsearch", "sleep"]);
@@ -267,7 +271,9 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
   /** What a call does that is asked about; a string: why it cannot; null: nothing of that. `apart`: in a conversation with others, where all is asked about that is not the agent's own. */
   const changeOf = async (tool: string, given: unknown, mount: string | undefined, apart: boolean): Promise<HeldChange | string | null> => {
     const theirs = whose(tool);
-    if (theirs) return mount !== undefined && (apart || projects.isPrivate(mount, theirs)) ? { kind: "call", project: mount, name: projects.called(mount) ?? mount } : null;
+    if (theirs) return apart || (mount !== undefined && projects.isPrivate(mount, theirs)) ? { kind: "call" } : null;
+    // Whose it is is not known.
+    if (apart && !APART.has(tool)) return { kind: "call" };
     const input = (given ?? {}) as { space?: string; project?: string; plugin?: string; key?: string; content?: string; old?: string; new?: string; all?: boolean; id?: string; text?: string; by?: TodoBy; agent?: string; done?: boolean };
     if (tool === MOUNT_TOOLS.on || tool === MOUNT_TOOLS.off) {
       const p = projects.named(agent, String(input.project));

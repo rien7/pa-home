@@ -2,6 +2,7 @@
 // agent's, with the calls it makes of its tools.
 
 import { type ScriptedTurn, scriptedRuntime } from "@botiverse/oar/testing";
+import type { AgentPlugin } from "@rien7/agent/kit";
 import type { CallOutcome } from "@rien7/agent/tools";
 import { expect } from "bun:test";
 import type { Command, CommandResult, ProjectView, Snapshot } from "../../protocol/src/index.ts";
@@ -38,7 +39,8 @@ const ups: Up[] = [];
 
 const said = (r: CallOutcome["result"]) => (r.ok ? { ok: true, text: r.text ?? JSON.stringify(r.value) } : { ok: false, code: r.error.code, text: r.error.message });
 
-export async function up(place = makePlace()): Promise<Up> {
+/** `more`: plugins of the test's own. */
+export async function up(place = makePlace(), more: AgentPlugin[] = []): Promise<Up> {
   if (!place.store.agents().length) {
     place.add({ id: "work", name: "Work" });
     place.add({ id: "life", name: "Life" });
@@ -59,6 +61,7 @@ export async function up(place = makePlace()): Promise<Up> {
           t.say("ok");
         },
       }),
+      extra: { plugins: more },
     }),
   });
   const backups = createBackups({ host });

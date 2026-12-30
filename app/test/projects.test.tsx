@@ -338,6 +338,16 @@ test("what hangs on an agent's own project is with its notes, which stay", async
   expect(app.texts()).not.toContain("卸下笔记");
 });
 
+test("the note an agent reads first says that the owner's lines go to its conversations with others too, unless it is private", async () => {
+  const app = await open(entry, desktop);
+  await app.press("生活 PA >> nth=0");
+  await app.press("记忆 >> nth=0");
+  expect(app.texts()).toContain("每次开始干活前它都会先读这一份。你写的那几条，它和别人说话时也看得到，也会照做");
+  await app.press("笔记设为私密");
+  await app.wait(5200);
+  expect(app.texts()).toContain("每次开始干活前它都会先读这一份");
+});
+
 test("what an agent is to do is for one of those that take part: the one whose page it is, or another that is picked", async () => {
   const app = await start();
   await app.press("现在 >> nth=0");
