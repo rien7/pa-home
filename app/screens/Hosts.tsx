@@ -117,7 +117,7 @@ const command = (port: string) => `ssh -N -L 4320:127.0.0.1:${port} 你的账号
 /** A phone's first screen: it runs no daemon, so there is nothing to see before it follows a computer, which it reaches through a relay. */
 export function FirstHost(props: { hosts: Hosts }) {
   return (
-    <Scroll class="flex-1" contentClass="gap-6 pb-10" contentStyle={{ paddingHorizontal: padX(), paddingTop: safeArea().top + 32 }}>
+    <Scroll class="flex-1" contentClass="gap-6" contentStyle={{ paddingHorizontal: padX(), paddingTop: safeArea().top + 32, paddingBottom: safeArea().bottom + 40 }}>
       <PageHead title="连上你的电脑" sub="agent 跑在电脑上的 daemon 里，这里看着它们、回它们的话。那台电脑要接着中继" />
       <View style={{ width: "100%", maxWidth: 640 }}>
         <Card gap={12}>

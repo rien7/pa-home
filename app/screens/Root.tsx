@@ -144,7 +144,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const listing = signal(false);
   const waiting = () =>
     listing() && props.hosts ? (
-      <View class="flex-1" style={{ paddingTop: safeArea().top }}>
+      <View class="flex-1" style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom }}>
         <HostsPage hosts={props.hosts} onBack={() => listing.set(false)} back="回去" />
       </View>
     ) : (

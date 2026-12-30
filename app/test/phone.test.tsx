@@ -60,3 +60,21 @@ test("while the computer it follows does not answer, it says which, and its list
   await until(app, () => has(app, "连上你的电脑"), "the first screen again");
   expect(after(app, "kept")).toBe("[]");
 });
+
+test("on a phone with a notch and a home indicator, nothing is under either: the first screen, the top bar, and a conversation's field", async () => {
+  const insets = { top: 59, bottom: 34 };
+  const app = await open("./Phone.app.tsx", { clock: {}, platform: "ios", safeArea: insets });
+  await app.waitFor("text:连上你的电脑");
+  const height = app.layoutTree()[0]!.frame.height;
+  expect(app.layout("text:连上你的电脑")!.y).toBeGreaterThanOrEqual(insets.top);
+  await until(app, () => after(app, "line").length > 40, "the line");
+  await app.type("那台电脑给的一行", after(app, "line"));
+  await app.press("连上它");
+  await until(app, () => has(app, "家务 PA"), "the agents there");
+  expect(app.layout("text:12 月 29 日 周二")!.y).toBeGreaterThanOrEqual(insets.top + 52);
+  await app.press("对话");
+  await app.press("家务 PA · 和你的对话");
+  await app.waitFor("text:发送");
+  const send = app.layout("text:发送")!;
+  expect(send.y + send.height).toBeLessThanOrEqual(height - insets.bottom);
+});

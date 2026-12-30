@@ -105,7 +105,7 @@ function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
 
 function Sidebar(props: Props) {
   return (
-    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16 + safeArea().top, paddingBottom: 16 + safeArea().bottom, paddingHorizontal: 12 }}>
+    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16 + safeArea().top, paddingBottom: 16 + safeArea().bottom, paddingLeft: 12 + safeArea().left, paddingRight: 12 }}>
       {/* Agents and plugins scroll when there are many agents; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
         <View class="gap-1">
@@ -259,7 +259,8 @@ export function AppShell(props: Props & { children: any }) {
         </View>
       }
     >
-      <View class="flex-1" style={{ backgroundColor: token("background") }}>
+      {/* Below the home indicator, and beside a notch on its side, nothing is drawn but the page's ground. */}
+      <View class="flex-1" style={{ backgroundColor: token("background"), paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
         <TopBar {...props} />
         <If when={props.onSection}>
           <SectionTabs {...props} />

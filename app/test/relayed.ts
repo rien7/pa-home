@@ -79,6 +79,7 @@ export async function connect(url: string): Promise<Dialed> {
                 }
                 if (headers.authorization !== "Bearer t-far" || (known !== null && known !== peer)) return json({}, 401);
                 if (path === "/hello") return json({ protocol: PROTOCOL });
+                if (path.startsWith("/history")) return json([]);
                 if (path === "/command") sent.set([...sent(), `far: ${Object.values(read(body) as Command).join(" ")}`]);
                 return json({ ok: true });
               },
