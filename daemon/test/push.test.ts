@@ -1,11 +1,11 @@
-// Where and when the owner is woken: against a real center, with a relay in
+// Where and when the owner is woken: against a real hub, with a relay in
 // name only and a desk that says what the test wants.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { serveCore } from "../../center/src/core.ts";
-import { openStore as openCenter } from "../../center/src/store.ts";
+import { serveCore } from "../../hub/src/core.ts";
+import { openStore as openHub } from "../../hub/src/store.ts";
 import type { Snapshot } from "../../protocol/src/index.ts";
-import type { CenterAt } from "../src/center.ts";
+import type { HubAt } from "../src/hub.ts";
 import { createPush, type Push } from "../src/push.ts";
 import { openStore, type Store } from "../src/store.ts";
 import { makePlace, type Place, until } from "./place.ts";
@@ -13,9 +13,9 @@ import { makePlace, type Place, until } from "./place.ts";
 const CHANNEL = "c".repeat(22);
 const TEXT = "{count} 件事等你";
 const at = (topic: string) => `https://ntfy.example.com/${topic}`;
-let center: ReturnType<typeof openCenter>;
+let hub: ReturnType<typeof openHub>;
 let core: ReturnType<typeof serveCore>;
-/** In front of the center: what it was asked, and when `ill`, what it says instead. */
+/** In front of the hub: what it was asked, and when `ill`, what it says instead. */
 let proxy: ReturnType<typeof Bun.serve>;
 let asked: { op: string; once: string | null; input: { count?: number; device?: number } }[];
 let ill: (() => Response | Promise<Response>) | null;
@@ -25,7 +25,7 @@ let place: Place;
 let push: Push | null = null;
 const lines: string[] = [];
 
-/** The relay: whether it is connected, by a center. */
+/** The relay: whether it is connected, by a hub. */
 let up: boolean;
 let turned = new Set<() => void>();
 const turn = (to: boolean) => {
@@ -45,12 +45,12 @@ const say = (s: Partial<typeof last>) => {
 beforeEach(() => {
   [asked, ill, up, turned, hears, last] = [[], null, false, new Set(), null, { open: 0, notify: true, quiet: false }];
   lines.length = 0;
-  center = openCenter(":memory:");
-  tenant = center.addTenant("one", {}, 0).id;
-  const p = center.addPrincipal({ tenant, name: "home", kind: "daemon", scopes: ["relay:open", "push:wake", "push:target"] }, 0);
+  hub = openHub(":memory:");
+  tenant = hub.addTenant("one", {}, 0).id;
+  const p = hub.addPrincipal({ tenant, name: "home", kind: "daemon", scopes: ["relay:open", "push:wake", "push:target"] }, 0);
   token = p.token;
-  center.claim(tenant, CHANNEL, p.principal.id, 0);
-  core = serveCore({ store: center, port: 0, hostname: "127.0.0.1" });
+  hub.claim(tenant, CHANNEL, p.principal.id, 0);
+  core = serveCore({ store: hub, port: 0, hostname: "127.0.0.1" });
   proxy = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -68,18 +68,18 @@ afterEach(async () => {
   push = null;
   await proxy.stop(true);
   await core.stop();
-  center.close();
+  hub.close();
   place.gone();
 });
 
 function open(store: Store = place.store, settleMs = 30) {
   push?.close();
-  const here = (): CenterAt | null => (up ? { relay: `ws://127.0.0.1:${proxy.port}`, token, channel: CHANNEL, waitMs: 500 } : null);
-  push = createPush({ store: store.push, relay: { center: here, on: (f) => (turned.add(f), () => turned.delete(f)) }, settleMs, retry: [10, 40], now: () => 7, log: (l) => lines.push(l) });
+  const here = (): HubAt | null => (up ? { relay: `ws://127.0.0.1:${proxy.port}`, token, channel: CHANNEL, waitMs: 500 } : null);
+  push = createPush({ store: store.push, relay: { hub: here, on: (f) => (turned.add(f), () => turned.delete(f)) }, settleMs, retry: [10, 40], now: () => 7, log: (l) => lines.push(l) });
   push.start({ on: (l) => ((hears = l), () => (hears = null)) });
 }
 const add = (topic: string, text = TEXT) => push!.add({ address: at(topic), text, device: null });
-const there = () => center.targets(tenant, CHANNEL).map((t) => [t.device, t.address, t.text]);
+const there = () => hub.targets(tenant, CHANNEL).map((t) => [t.device, t.address, t.text]);
 const wakes = () => asked.filter((a) => a.op === "push.wake.send").map((a) => a.input.count);
 const counts = (...n: number[]) => until(() => JSON.stringify(wakes()) === JSON.stringify(n), `the counts ${n}, not ${wakes()}`);
 /** Longer than a number has to stay. */
@@ -113,7 +113,7 @@ test("where they are woken is kept, and what is no such place is not taken", () 
   expect(refused(() => add("one"))).toEqual(["taken", "address"]);
   expect(push!.remove(1).address).toBe(at("one"));
   expect(refused(() => push!.remove(1))).toEqual(["not_found", undefined]);
-  // As it is in the file, and no number is used twice: the center knows them by it.
+  // As it is in the file, and no number is used twice: the hub knows them by it.
   const file = openStore(join(place.dir, "host.db"));
   expect(file.push.list().map((t) => t.id)).toEqual([2]);
   file.close();
@@ -121,10 +121,10 @@ test("where they are woken is kept, and what is no such place is not taken", () 
   expect(add("three").id).toBeGreaterThan(2);
 });
 
-test("connected, the center is made to have what is here: what it lacks, what differs, what it has too many of", async () => {
+test("connected, the hub is made to have what is here: what it lacks, what differs, what it has too many of", async () => {
   open();
   for (const t of ["lacking", "differing", "same"]) add(t);
-  const set = (device: number, topic: string, text = TEXT) => center.setTarget({ tenant, channel: CHANNEL, device, via: "ntfy", address: at(topic), text }, 0);
+  const set = (device: number, topic: string, text = TEXT) => hub.setTarget({ tenant, channel: CHANNEL, device, via: "ntfy", address: at(topic), text }, 0);
   set(2, "differing", "{count} of before");
   set(3, "same");
   set(9, "surplus");
@@ -239,7 +239,7 @@ test("what changed while it was not connected is told once it is, and what is to
   await counts(5, 5);
 });
 
-test("a center that is ill holds nobody up; it is asked again until it has it all, with the same wake", async () => {
+test("a hub that is ill holds nobody up; it is asked again until it has it all, with the same wake", async () => {
   await settled();
   ill = () => new Response("a proxy's page", { status: 502 });
   const began = performance.now();
@@ -250,16 +250,16 @@ test("a center that is ill holds nobody up; it is asked again until it has it al
   const keys = () => new Set(asked.filter((a) => a.op === "push.wake.send" && a.input.count === 2).map((a) => a.once));
   expect(keys().size).toBe(1);
   ill = null;
-  await until(() => center.wakes(tenant, 0, 9).items.at(-1)?.count === 2 && there().length === 2, "it has both");
+  await until(() => hub.wakes(tenant, 0, 9).items.at(-1)?.count === 2 && there().length === 2, "it has both");
   expect(keys().size).toBe(1);
   const before = asked.length;
   await quietly();
   expect(asked.length).toBe(before);
   // Said once, and when it is over; without the topic.
-  expect(lines).toEqual(["push: the center did not take it (it answers 502, not as a center)", "push: the center has it now"]);
+  expect(lines).toEqual(["push: the hub did not take it (it answers 502, not as a hub)", "push: the hub has it now"]);
 });
 
-test("what the center did not get yet and is no longer so is let go of, but none is told", async () => {
+test("what the hub did not get yet and is no longer so is let go of, but none is told", async () => {
   await settled();
   say({ open: 2 });
   await counts(2);
@@ -300,7 +300,7 @@ test("what the center did not get yet and is no longer so is let go of, but none
   await counts(2, 2, 6, 4, 7, 2, 8, 0);
 });
 
-test("a token that is not good for it is told of as long as it is not, and only by the center it is connected by", async () => {
+test("a token that is not good for it is told of as long as it is not, and only by the hub it is connected by", async () => {
   await settled();
   let turns = 0;
   push!.on(() => turns++);
@@ -329,7 +329,7 @@ test("a token that is not good for it is told of as long as it is not, and only 
 test("another token begins anew, whatever was let go of with the one before", async () => {
   await settled();
   const good = token;
-  token = center.addPrincipal({ tenant, name: "less", kind: "daemon", scopes: ["relay:open"] }, 0).token;
+  token = hub.addPrincipal({ tenant, name: "less", kind: "daemon", scopes: ["relay:open"] }, 0).token;
   turn(true);
   say({ open: 1 });
   await until(() => push!.refused() && wakes().length > 0, "that it is refused");
@@ -341,10 +341,10 @@ test("another token begins anew, whatever was let go of with the one before", as
   expect(push!.refused()).toBe(false);
 });
 
-test("one that is not taken does not keep the others, nor the number, from the center", async () => {
+test("one that is not taken does not keep the others, nor the number, from the hub", async () => {
   await settled();
-  const { setTarget } = center;
-  center.setTarget = (t, now) => {
+  const { setTarget } = hub;
+  hub.setTarget = (t, now) => {
     if (t.address === at("bad")) throw new Error("not this one");
     return setTarget(t, now);
   };
@@ -352,5 +352,5 @@ test("one that is not taken does not keep the others, nor the number, from the c
   add("good");
   say({ open: 1 });
   await until(() => there().some((t) => t[1] === at("good")), "the other one");
-  await until(() => center.wakes(tenant, 0, 9).items.at(-1)?.count === 1, "the number");
+  await until(() => hub.wakes(tenant, 0, 9).items.at(-1)?.count === 1, "the number");
 });

@@ -8,12 +8,12 @@ import { LIMITS, openStore } from "../src/store.ts";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "pa-center-"));
+  dir = mkdtempSync(join(tmpdir(), "pa-hub-"));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const src = `${import.meta.dir}/../src`;
-const start = (file: string, words: string[] = []) => Bun.spawn(["bun", join(src, file), ...words], { env: { PATH: process.env.PATH!, DATABASE_PATH: join(dir, "center.db"), PORT: "0", HOST: "127.0.0.1" }, cwd: dir, stdout: "pipe", stderr: "pipe" });
+const start = (file: string, words: string[] = []) => Bun.spawn(["bun", join(src, file), ...words], { env: { PATH: process.env.PATH!, DATABASE_PATH: join(dir, "hub.db"), PORT: "0", HOST: "127.0.0.1" }, cwd: dir, stdout: "pipe", stderr: "pipe" });
 const run = async (...words: string[]) => {
   const p = start("cli.ts", words);
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);

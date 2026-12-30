@@ -1,4 +1,4 @@
-// The operations a center serves. Each runs inside one transaction, does not
+// The operations a hub serves. Each runs inside one transaction, does not
 // wait for anything and calls nothing outside.
 
 import type { Channel, Operation, Operations, Principal, Scope } from "./contract.ts";

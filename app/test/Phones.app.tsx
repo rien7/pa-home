@@ -1,5 +1,5 @@
 // A test entry: the settings on a daemon that keeps where phones are woken, as
-// ours does. `center` in the storage: it is let in by one; `refused`: by a token
+// ours does. `hub` in the storage: it is let in by one; `refused`: by a token
 // that is not good for this, until a phone is removed. Any server but
 // "https://wrong/path" will do.
 import { mount, signal, Storage } from "nsh";
@@ -9,7 +9,7 @@ import { phones, relayed } from "../data/fixture";
 import { Recorded } from "./recorded";
 
 const start = signal<Snapshot | null>(null);
-void Storage.getItem("how").then((how) => start.set(how === "none" ? relayed : how === "center" ? { ...phones, pushTargets: [] } : how === "refused" ? { ...phones, pushRefused: true } : phones));
+void Storage.getItem("how").then((how) => start.set(how === "none" ? relayed : how === "hub" ? { ...phones, pushTargets: [] } : how === "refused" ? { ...phones, pushRefused: true } : phones));
 
 mount(() => (
   <If when={start()}>

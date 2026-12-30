@@ -36,18 +36,18 @@ const relayStates: Record<RelayView["state"], string> = {
   unreachable: "连不上，一直在重试。看看地址对不对，中继开着没有",
   key: "它不认这把钥匙。照中继那边设的重新填一次",
   replaced: "另一个 daemon 顶着这台的身份连在那里。是不是把这台的数据目录整个复制到了别的电脑",
-  taken: "这台在中心那边归了另一个令牌，所以没接上。换回那个令牌；或者在中心用 channel:release 放开，几分钟内会自己接上",
+  taken: "这台在 pa-hub 那边归了另一个令牌，所以没接上。换回那个令牌；或者在 pa-hub 上放开这台的 channel，几分钟内会自己接上",
   busy: "它说接不下了，过一会儿再试",
 };
-/** Where a center says who may come in, what is different. */
-const centerStates: Partial<typeof relayStates> = {
-  unreachable: "连不上，一直在重试。看看地址对不对，中继和中心开着没有",
-  key: "中心不认这个令牌，可能已经收回了。在中心给这台另建一个，重新填一次",
+/** Where a hub says who may come in, what is different. */
+const hubStates: Partial<typeof relayStates> = {
+  unreachable: "连不上，一直在重试。看看地址对不对，中继和 pa-hub 开着没有",
+  key: "pa-hub 不认这个令牌，可能已经收回了。在 pa-hub 上给这台另建一个，重新填一次",
 };
 /** The relay this machine's daemon uses, in a few words: what lets it in, and how it goes. */
-export const relayWord = ({ by, state }: Pick<RelayView, "by" | "state">): string => (by === "center" ? `凭中心的令牌 · ${centerStates[state] ?? relayStates[state]}` : `凭中继的钥匙 · ${relayStates[state]}`);
+export const relayWord = ({ by, state }: Pick<RelayView, "by" | "state">): string => (by === "hub" ? `凭 pa-hub 的令牌 · ${hubStates[state] ?? relayStates[state]}` : `凭中继的钥匙 · ${relayStates[state]}`);
 
-/** What a phone shows while no app is open; the center puts the number in. */
+/** What a phone shows while no app is open; the hub puts the number in. */
 export const PHONE_TEXT = "有 {count} 件事在等你";
 /** Where a phone is woken, told from others at the same server by how its topic ends. */
 export const phoneWord = (t: Pick<PushTargetView, "address">) => {
@@ -56,7 +56,7 @@ export const phoneWord = (t: Pick<PushTargetView, "address">) => {
 };
 /** Why no phone rings now, though there is one; null: it does. */
 export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay" | "pushRefused">): string | null =>
-  s.relay?.by !== "center" ? "没接着中心，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在连不上中心，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在中心另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
+  s.relay?.by !== "hub" ? "没接着 pa-hub，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在没连上 pa-hub，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在 pa-hub 上另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
 
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };

@@ -124,7 +124,7 @@ test("this computer is put at a relay, gives a line to come through it, and is t
   expect(app.texts()).toContain("接上中继");
 });
 
-test("with a center's token it says so, and tells one the center does not take from a place that is another's", async () => {
+test("with a hub's token it says so, and tells one the hub does not take from a place that is another's", async () => {
   const app = await page();
   const give = async (token: string) => {
     await app.press(has(app, "换中继") ? "换中继" : "接上中继");
@@ -134,10 +134,10 @@ test("with a center's token it says so, and tells one the center does not take f
     await app.press("接上");
   };
   await give("pac_wrong");
-  expect(has(app, "凭中心的令牌 · 中心不认这个令牌")).toBe(true);
+  expect(has(app, "凭 pa-hub 的令牌 · pa-hub 不认这个令牌")).toBe(true);
   await give("pac_taken");
-  expect(has(app, "凭中心的令牌 · 这台在中心那边归了另一个令牌")).toBe(true);
+  expect(has(app, "凭 pa-hub 的令牌 · 这台在 pa-hub 那边归了另一个令牌")).toBe(true);
   await give("pac_right");
-  expect(has(app, "凭中心的令牌 · 连着。让进来的设备在哪儿都连得到这台")).toBe(true);
+  expect(has(app, "凭 pa-hub 的令牌 · 连着。让进来的设备在哪儿都连得到这台")).toBe(true);
   expect(sent(app)).toEqual(["pac_wrong", "pac_taken", "pac_right"].map((t) => `here: relay_set wss://relay.example.com ${t}`));
 });

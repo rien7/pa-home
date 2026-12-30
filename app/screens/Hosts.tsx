@@ -319,7 +319,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
           <Field label="中继的地址" error={said("url")} hint="怎么架一个，见项目里的 docs/relay.md。换了地址，经原来那个连进来的设备要重新加">
             <TextField label="中继的地址" placeholder="wss://relay.example.com" width={320} value={url()} onChange={(v) => url.set(v)} />
           </Field>
-          <Field label="钥匙或令牌" error={said("key")} hint="架中继时设的 RELAY_KEY；中继听中心的，就填中心给这台的令牌，pac_ 开头。只存在这台的 daemon 里">
+          <Field label="钥匙或令牌" error={said("key")} hint="架中继时设的 RELAY_KEY；中继听 pa-hub 的，就填 pa-hub 给这台的令牌，pac_ 开头。只存在这台的 daemon 里">
             <TextField secret label="钥匙或令牌" placeholder="粘贴到这里" width={320} value={key()} onChange={(v) => key.set(v)} onSubmit={() => void save()} />
           </Field>
           <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />

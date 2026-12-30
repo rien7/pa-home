@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sets up this machine for the center's published image: docs/center.md.
+"""Sets up this machine for the hub's published image: docs/hub.md.
 
 May be run again, with a newer checkout: tokens, state and the Bark key stay. It
 starts nothing and leaves the proxy's configuration alone.
@@ -14,10 +14,10 @@ import shutil
 import subprocess
 
 SOURCE = Path(__file__).resolve().parent
-UNIT = "pa-home-center-auto-deploy"
-REPOSITORY = "ghcr.io/rien7/pa-home-center"
+UNIT = "pa-hub-auto-deploy"
+REPOSITORY = "ghcr.io/rien7/pa-hub"
 ENV = """\
-# Tokens of the center's principals; one that is empty: that service does not run.
+# Tokens of the hub's principals; one that is empty: that service does not run.
 # RELAY_TOKEN: with relay:check
 RELAY_TOKEN=
 # PUSH_TOKEN: with push:send
@@ -50,7 +50,7 @@ def install(root, units, repository=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Set up this machine for the pa-home center")
+    parser = argparse.ArgumentParser(description="Set up this machine for the pa-hub")
     parser.add_argument("--repository", help=f"where the images are; {REPOSITORY} unless given or set before")
     args = parser.parse_args()
     if args.repository and not re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_./-]+", args.repository):
@@ -60,9 +60,9 @@ def main():
     for needed in [["docker", "compose", "version"], ["docker", "network", "inspect", "edge"]]:
         subprocess.run(needed, check=True, stdout=subprocess.DEVNULL)
     os.umask(0o077)
-    install(Path("/etc/pa-home-center"), Path("/etc/systemd/system"), args.repository)
+    install(Path("/etc/pa-hub"), Path("/etc/systemd/system"), args.repository)
     subprocess.run(["systemctl", "daemon-reload"], check=True)
-    print(f"Installed in /etc/pa-home-center. Next: systemctl start {UNIT}.service; the timer is not on yet.")
+    print(f"Installed in /etc/pa-hub. Next: systemctl start {UNIT}.service; the timer is not on yet.")
 
 
 if __name__ == "__main__":

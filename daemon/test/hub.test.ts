@@ -1,14 +1,14 @@
-// A daemon let in by a center: a real one, and a real relay that asks it, both
+// A daemon let in by a hub: a real one, and a real relay that asks it, both
 // behind one address as a proxy has them.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
-import type { Scope } from "../../center/src/contract.ts";
-import { serveCore } from "../../center/src/core.ts";
-import { openStore } from "../../center/src/store.ts";
-import { byCenter } from "../../relay/src/center.ts";
+import type { Scope } from "../../hub/src/contract.ts";
+import { serveCore } from "../../hub/src/core.ts";
+import { openStore } from "../../hub/src/store.ts";
+import { byHub } from "../../relay/src/hub.ts";
 import { serveRelay } from "../../relay/src/relay.ts";
 import { bytesOf, channelOf } from "../../sealed/src/index.ts";
-import { claim } from "../src/center.ts";
+import { claim } from "../src/hub.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { createDevices } from "../src/devices.ts";
 import { createPush, type Push } from "../src/push.ts";
@@ -19,21 +19,21 @@ import { makePlace, type Place, until } from "./place.ts";
 type Joined = ServerWebSocket<{ to: WebSocket; early: (string | Uint8Array<ArrayBuffer>)[] }>;
 let store: ReturnType<typeof openStore>;
 let core: ReturnType<typeof serveCore>;
-let hub: ReturnType<typeof serveRelay>;
+let server: ReturnType<typeof serveRelay>;
 let proxy: ReturnType<typeof Bun.serve>;
 let tenant: string;
-/** What the proxy answers for the center when it is not well. */
+/** What the proxy answers for the hub when it is not well. */
 let ill: (() => Response | Promise<Response>) | null;
 /** The keys claims came with. */
 let claims: string[];
 let dials: number;
-/** Moves the center's and the relay's clocks. */
+/** Moves the hub's and the relay's clocks. */
 let later: number;
 let place: Place;
 let desk: Desk | null = null;
 let relay: Relay | null = null;
 let push: Push | null = null;
-/** What the center was asked for. */
+/** What the hub was asked for. */
 let ops: string[];
 const lines: string[] = [];
 
@@ -45,7 +45,7 @@ beforeEach(() => {
   tenant = store.addTenant("one", {}, 0).id;
   core = serveCore({ store, port: 0, hostname: "127.0.0.1", now });
   const { token } = store.addPrincipal({ tenant, name: "relay", kind: "service", scopes: ["relay:check"] }, 0);
-  hub = serveRelay({ port: 0, hostname: "127.0.0.1", now, ...byCenter({ url: core.url, token, now }) });
+  server = serveRelay({ port: 0, hostname: "127.0.0.1", now, ...byHub({ url: core.url, token, now }) });
   proxy = Bun.serve<Joined["data"]>({
     port: 0,
     hostname: "127.0.0.1",
@@ -57,7 +57,7 @@ beforeEach(() => {
         return ill ? ill() : fetch(`${core.url}${pathname}`, { method: req.method, headers: req.headers, body: await req.text() });
       }
       dials++;
-      const to = new WebSocket(`${hub.url}${pathname}${search}`, { headers: { authorization: req.headers.get("authorization") ?? "" } } as never);
+      const to = new WebSocket(`${server.url}${pathname}${search}`, { headers: { authorization: req.headers.get("authorization") ?? "" } } as never);
       to.binaryType = "arraybuffer";
       return srv.upgrade(req, { data: { to, early: [] } }) ? undefined : new Response("", { status: 400 });
     },
@@ -84,7 +84,7 @@ afterEach(async () => {
   relay?.close();
   [desk, relay, push] = [null, null, null];
   await proxy.stop(true);
-  await hub.stop();
+  await server.stop();
   await core.stop();
   store.close();
   place.gone();
@@ -103,14 +103,14 @@ const set = async (key: string) => expect(await desk!.command({ kind: "relay_set
 const stateIs = (s: string) => until(async () => relay!.view()?.state === s, `the relay is ${s}`);
 const channel = () => channelOf(bytesOf(relay!.view()!.key)!);
 
-test("with a center's token it claims its channel, and dials the relay with the same token", async () => {
+test("with a hub's token it claims its channel, and dials the relay with the same token", async () => {
   const home = principal("home");
   open();
   await set(home.token);
   await stateIs("open");
   // The desk tells it a moment later.
   await until(async () => (await desk!.snapshot()).relay?.state === "open", "the snapshot has it");
-  expect((await desk!.snapshot()).relay).toEqual({ url: url(), key: relay!.view()!.key, by: "center", state: "open" });
+  expect((await desk!.snapshot()).relay).toEqual({ url: url(), key: relay!.view()!.key, by: "hub", state: "open" });
   expect(store.channel(tenant, await channel())?.principal).toBe(home.principal.id);
   // The token is in what the daemon keeps, and in nothing it says.
   expect(JSON.stringify(await desk!.snapshot()) + lines.join() + JSON.stringify(await desk!.actions())).not.toContain(home.token);
@@ -131,7 +131,7 @@ test("a channel that is another's is not dialled for, nor asked for over and ove
   const before = [claims.filter((k) => k).length, dials];
   await Bun.sleep(300);
   expect([claims.filter((k) => k).length, dials]).toEqual(before);
-  expect(lines.join("\n")).toContain("its channel is another's at the center (conflict");
+  expect(lines.join("\n")).toContain("its channel is another's at the hub (conflict");
   expect(store.channel(tenant, await channel())?.principal).toBe(home.principal.id);
   store.release(tenant, await channel());
   await set(other.token);
@@ -139,7 +139,7 @@ test("a channel that is another's is not dialled for, nor asked for over and ove
   expect(store.channel(tenant, await channel())?.principal).toBe(other.principal.id);
 });
 
-test("without the center it is not reached and tries again, with the same claim, until it is there", async () => {
+test("without the hub it is not reached and tries again, with the same claim, until it is there", async () => {
   ill = () => new Response("a proxy's page", { status: 502 });
   open();
   await set(principal("home").token);
@@ -153,7 +153,7 @@ test("without the center it is not reached and tries again, with the same claim,
   expect(new Set(claims).size).toBe(1);
 });
 
-test("a center that takes its time holds nobody up, and one given up on meanwhile is not dialled for", async () => {
+test("a hub that takes its time holds nobody up, and one given up on meanwhile is not dialled for", async () => {
   let answer = () => {};
   ill = () => new Promise((r) => (answer = () => r(Response.json({ channel: "late" }))));
   open();
@@ -166,7 +166,7 @@ test("a center that takes its time holds nobody up, and one given up on meanwhil
   expect([claims.length, dials, relay!.view()]).toEqual([1, 0, undefined]);
 });
 
-test("a token the center does not take is told, also when it is revoked while the daemon is there", async () => {
+test("a token the hub does not take is told, also when it is revoked while the daemon is there", async () => {
   const home = principal("home");
   open();
   await set(`pac_${"x".repeat(43)}`);
@@ -179,7 +179,7 @@ test("a token the center does not take is told, also when it is revoked while th
   await stateIs("key");
 });
 
-test("what is not a center's answer is no yes, and a slow one is not waited for", async () => {
+test("what is not a hub's answer is no yes, and a slow one is not waited for", async () => {
   const ask = () => claim({ relay: url(), token: "pac_x", waitMs: 50 }, "a".repeat(22), "once");
   for (const answer of [() => new Response("not found\n", { status: 404 }), () => new Response("<html>"), () => Response.json({ channel: "b".repeat(22) }), () => Response.redirect(core.url), () => Bun.sleep(200).then(() => new Response())]) {
     ill = answer;
@@ -191,9 +191,9 @@ const TOPIC = "https://ntfy.example.com/synthetic-topic";
 const TEXT = "{count} 件事等你";
 const there = async () => store.targets(tenant, await channel()).map((t) => [t.device, t.address, t.text]);
 
-test("where the owner is woken is at the center once it is connected, and goes with the device it was added from", async () => {
+test("where the owner is woken is at the hub once it is connected, and goes with the device it was added from", async () => {
   open();
-  // Without a center it is kept, and that is all.
+  // Without a hub it is kept, and that is all.
   expect(await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT })).toEqual({ ok: true });
   await desk!.command({ kind: "pair_begin" });
   const paired = await desk!.pair((await desk!.snapshot()).pairing!.code, "Phone", "synthetic-key");
@@ -219,7 +219,7 @@ test("where the owner is woken is at the center once it is connected, and goes w
   expect(JSON.stringify(said) + lines.join()).not.toContain("synthetic-topic");
 });
 
-test("with a relay's key no center is asked for anything", async () => {
+test("with a relay's key no hub is asked for anything", async () => {
   const KEY = "k".repeat(40);
   const plain = serveRelay({ port: 0, hostname: "127.0.0.1", key: KEY });
   try {
@@ -227,8 +227,8 @@ test("with a relay's key no center is asked for anything", async () => {
     await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT });
     expect(await desk!.command({ kind: "relay_set", url: plain.url.replace(/^http/, "ws"), key: KEY })).toEqual({ ok: true });
     await stateIs("open");
-    expect(relay!.center()).toBeNull();
-    // Nor is the proxy, in a center's place, by a key that is none of its tokens.
+    expect(relay!.hub()).toBeNull();
+    // Nor is the proxy, in a hub's place, by a key that is none of its tokens.
     await set(KEY);
     await desk!.command({ kind: "push_target_remove", id: 1 });
     await Bun.sleep(150);
@@ -247,7 +247,7 @@ test("a token that may not wake anybody holds up neither the relay nor the agent
   await until(() => ops.filter((o) => o === "push.target.list").length > 2, "it tries again");
   expect((await desk!.command({ kind: "owner_update", name: "Sam" })).ok).toBe(true);
   expect(relay!.view()!.state).toBe("open");
-  expect(lines.filter((l) => l.includes("the center did not take it (forbidden"))).toHaveLength(1);
+  expect(lines.filter((l) => l.includes("the hub did not take it (forbidden"))).toHaveLength(1);
   await until(async () => (await desk!.snapshot()).pushRefused, "the app is told");
   // Another token, that may; the channel was the one before's.
   store.release(tenant, await channel());

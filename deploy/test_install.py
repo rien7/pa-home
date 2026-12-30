@@ -13,7 +13,7 @@ class Install(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root, self.units = Path(temp.name) / "center", Path(temp.name) / "units"
+        self.root, self.units = Path(temp.name) / "hub", Path(temp.name) / "units"
         self.units.mkdir()
 
     def mode(self, path):
@@ -27,7 +27,7 @@ class Install(unittest.TestCase):
         self.assertEqual({x.name: self.mode(x) for x in self.units.iterdir()}, {f"{module.UNIT}.service": 0o644, f"{module.UNIT}.timer": 0o644})
 
     def test_again_it_brings_the_files_up_to_date_and_keeps_what_is_this_machines(self):
-        module.install(self.root, self.units, "ghcr.io/test/center")
+        module.install(self.root, self.units, "ghcr.io/test/hub")
         kept = {".env": "RELAY_TOKEN=pac_synthetic\n", "state.json": '{"current": {}}\n', "notify.json": '{"device_key": "test-secret"}\n'}
         for name, text in kept.items():
             (self.root / name).write_text(text)
@@ -37,7 +37,7 @@ class Install(unittest.TestCase):
         self.assertEqual({name: (self.root / name).read_text() for name in kept}, kept)
         self.assertEqual([self.mode(self.root / name) for name in (".env", "notify.json")], [0o600, 0o600])
         self.assertEqual((self.root / "compose.yaml").read_text(), (module.SOURCE / "compose.yaml").read_text())
-        self.assertEqual(json.loads((self.root / "config.json").read_text()), {"repository": "ghcr.io/test/center"})
+        self.assertEqual(json.loads((self.root / "config.json").read_text()), {"repository": "ghcr.io/test/hub"})
 
 
 if __name__ == "__main__":

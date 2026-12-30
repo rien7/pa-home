@@ -61,7 +61,7 @@ describe("one daemon per directory", () => {
       expect(readLine(line!.split(" ").at(-1)!)).toMatchObject({ relay: relay.url, code: given!.slice(0, 9) });
       expect(await keyed("", "relay", "off")).toBe(0);
       expect(said.pop()).toBe("no longer reachable through a relay");
-      expect(asked).toEqual(Array(3).fill("the relay's key, or its center's token: "));
+      expect(asked).toEqual(Array(3).fill("the relay's key, or its hub's token: "));
     } finally {
       await relay.stop();
     }

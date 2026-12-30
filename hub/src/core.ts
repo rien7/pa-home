@@ -1,4 +1,4 @@
-// The center's HTTP: who calls, what they may, and one transaction for what
+// The hub's HTTP: who calls, what they may, and one transaction for what
 // they ask. What can be asked is in `contract.ts`.
 
 import type { Failure, Principal, Scope } from "./contract.ts";
@@ -82,7 +82,7 @@ export function serveCore({ store, port, hostname = "0.0.0.0", log = () => {}, n
     port,
     async fetch(req) {
       const url = new URL(req.url);
-      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) return new Response("pa-home center\n");
+      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) return new Response("pa-hub\n");
       if (req.method === "GET" && url.pathname === "/healthz") {
         try {
           store.check();
@@ -98,7 +98,7 @@ export function serveCore({ store, port, hostname = "0.0.0.0", log = () => {}, n
         if (req.method === "GET" && url.pathname === "/v1/changes") return Response.json(changes(req, url.searchParams));
         throw new Failed("not_found", "nothing is here");
       } catch (e) {
-        const f = e instanceof Failed ? e : new Failed("internal", "it failed; the center's log says why");
+        const f = e instanceof Failed ? e : new Failed("internal", "it failed; the hub's log says why");
         if (f !== e) log(`${req.method} ${url.pathname}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
         const said: Failure = { error: { code: f.code, message: f.message, ...(f.details ? { details: f.details } : {}) } };
         return Response.json(said, { status: STATUS[f.code] });

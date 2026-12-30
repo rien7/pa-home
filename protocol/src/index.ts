@@ -34,7 +34,7 @@ import type { SettingOption } from "./plugin.ts";
 export type { SettingOption };
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 30;
+export const PROTOCOL = 31;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -66,7 +66,7 @@ export interface DeviceView {
 /**
  * The relay this daemon can be reached through. `connecting`: not tried to its
  * end yet; `key`: it does not take ours; `replaced`: another daemon with this
- * one's key pair answers there; `taken`: at the center, this one's channel is
+ * one's key pair answers there; `taken`: at the hub, this one's channel is
  * another principal's; `busy`: it takes no more. All but `open` are tried again,
  * `replaced` and `taken` only every few minutes.
  */
@@ -75,14 +75,14 @@ export interface RelayView {
   url: string;
   /** This daemon's public key: what a device must know to find it, and to know it is this one. */
   key: string;
-  /** What it is let in with: the relay's own key, or a token of the center the relay asks (`docs/center.md`). */
-  by: "key" | "center";
+  /** What it is let in with: the relay's own key, or a token of the hub the relay asks (`docs/hub.md`). */
+  by: "key" | "hub";
   state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "busy";
 }
 
 /**
  * Where the owner is woken while no app is open: so far a topic at an ntfy
- * server. When the number of open asks changes, the center (`RelayView.by`) has
+ * server. When the number of open asks changes, the hub (`RelayView.by`) has
  * `text` sent there. Whoever knows the address can read what comes and write
  * there too.
  */
@@ -1303,9 +1303,9 @@ export interface Snapshot {
   pairing?: { code: string; expiresAt: number };
   /** Absent: this daemon uses none. */
   relay?: RelayView;
-  /** Oldest first. Without a center they are kept, and nothing is sent. */
+  /** Oldest first. Without a hub they are kept, and nothing is sent. */
   pushTargets: PushTargetView[];
-  /** The center it is connected by does not take its token for that: none of them is woken. */
+  /** The hub it is connected by does not take its token for that: none of them is woken. */
   pushRefused?: true;
   /** Backing everything up: under way, when it was done last, and what the last try failed on. */
   backup: { making: boolean; last?: { at: number; path: string }; problem?: { at: number; detail: string } };
@@ -1426,7 +1426,7 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
-  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the center it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
+  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the hub it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
   | { kind: "relay_set"; url: string; key: string }
   /** No longer; devices that came through it stay known. */
   | { kind: "relay_off" }

@@ -1,15 +1,15 @@
-# A center, a relay that asks it and the push reactor, built from this checkout.
+# A hub, a relay that asks it and the push reactor, built from this checkout.
 # For a server that follows the published image by itself: `deploy/`. How to begin,
-# and the proxy in front that does TLS: docs/center.md, "Run". The two tokens are
+# and the proxy in front that does TLS: docs/hub.md, "Run". The two tokens are
 # in `.env` beside this file:
 #   RELAY_TOKEN   a principal's with relay:check
 #   PUSH_TOKEN    a principal's with push:send
-name: pa-home-center
+name: pa-hub
 
 services:
-  center:
+  hub:
     build: .
-    image: pa-home-center
+    image: pa-hub
     restart: unless-stopped
     ports: ["127.0.0.1:8788:8788"]
     volumes: ["data:/data"]
@@ -18,23 +18,23 @@ services:
     build: ../relay
     image: pa-home-relay
     restart: unless-stopped
-    depends_on: [center]
+    depends_on: [hub]
     ports: ["127.0.0.1:8787:8787"]
     environment:
-      CENTER_URL: http://center:8788
-      CENTER_TOKEN: ${RELAY_TOKEN:-}
+      HUB_URL: http://hub:8788
+      HUB_TOKEN: ${RELAY_TOKEN:-}
       BEHIND_PROXY: "1"
 
   push:
-    image: pa-home-center
+    image: pa-hub
     command: ["bun", "src/push.ts"]
     restart: unless-stopped
-    depends_on: [center]
+    depends_on: [hub]
     # What is being sent is finished first.
     stop_grace_period: 30s
     environment:
-      CENTER_URL: http://center:8788
-      CENTER_TOKEN: ${PUSH_TOKEN:-}
+      HUB_URL: http://hub:8788
+      HUB_TOKEN: ${PUSH_TOKEN:-}
 
 volumes:
   data:

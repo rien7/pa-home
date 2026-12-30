@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Failure, Grant, Limits } from "../../center/src/contract.ts";
-import { byCenter } from "../src/center.ts";
+import type { Failure, Grant, Limits } from "../../hub/src/contract.ts";
+import { byHub } from "../src/hub.ts";
 import { CODE, frame, KIND } from "../src/frames.ts";
 import { type RelayOptions, serveRelay } from "../src/relay.ts";
 
@@ -11,12 +11,12 @@ const [ONE, TWO, THREE] = ["a".repeat(22), "b".repeat(22), "c".repeat(22)];
 const LIMITS: Limits = { daemons: 10, apps: 10, waiting: 1024 * 1024, perMinute: 100 };
 const failure = (status: number, error: Failure["error"]) => Response.json({ error } satisfies Failure, { status });
 
-/** A center in name only: who holds which channel, by `<token> <channel>`. */
+/** A hub in name only: who holds which channel, by `<token> <channel>`. */
 let grants: Map<string, Grant>;
 let asked: string[];
 /** What it answers instead, when it is not well. */
 let ill: (() => Response) | null;
-let center: ReturnType<typeof Bun.serve>;
+let hub: ReturnType<typeof Bun.serve>;
 let relay: ReturnType<typeof serveRelay> | null = null;
 let clock: number;
 const lines: string[] = [];
@@ -24,7 +24,7 @@ const lines: string[] = [];
 beforeEach(() => {
   [grants, asked, ill, clock] = [new Map(), [], null, 1_000_000];
   lines.length = 0;
-  center = Bun.serve({
+  hub = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -42,13 +42,13 @@ beforeEach(() => {
 afterEach(async () => {
   await relay?.stop();
   relay = null;
-  await center.stop(true);
+  await hub.stop(true);
 });
 
 const start = (o: Partial<RelayOptions> = {}, token = "the-relay") => {
   const log = (l: string) => void lines.push(l);
   const now = () => clock;
-  return (relay = serveRelay({ port: 0, hostname: "127.0.0.1", log, now, ...byCenter({ url: `http://127.0.0.1:${center.port}/`, token, log, now, waitMs: 1000 }), ...o }));
+  return (relay = serveRelay({ port: 0, hostname: "127.0.0.1", log, now, ...byHub({ url: `http://127.0.0.1:${hub.port}/`, token, log, now, waitMs: 1000 }), ...o }));
 };
 const grant = (token: string, channel: string, tenant = "one", limits: Partial<Limits> = {}) => grants.set(`${token} ${channel}`, { principal: `p-${token}`, tenant, limits: { ...LIMITS, ...limits } });
 
@@ -72,7 +72,7 @@ const works = async (d: Awaited<ReturnType<typeof dial>>) => {
 };
 const http = (role: string, channel: string, headers: Record<string, string> = {}) => fetch(`${relay!.url.replace("ws", "http")}/v1/${role}?channel=${channel}`, { headers }).then((r) => r.status);
 
-test("the center says who opens a channel; who may not does not push off who is there", async () => {
+test("the hub says who opens a channel; who may not does not push off who is there", async () => {
   start();
   grant("home", ONE);
   grant("work", TWO);
@@ -110,7 +110,7 @@ test("a yes holds for a minute; a no is asked again", async () => {
   expect(checks()).toBe(4);
 });
 
-test("without the center nobody new gets in, and who is in stays", async () => {
+test("without the hub nobody new gets in, and who is in stays", async () => {
   start();
   grant("home", ONE);
   grant("work", TWO);
@@ -120,7 +120,7 @@ test("without the center nobody new gets in, and who is in stays", async () => {
     ill = answer;
     expect(await (await dial("daemon", TWO, "work")).code()).toBe(CODE.away);
   }
-  await center.stop(true);
+  await hub.stop(true);
   clock += 120_000;
   expect(await (await dial("daemon", TWO, "work")).code()).toBe(CODE.away);
   await works(d);
@@ -144,7 +144,7 @@ test("one that is there is asked about again: it leaves once it may no more, and
   clock += 59_000;
   await works(d);
   expect(d.ws.readyState).toBe(WebSocket.OPEN);
-  // While the center is not there, nothing changes; and the log says so once.
+  // While the hub is not there, nothing changes; and the log says so once.
   clock += 10_000;
   ill = () => new Response("", { status: 502 });
   const staying = () => lines.filter((l) => l.startsWith("aaaaaa: stays"));
@@ -171,7 +171,7 @@ test("one that is there is asked about again: it leaves once it may no more, and
   expect(await (await dial("app", TWO)).code()).toBe(CODE.busy);
 });
 
-test("a relay the center does not take, or that may not ask, says so in its log and does not blame the daemon", async () => {
+test("a relay the hub does not take, or that may not ask, says so in its log and does not blame the daemon", async () => {
   start({}, "wrong");
   grant("home", ONE);
   expect(await (await dial("daemon", ONE, "home")).code()).toBe(CODE.away);
@@ -210,14 +210,14 @@ test("connections a minute are counted for each tenant, and before it is known f
   // More than the relay's own, as this tenant may.
   for (let i = 0; i < 5; i++) expect(await http("app", TWO)).toBe(426);
   expect(await http("app", TWO)).toBe(429);
-  // Tokens are not tried without end, and the center is not asked for those.
+  // Tokens are not tried without end, and the hub is not asked for those.
   expect([await http("app", THREE), await http("app", THREE), await http("daemon", THREE, { authorization: "Bearer x" })]).toEqual([426, 426, 429]);
   expect(asked).not.toContain("relay.channel.check c");
   clock += 60_000;
   expect(await http("app", ONE)).toBe(426);
 });
 
-test("the center hears that a daemon is there, once a minute at most", async () => {
+test("the hub hears that a daemon is there, once a minute at most", async () => {
   start();
   grant("home", ONE);
   const seen = () => asked.filter((x) => x === "relay.channel.seen a").length;
@@ -230,8 +230,8 @@ test("the center hears that a daemon is there, once a minute at most", async () 
   await until(() => seen() === 2);
 });
 
-test("by itself, with a real center: a daemon claims its channel and opens it, another does not", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pa-relay-center-"));
+test("by itself, with a real hub: a daemon claims its channel and opens it, another does not", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pa-relay-hub-"));
   const running: Bun.Subprocess[] = [];
   const root = join(import.meta.dir, "../..");
   const spawn = (file: string, env: Record<string, string>, words: string[] = []) => Bun.spawn(["bun", join(root, file), ...words], { env: { PATH: process.env.PATH!, PORT: "0", HOST: "127.0.0.1", ...env }, stdout: "pipe", stderr: "pipe" });
@@ -242,13 +242,13 @@ test("by itself, with a real center: a daemon claims its channel and opens it, a
     return `127.0.0.1:${/on port (\d+)/.exec(new TextDecoder().decode(value))![1]}`;
   };
   try {
-    const db = { DATABASE_PATH: join(dir, "center.db") };
-    const make = async (...words: string[]) => /pac_\S+/.exec(await new Response(spawn("center/src/cli.ts", db, words).stdout).text())![0];
+    const db = { DATABASE_PATH: join(dir, "hub.db") };
+    const make = async (...words: string[]) => /pac_\S+/.exec(await new Response(spawn("hub/src/cli.ts", db, words).stdout).text())![0];
     await make("init", "--name", "me");
     const principal = (kind: string, name: string, scopes: string) => make("principal:create", "--kind", kind, "--name", name, "--scopes", scopes);
     const [relays, home, work] = [await principal("service", "relay", "relay:check"), await principal("daemon", "home", "relay:open"), await principal("daemon", "work", "relay:open")];
-    const at = await up("center/src/main.ts", db);
-    const url = `ws://${await up("relay/src/main.ts", { CENTER_URL: `http://${at}`, CENTER_TOKEN: relays })}`;
+    const at = await up("hub/src/main.ts", db);
+    const url = `ws://${await up("relay/src/main.ts", { HUB_URL: `http://${at}`, HUB_TOKEN: relays })}`;
     const claim = (token: string) => fetch(`http://${at}/v1/ops/relay.channel.claim`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ channel: ONE }) });
     expect(await (await dial("daemon", ONE, home, url)).code()).toBe(CODE.key);
     expect((await claim(home)).status).toBe(200);
@@ -264,9 +264,9 @@ test("by itself, with a real center: a daemon claims its channel and opens it, a
     }
     expect(seenAt).toBeGreaterThan(0);
     // Half of what it takes is a mistake, not a relay with a key.
-    const half = spawn("relay/src/main.ts", { CENTER_URL: `http://${at}`, RELAY_KEY: "k".repeat(32) });
+    const half = spawn("relay/src/main.ts", { HUB_URL: `http://${at}`, RELAY_KEY: "k".repeat(32) });
     expect(await half.exited).toBe(2);
-    expect(await new Response(half.stderr).text()).toContain("CENTER_TOKEN is missing");
+    expect(await new Response(half.stderr).text()).toContain("HUB_TOKEN is missing");
   } finally {
     for (const p of running) p.kill();
     await Promise.all(running.map((p) => p.exited));

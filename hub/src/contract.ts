@@ -1,6 +1,6 @@
-// All that can be asked of a center. Types only: no IO, no runtime imports.
+// All that can be asked of a hub. Types only: no IO, no runtime imports.
 // The core implements it; the relay, the push reactor and the daemon import it.
-// Why it is as it is: docs/center.md.
+// Why it is as it is: docs/hub.md.
 //
 //   POST /v1/ops/<domain>.<noun>.<verb>   `Authorization: Bearer <a principal's token>`
 //                                         the operation's `in` as JSON; answers its `out`, or a `Failure`
@@ -71,7 +71,7 @@ export interface Target {
   via: Via;
   /** For `ntfy` the address of a topic: `https://<server>/<topic>`. */
   address: string;
-  /** What is shown there, chosen by the daemon's side, with `{count}` for how many things wait. The center puts the number in and reads nothing of it. */
+  /** What is shown there, chosen by the daemon's side, with `{count}` for how many things wait. The hub puts the number in and reads nothing of it. */
   text: string;
   createdAt: number;
 }

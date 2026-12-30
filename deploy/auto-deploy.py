@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs the published image of the center on this machine, by its digest.
+"""Runs the published image of the hub on this machine, by its digest.
 
-Started by a timer, or by hand; how it is set up: docs/center.md. It needs no
+Started by a timer, or by hand; how it is set up: docs/hub.md. It needs no
 checkout of the repository. In the directory it works in:
   config.json   which repository of images
   compose.yaml  the services
@@ -24,10 +24,10 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-SEQUENCE = "pa-home-center.release-sequence"
+SEQUENCE = "pa-hub.release-sequence"
 REVISION = "org.opencontainers.image.revision"
-# What runs beside the center, and what in `.env` it cannot run without: the
-# center itself makes these tokens, so at first they are not there.
+# What runs beside the hub, and what in `.env` it cannot run without: the
+# hub itself makes these tokens, so at first they are not there.
 TOKENS = {"relay": "RELAY_TOKEN", "push": "PUSH_TOKEN"}
 # How often Bark is tried in all: for a quarter of an hour.
 TRIES = 5
@@ -64,10 +64,10 @@ def send_notification(config, release):
         raise ValueError("url is not https")
     message = {
         "device_key": key,
-        "title": "pa-home center · 更新完成",
+        "title": "pa-hub · 更新完成",
         "subtitle": release["revision"][:7],
         "body": "新版本已启动，健康检查通过。\n部署时间：" + release["deployed_at"],
-        "group": "pa-home-center",
+        "group": "pa-hub",
         "level": "active",
         "isArchive": 1,
         # The same release again takes the place of its message. At most 64 bytes.
@@ -127,14 +127,14 @@ def fingerprint(root):
 
 
 def start(root, image):
-    """The center, and when it is well what needs it. One that does not get well is stopped, and only that one. Which run, and which failed."""
+    """The hub, and when it is well what needs it. One that does not get well is stopped, and only that one. Which run, and which failed."""
     environment = {**os.environ, "APP_IMAGE": image}
     compose = ["docker", "compose", "--project-directory", str(root), "-f", str(root / "compose.yaml")]
     up = [*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", "--no-deps"]
     env = read_env(root)
     running, failed = [], []
-    for service in ["center", *TOKENS]:
-        wanted = service == "center" or env.get(TOKENS[service])
+    for service in ["hub", *TOKENS]:
+        wanted = service == "hub" or env.get(TOKENS[service])
         try:
             run(*(up if wanted else [*compose, "rm", "--stop", "--force"]), service, env=environment)
             if wanted:
@@ -144,7 +144,7 @@ def start(root, image):
             run(*compose, "stop", service, env=environment, check=False)
             failed.append(service)
             # The relay and push from before are left alone then: who is connected stays so.
-            if service == "center":
+            if service == "hub":
                 break
     return running, failed
 
@@ -206,8 +206,8 @@ def deploy(root, retry=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Run the published image of the pa-home center")
-    parser.add_argument("--root", type=Path, default=Path("/etc/pa-home-center"))
+    parser = argparse.ArgumentParser(description="Run the published image of the pa-hub")
+    parser.add_argument("--root", type=Path, default=Path("/etc/pa-hub"))
     parser.add_argument("--retry", action="store_true", help="go on after a release that failed")
     args = parser.parse_args(argv)
     os.umask(0o077)

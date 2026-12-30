@@ -1,4 +1,4 @@
-// 手机提醒: a phone that rings while no app is open. The daemon tells a center
+// 手机提醒: a phone that rings while no app is open. The daemon tells a hub
 // how many things wait, and that sends the number to a topic at an ntfy server;
 // the phone's ntfy listens there. The topic is made here, and is shown again
 // for as long as it is there: a new phone has to come to it too.
@@ -22,7 +22,7 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
   /** The one whose code is shown, by its address: that is known before it has a number. */
   const shown = signal<string | null>(props.s.pushTargets.find((t) => t.id === props.open?.shown)?.address ?? null);
   const all = () => props.s.pushTargets;
-  const may = () => props.s.relay?.by === "center";
+  const may = () => props.s.relay?.by === "hub";
   const edit = () => {
     server.set(NTFY);
     wrong.set(null);
@@ -83,10 +83,10 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
         when={may()}
         else={
           <View class="gap-3">
-            <Quiet text="要先接上中心，才能让手机响。在「电脑」那一页的「中继」里填它的地址和给这台的令牌" />
+            <Quiet text="要先接上 pa-hub，才能让手机响。在「电脑」那一页的「中继」里填它的地址和给这台的令牌" />
             <If when={props.onHosts}>
               <View class="flex-row">
-                <Button label="去接中心" onPress={() => props.onHosts!()} />
+                <Button label="去接 pa-hub" onPress={() => props.onHosts!()} />
               </View>
             </If>
           </View>
@@ -94,7 +94,7 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
       >
         <If when={editing()} else={<View class="flex-row"><Button label="加一个手机提醒" onPress={edit} /></View>}>
           <View class="gap-5" style={{ paddingTop: 16, borderTopWidth: 1, borderColor: token("border") }}>
-            <Field label="ntfy 服务器" error={wrong()?.field ? wrong()!.text : null} hint="ntfy.sh 是别人开的，看得到主题、这句提醒和时间。自己架一个更稳妥，见项目里的 docs/center.md">
+            <Field label="ntfy 服务器" error={wrong()?.field ? wrong()!.text : null} hint="ntfy.sh 是别人开的，看得到主题、这句提醒和时间。自己架一个更稳妥，见项目里的 docs/hub.md">
               <TextField label="ntfy 服务器" placeholder={NTFY} width={320} value={server()} onChange={(v) => server.set(v)} onSubmit={() => void add()} />
             </Field>
             <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />
