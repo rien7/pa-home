@@ -1,7 +1,7 @@
 // The hub's HTTP: who calls, what they may, and one transaction for what
 // they ask. What can be asked is in `contract.ts`.
 
-import type { Failure, Principal, Scope } from "./contract.ts";
+import { CONTRACT, type Failure, type Hello, type Principal, type Scope } from "./contract.ts";
 import { Failed, STATUS } from "./failed.ts";
 import { object, whole } from "./input.ts";
 import { allowed, opOf } from "./ops.ts";
@@ -95,6 +95,7 @@ export function serveCore({ store, port, hostname = "0.0.0.0", log = () => {}, n
       try {
         const name = /^\/v1\/ops\/([a-z.]+)$/.exec(url.pathname)?.[1];
         if (req.method === "POST" && name) return Response.json(await operate(req, name));
+        if (req.method === "GET" && url.pathname === "/v1/hello") return Response.json({ contract: CONTRACT } satisfies Hello);
         if (req.method === "GET" && url.pathname === "/v1/changes") return Response.json(changes(req, url.searchParams));
         throw new Failed("not_found", "nothing is here");
       } catch (e) {

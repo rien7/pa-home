@@ -252,29 +252,33 @@ function Line(props: { line: string }) {
   );
 }
 
-const relayStatus: Record<RelayView["state"], Status> = { open: "done", connecting: "planned", unreachable: "held", busy: "held", key: "failed", replaced: "failed", taken: "failed" };
+const relayStatus: Record<RelayView["state"], Status> = { open: "done", connecting: "planned", unreachable: "held", busy: "held", key: "failed", replaced: "failed", taken: "failed", hub_old: "failed", hub_new: "failed" };
 
 /** The relay this machine's daemon is reached through, where the owner runs one. */
-export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. */ open?: boolean }) {
+export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open, with this typed for a key. */ open?: string }) {
   const held = heldChange();
-  const editing = signal(props.open ?? false);
+  const editing = signal(props.open !== undefined);
   const url = signal("");
-  const key = signal("");
-  const wrong = signal<{ field: "url" | "key" | null; text: string } | null>(null);
+  const key = signal(props.open ?? "");
+  const hub = signal("");
+  /** What is typed is a hub's token, not a relay's key. */
+  const byHub = () => key().trim().startsWith("pac_");
+  const wrong = signal<{ field: "url" | "key" | "hub" | null; text: string } | null>(null);
   const at = () => props.s.relay;
   const host = () => at()?.url.replace(/^wss?:\/\//, "") ?? "";
   const edit = () => {
     url.set(at()?.url ?? "");
     key.set("");
+    hub.set(at()?.hub ?? "");
     wrong.set(null);
     editing.set(true);
   };
   const save = async () => {
     wrong.set(null);
-    const r = await props.desk.command({ kind: "relay_set", url: url(), key: key() });
+    const r = await props.desk.command({ kind: "relay_set", url: url(), key: key(), ...(byHub() && hub().trim() ? { hub: hub() } : {}) });
     if (r.ok) return editing.set(false);
-    const field = r.field === "url" || r.field === "key" ? r.field : null;
-    wrong.set({ field, text: field === "url" ? "要一个 wss:// 开头的地址" : field === "key" ? "至少 32 个字符，中间没有空格" : `没接上：${refusalWord(r)}` });
+    const field = r.field === "url" || r.field === "key" || r.field === "hub" ? r.field : null;
+    wrong.set({ field, text: field === "url" ? "要一个 wss:// 开头的地址" : field === "key" ? "至少 32 个字符，中间没有空格" : field === "hub" ? "要一个 https:// 开头的地址" : `没接上：${refusalWord(r)}` });
   };
   const off = () => {
     const { desk } = props;
@@ -283,7 +287,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
       return r.ok ? "不用中继了，经它来的设备都断开了" : { failed: `没停下：${refusalWord(r)}` };
     });
   };
-  const said = (f: "url" | "key") => (wrong()?.field === f ? wrong()!.text : null);
+  const said = (f: "url" | "key" | "hub") => (wrong()?.field === f ? wrong()!.text : null);
   return (
     <Card gap={12}>
       <CardHead title="中继" />
@@ -322,6 +326,11 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open. 
           <Field label="钥匙或令牌" error={said("key")} hint="架中继时设的 RELAY_KEY；中继听 pa-hub 的，就填 pa-hub 给这台的令牌，pac_ 开头。只存在这台的 daemon 里">
             <TextField secret label="钥匙或令牌" placeholder="粘贴到这里" width={320} value={key()} onChange={(v) => key.set(v)} onSubmit={() => void save()} />
           </Field>
+          <If when={byHub()}>
+            <Field label="pa-hub 的地址" error={said("hub")} hint="和中继同一个域名就不用填">
+              <TextField label="pa-hub 的地址" placeholder="https://hub.example.com" width={320} value={hub()} onChange={(v) => hub.set(v)} onSubmit={() => void save()} />
+            </Field>
+          </If>
           <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />
           <View class="flex-row items-center gap-3">
             <Button kind="primary" label="接上" onPress={() => void save()} />

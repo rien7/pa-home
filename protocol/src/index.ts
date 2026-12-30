@@ -67,7 +67,8 @@ export interface DeviceView {
  * The relay this daemon can be reached through. `connecting`: not tried to its
  * end yet; `key`: it does not take ours; `replaced`: another daemon with this
  * one's key pair answers there; `taken`: at the hub, this one's channel is
- * another principal's; `busy`: it takes no more. All but `open` are tried again,
+ * another principal's; `hub_old`: the hub does not know yet what this daemon asks
+ * of it, and `hub_new`: it no longer does; `busy`: it takes no more. All but `open` are tried again,
  * `replaced` and `taken` only every few minutes.
  */
 export interface RelayView {
@@ -77,7 +78,9 @@ export interface RelayView {
   key: string;
   /** What it is let in with: the relay's own key, or a token of the hub the relay asks (`docs/hub.md`). */
   by: "key" | "hub";
-  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "busy";
+  /** The hub's own address (`https://…`), when it was given one; absent: it is behind the relay's. */
+  hub?: string;
+  state: "connecting" | "open" | "unreachable" | "key" | "replaced" | "taken" | "hub_old" | "hub_new" | "busy";
 }
 
 /**
@@ -1426,8 +1429,8 @@ export type Command =
   | { kind: "pair_cancel" }
   /** Shut a device out, at once. */
   | { kind: "device_remove"; id: number }
-  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the hub it asks. Refused with `url` or `key`, the one that is none; `relay` says how it goes. */
-  | { kind: "relay_set"; url: string; key: string }
+  /** Be reachable through this relay, which takes daemons that have its key. `key` is that, or the token (`pac_…`) of the hub it asks; `hub` is where that is, when it is not behind the relay's own address. Refused with `url`, `key` or `hub`, the one that is none; `relay` says how it goes. */
+  | { kind: "relay_set"; url: string; key: string; hub?: string }
   /** No longer; devices that came through it stay known. */
   | { kind: "relay_off" }
   /** Wake the owner there too (`PushTargetView`). Refused (`invalid`) with `address` or `text`, the one that is none; `taken` when the address is there already. */
@@ -1482,7 +1485,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "agents" | "app" | "secret" | "bot" | "address" | "text";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "hub" | "agents" | "app" | "secret" | "bot" | "address" | "text";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

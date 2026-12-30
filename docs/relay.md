@@ -56,7 +56,7 @@ Run one instance: the two ends of a channel must meet in the same process.
 
 ## With a hub
 
-With a key, whoever has it opens any channel. A hub ([hub.md](hub.md))
+With a key, whoever has it opens any channel. pa-hub, a hub ([hub.md](hub.md)),
 knows which channel is whose, and the relay can ask it instead. Each daemon then
 has a token of its own, opens only its own channel, and can be shut out without
 the others being given a new key.
@@ -85,12 +85,13 @@ HUB_URL=http://127.0.0.1:8788 HUB_TOKEN=<the relay's token> \
 With Docker, `hub/compose.yml` runs both, and what sends notifications
 ([hub.md](hub.md#run)).
 
-Both are behind **one host name**, as a daemon knows one address: the proxy
-tells them apart by path. All of the Caddy configuration:
+Both are best behind **one host name**: a daemon then needs one address, and the
+proxy tells them apart by path. A hub with a name of its own is given as well,
+in the form or with `--hub https://hub.example.com`. All of the Caddy configuration:
 
 ```
 relay.example.com {
-	@hub path /v1/ops/* /v1/changes
+	@hub path /v1/hello /v1/ops/* /v1/changes
 	handle @hub {
 		reverse_proxy 127.0.0.1:8788
 	}

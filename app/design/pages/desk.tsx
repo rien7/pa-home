@@ -83,7 +83,7 @@ const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual, trouble?:
 };
 const RELAY_STATES = [undefined, "connecting", "open", "unreachable", "key", "replaced", "busy"] as const;
 /** Those that read otherwise where a hub lets it in. */
-const HUB_STATES = ["open", "unreachable", "key", "taken"] as const;
+const HUB_STATES = ["open", "unreachable", "key", "taken", "hub_old", "hub_new"] as const;
 const RelayStates = (props: { of: readonly (RelayView["state"] | undefined)[]; by: RelayView["by"] }) => (
   <View class="flex-1 gap-4" style={{ padding: 24, backgroundColor: token("background") }}>
     <Each of={[...props.of]}>{(state) => <AtRelay desk={fixedDesk(usual)} s={{ ...usual, ...(state() ? { relay: { ...relayed.relay!, by: props.by, state: state()! } } : {}) }} />}</Each>
@@ -113,7 +113,8 @@ const RelayForms = () => {
       <Card pad={20}>
         <AddHost hosts={hosts} relayed onDone={() => {}} />
       </Card>
-      <AtRelay desk={fixedDesk(relayed)} s={relayed} open />
+      <AtRelay desk={fixedDesk(relayed)} s={relayed} open="" />
+      <AtRelay desk={fixedDesk(relayed)} s={relayed} open="pac_synthetic" />
     </View>
   );
 };
@@ -342,9 +343,9 @@ export default definePage({
     { id: "hosts-narrow", title: "Computers · narrow", titleZh: "电脑 · 窄窗口", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },
     { id: "relay-states", title: "The relay · every state", titleZh: "中继 · 各种情况", size: [820, 1100], category: "state", ...which.frame(() => <RelayStates of={RELAY_STATES} by="key" />) },
-    { id: "relay-hub", title: "The relay · let in by a hub", titleZh: "中继 · 由 pa-hub 放行", size: [820, 640], category: "state", ...which.frame(() => <RelayStates of={HUB_STATES} by="hub" />) },
-    { id: "relay-hub-narrow", title: "The relay · let in by a hub · narrow", titleZh: "中继 · 由 pa-hub 放行 · 窄窗口", size: [390, 780], category: "state", ...which.frame(() => <RelayStates of={HUB_STATES} by="hub" />) },
-    { id: "relay-add", title: "Through a relay · the two forms", titleZh: "经中继 · 两张表", size: [820, 780], category: "state", ...which.frame(() => <RelayForms />) },
+    { id: "relay-hub", title: "The relay · let in by a hub", titleZh: "中继 · 由 pa-hub 放行", size: [820, 940], category: "state", ...which.frame(() => <RelayStates of={HUB_STATES} by="hub" />) },
+    { id: "relay-hub-narrow", title: "The relay · let in by a hub · narrow", titleZh: "中继 · 由 pa-hub 放行 · 窄窗口", size: [390, 1160], category: "state", ...which.frame(() => <RelayStates of={HUB_STATES} by="hub" />) },
+    { id: "relay-add", title: "Through a relay · the two forms, and with a hub's token", titleZh: "经中继 · 两张表，和填 pa-hub 令牌时", size: [820, 1290], category: "state", ...which.frame(() => <RelayForms />) },
     { id: "relay-narrow", title: "Computers · through a relay · narrow", titleZh: "电脑 · 经中继 · 窄窗口", size: [390, 1300], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "relay") },
     { id: "backups", title: "Backups", titleZh: "备份", size: [1280, 1500], category: "usage", ...screen({ section: "backups", scope: "all" }) },
     { id: "backups-own", title: "Backups · by itself, and the last one failed", titleZh: "备份 · 自动的，上次没成", size: [1280, 1500], category: "state", ...screen({ section: "backups", scope: "all" }, "own") },

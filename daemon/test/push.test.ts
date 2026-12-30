@@ -74,7 +74,7 @@ afterEach(async () => {
 
 function open(store: Store = place.store, settleMs = 30) {
   push?.close();
-  const here = (): HubAt | null => (up ? { relay: `ws://127.0.0.1:${proxy.port}`, token, channel: CHANNEL, waitMs: 500 } : null);
+  const here = (): HubAt | null => (up ? { url: `http://127.0.0.1:${proxy.port}`, token, channel: CHANNEL, waitMs: 500 } : null);
   push = createPush({ store: store.push, relay: { hub: here, on: (f) => (turned.add(f), () => turned.delete(f)) }, settleMs, retry: [10, 40], now: () => 7, log: (l) => lines.push(l) });
   push.start({ on: (l) => ((hears = l), () => (hears = null)) });
 }

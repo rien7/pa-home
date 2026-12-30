@@ -37,6 +37,8 @@ const relayStates: Record<RelayView["state"], string> = {
   key: "它不认这把钥匙。照中继那边设的重新填一次",
   replaced: "另一个 daemon 顶着这台的身份连在那里。是不是把这台的数据目录整个复制到了别的电脑",
   taken: "这台在 pa-hub 那边归了另一个令牌，所以没接上。换回那个令牌；或者在 pa-hub 上放开这台的 channel，几分钟内会自己接上",
+  hub_old: "pa-hub 太旧，还没有这台要用的东西。升级 pa-hub，之后会自己接上",
+  hub_new: "pa-hub 太新，这台要用的东西它已经去掉了。升级这台电脑上的应用",
   busy: "它说接不下了，过一会儿再试",
 };
 /** Where a hub says who may come in, what is different. */

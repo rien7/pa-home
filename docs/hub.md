@@ -1,4 +1,4 @@
-# A hub: one server that daemons and devices find each other through
+# pa-hub: one server that daemons and devices find each other through
 
 Status: the core with its command line, the relay's end, the reactor, and the
 daemon's end with its settings in the app are built. Of the ways to push there
@@ -6,7 +6,7 @@ is ntfy only (Steps, below). To have a phone ring, see [A phone that
 rings](#a-phone-that-rings).
 
 Today a daemon is reached from elsewhere through an SSH tunnel or through a
-relay the owner runs (`docs/relay.md`). The hub is the next step: a server
+relay the owner runs (`docs/relay.md`). pa-hub, the hub for short, is the next step: a server
 that also knows which channels are whose, and wakes a device when something
 waits. It is run by one owner first; everything in it carries a tenant, so one
 server can later hold many owners without changing its shape.
@@ -40,7 +40,7 @@ agent-center sorts everything into four kinds. The hub has the same four:
                                          │  (Bearer: the daemon's principal token)
                                          │ POST /v1/ops/relay.channel.claim
                                          ▼                                    │
-                                  hub core (SQLite) ◀── POST /v1/ops/push.* ┘
+                                  hub core (SQLite) ◀── POST /v1/ops/push.* ───┘
                                          ▲
                                          │ POST /v1/ops/push.wake.due, .mark
                                    push reactor ──▶ ntfy ──▶ phone
@@ -52,9 +52,9 @@ another's code; they share `hub/src/contract.ts`.
 
 ## The contract
 
-`hub/src/contract.ts` is the whole public API: types only, no IO, no runtime
-imports, by the same rule as `protocol/`. The daemon, the relay and the reactor
-import it; the core implements it.
+`hub/src/contract.ts` is the whole public API: types and one number, no IO, no
+runtime imports, by the same rule as `protocol/`. The daemon, the relay and the
+reactor import it; the core implements it.
 
 From agent-center, as they are:
 
@@ -70,6 +70,11 @@ From agent-center, as they are:
 - A command answers with what it changed, or a count, never `{ ok: true }`.
 - Changes are additive: a new field has a default or is nullable; a change of
   meaning is a new name, and the old one stays until every client moved.
+- What was in a release stays, so a daemon goes on with a newer hub. The number of
+  the contract, `CONTRACT`, is raised with every change. `GET /v1/hello` says it,
+  without a token, and nothing else; a 404 there is contract 1, which could not
+  say. `hub/test/contract.test.ts` has a digest of each contract, and fails when
+  the types change without their number.
 - Handlers are synchronous, inside one transaction, and call nothing outside.
 
 Not taken: undo, the timeline and its search, links, MCP. They are for data an
@@ -232,10 +237,20 @@ it sees a push token, a count and a time.
   and is tried again, ever later, at most every five minutes: the agents do not
   depend on it.
 - Settings → 电脑 → 中继 takes an address and either a relay's key or a hub's
-  daemon token, told by its `pac_`. `RelayView.by` says which.
-- There is one address: relay and hub are behind one host name, and the proxy
-  tells them apart by path. `wss://host` is the relay, `https://host` the hub.
-- Before each dial it claims its channel, then shows the relay the same token. A
+  daemon token, told by its `pac_`. `RelayView.by` says which. The prefix is from
+  when the hub was called a center. It stays: daemons that are out know a token by
+  it, and would take another for a relay's key.
+- Relay and hub are behind one host name, and the proxy tells them apart by path:
+  `wss://host` is the relay, `https://host` the hub. A hub that is elsewhere has
+  an address of its own, in the form as soon as there is a token in it, or with
+  `pa-homed relay <address> --hub <url>`; it is `RelayView.hub`, and claims,
+  targets and wakes go there.
+- Before each dial it asks the hub's `/v1/hello`. A contract below what the daemon
+  needs (`NEEDS` in `hub.ts`, raised only when it asks for something newer) is the
+  state `hub_old`: the hub is to be updated. When the hub no longer has the claim
+  at all (`not_found`) it is `hub_new`: pa-home is. That is not to happen while
+  the contract only grows. Both are tried again as a hub that is not reached is.
+- Then it claims its channel, and shows the relay the same token. A
   `conflict` is a state of its own (`taken`): it asks again every five
   minutes, in case the channel was released, and never gets it from whom it is.
   A hub that is not reached is `unreachable`, tried again as a relay is.
@@ -302,7 +317,7 @@ Three processes behind one TLS proxy, on a machine both sides reach:
 
 | | Command | Set up with | Port, and what the proxy sends there |
 |---|---|---|---|
-| hub | `bun hub/src/main.ts` | `DATABASE_PATH`, `PORT`, `HOST` | 8788: `/v1/ops/*`, `/v1/changes` |
+| hub | `bun hub/src/main.ts` | `DATABASE_PATH`, `PORT`, `HOST` | 8788: `/v1/hello`, `/v1/ops/*`, `/v1/changes` |
 | relay | `bun relay/src/main.ts` | `HUB_URL`, `HUB_TOKEN`, `BEHIND_PROXY` | 8787: everything else |
 | push | `bun hub/src/push.ts` | `HUB_URL`, `HUB_TOKEN`, `POLL_MS` (3000), `HEALTH_PORT` | none |
 
@@ -360,7 +375,8 @@ A tag `hub-*` makes GitHub build one image with all three in it,
 `production` is there and, when that is new, runs it by its digest.
 
 It takes Linux on x86-64 with systemd, Python 3, Docker with Compose v2, and a
-proxy (Caddy here) in a Docker network named `edge`.
+proxy (Caddy here) in a Docker network. That one is `edge` unless `install.py` is
+given another, `--network <name>`; it has to be there before.
 
 **The first release.** Tag it as below. GHCR makes a new package private: on
 GitHub, under the package's *Package settings → Change visibility*, make it
@@ -384,6 +400,7 @@ container:
 sudo -i
 cd /etc/pa-hub
 export APP_IMAGE=$(python3 -c 'import json; print(json.load(open("state.json"))["current"]["image"])')
+export PROXY_NETWORK=$(python3 -c 'import json; print(json.load(open("config.json"))["network"])')
 alias hub='docker compose exec hub bun hub/src/cli.ts'
 hub init --name me
 hub principal:create --kind service --name relay --scopes relay:check
@@ -394,16 +411,16 @@ systemctl start pa-hub-auto-deploy.service
 docker compose logs --tail 20 relay push           # a token that is not good is said here
 ```
 
-`APP_IMAGE` is needed for every `docker compose` there. Whenever `.env` or
-`compose.yaml` is changed, the next look puts it to work; a service whose token
-is taken out is removed.
+The two exports are needed for every `docker compose` there. Whenever `.env`,
+`compose.yaml` or the network is changed, the next look puts it to work; a service
+whose token is taken out is removed.
 
-**The proxy.** Both are in the network `edge`, under names of their own. In the
+**The proxy.** Both are in its network, under names of their own. In the
 shared Caddyfile, then reload Caddy:
 
 ```
 relay.example.com {
-	@hub path /v1/ops/* /v1/changes
+	@hub path /v1/hello /v1/ops/* /v1/changes
 	handle @hub {
 		reverse_proxy pa-hub:8788
 	}
@@ -472,7 +489,7 @@ sudo python3 /etc/pa-hub/auto-deploy.py --retry
 
 The script and `compose.yaml` in `/etc/pa-hub` are copies; a release does
 not change them. When `deploy/` has changed, run `install.py` again: tokens,
-state and the Bark key stay. Never `docker compose down -v`: the database is in
+state, the Bark key and the network stay. Never `docker compose down -v`: the database is in
 the volume.
 
 ### The command line

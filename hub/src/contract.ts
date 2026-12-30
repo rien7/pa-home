@@ -1,14 +1,24 @@
-// All that can be asked of a hub. Types only: no IO, no runtime imports.
+// All that can be asked of a hub. Types, and the number of what they say: no IO,
+// no runtime imports.
 // The core implements it; the relay, the push reactor and the daemon import it.
 // Why it is as it is: docs/hub.md.
 //
 //   POST /v1/ops/<domain>.<noun>.<verb>   `Authorization: Bearer <a principal's token>`
 //                                         the operation's `in` as JSON; answers its `out`, or a `Failure`
+//   GET  /v1/hello                        without a token; answers a `Hello`
 //   GET  /v1/changes?after=&limit=        answers a `Page<Change>`
 //
 // The tenant of a call is its principal's. Times are milliseconds since 1970.
-// Changes here are additive: a new field is nullable or has a default, and
-// another meaning is another name.
+// Changes here are additive: a new field is nullable or has a default, another
+// meaning is another name, and what was there stays. Each raises `CONTRACT`.
+
+/** Raised with every change of this file but its comments; `test/contract.test.ts` holds one to it. 1 had no `Hello`. */
+export const CONTRACT = 2;
+
+/** What a hub speaks: everything up to this. */
+export interface Hello {
+  contract: number;
+}
 
 /** What one tenant may take of a relay. */
 export interface Limits {

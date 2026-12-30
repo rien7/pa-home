@@ -59,6 +59,14 @@ describe("one daemon per directory", () => {
       expect(await run("pair")).toBe(0);
       const [given, line] = said.splice(-3);
       expect(readLine(line!.split(" ").at(-1)!)).toMatchObject({ relay: relay.url, code: given!.slice(0, 9) });
+      const apart = (hub: string) => cli(["relay", relay.url], { home, hub, say: (l) => said.push(l), service: null, ask: async () => "pac_synthetic-token-0123456789abcdef", waitMs: 5000 });
+      expect(await apart("http://hub.example.com")).toBe(1);
+      expect(said.pop()).toContain("not done: hub: ");
+      // It is asked there, not at the relay's address.
+      const hub = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => (new URL(req.url).pathname === "/v1/hello" ? Response.json({ contract: 0 }) : new Response("", { status: 500 })) });
+      expect(await apart(`http://127.0.0.1:${hub.port}`)).toBe(1);
+      expect(said.pop()).toContain("the hub is too old for this daemon");
+      await hub.stop(true);
       expect(await keyed("", "relay", "off")).toBe(0);
       expect(said.pop()).toBe("no longer reachable through a relay");
       expect(asked).toEqual(Array(3).fill("the relay's key, or its hub's token: "));

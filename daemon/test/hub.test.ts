@@ -33,12 +33,14 @@ let place: Place;
 let desk: Desk | null = null;
 let relay: Relay | null = null;
 let push: Push | null = null;
+/** What the proxy answers for `/v1/hello` in the hub's place. */
+let hello: (() => Response) | null;
 /** What the hub was asked for. */
 let ops: string[];
 const lines: string[] = [];
 
 beforeEach(() => {
-  [ill, claims, dials, later, ops] = [null, [], 0, 0, []];
+  [ill, hello, claims, dials, later, ops] = [null, null, [], 0, 0, []];
   lines.length = 0;
   const now = () => Date.now() + later;
   store = openStore(":memory:");
@@ -51,6 +53,7 @@ beforeEach(() => {
     hostname: "127.0.0.1",
     async fetch(req, srv) {
       const { pathname, search } = new URL(req.url);
+      if (pathname === "/v1/hello") return hello ? hello() : fetch(`${core.url}${pathname}`);
       if (pathname.startsWith("/v1/ops/")) {
         ops.push(pathname.slice(8));
         if (pathname.endsWith(".claim")) claims.push(req.headers.get("idempotency-key") ?? "");
@@ -92,8 +95,8 @@ afterEach(async () => {
 
 const principal = (name: string, scopes: Scope[] = ["relay:open"]) => store.addPrincipal({ tenant, name, kind: "daemon", scopes }, 0);
 const url = () => `ws://127.0.0.1:${proxy.port}`;
-function open() {
-  relay = createRelay({ home: place.dir, retry: [20, 60], beatMs: 20, log: (l) => lines.push(l) });
+function open(needs?: number) {
+  relay = createRelay({ ...(needs === undefined ? {} : { needs }), home: place.dir, retry: [20, 60], beatMs: 20, log: (l) => lines.push(l) });
   push = createPush({ store: place.store.push, relay, settleMs: 10, retry: [20, 60], log: (l) => lines.push(l) });
   desk = createDesk({ host: place.host(), runtimes: createRuntimes({ list: [] }), devices: createDevices({ store: place.store.devices }), relay, push, settleMs: 5, tickMs: 60_000 });
   push.start(desk);
@@ -180,11 +183,80 @@ test("a token the hub does not take is told, also when it is revoked while the d
 });
 
 test("what is not a hub's answer is no yes, and a slow one is not waited for", async () => {
-  const ask = () => claim({ relay: url(), token: "pac_x", waitMs: 50 }, "a".repeat(22), "once");
+  const ask = () => claim({ url: url().replace(/^ws/, "http"), token: "pac_x", waitMs: 50 }, "a".repeat(22), "once");
   for (const answer of [() => new Response("not found\n", { status: 404 }), () => new Response("<html>"), () => Response.json({ channel: "b".repeat(22) }), () => Response.redirect(core.url), () => Bun.sleep(200).then(() => new Response())]) {
     ill = answer;
     expect(await ask()).toMatchObject({ got: "unreachable" });
   }
+});
+
+test("a hub is asked first what it speaks: one too old is told, and claimed at once it is not; one from before that question is taken", async () => {
+  open(3);
+  hello = () => Response.json({ contract: 2 });
+  await set(principal("home").token);
+  await stateIs("hub_old");
+  await Bun.sleep(100);
+  expect([claims.length, dials]).toEqual([0, 0]);
+  expect(lines.join("\n")).toContain("the hub is too old for this daemon (its contract is 2, and this daemon needs 3)");
+  // Updated, it is found by itself.
+  hello = () => Response.json({ contract: 4 });
+  await stateIs("open");
+  await desk!.close();
+  // 404 is contract 1: also what a proxy says that does not know the path.
+  hello = () => new Response("not found\n", { status: 404 });
+  open(2);
+  await stateIs("hub_old");
+  await desk!.close();
+  open();
+  await stateIs("open");
+});
+
+test("a hub that no longer has what the daemon asks is another matter than one that is not there", async () => {
+  open();
+  ill = () => Response.json({ error: { code: "not_found", message: "no such operation" } }, { status: 404 });
+  await set(principal("home").token);
+  await stateIs("hub_new");
+  expect(lines.join("\n")).toContain("this daemon is too old for the hub (not_found");
+  expect(dials).toBe(0);
+  ill = null;
+  await stateIs("open");
+  await desk!.close();
+  // What is no answer of a hub's says nothing of its age.
+  for (const answer of [() => new Response("<html>"), () => new Response("", { status: 502 }), () => Response.json({ contract: "2" })]) {
+    hello = answer;
+    open();
+    await stateIs("unreachable");
+    await desk!.close();
+  }
+});
+
+test("a hub may have an address of its own, and is asked there and nowhere else", async () => {
+  // The proxy stands for the relay alone.
+  ill = () => new Response("not here", { status: 404 });
+  hello = () => new Response("not here", { status: 404 });
+  open();
+  const home = principal("home", ["relay:open", "push:wake", "push:target"]);
+  const give = (hub: string, key = home.token) => desk!.command({ kind: "relay_set", url: url(), key, hub });
+  for (const wrong of ["http://hub.example.com", "hub", "ftp://hub.example.com"]) expect(await give(wrong)).toMatchObject({ ok: false, code: "invalid", field: "hub" });
+  // With a relay's key there is no hub to ask.
+  expect(await give(core.url, "k".repeat(40))).toMatchObject({ ok: false, code: "invalid", field: "hub" });
+  expect(relay!.view()).toBeUndefined();
+  expect(await give(`${core.url}/`)).toEqual({ ok: true });
+  await stateIs("open");
+  expect(relay!.view()).toMatchObject({ url: url(), by: "hub", hub: core.url });
+  expect(store.channel(tenant, await channel())?.principal).toBe(home.principal.id);
+  // Where a phone is woken goes there too.
+  await desk!.command({ kind: "push_target_add", address: TOPIC, text: TEXT });
+  await until(async () => (await there()).length === 1, "the target is there");
+  expect(ops).toEqual([]);
+  // Kept over a restart, and gone when it is set without.
+  await desk!.close();
+  open();
+  await stateIs("open");
+  expect(relay!.view()!.hub).toBe(core.url);
+  await set(home.token);
+  await stateIs("unreachable");
+  expect(relay!.view()).not.toHaveProperty("hub");
 });
 
 const TOPIC = "https://ntfy.example.com/synthetic-topic";

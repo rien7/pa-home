@@ -25,9 +25,10 @@ class Deployment(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.write("config.json", json.dumps({"repository": REPOSITORY}))
+        self.write("config.json", json.dumps({"repository": REPOSITORY, "network": "web"}))
         self.write("compose.yaml", "services: {}\n")
         self.write(".env", BOTH)
+        self.network = "web"
         self.calls, self.images, self.ill, self.output = [], [], set(), io.StringIO()
         self.publish(FIRST, 10)
 
@@ -44,7 +45,7 @@ class Deployment(unittest.TestCase):
         if args[:3] == ("docker", "image", "ls"):
             return subprocess.CompletedProcess(args, 0, "\n".join(self.images))
         if args[:2] == ("docker", "compose"):
-            self.assertEqual(env["APP_IMAGE"], self.image["RepoDigests"][0])
+            self.assertEqual((env["APP_IMAGE"], env["PROXY_NETWORK"]), (self.image["RepoDigests"][0], self.network))
         if check and "up" in args and self.ill & set(args):
             raise subprocess.CalledProcessError(1, args)
         return subprocess.CompletedProcess(args, 0, "")
@@ -200,6 +201,13 @@ class Settings(Deployment):
         self.deploy()
         self.write("compose.yaml", "services: {hub: {}}\n")
         self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
+
+    def test_so_is_another_network(self):
+        self.deploy()
+        self.network = "other"
+        self.write("config.json", json.dumps({"repository": REPOSITORY, "network": "other"}))
+        self.assertEqual(self.deploy(), ["up hub", "up relay", "up push"])
+        self.assertEqual(self.deploy(), [])
 
     def test_a_token_that_does_not_work_out_leaves_the_hub_running(self):
         self.write(".env", "")

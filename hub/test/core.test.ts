@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { Change, Channel, Failure, Grant, Limits, Page, PrincipalKind, Scope } from "../src/contract.ts";
+import { type Change, type Channel, CONTRACT, type Failure, type Grant, type Limits, type Page, type PrincipalKind, type Scope } from "../src/contract.ts";
 import { ANSWER_MS, serveCore } from "../src/core.ts";
 import { SEEN_MS } from "../src/ops.ts";
 import { LIMITS, openStore, type Store } from "../src/store.ts";
@@ -155,6 +155,8 @@ test("what is wrong is said in one form", async () => {
   expect([get.status, ((await get.json()) as Failure).error.code]).toEqual([404, "not_found"]);
   expect((await fetch(`${core.url}/health`)).status).toBe(200);
   expect((await fetch(`${core.url}/healthz`)).status).toBe(200);
+  // Asked without a token, and nothing else is said.
+  expect(await (await fetch(`${core.url}/v1/hello`)).json()).toEqual({ contract: CONTRACT });
   // What nobody foresaw is in the log, not in the answer.
   store.claim = () => {
     throw new Error("the disk is full");

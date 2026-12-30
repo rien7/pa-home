@@ -1,6 +1,6 @@
 # The hub, a relay that asks it and the push reactor, all of one published
 # image. `auto-deploy.py` starts them and says which image; by hand, APP_IMAGE is
-# in `state.json`. How to begin, and the proxy in front: docs/hub.md.
+# in `state.json` and PROXY_NETWORK in `config.json`. How to begin, and the proxy in front: docs/hub.md.
 # The two tokens are in `.env` beside this file. One that is empty: that service
 # is not started.
 name: pa-hub
@@ -35,7 +35,7 @@ services:
     networks:
       default:
         aliases: [pa-hub]
-      edge:
+      proxy:
         aliases: [pa-hub]
     healthcheck:
       <<: *health
@@ -48,7 +48,7 @@ services:
     ports: ["127.0.0.1:18787:8787"]
     networks:
       default:
-      edge:
+      proxy:
         aliases: [pa-hub-relay]
     environment:
       # Not `hub`: on a network shared with others that may be somebody else's.
@@ -73,9 +73,10 @@ services:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8789/healthz"]
 
 networks:
-  # The proxy's; it is there before this is.
-  edge:
+  # It is there before this is.
+  proxy:
     external: true
+    name: ${PROXY_NETWORK:?the name of the proxy's network is expected}
 
 volumes:
   data:
