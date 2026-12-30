@@ -64,6 +64,8 @@ export interface HostedAgentOptions {
   /** Where files that came in are kept, and where it works. */
   files?: string;
   cwd?: string;
+  /** The directories of its projects: the owner's conversation sends files from there too. */
+  places?: () => string[];
   /** Under it each of its conversations with others than the owner has a directory to work in. Absent: there are none apart, it has the owner's alone. */
   apart?: string;
   servers?: MessengerServers;
@@ -138,6 +140,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     secrets,
     files: o.files ?? join(work, "files"),
     cwd: work,
+    ...(o.places ? { places: o.places } : {}),
     ...(o.servers ? { servers: o.servers } : {}),
     onChange: () => {
       for (const l of heard) l();

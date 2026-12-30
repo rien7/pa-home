@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { until } from "./place.ts";
 import { allDown, down, type Up, up } from "./up.ts";
 
@@ -37,6 +39,34 @@ test("a worker sent for a project works in its directory; for one without, or fo
   // It is told where they do, for what it asks of them.
   expect(did.opened[0]!.text).toContain(`The workers you send for it work in ${reno}.`);
   expect(did.opened[1]!.text).not.toContain("work in");
+}, 20_000);
+
+test("the owner's conversation sends files from the directories of its projects, kept as they were then; one with others does not", async () => {
+  const u = await up();
+  const put = (path: string, name: string) => (mkdirSync(path, { recursive: true }), writeFileSync(join(path, name), name), join(path, name));
+  const save = async (name: string, agents: string[], cwd: string) => {
+    const r = await u.send({ kind: "project_save", name, agents, cwd });
+    return r.ok ? r.project! : "";
+  };
+  const [reno, trip, theirs] = [dir(u, "reno"), dir(u, "trip"), dir(u, "theirs")];
+  await save("老房翻新", ["work"], reno);
+  const away = await save("旅行", ["work"], trip);
+  await save("别人的", ["life"], theirs);
+  const files = [put(join(reno, "图"), "量房.md"), put(trip, "行程.md"), put(theirs, "a.md"), put(reno, ".env")];
+  const h = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
+  const sends = async (run?: string) => (await Promise.all(files.map((f) => h.channels.files.attach!(f, "work", { inbox: h.inbox, stream: "chat", ...(run ? { run } : {}) })))).map((a) => a && fileURLToPath(a.uri));
+  // None of them needs to be open.
+  const [sent, ...rest] = await sends();
+  expect(rest).toEqual([expect.stringContaining("行程.md"), null, null]);
+  writeFileSync(files[0]!, "later");
+  expect(readFileSync(sent!, "utf8")).toBe("量房.md");
+  expect(sent).toStartWith(join(u.place.dir, "agents/work/files"));
+  expect(await sends("c:妈妈")).toEqual([null, null, null, null]);
+  await u.send({ kind: "project_archive", project: away });
+  expect((await sends())[1]).toBeNull();
+  // It names them by their full path, so it is given that.
+  await save("家目录", ["work"], "~");
+  expect((await u.turn((call) => call("project_open", { project: "家目录" }))).did.text).toContain(`work in ${homedir()}. You may send files from there`);
 }, 20_000);
 
 test("only a directory that is there is taken; one that is gone since does not keep the rest from being changed; a change is noted, and undone", async () => {

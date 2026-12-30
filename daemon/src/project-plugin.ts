@@ -19,6 +19,7 @@ import { type GivenPlugin, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/in
 import { NOT_DONE } from "./approval-text.ts";
 import { ABOUT_CONTACTS } from "./contact-notes.ts";
 import type { HeldCalls } from "./held-calls.ts";
+import { expand } from "./home.ts";
 import { OWN_PLUGINS } from "./mounts.ts";
 import { homeOf, OWNER } from "./project-ids.ts";
 import { MOST_OPEN, noteOf, type Projects, type Shut } from "./projects.ts";
@@ -127,7 +128,7 @@ export function projectPlugin({ projects, held, agent, given: plugins, ledger, m
             projects.open(agent, p.id, now.version, p.context);
             const toDo = todo.length ? [`To do:\n${todo.map((t) => todoLine(t, agent, projects.nameOf)).join("\n")}`] : [];
             const cwd = projects.all().find((x) => x.id === p.id)?.cwd;
-            const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.${cwd ? ` The workers you send for it work in ${cwd}.` : ""}`;
+            const hangs = `Plugins on it: ${mounted.join(", ") || "none"}.${cwd ? ` The workers you send for it work in ${expand(cwd)}. You may send files from there, by their full path.` : ""}`;
             return ok(
               { project: p.name, plugins: mounted, ...(cwd ? { cwd } : {}), todo, entry: text, status: now.text, notes: others },
               [`${p.name} is open. Its notes: the memory tools with space "${p.name}". ${hangs}`, ...toDo, shown ? `${entry}:\n${shown}` : `${entry}: nothing is written there yet.`, status(now), ...(others.length ? [`Other notes: ${others.join(", ")}`] : [])].join("\n\n"),

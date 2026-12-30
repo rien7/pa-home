@@ -258,6 +258,7 @@ export function createHost(o: HostOptions): Host {
       installed: packages,
       kept: join(row.dir, "packages"),
       cwd,
+      places: () => projects.all().flatMap((p) => (p.cwd && !p.archivedAt && p.agents.includes(row.id) ? [expand(p.cwd)] : [])),
       apart: join(row.dir, APART),
       ...(o.servers ? { servers: o.servers } : {}),
       log,
