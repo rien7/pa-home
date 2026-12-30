@@ -49,7 +49,8 @@ export interface HostedAgentOptions {
   owner: { id: string; name?: string };
   runtime: Runtime;
   installation: AvailableInstallation;
-  sessionOptions(conversation: string): SessionOptions;
+  /** `project`: the one it is a worker's task for. */
+  sessionOptions(conversation: string, project?: string): SessionOptions;
   /** One database for what outlives the process; absent: memory. */
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
@@ -63,6 +64,8 @@ export interface HostedAgentOptions {
   /** Where files that came in are kept, and where it works. */
   files?: string;
   cwd?: string;
+  /** The directories of its projects: the owner's conversation sends files from there too. */
+  places?: () => string[];
   /** Under it each of its conversations with others than the owner has a directory to work in. Absent: there are none apart, it has the owner's alone. */
   apart?: string;
   servers?: MessengerServers;
@@ -137,6 +140,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     secrets,
     files: o.files ?? join(work, "files"),
     cwd: work,
+    ...(o.places ? { places: o.places } : {}),
     ...(o.servers ? { servers: o.servers } : {}),
     onChange: () => {
       for (const l of heard) l();
@@ -316,7 +320,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       runtime: o.runtime,
       installation: o.installation,
       declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
-      sessionOptions: o.sessionOptions,
+      sessionOptions: (conversation, meta) => o.sessionOptions(conversation, (meta?.task as { mount?: string } | undefined)?.mount),
       serverName: SERVER,
       ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
     }),

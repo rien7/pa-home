@@ -13,7 +13,8 @@ mount(() => (
       const change = (id: string, f: (p: ProjectView) => ProjectView) => ({ snapshot: { ...s, projects: s.projects.map((p) => (p.id === id ? f(p) : p)) } });
       if (c.kind === "project_save") {
         if (s.projects.some((p) => p.kind === "project" && p.name === c.name && p.id !== c.project)) return { result: { ok: false, error: "taken", code: "taken", field: "name" } };
-        if (c.project) return change(c.project, (p) => ({ ...p, name: c.name, agents: c.agents }));
+        if (c.cwd === "~/nowhere") return { result: { ok: false, error: "cwd: no such directory", code: "invalid", field: "cwd" } };
+        if (c.project) return change(c.project, ({ cwd: _, ...p }) => ({ ...p, name: c.name, agents: c.agents, ...(c.cwd ? { cwd: c.cwd } : {}) }));
         const made: ProjectView = { id: "p-new", kind: "project", name: c.name, agents: c.agents, open: false, mounts: [{ plugin: "memory", private: false, notes: 0, lines: 0, updatedAt: null, findings: 0 }] };
         return { snapshot: { ...s, projects: [...s.projects, made] }, result: { ok: true, project: made.id } };
       }

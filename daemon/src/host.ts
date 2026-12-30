@@ -12,7 +12,7 @@ import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
 import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
-import { type ActionLog, mountAct } from "./actions.ts";
+import { type ActionLog, mountAct, proposedActs } from "./actions.ts";
 import { ownerAsks } from "./memory.ts";
 import { handedText } from "./approval-text.ts";
 import { APP, CHAT, type HostedAgent, type HostedAgentOptions, hostAgent } from "./agent.ts";
@@ -24,6 +24,7 @@ import { heldCalls } from "./held-calls.ts";
 import { projectPlugin } from "./project-plugin.ts";
 import { ownerLinePlugin } from "./owner-line.ts";
 import { outsidePlugin } from "./outside.ts";
+import { proposePlugin } from "./project-propose.ts";
 import { sessionPlugin } from "./session-plugin.ts";
 import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
@@ -200,6 +201,11 @@ export function createHost(o: HostOptions): Host {
   } });
 
   const exportsDir = join(o.home, "exports");
+  /** Where workers sent for a project work, when the owner gave it a directory. */
+  const dirOfProject = (id: string | undefined) => {
+    const dir = id === undefined ? undefined : projects.all().find((p) => p.id === id)?.cwd;
+    return dir && expand(dir);
+  };
   const workDir = (row: AgentRow) => (row.cwd ? expand(row.cwd) : join(row.dir, "work"));
 
   /** Stops it and lets go of its data, once nothing reads it any more. */
@@ -242,7 +248,7 @@ export function createHost(o: HostOptions): Host {
       owner: o.store.owner(),
       runtime: use.runtime,
       installation,
-      sessionOptions: (conversation) => ({ cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
+      sessionOptions: (conversation, project) => ({ cwd: dirOfProject(project) ?? cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
       db,
       ...(serve && o.serve ? { serve: o.serve } : {}),
       about: () => ownerNote(o.store.settings()),
@@ -253,6 +259,7 @@ export function createHost(o: HostOptions): Host {
       installed: packages,
       kept: join(row.dir, "packages"),
       cwd,
+      places: () => projects.all().flatMap((p) => (p.cwd && !p.archivedAt && p.agents.includes(row.id) ? [expand(p.cwd)] : [])),
       apart: join(row.dir, APART),
       ...(o.servers ? { servers: o.servers } : {}),
       log,
@@ -267,6 +274,14 @@ export function createHost(o: HostOptions): Host {
       plugins: (memory, given, whose) => [
         projectPlugin({ projects, held, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, held, agent: row.id, home: () => memory.space(), now }),
+        proposePlugin({
+          projects,
+          agent: row.id,
+          made(was, is) {
+            for (const act of proposedActs(was, is, (id) => entries.get(id)?.row.name)) o.store.actions.add({ ...act, agent: row.id, at: now(), name: e.row.name });
+            changed();
+          },
+        }),
         todoPlugin({
           projects,
           held,

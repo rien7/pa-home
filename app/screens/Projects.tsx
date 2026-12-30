@@ -11,14 +11,14 @@ import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
-import { inHand, projectLine, projectName, refusalWord, todoMount, todosFor, standsNow, untouched } from "../data/words";
+import { fieldWord, inHand, projectLine, projectName, refusalWord, todoMount, todosFor, standsNow, untouched } from "../data/words";
 import { HeldBar, type Held, heldChange } from "./hold";
 import { NotesView } from "./Memory";
 import { Quiet, type Scope } from "./parts";
 import { MountsCard, TodoCard } from "./Todos";
 
 /** `project` absent: a new one, on the computer `host` (by its key). */
-type Form = { project?: string; host: string; name: string; agents: string[] };
+type Form = { project?: string; host: string; name: string; agents: string[]; cwd: string };
 
 const HERE = "here";
 const membersOf = (s: Snapshot, p: ProjectView) => s.agents.filter((a) => p.agents.includes(a.id));
@@ -26,7 +26,7 @@ const membersOf = (s: Snapshot, p: ProjectView) => s.agents.filter((a) => p.agen
 export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /** The one that is open, by id. */ open?: string; /** A form open at first (a design frame). */ form?: Partial<Form>; /** Where the open one stands is being written, at first (a design frame). */ writing?: boolean; /** What a plugin is given there alone is being filled in, at first (a design frame). */ own?: string; /** The item of its 待办 that is being changed, at first (a design frame). */ editing?: string; onOpen: (id?: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const held = heldChange();
-  const form = signal<Form | null>(props.form ? { host: "", name: "", agents: [], ...props.form } : null);
+  const form = signal<Form | null>(props.form ? { host: "", name: "", agents: [], cwd: "", ...props.form } : null);
   const open = () => (props.open ? s().projects.find((p) => p.id === props.open) : undefined);
   const saved = (id?: string) => {
     form.set(null);
@@ -34,7 +34,7 @@ export function ProjectsPage(props: { desk: Desk; hosts?: Hosts; scope: Scope; /
   };
   const create = () => {
     const at = props.scope === "all" ? "" : hostOf(props.scope)[0];
-    form.set({ host: at, name: "", agents: props.scope === "all" ? [] : [props.scope] });
+    form.set({ host: at, name: "", agents: props.scope === "all" ? [] : [props.scope], cwd: "" });
   };
   return (
     <If when={open()} else={<List desk={props.desk} hosts={props.hosts} scope={props.scope} held={held} form={form()} onForm={(f) => form.set(f)} onNew={create} onSaved={saved} onOpen={props.onOpen} />}>
@@ -118,7 +118,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
   const s = () => props.desk.snapshot() as Snapshot;
   const p = () => props.p;
   const owner = () => p().kind === "owner";
-  const sub = () => (owner() ? "关于你的事。每个 agent 开始时都会读，也会把听到的记在这里" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p())].filter(Boolean).join(" · "));
+  const sub = () => (owner() ? "关于你的事。每个 agent 开始时都会读，也会把听到的记在这里" : [membersOf(s(), p()).map((a) => a.name).join("、") || "还没有 agent 参与", p().archivedAt ? "收起来了，agent 看不到它" : inHand(s(), p()), p().cwd ? `worker 在 ${p().cwd} 干活` : ""].filter(Boolean).join(" · "));
   /** Who wrote a line that does not say it. */
   const writer = () => (!owner() && membersOf(s(), p()).length === 1 ? membersOf(s(), p())[0]!.name : "agent");
   const notes = () => p().mounts.find((m) => m.plugin === "memory");
@@ -151,7 +151,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
         <If when={!owner()}>
           <View class="flex-row items-center gap-4">
             <If when={!p().archivedAt} else={<Button label="拿回来" onPress={back} />}>
-              <TextLink label="改名字和 agent" onPress={() => props.onForm({ project: p().id, host: hostOf(p().id)[0], name: p().name, agents: p().agents })} />
+              <TextLink label="改名字、agent 和目录" onPress={() => props.onForm({ project: p().id, host: hostOf(p().id)[0], name: p().name, agents: p().agents, cwd: p().cwd ?? "" })} />
               <TextLink label="收起来" onPress={away} />
             </If>
           </View>
@@ -181,7 +181,7 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
 function ProjectForm(props: { desk: Desk; hosts?: Hosts; form: Form; onForm: (f: Form | null) => void; onSaved: (id?: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const f = () => props.form;
-  const error = signal<{ at: "name" | "agents" | "all"; text: string } | null>(null);
+  const error = signal<{ at: "name" | "agents" | "cwd" | "all"; text: string } | null>(null);
   const at = (x: string) => (error()?.at === x ? error()!.text : null);
   const set = (more: Partial<Form>) => {
     error.set(null);
@@ -195,9 +195,9 @@ function ProjectForm(props: { desk: Desk; hosts?: Hosts; form: Form; onForm: (f:
     if (!name) return error.set({ at: "name", text: "要有个名字" });
     // Where a new one is made is told by its agents.
     if (!f().project && !f().agents.length) return error.set({ at: "agents", text: "至少选一个" });
-    const r = await props.desk.command({ kind: "project_save", ...(f().project ? { project: f().project } : {}), name, agents: f().agents });
+    const r = await props.desk.command({ kind: "project_save", ...(f().project ? { project: f().project } : {}), name, agents: f().agents, ...(f().cwd.trim() ? { cwd: f().cwd.trim() } : {}) });
     if (r.ok) return props.onSaved(r.project);
-    error.set(r.code === "taken" ? { at: "name", text: "已经有项目叫这个名字了，收起来的也算" } : { at: "all", text: `没存上：${refusalWord(r)}` });
+    error.set(r.code === "taken" ? { at: "name", text: "已经有项目叫这个名字了，收起来的也算" } : r.field === "cwd" ? { at: "cwd", text: fieldWord("cwd") } : { at: "all", text: `没存上：${refusalWord(r)}` });
   };
   return (
     <>
@@ -211,6 +211,9 @@ function ProjectForm(props: { desk: Desk; hosts?: Hosts; form: Form; onForm: (f:
       </Field>
       <Field label="谁参与" error={at("agents")} hint={f().project ? "去掉的 agent 就看不到它了，笔记不动" : "只有它们看得到这个项目"}>
         <Toggles label="谁参与" items={there().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> }))} on={f().agents} onChange={(id, on) => set({ agents: on ? [...f().agents, id] : f().agents.filter((x) => x !== id) })} />
+      </Field>
+      <Field label="目录（可不填）" error={at("cwd")} hint="为它派出去的 worker 在这里读写文件。留空就在各个 agent 自己的目录里">
+        <TextField grow placeholder="~/work" label="目录" value={f().cwd} onChange={(cwd) => set({ cwd })} onSubmit={() => void save()} />
       </Field>
       <If when={at("all")}>
         <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">

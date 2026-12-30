@@ -48,6 +48,21 @@ function without(input: unknown, field: string): unknown {
 /** The tool that asks the owner about a line of theirs (`owner-line.ts`): asked for in words of its own, with all that is to change, as that is what they agree to. */
 export const ASK_OWNER = "memory_ask_owner";
 
+/** The tool by which an agent proposes a project (`project-propose.ts`), and what there is of that name already: one it has no part in, or that was put away. */
+export const PROPOSE = "project_propose";
+export type Proposed = { there?: undefined } | { there: string; away: boolean; /** It has no part in it yet. */ joins: boolean };
+
+function proposeAsk(input: unknown, d: Proposed): { what: string; options: { once: string; deny: string; stop: string } } {
+  const { name, why } = input as { name: string; why: string };
+  const because = `。原因：${plain(why, 300)}`;
+  if (d.there === undefined) return { what: `想建一个项目${quoted(name)}${because}`, options: { once: "建", deny: "不建", stop: "不建，并停下" } };
+  const done = [d.away ? "把项目拿回来" : "", d.joins ? "让 agent 加入" : ""].filter(Boolean).join("，并");
+  return {
+    what: `想建一个项目${quoted(name)}。这是已有的项目${quoted(d.there)}${d.away ? "，收起来了" : ""}；同意就${done}，不另建${because}`,
+    options: { once: d.away ? "拿回来" : "让它加入", deny: "不用", stop: "不用，并停下" },
+  };
+}
+
 /** What is asked, and what the answers are called: that it is changed, or removed, or not. What each does is as for any held call. */
 function lineAsk(input: unknown): { what: string; options: { once: string; deny: string; stop: string } } {
   const { space, old, new: to } = input as { space?: string; old: string; new?: string };
@@ -124,7 +139,7 @@ const isOutside = (d: unknown): d is OutsideHold => !!d && typeof d === "object"
 export const lineBody = (line: string) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "");
 
 /** A tool as the record names it to people. */
-const toolWords = (tool: string) => (tool === "project_status" ? "改现状" : tool === ASK_OWNER || /^memory_(write|edit|delete)$/.test(tool) ? "改笔记" : /^todo_(add|change|remove)$/.test(tool) ? "改待办" : tool === "plugin_mount" || tool === "plugin_unmount" ? "改挂着的插件" : tool);
+const toolWords = (tool: string) => (tool === "project_status" ? "改现状" : tool === PROPOSE ? "建项目" : tool === ASK_OWNER || /^memory_(write|edit|delete)$/.test(tool) ? "改笔记" : /^todo_(add|change|remove)$/.test(tool) ? "改待办" : tool === "plugin_mount" || tool === "plugin_unmount" ? "改挂着的插件" : tool);
 
 /** Where a call is made for: the project, as the owner knows it. Nothing for the agent's own, which says no more than who asks. */
 const inWhere = (project: string | undefined, called: Called): string => {
@@ -173,7 +188,7 @@ export function approvalText(agentName: string, called: Called, withWhom: With =
   return {
     ask: (r) => {
       if (r.kind !== "tool") return undefined;
-      const said: { what: string; options?: { once: string; deny: string; stop: string } } | null = r.tool.name === ASK_OWNER ? lineAsk(r.call.input) : isOutside(r.details) ? outsideAsk(r.details, () => callIn(r)) : null;
+      const said: { what: string; options?: { once: string; deny: string; stop: string } } | null = r.tool.name === ASK_OWNER ? lineAsk(r.call.input) : r.tool.name === PROPOSE ? proposeAsk(r.call.input, (r.details ?? {}) as Proposed) : isOutside(r.details) ? outsideAsk(r.details, () => callIn(r)) : null;
       if (!said) return undefined;
       const { what, options } = said;
       return { title: then(who(r), what), ...(options ? { options } : {}) };

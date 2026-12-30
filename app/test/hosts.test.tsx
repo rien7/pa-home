@@ -156,7 +156,7 @@ test("a project stays on its computer: read, changed and made there, with the ag
   await app.press("项目 >> nth=0");
   expect(app.texts()).toContain("我 · 家里的 Mac mini");
   await app.press("鱼缸换水 · 家里的 Mac mini");
-  await app.press("改名字和 agent");
+  await app.press("改名字、agent 和目录");
   expect(app.texts().filter((t) => t === "生活 PA")).toHaveLength(1);
   await app.type("名字", "二");
   await app.press("存下");

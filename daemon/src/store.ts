@@ -176,6 +176,8 @@ const MIGRATIONS = [
   // How hard an agent thinks, and the service tier it asks for.
   `alter table agents add column effort text;
    alter table agents add column service_tier text;`,
+  // The directory that workers sent for a project work in.
+  "alter table projects add column cwd text;",
   // What a plugin is given on one project alone: the names plain, the values sealed with the daemon's key.
   `create table mount_values (
      project text not null,

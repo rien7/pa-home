@@ -344,6 +344,7 @@ const ownDid: Record<string, (n: number) => string> = {
   todo_add: (n) => (n > 1 ? `记下 ${n} 件待办` : "记下一件待办"),
   todo_change: () => "改了待办",
   todo_remove: () => "删了待办",
+  project_propose: () => "提议建一个项目",
   plugin_mount: () => "给项目挂上了插件",
   plugin_unmount: () => "从项目卸下了插件",
 };

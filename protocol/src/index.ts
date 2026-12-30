@@ -29,7 +29,7 @@
 // daemon sends kinds and states, never copy.
 
 /** Raised with every change an older app or daemon would misread. */
-export const PROTOCOL = 26;
+export const PROTOCOL = 27;
 
 /** The first thing an app asks. A daemon from before it (protocol 1) answers 404. */
 export interface Hello {
@@ -263,6 +263,8 @@ export interface ProjectView {
   mounts: MountView[];
   /** An agent has it open now (which: `AgentView.projects`). `owner` and `home` always are. */
   open: boolean;
+  /** The directory that workers sent for it work in, as the owner wrote it. Only of a `project`; absent: the agent's own. */
+  cwd?: string;
   /** The owner put it away: no agent sees it. Only of a `project`. */
   archivedAt?: number;
   /** Where it stands, the first line of what was last written there (`STATUS_NOTE`). Absent: nobody did. `confirmed`: when the owner last said that it is still so, if that was after it was written. `stale`: nobody wrote it anew or said so for this many days, so many that it may be true no more; not there while it is not. */
@@ -1121,7 +1123,7 @@ export type Did =
   /** The owner said that it still stands so. */
   | { kind: "project_status_confirm"; project: string; text: string }
   /** What changed of it: its name (`was`), or who takes part, by name. */
-  | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[] }
+  | { kind: "project_change"; project: string; was?: string; joined?: string[]; left?: string[]; /** Where its workers work; absent in it: the agent's own directory. */ cwd?: { was?: string; now?: string } }
   /** `self`: the agent the line is about did it, by itself. */
   | ({ kind: "plugin_mount"; on: boolean; self?: true } & ({ plugin: OwnPlugin } | { plugin: "server" | "package"; name: string }) & InProject)
   /** Whether what hangs on a project is private there. */
@@ -1231,8 +1233,8 @@ export type Command =
   | { kind: "project_status"; project: string; text: string; version: number }
   /** The owner says that it still stands as it was written `at` (`ProjectView.status`). Nothing is written, and no agent is told. Refused (`changed`) when it was written anew since, `not_found` when nothing is written. */
   | { kind: "project_status_confirm"; project: string; at: number }
-  /** A new project (the result names it), or another name and other agents for the one named. Refused (`taken`) when another has the name. An agent that no longer takes part has it closed. */
-  | { kind: "project_save"; project?: string; name: string; agents: string[] }
+  /** A new project (the result names it), or another name, other agents and another directory for the one named (`cwd` absent: none). Refused (`taken`) when another has the name, `invalid` when a new `cwd` is no directory there. An agent that no longer takes part has it closed. */
+  | { kind: "project_save"; project?: string; name: string; agents: string[]; cwd?: string }
   /** Put it away, notes and all: it is closed for the agents that have it open, and they are told at their next turn. */
   | { kind: "project_archive"; project: string }
   | { kind: "project_restore"; project: string }
