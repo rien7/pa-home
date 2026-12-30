@@ -45,6 +45,19 @@ interface Going {
   at: number;
 }
 
+/** What a target says: it took it, it never will, or not now; `wait`: milliseconds, when it says how long. */
+type Said = "sent" | "failed" | { wait?: number };
+
+/** `Retry-After`, in seconds or as a date. */
+export function retryAfter(said: string | null, now = Date.now()): number | undefined {
+  if (!said?.trim()) return undefined;
+  const ms = /^\d+$/.test(said.trim()) ? Number(said) * 1000 : Date.parse(said) - now;
+  return Number.isNaN(ms) ? undefined : Math.max(0, ms);
+}
+
+/** Every ntfy message is shown: that nothing waits any more is no reason to make a phone ring. */
+const wakes = (t: Target, w: Wake) => t.via !== "ntfy" || w.count > 0;
+
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest] = RETRY, tries = TRIES, waitMs = 10_000, log = () => {} }: PushOptions): { stop(): Promise<void> } {
@@ -62,18 +75,21 @@ export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest
     throw new Refused(error?.code, `the center answers ${res.status}${error ? ` ${error.code}: ${error.message}` : ""}`);
   };
 
-  /** The text with its number, and nothing else: neither the channel nor who sends it. Null: it may work later. */
-  const send = async (t: Target, w: Wake): Promise<boolean | null> => {
+  /** The text with its number, and nothing else: neither the channel nor who sends it. */
+  const send = async (t: Target, w: Wake): Promise<Said> => {
     // The topic lets one read along: not in a log.
     const at = `wake ${w.id}: ${new URL(t.address).host}`;
     try {
       const res = await fetch(t.address, { method: "POST", body: t.text.replaceAll("{count}", String(w.count)), signal: AbortSignal.timeout(waitMs), redirect: "manual" });
       await res.body?.cancel();
       if (!res.ok) log(`${at} answers ${res.status}`);
-      return res.ok ? true : res.status >= 500 ? null : false;
+      if (res.ok) return "sent";
+      if (res.status !== 429 && res.status < 500) return "failed";
+      const wait = res.status === 429 ? retryAfter(res.headers.get("retry-after")) : undefined;
+      return wait === undefined ? {} : { wait };
     } catch (e) {
       log(`${at} is not reached: ${why(e)}`);
-      return null;
+      return {};
     }
   };
 
@@ -82,17 +98,19 @@ export function startPush({ url, token, pollMs = POLL_MS, retry: [first, longest
     const g = going.get(wake.id) ?? { sent: new Set(), failed: new Set(), tries: 0, at: 0 };
     going.set(wake.id, g);
     if (Date.now() < g.at) return;
-    const left = () => targets.filter((t) => !g.sent.has(t.device) && !g.failed.has(t.device));
+    const left = () => targets.filter((t) => wakes(t, wake) && !g.sent.has(t.device) && !g.failed.has(t.device));
     if (left().length) {
-      g.tries++;
+      const usual = first * 2 ** g.tries++;
+      let wait = 0;
       await Promise.all(
         left().map(async (t) => {
-          const ok = await send(t, wake);
-          if (ok !== null) (ok ? g.sent : g.failed).add(t.device);
+          const said = await send(t, wake);
+          if (typeof said === "string") g[said].add(t.device);
           else if (g.tries >= tries) g.failed.add(t.device);
+          else wait = Math.max(wait, Math.min(longest, said.wait ?? usual));
         }),
       );
-      g.at = left().length ? Date.now() + Math.min(longest, first * 2 ** (g.tries - 1)) : 0;
+      g.at = Date.now() + wait;
       if (left().length) return;
     }
     try {

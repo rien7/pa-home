@@ -7,7 +7,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, SettingOptions, Snapshot, SourceView, TrustView, HungOn, OnProject } from "../../protocol/src/index.ts";
+import type { ActionView, BackupView, Command, CommandResult, DiagnosticsView, FetchAsk, FetchRefused, MemorySummary, MemoryView, Message, PackageRefused, Paired, SettingOptions, Snapshot, SourceView, TrustView, HungOn, OnProject, PushTargetView } from "../../protocol/src/index.ts";
 import { answerAsk, askAt } from "@rien7/agent/kit";
 import type { MemorySpace } from "@rien7/agent/memory";
 import { actsOf, answerOf, type Before, labelOf } from "./actions.ts";
@@ -24,6 +24,7 @@ import { isGiven, mountable, onProject } from "./mounts.ts";
 import { agentOfHome, OWNER } from "./project-ids.ts";
 import { PLUGIN } from "./plugins.ts";
 import type { ServerAt } from "./agent-packages.ts";
+import type { Push } from "./push.ts";
 import type { Relay } from "./relay.ts";
 import { type Fetched, pluginFetch, refusedFetch } from "./plugin-fetch.ts";
 import { catalog, packageFrom, pluginFrom, Unread } from "./sources.ts";
@@ -44,6 +45,8 @@ export interface DeskOptions {
   devices?: Devices;
   /** Absent: this daemon can use none. */
   relay?: Relay;
+  /** Absent: the owner is woken nowhere. */
+  push?: Push;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -57,7 +60,8 @@ export interface Desk {
   snapshot(): Promise<Snapshot>;
   /** Hears every new snapshot that differs from the last. */
   on(listener: (s: Snapshot) => void): () => void;
-  command(c: Command): Promise<CommandResult>;
+  /** `device`: the one it came from; null: the app on this machine. */
+  command(c: Command, device?: number | null): Promise<CommandResult>;
   /** The browser came back from a sign-in; what to show there. Null: from none begun here. */
   signedIn(url: string): Promise<{ ok: boolean; say: string } | null>;
   history(agent: string, stream: string, limit?: number): Promise<Message[]>;
@@ -96,6 +100,9 @@ export interface Desk {
   close(): Promise<void>;
 }
 
+/** Its server alone: the topic lets one read along. */
+const hostOf = (t: PushTargetView) => new URL(t.address).host;
+
 /** How it hangs on one of them; empty: it does not. */
 const at = (mounts: readonly HungOn[], project: string) => mounts.filter((m) => m.project === project);
 
@@ -103,7 +110,7 @@ export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
   const machine = o.machine ?? thisMachine({ home: "", service: null, now });
   const backups = o.backups ?? createBackups({ host: o.host, now });
-  const { devices, relay } = o;
+  const { devices, relay, push } = o;
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -181,7 +188,7 @@ export function createDesk(o: DeskOptions): Desk {
         ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
-    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
+    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev() }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -227,7 +234,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : [])];
+  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : []), ...(push ? [push.on(soon)] : [])];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */
@@ -282,6 +289,11 @@ export function createDesk(o: DeskOptions): Desk {
   const mayRelay = (): Relay => {
     if (!relay) throw new Refused("unsupported", "no relay can be used here");
     return relay;
+  };
+
+  const mayPush = (): Push => {
+    if (!push) throw new Refused("unsupported", "nobody can be woken from here");
+    return push;
   };
 
   const owner = () => o.host.owner().id;
@@ -342,8 +354,8 @@ export function createDesk(o: DeskOptions): Desk {
     return { todo };
   };
 
-  /** `undoing`: it is no action of its own. */
-  const run = async (c: Command, undoing = false): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string } | void> => {
+  /** `undoing`: it is no action of its own. `device`: whose command it is, when not this machine's app's. */
+  const run = async (c: Command, undoing = false, device: number | null = null): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -551,6 +563,8 @@ export function createDesk(o: DeskOptions): Desk {
         return mayPair().cancel();
       case "device_remove":
         note({ at: now(), did: { kind: "device_remove", device: mayPair().remove(c.id).name } });
+        // Where it had the owner woken went with it.
+        push?.changed();
         return;
       case "relay_set": {
         await mayRelay().set(String(c.url ?? ""), String(c.key ?? ""));
@@ -563,6 +577,14 @@ export function createDesk(o: DeskOptions): Desk {
         note({ at: now(), did: { kind: c.kind, relay: new URL(at!).host } });
         return;
       }
+      case "push_target_add":
+        // Shut out while it asked: it would stay without its device.
+        if (device !== null && !devices?.list().some((d) => d.id === device)) throw new Refused("not_found", `no device ${device}`);
+        note({ at: now(), did: { kind: c.kind, server: hostOf(mayPush().add({ address: String(c.address ?? ""), text: String(c.text ?? ""), device })) } });
+        return;
+      case "push_target_remove":
+        note({ at: now(), did: { kind: c.kind, server: hostOf(mayPush().remove(Number(c.id))) } });
+        return;
       case "backup_make":
         // It says itself how it goes.
         void backups.make().catch(() => undefined);
@@ -615,13 +637,13 @@ export function createDesk(o: DeskOptions): Desk {
     }
   };
 
-  const command = async (c: Command): Promise<CommandResult> => {
+  const command = async (c: Command, device: number | null = null): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, taken, status, stands, mounted, given, todo, was: from, ...made } = (await run(c)) ?? {};
+      const { back, taken, status, stands, mounted, given, todo, was: from, ...made } = (await run(c, false, device)) ?? {};
       for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
-      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
+      if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("push_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
       return { ok: true, ...made };
     } catch (e) {

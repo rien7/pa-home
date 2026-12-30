@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Command, Paired, Snapshot } from "../../protocol/src/index.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { CODE_MS, createDevices } from "../src/devices.ts";
+import { createPush } from "../src/push.ts";
 import { createRuntimes } from "../src/runtimes.ts";
 import { serveDesk } from "../src/server.ts";
 import { makePlace, type Place, until } from "./place.ts";
@@ -16,7 +17,7 @@ let clock = 0;
 async function open() {
   place ??= makePlace();
   const now = () => Date.now() + clock;
-  desk = createDesk({ host: place.host(), runtimes, devices: createDevices({ store: place.store.devices, now }), settleMs: 10, tickMs: 60_000, now });
+  desk = createDesk({ host: place.host(), runtimes, devices: createDevices({ store: place.store.devices, now }), push: createPush({ store: place.store.push, relay: { center: () => null, on: () => () => {} } }), settleMs: 10, tickMs: 60_000, now });
   served = serveDesk(desk, runtimes, { port: 0, token: "right" });
 }
 async function shut() {
@@ -127,4 +128,28 @@ test("a device is known after a restart, a code is not", async () => {
   expect((await call("/snapshot", token)).status).toBe(200);
   expect((await desk!.snapshot()).devices[0]!.lastAt).toBeGreaterThan(0);
   expect(await pair(code)).toEqual({ ok: false, code: "expired" });
+});
+
+test("where a device has the owner woken is known to be its own, and is kept when it is let in again", async () => {
+  await open();
+  const token = await letIn("Phone");
+  const add = (topic: string, by?: string) => send({ kind: "push_target_add", address: `https://ntfy.example.com/${topic}`, text: "{count}" }, by);
+  expect([await add("of-the-app"), await add("of-the-phone", token)]).toEqual([{ ok: true }, { ok: true }]);
+  const targets = async () => (await desk!.snapshot()).pushTargets.map((t) => [t.address.split("/").at(-1), t.device]);
+  const id = (await desk!.snapshot()).devices[0]!.id;
+  expect(await targets()).toEqual([["of-the-app", undefined], ["of-the-phone", id]]);
+
+  // One that comes through a relay is known by its key.
+  const again = async () => {
+    const r = await desk!.pair(await begin(), "Tablet", "synthetic-key");
+    return desk!.who((r as { token: string }).token)!;
+  };
+  const first = await again();
+  await desk!.command({ kind: "push_target_add", address: "https://ntfy.example.com/of-the-tablet", text: "{count}" }, first);
+  const second = await again();
+  expect(second).not.toBe(first);
+  expect((await targets())[2]).toEqual(["of-the-tablet", second]);
+  await send({ kind: "device_remove", id: second });
+  await send({ kind: "device_remove", id });
+  expect(await targets()).toEqual([["of-the-app", undefined]]);
 });

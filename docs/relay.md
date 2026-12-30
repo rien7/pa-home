@@ -68,8 +68,10 @@ Make its tenant and who may call it; each command shows a token, once:
 export DATABASE_PATH=/var/lib/pa-home/center.db    # the same for the server
 bun center/src/cli.ts init --name me
 bun center/src/cli.ts principal:create --kind service --name relay --scopes relay:check
-bun center/src/cli.ts principal:create --kind daemon --name home --scopes relay:open
+bun center/src/cli.ts principal:create --kind daemon --name home --scopes relay:open,push:wake,push:target
 ```
+
+(`relay:open` is enough for a daemon that makes no phone ring.)
 
 Run it beside the relay, which gets the token of the second command and no
 `RELAY_KEY`:
@@ -117,7 +119,8 @@ came through a relay with a key at the same address find the daemon again.
 - While the center cannot be reached, no new daemon gets in; those that are
   connected stay, and so do their devices.
 - The center knows ids and times: which principal has which channel, and when
-  its daemon was last there. Nothing of what goes through comes to it.
+  its daemon was last there; with a phone that rings, also its ntfy topic and how
+  many things wait. Nothing of what goes through comes to it.
 
 ## Using it
 
@@ -177,9 +180,10 @@ or cut a connection, as any network can.
 
 ## Not there
 
-- **A phone app and notifications.** Decided against for now. They would use
-  this channel; a relay that sends a push needs an address per device, and the
-  phone's app a place for keys, push and a way to scan the line.
+- **A phone app.** Decided against for now. It would use this channel, and need a
+  place for keys, push and a way to scan the line. That a phone rings when
+  something waits is there without one, through a center and ntfy
+  ([center.md](center.md#a-phone-that-rings)).
 - **Changes instead of whole snapshots.** Each change sends the whole snapshot,
   sealed but not compressed. On a slow line some are skipped, none are late.
 - **Fewer rights for a device** than the app at the computer has.

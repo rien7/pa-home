@@ -105,6 +105,10 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `让这台经中继${quoted(d.relay)}连得到` };
     case "relay_off":
       return { text: `不再用中继${quoted(d.relay)}` };
+    case "push_target_add":
+      return { text: `加了一个手机提醒，经${quoted(d.server)}` };
+    case "push_target_remove":
+      return { text: `移除了一个手机提醒，原来经${quoted(d.server)}` };
     case "backup_restore":
       return { text: `把${d.owner ? "「我」" : d.project ? quoted(d.project) : "它"}恢复到${dayWord(d.madeAt, s.now)} ${hm(d.madeAt)} 的样子` };
     case "agent_create":

@@ -25,6 +25,7 @@ import { createHost } from "./host.ts";
 import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
 import { thisMachine } from "./machine.ts";
+import { createPush } from "./push.ts";
 import { createRelay } from "./relay.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
 import { serveDesk, SIGNED_IN } from "./server.ts";
@@ -114,7 +115,8 @@ const metering = demo ? undefined : setInterval(readQuota, 15 * 60_000);
 if (!demo) readQuota();
 
 const relay = createRelay({ home: data, log });
-const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), relay, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
+const push = createPush({ store: store.push, relay, log });
+const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), relay, push, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {
@@ -133,6 +135,7 @@ const listen = () => {
 };
 const served = listen();
 if (given === undefined && !demo) store.set("port_other", new URL(served.url).port);
+push.start(desk);
 relay.start(desk, () => served.url);
 const forget = demo ? () => {} : writeEndpoint(home, served.url);
 log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().map((a) => a.row.id).join(", ") || "no agents yet"}`);
@@ -148,6 +151,7 @@ const stop = async () => {
   clearInterval(tidying);
   clearInterval(watching);
   clearInterval(metering);
+  push.close();
   served.stop();
   // Bounded: whoever waits for this to end starts the next one, and what was cut off goes on there.
   await Promise.race([desk.close(), new Promise((r) => setTimeout(r, CLOSE_MS))]);

@@ -21,21 +21,31 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 
 export interface DeviceStore {
   list(): DeviceView[];
+  /** One that has its key already is let in again: it takes that one's place, and keeps where it wakes the owner. */
   add(d: { name: string; hash: string; at: number; key?: string }): number;
   /** By the public key it has at a relay. */
   byKey(key: string): number | null;
   byHash(hash: string): number | null;
   seen(id: number, at: number): void;
+  /** With where it had the owner woken. */
   remove(id: number): boolean;
 }
 
 export const deviceStore = (db: Database): DeviceStore => ({
   list: () => (db.query("select id, name, at, last_at, key from devices order by at desc, id desc").all() as { id: number; name: string; at: number; last_at: number | null; key: string | null }[]).map((r) => ({ id: r.id, name: r.name, at: r.at, ...(r.last_at ? { lastAt: r.last_at } : {}), ...(r.key ? { relay: true as const } : {}) })),
-  add: (d) => Number(db.query("insert into devices (name, hash, at, key) values (?, ?, ?, ?)").run(d.name, d.hash, d.at, d.key ?? null).lastInsertRowid),
+  add: db.transaction((d: Parameters<DeviceStore["add"]>[0]) => {
+    const before = (db.query("delete from devices where key = ? returning id").get(d.key ?? null) as { id: number } | null)?.id;
+    const id = Number(db.query("insert into devices (name, hash, at, key) values (?, ?, ?, ?)").run(d.name, d.hash, d.at, d.key ?? null).lastInsertRowid);
+    if (before !== undefined) db.query("update push_targets set device = ? where device = ?").run(id, before);
+    return id;
+  }),
   byHash: (h) => (db.query("select id from devices where hash = ?").get(h) as { id: number } | null)?.id ?? null,
   byKey: (key) => (db.query("select id from devices where key = ?").get(key) as { id: number } | null)?.id ?? null,
   seen: (id, at) => void db.query("update devices set last_at = ? where id = ?").run(at, id),
-  remove: (id) => db.query("delete from devices where id = ?").run(id).changes === 1,
+  remove: db.transaction((id: number) => {
+    db.query("delete from push_targets where device = ?").run(id);
+    return db.query("delete from devices where id = ?").run(id).changes === 1;
+  }),
 });
 
 export interface Devices {
@@ -81,8 +91,6 @@ export function createDevices({ store, now = Date.now }: { store: DeviceStore; n
       const name = called.replace(/\s+/g, " ").trim().slice(0, 40) || "?";
       const token = randomBytes(32).toString("base64url");
       // Let in again: it is one device, with one token.
-      const before = key === undefined ? null : store.byKey(key);
-      if (before !== null) store.remove(before);
       return { id: store.add({ name, hash: hash(token), at: now(), ...(key ? { key } : {}) }), name, token };
     },
     who(token) {

@@ -1,8 +1,9 @@
 # A center: one server that daemons and devices find each other through
 
-Status: the core with its command line, the relay's end, the daemon's claim, and
-`push` in the center with its reactor are built. No daemon sets a target or
-sends a wake yet, and of the ways to push there is ntfy only (Steps, below).
+Status: the core with its command line, the relay's end, the reactor, and the
+daemon's end with its settings in the app are built. Of the ways to push there
+is ntfy only (Steps, below). To have a phone ring, see [A phone that
+rings](#a-phone-that-rings).
 
 Today a daemon is reached from elsewhere through an SSH tunnel or through a
 relay the owner runs (`docs/relay.md`). The center is the next step: a server
@@ -197,11 +198,16 @@ target's `text`, with the number in it, to the topic, and nothing else: no
 channel, no name, no header of its own. Then it marks the wake.
 
 - Taken by every target, a wake is `sent`. An answer that is a no (anything that
-  is neither 2xx nor 5xx, a redirect too) makes it `failed`, and is not asked for
-  again.
-- A 5xx, or a server that is not reached, is tried again after 5 seconds and then
-  ever later, eight times in all, which is some ten minutes; then it is `failed`.
-  Targets that took it are not sent it again.
+  is neither 2xx, 429 nor 5xx, a redirect too) makes it `failed`, and is not asked
+  for again.
+- A 5xx, a 429, or a server that is not reached, is tried again after 5 seconds and
+  then ever later, eight times in all, which is some ten minutes; then it is
+  `failed`. A 429 that says how long (`Retry-After`) is waited for that long, but
+  no longer than the longest wait there is, five minutes. Targets that took it are
+  not sent it again.
+- A count of 0 is not sent to an ntfy topic: whatever comes there makes the phone
+  ring. The wake is `sent` all the same; it has done its work once it took the
+  place of one that waited.
 - What is marked is not sent again. How far one is that is not marked yet is only
   in memory: a reactor that ends just then sends it again when it is back.
 - Without the center it goes on asking.
@@ -221,10 +227,9 @@ it sees a push token, a count and a time.
 
 ## The daemon
 
-- `daemon/src/center.ts` is the daemon's end: it claims the channel; later it
-  will also set and remove targets and send a wake when the number of open asks
-  changes (a fact; the words stay in the app). It is called from where `relay.ts`
-  and `devices.ts` act and fails quietly, as the relay does: the agents do not
+- `daemon/src/center.ts` has every call the daemon makes to a center: the claim,
+  for `relay.ts`, and targets and wakes, for `push.ts`. What fails is in the log
+  and is tried again, ever later, at most every five minutes: the agents do not
   depend on it.
 - Settings → 电脑 → 中继 takes an address and either a relay's key or a center's
   daemon token, told by its `pac_`. `RelayView.by` says which.
@@ -236,6 +241,60 @@ it sees a push token, a count and a time.
   A center that is not reached is `unreachable`, tried again as a relay is.
 - `~/.pa-home/relay.json` keeps the token in place of the key, 0600, in no
   backup.
+- **Targets** are kept in `host.db` (`push_targets`), also without a center: the
+  address, the words, and the device it was added from, if not the app on the
+  same computer. Its number there is `device` at the center. They are in no
+  backup. The app makes the topic and the words (`push_target_add`), and lists
+  them from `Snapshot.pushTargets`.
+- Each time the daemon is connected by a center it reads `push.target.list` and
+  makes it the same as its own: what is missing or differs is set, what is too
+  many is removed. What is added or removed after that goes there at once.
+- A device that is shut out takes its targets along, here and at the center. One
+  that is let in again by the same key keeps them.
+- **Wakes**: the number of open asks, as on the app's icon, once it stayed for two
+  seconds. It goes to `push.wake.send` when it is more than the owner knows of, or
+  when it came down to 0, which takes the place of a wake not sent yet. When it
+  came down to another number nothing is sent, and that is the number they know
+  of: from 3 to 2 is quiet, and 3 after that rings again. The `Idempotency-Key`
+  stays the same until the center has it. Without a target nothing is sent. When
+  the daemon is connected again the same holds for the number there is then; one
+  that just started does not know what was told, and sends it once.
+- The owner's settings hold: with 不通知 nothing is sent, and what changed
+  meanwhile is not made up for. Within quiet hours nothing is sent; at their end
+  the number is, once, if it is more than 0.
+- With a relay's key no center is ever called. Leaving a center (another relay,
+  or none) leaves the targets there; without wakes they do nothing.
+
+## A phone that rings
+
+1. Run a center, a relay and push ([Run](#run)). The daemon's token needs
+   `relay:open,push:wake,push:target`; with `relay:open` alone it is connected,
+   and no phone rings. The app says so: the center's `forbidden`, or
+   `unauthorized`, is `pushRefused` in the snapshot until the center takes it. A
+   channel is its token's, so before another token can have it:
+   `channel:release` ([relay.md](relay.md#with-a-center)).
+2. On the computer with the agents: 设置 → 电脑 → 中继, with the address and that
+   token.
+3. Install ntfy on the phone: [Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy),
+   also on F-Droid, or [iPhone](https://apps.apple.com/us/app/ntfy/id1625396347).
+4. In the app: 设置 → 手机提醒 → 加一个手机提醒. The server is ntfy.sh unless you
+   give your own.
+5. Scan what it shows. On Android the code is an `ntfy://` link, which opens ntfy
+   and subscribes. ntfy for iPhone has no such link: there the code opens the
+   topic's page, and its name, the end of the address, goes into ntfy by hand,
+   with your own server under "Use another server".
+
+**The topic is the key.** Whoever knows its name can read how many things wait
+for you, and can write there, so a notification can be forged: it is no proof
+that something waits, and nothing is ever answered through it. The app makes a
+name of 128 random bits. Do not post it; when it got out, remove the one and add
+another. Everybody who can use the app at this daemon sees it, a device you let
+in too.
+
+**ntfy.sh is somebody else's server.** It sees the topic, the text with its
+number, and when. An ntfy of your own is better
+([docs.ntfy.sh/install](https://docs.ntfy.sh/install/)); for iPhones it needs
+`upstream-base-url` ([The reactor](#the-reactor)).
 
 ## Run
 
@@ -311,8 +370,7 @@ change. What has to be settled first is under Open.
 
 ## Steps
 
-The first three are done, and of the fourth the center's side: the store and the
-reactor.
+The first four are done.
 
 1. `center/`: contract, core with `tenant`, `principal`, `channel`; the CLI;
    tests for scopes, tenants kept apart, claims, idempotency.
@@ -320,6 +378,7 @@ reactor.
    both, and for a channel another principal claimed.
 3. The daemon and the app: a center token in place of a relay key, its claim,
    `RelayView`; `docs/relay.md`.
-4. `push`: the store, the reactor with ntfy first, wakes from the daemon,
-   targets through the sealed channel. A phone app is not part of this.
+4. `push`: the store, the reactor with ntfy first, targets and wakes from the
+   daemon, 手机提醒 in the app's settings; a device adds its own through the sealed
+   channel. A phone app is not part of this.
 5. The gateway, when there is a phone app.

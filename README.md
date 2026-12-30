@@ -261,7 +261,8 @@ about one machine at a time; everything else shows all of them.
 Instead of a tunnel, both can dial out to a relay you run yourself, which passes
 on what it cannot read: [docs/relay.md](docs/relay.md). The relay lets a daemon in
 by a key they all share, or asks a center, where each has a token of its own
-that can be taken back.
+that can be taken back. With a center a phone can also ring when something waits
+for you, through ntfy: [docs/center.md](docs/center.md#a-phone-that-rings).
 
 An agent can move between them (搬到别的电脑, in its settings). It stops, its
 archive goes through the app to the other daemon in pieces, and it starts there;

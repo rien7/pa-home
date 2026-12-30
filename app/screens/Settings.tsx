@@ -1,5 +1,5 @@
 // 设置: what holds for all agents. You (what they call you, your zone, your
-// language), when this app notifies, what agents may do unasked, how the
+// language), when this app notifies and which phones ring, what agents may do unasked, how the
 // daemon starts, where everything is kept, and what versions run. What is
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, Scroll, signal, Text, token, View } from "nsh";
@@ -12,6 +12,7 @@ import type { Updates } from "../data/update";
 import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, refusalWord, runtimeName, settingWord, zones } from "../data/words";
 import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed } from "./parts";
+import { Phones } from "./Phones";
 import { UpdateCard } from "./Update";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
@@ -45,6 +46,7 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
+        <Phones desk={props.desk} s={s()} onHosts={props.onHosts} />
         <Leave desk={props.desk} s={s()} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
         <Data s={s()} />
         <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
@@ -216,7 +218,7 @@ function Data(props: { s: Snapshot }) {
   const copy = () => void Clipboard.writeText(props.s.host.home).then((w) => copied.set(w !== "failed"), () => undefined);
   const facts = () => [
     { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台和插件的密钥封好了才存" },
-    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件` },
+    { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.pushTargets.length ? "。有几件事在等你，会经中心发给手机提醒用的 ntfy 服务器" : ""}` },
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
   return (
