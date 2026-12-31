@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "page": "controls",
+  "moves": [
+    [
+      "pages/controls.tsx",
+      "archive/controls/controls.tsx"
+    ],
+    [
+      "sketches/controls/Gallery.tsx",
+      "archive/controls/sketches/controls/Gallery.tsx"
+    ],
+    [
+      "sketches/controls/Scene.tsx",
+      "archive/controls/sketches/controls/Scene.tsx"
+    ],
+    [
+      "sketches/controls/a.tsx",
+      "archive/controls/sketches/controls/a.tsx"
+    ],
+    [
+      "sketches/controls/b.tsx",
+      "archive/controls/sketches/controls/b.tsx"
+    ],
+    [
+      "sketches/controls/b2.tsx",
+      "archive/controls/sketches/controls/b2.tsx"
+    ],
+    [
+      "sketches/controls/b3.tsx",
+      "archive/controls/sketches/controls/b3.tsx"
+    ],
+    [
+      "sketches/controls/c.tsx",
+      "archive/controls/sketches/controls/c.tsx"
+    ],
+    [
+      "sketches/controls/current.tsx",
+      "archive/controls/sketches/controls/current.tsx"
+    ],
+    [
+      "sketches/controls/kit.ts",
+      "archive/controls/sketches/controls/kit.ts"
+    ],
+    [
+      "sketches/controls/ui.tsx",
+      "archive/controls/sketches/controls/ui.tsx"
+    ]
+  ],
+  "archivedAt": "2026-12-31T03:28:22.067Z"
+}

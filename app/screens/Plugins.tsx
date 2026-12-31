@@ -4,7 +4,7 @@
 // secret is never shown again, only its name.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Page, PageHead, Row, TextField, TextLink, type } from "../components";
+import { Meta, Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Page, PageHead, Row, TextField, Action, type } from "../components";
 import type { AgentView, AskMode, Command, PackageView, PluginSpec, PluginView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
@@ -89,7 +89,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
           <CardHead title={props.agent.name} count={mine().length + uses().length || ""} />
         </View>
         <If when={!props.form}>
-          <TextLink label="接 MCP 服务器" onPress={() => props.onForm(blank(props.agent.id))} />
+          <Action lead="plus" label="接 MCP 服务器" onPress={() => props.onForm(blank(props.agent.id))} />
         </If>
       </View>
       <If when={props.form && !props.form.was}>
@@ -198,19 +198,19 @@ function ServerRow(props: { p: PluginView; s: Snapshot; agent: AgentView; first:
             <SignIn at={at()} unopened={signIn.unopened()} onOpen={() => void signIn.show(p().signIn!.url)} desk={props.desk} />
           </If>
           <View class="flex-row flex-wrap items-center gap-4">
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[askModeWord[p().ask], ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
+            <Meta>{[askModeWord[p().ask], ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Meta>
             <If when={!screens}>
-              <TextLink label="修改" onPress={() => props.onEdit()} />
+              <Action label="修改" onPress={() => props.onEdit()} />
             </If>
             <If when={!screens && p().on}>
-              <TextLink label="停用" onPress={off} />
+              <Action label="停用" onPress={off} />
             </If>
             <If when={!screens && p().login === "done"}>
-              <TextLink label="退出登录" onPress={signOut} />
+              <Action label="退出登录" onPress={signOut} />
             </If>
             <PrivateLinks s={props.s} mounts={p().mounts} m={{ plugin: "server", agent: p().agent, name: p().name }} name={p().name} desk={props.desk} held={props.held} />
             <If when={!screens}>
-              <TextLink label="移除" tone="danger" onPress={props.onRemove} />
+              <Action label="移除" tone="danger" onPress={props.onRemove} />
             </If>
           </View>
         </View>
@@ -276,12 +276,12 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
               <View class="flex-row items-center gap-2">
                 <TextField small width={160} placeholder={url() ? "Authorization" : "API_KEY"} label={`第 ${i() + 1} 项的名字`} value={v().name} onChange={(name) => value(i(), { name, kept: false })} />
                 <TextField small grow secret placeholder={v().kept ? "存着，不改就留空" : "值"} label={`第 ${i() + 1} 项的值`} value={v().value} onChange={(x) => value(i(), { value: x })} />
-                <TextLink label="去掉" onPress={() => set({ values: f().values.filter((_, x) => x !== i()) })} />
+                <Action label="去掉" onPress={() => set({ values: f().values.filter((_, x) => x !== i()) })} />
               </View>
             )}
           </Each>
           <View class="flex-row">
-            <TextLink label="加一项" onPress={() => set({ values: [...f().values, { name: "", value: "" }] })} />
+            <Action edge="start" lead="plus" label="加一项" onPress={() => set({ values: [...f().values, { name: "", value: "" }] })} />
           </View>
         </View>
       </Field>
@@ -306,7 +306,7 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
       </If>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" label={busy() ? "正在存" : f().was ? "存下" : "接上"} onPress={() => void save()} />
-        <TextLink label="算了" onPress={() => props.onForm(null)} />
+        <Button kind="secondary" label="取消" onPress={() => props.onForm(null)} />
       </View>
     </View>
   );

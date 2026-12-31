@@ -4,7 +4,7 @@
 // a relay, the code comes in a line with where to go.
 import { Clipboard, signal, type Signal, Text, token, View } from "nsh";
 
-import { ActRow, Button, Card, CardHead, Field, Glyph, num, Page, PageHead, phone, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
+import { Meta, Views, ActRow, Button, Card, CardHead, Field, Glyph, num, Page, PageHead, phone, Row, type Status, TextField, Action, Actions, type } from "../components";
 import { lineOf } from "../../sealed/src/index.ts";
 import type { DeviceView, RelayView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk, Link } from "../data/desk";
@@ -102,7 +102,7 @@ function Followee(props: { h: HostState; first: boolean; onName: (name: string) 
             <Button small label="存下" onPress={save} />
           </View>
         </If>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[said(), agents() !== undefined ? `${agents()} 个 agent` : "", props.h.relay ? `经中继 ${props.h.relay}` : props.h.desk.url()].filter(Boolean).join(" · ")}</Text>
+        <Meta>{[said(), agents() !== undefined ? `${agents()} 个 agent` : "", props.h.relay ? `经中继 ${props.h.relay}` : props.h.desk.url()].filter(Boolean).join(" · ")}</Meta>
       </View>
     </ActRow>
   );
@@ -148,9 +148,7 @@ export function AddHost(props: { hosts: Hosts; relayed: boolean; alone?: boolean
   return (
     <View class="gap-5" style={props.first ? {} : { paddingTop: 16, borderTopWidth: 1, borderColor: token("border") }}>
       <If when={!props.alone}>
-        <View class="flex-row">
-          <Segmented items={["用 SSH 通道", "经中继"]} on={way()} onChange={(i) => (way.set(i), wrong.set(null))} />
-        </View>
+        <Views label="怎么连" items={["用 SSH 通道", "经中继"]} on={way()} onChange={(i) => (way.set(i), wrong.set(null))} />
       </If>
       <If when={way()} else={<ByTunnel at={at} code={code} said={said} onSubmit={() => void add()} />}>
         <Field label="那台电脑给的一行" hint="在那边的应用里：设置 → 电脑 → 给一个码，把以 wss:// 开头的一整行复制过来。没有应用就在那边的终端里运行 pa-homed pair" error={said("line")}>
@@ -168,7 +166,7 @@ export function AddHost(props: { hosts: Hosts; relayed: boolean; alone?: boolean
       <View class={phone() ? "gap-2" : "flex-row items-center gap-3"}>
         <Button large={phone()} kind="primary" label={busy() ? "正在连" : "连上它"} onPress={() => void add()} />
         <If when={!props.first}>
-          <Button large={phone()} kind="quiet" label="取消" onPress={props.onDone} />
+          <Button large={phone()} kind="secondary" label="取消" onPress={props.onDone} />
         </If>
       </View>
     </View>
@@ -221,7 +219,7 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
               <ActRow title={name(d())} first={i() === 0} acts={[{ label: "收回", onPress: () => remove({ ...d(), name: name(d()) }) }]}>
                 <View class="flex-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{name(d())}</Text>
-                  <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(d().at, props.s.now)}加的 · ${d().lastAt ? `上次来是${dayWord(d().lastAt!, props.s.now)} ${hm(d().lastAt!)}` : "还没来过"}${d().relay ? " · 经中继" : ""}`}</Text>
+                  <Meta>{`${dayWord(d().at, props.s.now)}加的 · ${d().lastAt ? `上次来是${dayWord(d().lastAt!, props.s.now)} ${hm(d().lastAt!)}` : "还没来过"}${d().relay ? " · 经中继" : ""}`}</Meta>
                 </View>
               </ActRow>
             )}
@@ -238,10 +236,10 @@ function LetIn(props: { desk: Desk; s: Snapshot }) {
             <If when={props.s.relay?.state === "open"}>
               <Line line={lineOf(props.s.relay!.url, props.s.relay!.key, p().code)} />
             </If>
-            <View class="flex-row gap-4">
-              <TextLink label="换一个" onPress={() => void send("pair_begin")} />
-              <TextLink label="不用了" onPress={() => void send("pair_cancel")} />
-            </View>
+            <Actions edge="start">
+              <Action label="换一个" onPress={() => void send("pair_begin")} />
+              <Action label="不用了" onPress={() => void send("pair_cancel")} />
+            </Actions>
           </View>
         )}
       </If>
@@ -322,13 +320,13 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open, 
             </View>
             <View class="flex-1 gap-1" style={{ minWidth: 0 }} accessibilityLiveRegion="polite">
               <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{host()}</Text>
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{relayWord(r())}</Text>
+              <Meta>{relayWord(r())}</Meta>
             </View>
             <If when={!editing()}>
-              <View class="flex-row gap-4">
-                <TextLink label="换中继" onPress={edit} />
-                <TextLink label="不用了" onPress={off} />
-              </View>
+              <Actions>
+                <Action label="换中继" onPress={edit} />
+                <Action label="不用了" onPress={off} />
+              </Actions>
             </If>
           </Row>
         )}
@@ -349,7 +347,7 @@ export function AtRelay(props: { desk: Desk; s: Snapshot; /** Its form is open, 
           <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />
           <View class="flex-row items-center gap-3">
             <Button kind="primary" label="接上" onPress={() => void save()} />
-            <Button kind="quiet" label="取消" onPress={() => editing.set(false)} />
+            <Button kind="secondary" label="取消" onPress={() => editing.set(false)} />
           </View>
         </View>
       </If>

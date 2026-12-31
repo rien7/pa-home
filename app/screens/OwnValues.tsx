@@ -2,7 +2,7 @@
 // say. What is left empty is as the agent has it everywhere.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Field, TextField, TextLink, type } from "../components";
+import { Button, Field, TextField, Action, type } from "../components";
 import type { ProjectView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { type Hangable, nameThen, placeName, refusalWord } from "../data/words";
@@ -55,7 +55,7 @@ export function OwnValues(props: { x: Hangable; p: ProjectView; desk: Desk; onDo
                   </If>
                   <TextField small grow secret placeholder={empty(l())} label={l().added ? `第 ${i() + 1} 项的值` : l().name} value={l().value} onChange={(value) => change(i(), { value })} />
                   <If when={l().added || l().kept}>
-                    <TextLink label={l().added ? "去掉" : "用默认的"} name={nameThen(l().name, l().added ? "去掉" : "用默认的")} onPress={() => (l().added ? lines.set(lines().filter((_, x) => x !== i())) : change(i(), { kept: false, value: "" }))} />
+                    <Action label={l().added ? "去掉" : "用默认的"} name={nameThen(l().name, l().added ? "去掉" : "用默认的")} onPress={() => (l().added ? lines.set(lines().filter((_, x) => x !== i())) : change(i(), { kept: false, value: "" }))} />
                   </If>
                 </View>
               </View>
@@ -63,14 +63,14 @@ export function OwnValues(props: { x: Hangable; p: ProjectView; desk: Desk; onDo
           </Each>
           <If when={takes.more}>
             <View class="flex-row">
-              <TextLink label="加一项" onPress={() => lines.set([...lines(), { name: "", value: "", added: true }])} />
+              <Action edge="start" lead="plus" label="加一项" onPress={() => lines.set([...lines(), { name: "", value: "", added: true }])} />
             </View>
           </If>
         </View>
       </Field>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" small label={busy() ? "正在存" : "存下"} onPress={() => void save()} />
-        <TextLink label="算了" onPress={props.onDone} />
+        <Button kind="secondary" small label="取消" onPress={props.onDone} />
       </View>
     </View>
   );

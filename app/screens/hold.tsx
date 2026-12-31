@@ -7,7 +7,7 @@
 // and what is to be done on the page after it goes in `after`.
 import { cleanup, signal, Text, token, untracked, View } from "nsh";
 
-import { Meter, padX, TextLink, type } from "../components";
+import { Meter, padX, Action, type } from "../components";
 import type { OnProject, ProjectView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { placeName, privateThen, refusalWord } from "../data/words";
@@ -126,7 +126,7 @@ export function LeftBehind(props: { /** There at first (a design frame). */ firs
               )}
             </Each>
           </View>
-          <TextLink label="知道了" tone="strong" onPress={() => behind.set([])} />
+          <Action label="知道了" tone="strong" onPress={() => behind.set([])} />
         </View>
       </View>
     </If>
@@ -142,7 +142,7 @@ export function HeldBar(props: { held: Pick<Held, "pending" | "note" | "undo"> }
           <View class="flex-row items-center gap-3" style={{ paddingHorizontal: 14, height: 44, borderRadius: token("radius-row"), backgroundColor: token("muted") }} accessibilityLiveRegion="polite">
             <Meter value={p().left} width={40} tone="plain" track />
             <Text class="flex-1" style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{`${p().seconds} 秒后${p().what}`}</Text>
-            <TextLink label="撤回" tone="strong" onPress={props.held.undo} />
+            <Action label="撤回" tone="strong" onPress={props.held.undo} />
           </View>
         )}
       </If>

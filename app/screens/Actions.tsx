@@ -3,7 +3,7 @@
 // nothing done since was about the same thing.
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { ActRow, Card, CardHead, Face, Fitted, num, Page, PageHead, TextField, TextLink, type } from "../components";
+import { Meta, ActRow, Card, CardHead, Face, Fitted, num, Page, PageHead, TextField, Action, type } from "../components";
 import type { ActionView, Snapshot } from "../../protocol/src/index.ts";
 import { didWord, findActions, undoRefused } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -76,7 +76,7 @@ export function ActionList(props: { desk: Desk; scope: Scope; children?: any }) 
           </Each>
           <If when={found().length > shown()}>
             <View class="flex-row">
-              <TextLink label={`再看更早的 ${Math.min(SHOWN, found().length - shown())} 条`} onPress={() => shown.set(shown() + SHOWN)} />
+              <Action edge="start" label={`再看更早的 ${Math.min(SHOWN, found().length - shown())} 条`} onPress={() => shown.set(shown() + SHOWN)} />
             </View>
           </If>
         </If>
@@ -107,7 +107,7 @@ function Done(props: { a: ActionView; s: Snapshot; all: boolean; wide: boolean; 
           </If>
         </View>
         <If when={under()}>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{under()}</Text>
+          <Meta>{under()}</Meta>
         </If>
         <Failed text={props.failed} />
       </View>

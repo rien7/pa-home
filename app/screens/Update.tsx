@@ -2,7 +2,7 @@
 // daemon is newer than this app.
 import { appInfo, openUrl, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Glyph, Meter, Notice, type Status, TextLink, type } from "../components";
+import { Button, Card, CardHead, Glyph, Meter, Notice, type Status, Action, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Updates, UpdateState } from "../data/update";
@@ -67,10 +67,10 @@ export function UpdateLine(props: { updates: Updates }) {
         </View>
         <If when={s().at === "getting"}>
           <Meter value={(s() as { share?: number }).share ?? 0} width={96} tone="live" label="下载了多少" track />
-          <TextLink label="不下了" onPress={() => props.updates.stop()} />
+          <Action label="不下了" onPress={() => props.updates.stop()} />
         </If>
         <If when={s().at === "got"}>
-          <TextLink label="退出时再换" onPress={() => void props.updates.onQuit()} />
+          <Action label="退出时再换" onPress={() => void props.updates.onQuit()} />
         </If>
         <If when={act()}>{(a) => <Button small kind={a().primary ? "primary" : "secondary"} label={a().label} onPress={() => a().press()} />}</If>
       </View>

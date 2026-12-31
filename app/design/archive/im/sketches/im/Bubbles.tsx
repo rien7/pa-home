@@ -7,7 +7,7 @@
 //   line under it, never beside each bubble.
 import { Text, token, View } from "nsh";
 
-import { AskCard, Back, Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, TextLink, type, toneFill, type Status } from "../../../../../components";
+import { AskCard, Back, Button, Face, Glyph, ListRow, Mark, narrow, num, padX, TextField, Action, type, toneFill, type Status } from "../../../../../components";
 import type { BridgeKind, Snapshot } from "../../../../../../protocol/src/index.ts";
 import { usual } from "../../../../../data/fixture";
 import { askKindWord, askWhere, bridgeName, cardOptions, hm } from "../../../../../data/words";
@@ -213,7 +213,7 @@ function Meta(props: { look: Look; kind: Kind; m: Said; run: Said[]; mine: boole
       <If when={props.m.sending === "failed"}>
         <Glyph status="failed" size={10} />
         <Text style={{ ...type.micro, color: token("destructive") }}>没送到</Text>
-        <TextLink label="重发" />
+        <Action label="重发" />
       </If>
       <If when={props.look !== "tight" && props.m.sending !== "failed"}>
         <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{`${props.m.sending === "sending" ? "发送中" : hm(props.m.at)}${via() ? ` · 从${bridgeName[via() as BridgeKind] ?? via()}` : ""}`}</Text>
@@ -222,7 +222,7 @@ function Meta(props: { look: Look; kind: Kind; m: Said; run: Said[]; mine: boole
         {(x) => (
           <View class="flex-row items-center gap-1">
             <Glyph status={x().status} size={10} />
-            <TextLink label={x().word} />
+            <Action label={x().word} />
           </View>
         )}
       </If>
@@ -324,7 +324,7 @@ function ReadOnly(props: { kind: Kind }) {
   return (
     <View class="flex-row items-center justify-center gap-2" style={{ paddingVertical: 14, paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.kind === "group" ? "工作 PA 替你在群里说话，这里只看" : "工作 PA 替你在回 Ann，这里只看"}</Text>
-      <TextLink label="去跟工作 PA 说" />
+      <Action label="去跟工作 PA 说" />
     </View>
   );
 }

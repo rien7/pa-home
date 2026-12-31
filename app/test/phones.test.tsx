@@ -81,8 +81,8 @@ test("one is removed after five seconds, and can be kept until then", async () =
 test("without notices no phone rings either, and that is said", async () => {
   const app = await page("two");
   expect(has(app, "手机也不会响")).toBe(false);
-  await app.press("不通知");
-  expect(app.texts()).toContain("上面选了「不通知」，手机也不会响");
+  await app.press("通知你");
+  expect(app.texts()).toContain("上面关了「通知你」，手机也不会响");
 });
 
 test("a token the hub does not take for this is said, and what another needs, until it is taken", async () => {

@@ -5,7 +5,7 @@
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, Segmented, type Status, TextField, TextLink, type } from "../components";
+import { Meta, Switch, Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, type Status, TextField, Action, type } from "../components";
 import type { ApprovalMode, Command, JudgeProvider, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -150,16 +150,14 @@ function Notices(props: { s: Snapshot; alerts?: Alerts; change: (c: Change) => P
       <CardHead title="通知" />
       <Field label="有事等你、额度快用完时" hint="只在你没看着应用的时候弹。应用要开着">
         <View class="gap-2">
-          <View class="flex-row">
-            <Segmented items={["通知你", "不通知"]} on={set().notify ? 0 : 1} onChange={(i) => void props.change({ notify: i === 0 })} />
-          </View>
+          <Switch label="通知你" on={!!set().notify} onChange={(notify) => void props.change({ notify })} />
           <If when={set().notify ? permission() : null}>
             {(p) => (
               <View class="flex-row items-center gap-2">
                 <Glyph status={systemWord[p()].status} size={10} />
                 <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{systemWord[p()].text}</Text>
                 <If when={p() === "default"}>
-                  <TextLink label="现在问" tone="strong" onPress={() => props.alerts?.request()} />
+                  <Action label="现在问" tone="strong" onPress={() => props.alerts?.request()} />
                 </If>
               </View>
             )}
@@ -169,7 +167,7 @@ function Notices(props: { s: Snapshot; alerts?: Alerts; change: (c: Change) => P
       <If when={set().notify}>
         <Field label="安静时段" hint={props.s.quietUntil ? `现在就在里面，到 ${hm(props.s.quietUntil)} 为止。过后还没答的再告诉你` : "这段时间里不弹通知，过后还没答的再告诉你。图标上的数字照常"} error={props.said("quiet")}>
           <View class="flex-row flex-wrap items-center gap-3">
-            <Segmented items={["不设", "每天"]} on={quiet() ? 1 : 0} onChange={(i) => void props.change({ quiet: i ? (quiet() ?? { from: 23 * 60, to: 8 * 60 }) : null })} />
+            <Switch label="每天" on={!!quiet()} onChange={(on) => void props.change({ quiet: on ? (quiet() ?? { from: 23 * 60, to: 8 * 60 }) : null })} />
             <If when={quiet()}>
               {(q) => (
                 <View class="flex-row flex-wrap items-center gap-2">
@@ -218,7 +216,7 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
                 <Face tone={a().tone} mood="idle" size={20} />
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{nameThen(a().name, `单独设了：${modeWord[a().approvals!].label}`)}</Text>
                 <If when={!phone()}>
-                  <TextLink label="去改" onPress={() => props.onEdit(a().id)} />
+                  <Action go label="去改" onPress={() => props.onEdit(a().id)} />
                 </If>
               </Row>
             )}
@@ -299,7 +297,7 @@ function Data(props: { s: Snapshot }) {
             <Row first={i() === 0} top>
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground") }}>{f().title}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{f().body}</Text>
+                <Meta>{f().body}</Meta>
               </View>
             </Row>
           )}
@@ -309,7 +307,7 @@ function Data(props: { s: Snapshot }) {
         <View selectable class="flex-1" style={{ minWidth: 0 }}>
           <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{props.s.host.home}</Text>
         </View>
-        <TextLink label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />
+        <Action label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />
       </View>
     </Card>
   );
@@ -338,9 +336,7 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
           <Field label="登录时启动 daemon" hint={atLoginWord(h())}>
             <If when={h().service} else={<Text style={{ ...type.body, color: token("foreground") }}>设不了</Text>}>
               {(v) => (
-                <View class="flex-row">
-                  <Segmented items={["启动", "不启动"]} on={v().on ? 0 : 1} onChange={(i) => props.onService(i === 0)} />
-                </View>
+                <Switch label="登录时启动" on={v().on} onChange={(on) => props.onService(on)} />
               )}
             </If>
           </Field>

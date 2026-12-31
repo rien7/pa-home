@@ -168,7 +168,7 @@ test("a project stays on its computer: read, changed and made there, with the ag
   await app.press("收起来");
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: project_archive p-tank");
-  await app.press("‹ 项目");
+  await app.press("回到项目");
   await app.press("新项目");
   await app.press("家里的 Mac mini");
   await app.type("名字", "花园");

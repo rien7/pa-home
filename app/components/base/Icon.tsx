@@ -1,11 +1,12 @@
-// The plugin icons: one family, 1.5pt strokes on a 16pt grid.
+// The icons: one family, 1.5pt strokes on a 16pt grid. The plugins' marks, and
+// the controls' own (chevron, back, check, plus): drawn, never typed as `›` or `✓`.
 import { Canvas, token, type CanvasRenderingContext2D } from "nsh";
 
-export type IconName = "now" | "tasks" | "reminders" | "memory" | "contacts" | "grants" | "streams" | "journal" | "runtimes" | "bridges" | "plugins" | "usage" | "settings" | "add" | "projects" | "todos" | "more";
+export type IconName = "now" | "tasks" | "reminders" | "memory" | "contacts" | "grants" | "streams" | "journal" | "runtimes" | "bridges" | "plugins" | "usage" | "settings" | "add" | "projects" | "todos" | "more" | "chevron" | "back" | "check" | "plus";
 
 export function Icon(props: { name: IconName; size?: number; color?: string }) {
   const s = () => props.size ?? 16;
-  return <Canvas style={{ width: s(), height: s() }} draw={(cx) => drawIcon(cx, props.name, s(), props.color ?? token("foreground-secondary"))} />;
+  return <Canvas accessible={false} style={{ width: s(), height: s(), flexShrink: 0 }} draw={(cx) => drawIcon(cx, props.name, s(), props.color ?? token("foreground-secondary"))} />;
 }
 
 function drawIcon(cx: CanvasRenderingContext2D, n: IconName, s: number, col: string) {
@@ -127,6 +128,16 @@ function drawIcon(cx: CanvasRenderingContext2D, n: IconName, s: number, col: str
       cx.arc(x, y, 1.75, 0, Math.PI * 2);
       cx.fill();
     }
+  } else if (n === "chevron") {
+    line([6.5, 4, 10.5, 8, 6.5, 12]);
+  } else if (n === "back") {
+    line([9.5, 4, 5.5, 8, 9.5, 12]);
+  } else if (n === "check") {
+    cx.lineWidth = 2;
+    line([4, 8.5, 7, 11.5, 12, 5]);
+  } else if (n === "plus") {
+    line([8, 4, 8, 12]);
+    line([4, 8, 12, 8]);
   } else if (n === "runtimes") {
     rr(2, 3, 12, 10, 2);
     line([5, 6.5, 7, 8.25, 5, 10]);

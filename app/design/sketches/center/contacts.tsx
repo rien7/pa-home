@@ -64,7 +64,7 @@ export function ContactsPage(props: { pane?: "list" | "detail" }) {
               </View>
             </View>
             <View class="flex-row items-center gap-2">
-              <Button label="停止对接" kind="quiet" />
+              <Button label="停止对接" kind="secondary" />
               <Button label="让它继续" kind="primary" />
             </View>
           </View>

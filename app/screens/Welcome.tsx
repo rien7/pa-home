@@ -3,7 +3,7 @@
 // asked again, and each has its own place later.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, Glyph, PageHead, TextField, TextLink, type } from "../components";
+import { Meta, Button, Card, Glyph, PageHead, TextField, Action, type } from "../components";
 import type { Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { ready, refusalWord, usable } from "../data/words";
@@ -36,7 +36,7 @@ export function Welcome(props: { desk: Desk; draft: Draft; onDraft: (d: Draft) =
               <TextField width={240} placeholder="你的名字或称呼" label="怎么称呼你" value={name()} onChange={(v) => name.set(v)} onSubmit={() => void call()} />
               <Button kind="primary" label="就这样" onPress={() => void call()} />
             </View>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>agent 和你说话、记事的时候用</Text>
+            <Meta>agent 和你说话、记事的时候用</Meta>
             <Failed text={failed()} />
           </View>
         </If>
@@ -71,7 +71,7 @@ function Step(props: { title: string; done: boolean; later?: boolean; line?: str
             <Text style={{ ...type.body, color: token("muted-foreground"), flexShrink: 1 }}>{props.line}</Text>
           </If>
         </View>
-        <If when={props.action}>{(a) => <TextLink label={a().label} onPress={() => a().press()} />}</If>
+        <If when={props.action}>{(a) => <Action label={a().label} onPress={() => a().press()} />}</If>
       </View>
       {props.children}
     </Card>

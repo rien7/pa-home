@@ -4,7 +4,7 @@
 // Going back is held five seconds, and what it replaces is kept.
 import { Clipboard, effect, signal, Text, token, untracked, View } from "nsh";
 
-import { ActRow, Button, Card, CardHead, Choices, Face, Field, Glyph, Icon, itemScreens, num, Page, PageHead, Row, Segmented, TextField, TextLink, type } from "../components";
+import { Meta, ActRow, Button, Card, CardHead, Choices, Face, Field, Glyph, Icon, itemScreens, num, Page, PageHead, Row, TextField, Action, type } from "../components";
 import type { BackupView, Command, Settings, Snapshot } from "../../protocol/src/index.ts";
 import { bytesWord, keepWord } from "../data/actions";
 import type { Desk } from "../data/desk";
@@ -70,9 +70,7 @@ function Auto(props: { s: Snapshot; change: (c: Change) => Promise<unknown>; onM
     <Card gap={20}>
       <CardHead title="全部备份" />
       <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上项目和你的设置。存在 daemon 那台电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
-        <View class="flex-row">
-          <Segmented items={["不备份", "每天", "每周"]} on={EVERY.indexOf(set()?.every)} onChange={(i) => void props.change({ backup: EVERY[i] ? { every: EVERY[i]!, keep: set()?.keep ?? 7 } : null })} />
-        </View>
+        <Choices label="自动备份" items={[{ id: "", label: "不备份" }, { id: "day", label: "每天" }, { id: "week", label: "每周" }]} value={set()?.every ?? ""} onChange={(id) => void props.change({ backup: id ? { every: id as "day" | "week", keep: set()?.keep ?? 7 } : null })} />
       </Field>
       <If when={set()}>
         {(v) => (
@@ -179,7 +177,7 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
         </View>
         <If when={(props.all?.length ?? 0) > shown().length}>
           <View class="flex-row">
-            <TextLink label={`再看 ${props.all!.length - shown().length} 份`} onPress={() => more.set(true)} />
+            <Action edge="start" label={`再看 ${props.all!.length - shown().length} 份`} onPress={() => more.set(true)} />
           </View>
         </If>
       </If>
@@ -202,7 +200,7 @@ function Archive(props: { b: BackupView; now: number; first: boolean; open: bool
   const words = () => (
     <View class="flex-1" style={{ minWidth: 0 }}>
       <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
-      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[when(b().at, props.now), bytesWord(b().bytes), b().auto ? "自动的" : ""].filter(Boolean).join(" · ")}</Text>
+      <Meta>{[when(b().at, props.now), bytesWord(b().bytes), b().auto ? "自动的" : ""].filter(Boolean).join(" · ")}</Meta>
     </View>
   );
   /** The agents in it, each to take alone. */
@@ -260,7 +258,7 @@ function Archive(props: { b: BackupView; now: number; first: boolean; open: bool
           <View class="flex-row flex-wrap items-center gap-3">
             <Button small label={whole()} onPress={() => props.onBack()} />
             <If when={props.onRemove}>
-              <TextLink label="删掉这份" onPress={() => props.onRemove!()} />
+              <Action label="删掉这份" onPress={() => props.onRemove!()} />
             </If>
           </View>
           {path()}
@@ -293,7 +291,7 @@ function Single(props: { desk: Desk; s: Snapshot; onMade: () => void }) {
     <If when={props.s.agents.length}>
       <Card gap={12}>
         <CardHead title="只导出一个 agent" />
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>自己留着，或者带到另一台电脑：在那边的「别处的备份」里打开它。你给它指定的工作目录不在里面</Text>
+        <Meta>自己留着，或者带到另一台电脑：在那边的「别处的备份」里打开它。你给它指定的工作目录不在里面</Meta>
         <View>
           <Each of={props.s.agents} key={(a) => a.id}>
             {(a, i) => (
@@ -311,7 +309,7 @@ function Single(props: { desk: Desk; s: Snapshot; onMade: () => void }) {
               <View selectable class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{m().path}</Text>
               </View>
-              <TextLink label={copied() ? "拷贝好了" : "拷贝"} onPress={() => copy(m().path)} />
+              <Action label={copied() ? "拷贝好了" : "拷贝"} onPress={() => copy(m().path)} />
             </View>
           )}
         </If>

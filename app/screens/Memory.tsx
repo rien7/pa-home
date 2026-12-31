@@ -6,7 +6,7 @@
 // page (`Projects.tsx`) has its notes in the same form, `NotesView`.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Segmented, Tag, TextField, TextLink, type, Versions } from "../components";
+import { Label, Meta, Views, Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Tag, TextField, Action, type, Versions } from "../components";
 import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
@@ -250,22 +250,22 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                         {props.shared ? "笔记" : "全部"}
                       </Text>
                       <If when={!props.shared}>
-                        <Segmented items={[...FILTERS]} on={filter()} onChange={(i) => filter.set(i)} />
+                        <Views label="哪些" items={[...FILTERS]} on={filter()} onChange={(i) => filter.set(i)} />
                       </If>
                     </View>
                     <Each of={notes().filter((n) => shown(n).length)} key={(n) => n.key}>
                       {(n) => (
                         <View>
                           <View class="flex-row items-center gap-2" style={{ paddingTop: 12, paddingBottom: 4 }}>
-                            <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>{noteName(n())}</Text>
-                            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${textLines(n()).length} 条`}</Text>
+                            <Label>{noteName(n())}</Label>
+                            <Meta>{`${textLines(n()).length} 条`}</Meta>
                           </View>
                           <Each of={shown(n())} key={(l) => l.id ?? l.index}>
                             {(l) => (
                               <ListRow inCard selected={!screens && selected()?.line === l()} onPress={() => open(lineKey(n().key, l()))}>
                                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                                   <Text style={{ ...type.body, color: token("foreground") }}>{l().text.replace(/^[-*]\s*/, "")}</Text>
-                                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(l(), author(), s().now)}</Text>
+                                  <Meta one>{lineSource(l(), author(), s().now)}</Meta>
                                 </View>
                                 <If when={flagged().has(l().id ?? "")}>
                                   <Glyph status="waiting" size={10} />
@@ -291,7 +291,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                           <TextField grow label="写一条" placeholder="写一条" value={adding()} onChange={(v) => adding.set(v)} onSubmit={add} />
                           <Button label="写下" onPress={add} />
                         </View>
-                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>你写的标着「固定」，agent 要改会先问你</Text>
+                        <Meta>你写的标着「固定」，agent 要改会先问你</Meta>
                       </View>
                     </If>
                   </Card>
@@ -306,7 +306,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
               </View>
             }>
               <View class="gap-4">
-                <TextLink label={`‹ ${props.title}`} onPress={() => picked.set(null)} />
+                <View class="flex-row"><Action lead="back" edge="start" label={props.title} name={`回到${props.title}`} onPress={() => picked.set(null)} /></View>
                 {detail()}
               </View>
             </If>
@@ -374,14 +374,14 @@ function StatusCard(props: { note?: MemoryNote; stands?: ProjectView["status"]; 
                 {(l) => <Text style={{ ...type.body, fontWeight: l().kind === "heading" ? "600" : "400", color: token("foreground") }}>{l().text.replace(/^#+\s*/, "")}</Text>}
               </Each>
             </View>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}${props.stands?.confirmed && !props.stands.stale ? ` · ${when(props.stands.confirmed, props.now)} 你说还是这样` : ""}`}</Text>
+            <Meta>{`${nameThen(writerWord(last()?.by ?? "turn", props.author(last())), "写的")} · ${when(props.note?.updatedAt ?? 0, props.now)}${props.stands?.confirmed && !props.stands.stale ? ` · ${when(props.stands.confirmed, props.now)} 你说还是这样` : ""}`}</Meta>
             <If when={props.stands?.stale ? props.stands : null}>
               {(st) => (
                 <View class="flex-row items-center gap-2">
                   <Glyph status="waiting" size={10} />
                   <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600" }}>可能过时</Text>
                   <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground") }}>{untouchedWord(st())}</Text>
-                  <TextLink label="还是这样" name="现状还是这样" onPress={() => props.onStill(props.note?.updatedAt ?? 0)} />
+                  <Action label="还是这样" name="现状还是这样" onPress={() => props.onStill(props.note?.updatedAt ?? 0)} />
                 </View>
               )}
             </If>
@@ -389,10 +389,10 @@ function StatusCard(props: { note?: MemoryNote; stands?: ProjectView["status"]; 
         }
       >
         <TextField grow lines={5} max={STATUS_MAX} label="现状" placeholder="做到哪了，下一步是什么，在等谁" value={text()} onChange={(v) => text.set(v)} />
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>第一行会出现在项目列表里，agent 每次开始也看得到。它们以后会接着改，整篇换掉</Text>
+        <Meta>第一行会出现在项目列表里，agent 每次开始也看得到。它们以后会接着改，整篇换掉</Meta>
         <View class="flex-row items-center gap-2">
           <Button small label="保存" kind="primary" onPress={save} />
-          <Button small label="取消" kind="quiet" onPress={cancel} />
+          <Button small label="取消" kind="secondary" onPress={cancel} />
         </View>
       </If>
     </Card>
@@ -428,9 +428,9 @@ function FindingBlock(props: {
               <View class="flex-row items-center gap-3">
                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${noteName(x().note)} · ${lineSource(x().line, props.author, props.now)}`}</Text>
+                  <Meta one>{`${noteName(x().note)} · ${lineSource(x().line, props.author, props.now)}`}</Meta>
                 </View>
-                <TextLink
+                <Action
                   label="只留这条"
                   onPress={() =>
                     props.onKeep(
@@ -450,10 +450,10 @@ function FindingBlock(props: {
             <Row first={i() === 0} onPress={() => props.onPick(`${x().note.key}#${x().line.index}`)}>
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{lineSource(x().line, props.author, props.now)}</Text>
+                <Meta one>{lineSource(x().line, props.author, props.now)}</Meta>
               </View>
               <If when={!phone()}>
-                <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(x().note, x().line)} />
+                <Action label="删掉" tone="danger" onPress={() => props.onRemove(x().note, x().line)} />
               </If>
             </Row>
           )}
@@ -468,7 +468,7 @@ function FindingBlock(props: {
                   {l().text.replace(/^[-*]\s*/, "")}
                 </Text>
                 <If when={!phone()}>
-                  <TextLink label="删掉" tone="danger" onPress={() => props.onRemove(n(), l())} />
+                  <Action label="删掉" tone="danger" onPress={() => props.onRemove(n(), l())} />
                 </If>
               </Row>
             )}
@@ -515,7 +515,7 @@ function LineDetail(props: {
       >
         <TextField grow label="改这一条" placeholder="这一条应该是…" value={props.draft} onChange={props.onDraft} onSubmit={props.onSave} />
       </If>
-      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[`${noteName(props.note)} · ${lineSource(props.line, props.author, props.now)}`, ...facts()].join(" · ")}</Text>
+      <Meta>{[`${noteName(props.note)} · ${lineSource(props.line, props.author, props.now)}`, ...facts()].join(" · ")}</Meta>
       <If when={props.line.was.length}>
         <View style={{ paddingTop: 4 }}>
           <Versions items={versions()} />
@@ -534,7 +534,7 @@ function LineDetail(props: {
             }
           >
             <Button small label="保存" kind="primary" onPress={props.onSave} />
-            <Button small label="取消" kind="quiet" onPress={props.onCancel} />
+            <Button small label="取消" kind="secondary" onPress={props.onCancel} />
           </If>
         </View>
       </If>
@@ -561,7 +561,7 @@ function NoteCard(props: { note: MemoryNote; author: Author; now: number; shared
             <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>
               {`第 ${r().version} 版 · ${r().deleted ? "删掉了" : r().by === "job" ? "每日整理改的" : nameThen(writerWord(r().by, props.author(r())), "改的")}`}
             </Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{when(r().at, props.now)}</Text>
+            <Meta>{when(r().at, props.now)}</Meta>
           </Row>
         )}
       </Each>

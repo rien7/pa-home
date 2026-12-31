@@ -51,7 +51,7 @@ test("quiet hours: a night by default, changed by typing; without notices there 
   await app.type("到几点", "9");
   await app.press("存下");
   expect(sent(app).at(-1)).toBe('settings_update {"quiet":{"from":1380,"to":540}}');
-  await app.press("不通知");
+  await app.press("通知你");
   expect(app.texts()).not.toContain("安静时段");
 });
 
@@ -80,7 +80,7 @@ test("an agent with a mode of its own is named, and its form changes it", async 
 
 test("the daemon starts at login or not", async () => {
   const app = await page();
-  await app.press("不启动");
+  await app.press("登录时启动");
   expect(sent(app)).toEqual(["service_set false"]);
   expect(app.texts()).toContain("现在要打开应用才会启动它。启动后关掉应用它也还在");
 });

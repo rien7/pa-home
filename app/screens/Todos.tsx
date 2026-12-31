@@ -5,7 +5,7 @@
 import { signal, Text, token, View } from "nsh";
 import { Toggle } from "nsh/base";
 
-import { ActRow, Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, itemScreens, Tag, TextField, TextLink, type } from "../components";
+import { Meta, ActRow, Button, Card, CardHead, Choices, Face, Glyph, Icon, type IconName, itemScreens, Tag, TextField, Action, Actions, type } from "../components";
 import { type Command, type CommandResult, type GivenPlugin, type OnProject, type OwnPlugin, type ProjectView, type Snapshot, TODO_MAX, type TodoBy } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, authorIn, doesWord, type Hangable, hangable, mountThen, nameThen, ownOff, ownWord, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
@@ -160,7 +160,7 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
           </Toggle>
           <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, color: t().doneAt ? token("muted-foreground") : token("foreground") }}>{t().text}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[props.from, todoLine(t(), authorIn(props.s, "agent"), props.s.now)].filter(Boolean).join(" · ")}</Text>
+            <Meta>{[props.from, todoLine(t(), authorIn(props.s, "agent"), props.s.now)].filter(Boolean).join(" · ")}</Meta>
           </View>
         </ActRow>
       }
@@ -173,7 +173,7 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
         <View class="flex-row items-center gap-2">
           <Button small label="保存" kind="primary" onPress={save} />
           <Button small label="删掉" kind="danger" onPress={props.onRemove} />
-          <Button small label="取消" kind="quiet" onPress={props.onCancel} />
+          <Button small label="取消" kind="secondary" onPress={props.onCancel} />
         </View>
       </View>
     </If>
@@ -202,17 +202,17 @@ function Hung(props: { icon: IconName; name: string; line: string; /** What it h
               <Tag text="私密" />
             </If>
           </View>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.line}</Text>
+          <Meta>{props.line}</Meta>
           <If when={props.own}>{(t) => <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: props.off ? token("destructive") : token("muted-foreground") }}>{t()}</Text>}</If>
         </View>
         <If when={!screens && !props.still}>
-          <View class="flex-row flex-wrap items-center gap-3">
-            <If when={props.onOwn}>{(go) => <TextLink label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
+          <Actions>
+            <If when={props.onOwn}>{(go) => <Action label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
             <If when={props.on}>
-              <TextLink label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
+              <Action label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
             </If>
-            <If when={props.label}>{(label) => <TextLink label={label()} onPress={props.onPress} />}</If>
-          </View>
+            <If when={props.label}>{(label) => <Action label={label()} onPress={props.onPress} />}</If>
+          </Actions>
         </If>
       </View>
     </ActRow>

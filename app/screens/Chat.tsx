@@ -12,7 +12,7 @@
 // of the way (`onOpen` leads to it, and `open` is then all this page shows).
 import { effect, keyboardFrame, Picker, type PickedFile, safeArea, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
 
-import { Back, Button, Face, Glyph, Icon, ListRow, Mark, narrow, num, padX, Page, phone, TextField, TextLink, toneFill, type, type Tone } from "../components";
+import { Meta, Back, Button, Face, Glyph, Icon, ListRow, Mark, narrow, num, padX, Page, phone, TextField, Action, toneFill, type, type Tone } from "../components";
 import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
@@ -245,7 +245,7 @@ function Thread(props: ThreadProps) {
           <Counterpart stream={props.stream} agent={agent()} size={32} />
           <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{streamLabel(props.stream)}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${agent()?.name ?? props.stream.agent}${busy() ? " · 正在回复" : ""}`}</Text>
+            <Meta one>{`${agent()?.name ?? props.stream.agent}${busy() ? " · 正在回复" : ""}`}</Meta>
           </View>
         </View>
       </If>
@@ -418,7 +418,7 @@ function FileChip(props: { name: string; note?: string; failed?: boolean; onRemo
         </If>
       </View>
       <If when={props.onRemove}>
-        <TextLink label="移除" name={`移除${props.name}`} onPress={props.onRemove} />
+        <Action label="移除" name={`移除${props.name}`} onPress={props.onRemove} />
       </If>
     </View>
   );
@@ -436,7 +436,7 @@ function RunLine(props: { at: number; via?: string; turns: TurnView[]; mine: boo
         {(t) => (
           <View class="flex-row items-center gap-1">
             <Glyph status={turnStatus(t())} size={10} />
-            <TextLink inline label={handledWord(t())} onPress={() => props.onTurn?.(t().agent, t().id)} />
+            <Action label={handledWord(t())} onPress={() => props.onTurn?.(t().agent, t().id)} />
           </View>
         )}
       </Each>
@@ -474,8 +474,8 @@ function ReadOnly(props: { stream: StreamView; agent?: AgentView; onChat?: () =>
   const name = () => props.agent?.name ?? props.stream.agent;
   return (
     <View class="flex-row flex-wrap items-center justify-center gap-2" style={{ minHeight: 48, paddingVertical: 12, paddingHorizontal: padX(), borderTopWidth: 1, borderColor: token("border") }}>
-      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.stream.kind === "dm" || props.stream.kind === "group" ? `${name()}在这里替你说话，你在这里只看` : "你在这里只看"}</Text>
-      <TextLink label={`去跟${name()}说`} onPress={props.onChat} />
+      <Meta>{props.stream.kind === "dm" || props.stream.kind === "group" ? `${name()}在这里替你说话，你在这里只看` : "你在这里只看"}</Meta>
+      <Action go label={`去跟${name()}说`} onPress={props.onChat} />
     </View>
   );
 }

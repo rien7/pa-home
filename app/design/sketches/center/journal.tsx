@@ -4,7 +4,7 @@
 // you gave ran as held calls, not turns: they are not lines here.
 import { Scroll, Text, token, View } from "nsh";
 
-import { Button, Card, DayStrip, Face, Glyph, Icon, ListRow, Meter, narrow, num, PageHead, Segmented, type } from "../../../components";
+import { Button, Card, DayStrip, Face, Glyph, Icon, ListRow, Meter, narrow, num, PageHead, Views, type } from "../../../components";
 
 import { dayMarks } from "./home";
 import { Back, padX, Shell } from "./shell";
@@ -21,7 +21,7 @@ export function JournalPage(props: { pane?: "list" | "detail"; scene?: Scene }) 
   const List = () => (
         <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
           <PageHead title="日志" sub={`今天 ${turns.length} 轮 · 共 ${Math.floor(totalS / 60)} 分 ${totalS % 60} 秒 · 用量约 ${tokens.toFixed(1)} 万 tokens`}>
-            <Segmented items={["全部", "没做成", "等你", "例行"]} on={0} />
+            <Views items={["全部", "没做成", "等你", "例行"]} on={0} />
           </PageHead>
           <Card gap={12}>
             <Each of={["work", "life"] as AgentId[]}>

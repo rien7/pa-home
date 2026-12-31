@@ -5,7 +5,7 @@
 // the plugin's icon on the right so you know where it came from.
 import { Text, token, View } from "nsh";
 
-import { CallLine, Entry, Face, Glyph, Icon, type IconName, num, Steps, TextLink, type } from "../../../components";
+import { CallLine, Entry, Face, Glyph, Icon, type IconName, num, Steps, Action, type } from "../../../components";
 
 import { activity, type AgentId, agents, background, clock, memory, reminders, type Scene, streams, toneOf, turns, usual } from "./state";
 
@@ -184,7 +184,7 @@ export function Glance(props: { scope: AgentId | "all" }) {
             sub={r().sub}
             tail={
               <View class="flex-row items-center gap-3">
-                <TextLink tone="strong" label={r().act} />
+                <Action tone="strong" label={r().act} />
                 <If when={props.scope === "all"}>
                   <Face tone={toneOf(r().agent)} mood="idle" size={16} />
                 </If>

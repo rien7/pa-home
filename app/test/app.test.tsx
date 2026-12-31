@@ -66,7 +66,7 @@ test("narrow: 对话 lists the conversations first; one opens as its own screen,
   expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
   await app.press("工作 PA · 和你的对话");
   expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
-  await app.press("‹");
+  await app.press("回到对话");
   expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
   expect(app.texts()).not.toContain("设计评审的纪要整理一下发给 Ann");
 });
@@ -190,11 +190,11 @@ test("memory, narrow: a line opens as its own screen, and back returns to the li
   const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
   await app.press("工作 PA");
   await app.press("记忆 >> nth=0");
-  expect(app.texts()).not.toContain("‹ 记忆");
+  expect(app.shows("回到记忆")).toBe(false);
   await app.press("Ann 喜欢先看结论，再看表");
-  expect(app.texts()).toContain("‹ 记忆");
+  expect(app.shows("回到记忆")).toBe(true);
   expect(app.texts()).not.toContain("要你看一眼");
-  await app.press("‹ 记忆");
+  await app.press("回到记忆");
   expect(app.texts()).toContain("要你看一眼");
 });
 
@@ -259,4 +259,27 @@ test("a message that does not arrive says so and stays in the field", async () =
   // Still there to send again.
   await app.press("发送");
   expect(app.texts()).toContain("没送到：它现在没在运行");
+});
+
+test("narrow, in the app's own title bar: what the bar says starts past the window's buttons, and whose things are shown is at its right end", async () => {
+  const app = await open(entry, { clock: {}, width: 600, height: 800, platform: "macos" as const, modules: { "nsh/desktop": { titleBar: { height: 52, left: 78, right: 0 } } } });
+  // What is drawn in the bar, its own ground left out.
+  const inBar: { x: number; width: number }[] = [];
+  const walk = (n: { frame: { x: number; y: number; width: number; height: number }; children: any[] }) => {
+    if (n.frame.y < 52 && n.frame.height < 52 && n.frame.width < 300) inBar.push(n.frame);
+    n.children.forEach(walk);
+  };
+  app.layoutTree().forEach(walk);
+  expect(Math.min(...inBar.map((f) => f.x))).toBeGreaterThanOrEqual(78);
+  const add = app.layout("新 agent")!;
+  expect(add.x + add.width).toBe(600 - 16);
+});
+
+test("wide, in the app's own title bar: whose things are shown sits at the strip's right end, clear of the window's buttons", async () => {
+  const app = await open(entry, { clock: {}, width: 1280, height: 900, platform: "macos" as const, modules: { "nsh/desktop": { titleBar: { height: 40, left: 78, right: 0 } } } });
+  const all = app.layout("全部 >> nth=0")!;
+  const add = app.layout("新 agent >> nth=0")!;
+  expect(all.y).toBeLessThan(40);
+  expect(all.x).toBeGreaterThan(78);
+  expect(add.x + add.width).toBe(1280 - 12);
 });

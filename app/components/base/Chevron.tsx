@@ -1,10 +1,12 @@
-// The way in at a row's end, on a phone: the row opens a screen.
-import { Text, token } from "nsh";
+// The way in at a row's end: the row opens what it names. Drawn, never typed.
+import { token, View } from "nsh";
 
-export function Chevron() {
+import { Icon } from "./Icon";
+
+export function Chevron(props: { lit?: boolean }) {
   return (
-    <Text accessible={false} style={{ fontSize: 20, lineHeight: 22, color: token("muted-foreground"), alignSelf: "center", flexShrink: 0 }}>
-      ›
-    </Text>
+    <View accessible={false} style={{ alignSelf: "center", flexShrink: 0 }}>
+      <Icon name="chevron" color={props.lit ? token("foreground") : token("muted-foreground")} />
+    </View>
   );
 }

@@ -23,7 +23,7 @@ export default definePage({
       size: [520, 140],
       render: () => (
         <Stage card>
-          <Bracket actions={<><Button small label="合并成一条" /><Button small label="不是重复" kind="quiet" /></>}>
+          <Bracket actions={<><Button small label="合并成一条" /><Button small label="不是重复" kind="secondary" /></>}>
             <Note text="对花生过敏" sub="你说的 · 11 月 2 日" />
             <Note text="不吃花生" sub="它记下的 · 12 月 1 日" />
           </Bracket>

@@ -4,7 +4,7 @@
 // contacts, so with several agents the page repeats per agent.
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Mark, Meter, Notice, num, Page, PageHead, QrCode, Row, TextField, TextLink, type } from "../components";
+import { Meta, Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Mark, Meter, Notice, num, Page, PageHead, QrCode, Row, TextField, Action, Actions, type } from "../components";
 import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, GroupView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
@@ -100,7 +100,7 @@ function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many
           <Mark name={x().name ?? "?"} size={24} />
           <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{where()}</Text>
+            <Meta one>{where()}</Meta>
           </View>
         </>
       )}
@@ -110,7 +110,7 @@ function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many
         <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
           <View>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{where()}</Text>
+            <Meta>{where()}</Meta>
           </View>
           <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{x().text || "（没有文字）"}</Text>
           <If
@@ -118,7 +118,7 @@ function StrangerRow(props: { s: Snapshot; x: StrangerView; first: boolean; many
             else={
               screens ? null : <View class="flex-row items-center gap-3">
                 <Button small label="加为联系人" onPress={props.onAdd} />
-                <TextLink label="不理" onPress={props.onForget} />
+                <Action label="不理" onPress={props.onForget} />
               </View>
             }
           >
@@ -209,9 +209,9 @@ function Messengers(props: { s: Snapshot; agent: AgentView; desk: Desk; send: Se
                   </If>
                 </If>
               </View>
-              <If when={screens ? undefined : grant()}>{(url) => <TextLink label="开通权限" onPress={() => void openUrl(url()).catch(() => undefined)} />}</If>
+              <If when={screens ? undefined : grant()}>{(url) => <Action go label="开通权限" onPress={() => void openUrl(url()).catch(() => undefined)} />}</If>
               <If when={!screens && connected()}>
-                <TextLink label="断开" onPress={cut} />
+                <Action label="断开" onPress={cut} />
               </If>
               <If when={screens ? null : act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
             </View>
@@ -266,8 +266,8 @@ function TelegramForm(props: { desk: Desk; agent: AgentView; onClose: () => void
         </View>
       </Field>
       <View class="flex-row items-center gap-4">
-        <TextLink label="打开 BotFather" onPress={() => void openUrl("https://t.me/BotFather").catch(() => undefined)} />
-        <TextLink label="先不接" onPress={props.onClose} />
+        <Action go edge="start" label="打开 BotFather" onPress={() => void openUrl("https://t.me/BotFather").catch(() => undefined)} />
+        <Action label="先不接" onPress={props.onClose} />
       </View>
     </View>
   );
@@ -322,8 +322,8 @@ function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | u
         </Text>
       </If>
       <View class="flex-row items-center gap-4">
-        <TextLink label="打开开放平台" onPress={() => void openUrl(region() === "lark" ? "https://open.larksuite.com/app" : "https://open.feishu.cn/app").catch(() => undefined)} />
-        <TextLink label="先不接" onPress={props.onClose} />
+        <Action go edge="start" label="打开开放平台" onPress={() => void openUrl(region() === "lark" ? "https://open.larksuite.com/app" : "https://open.feishu.cn/app").catch(() => undefined)} />
+        <Action label="先不接" onPress={props.onClose} />
       </View>
     </View>
   );
@@ -346,7 +346,7 @@ function CodeStep(props: { link: string; code: string; /** The console's page th
           <View class="gap-1">
             <Text style={{ ...type.body, color: token("foreground-secondary") }}>先在开放平台给应用开通它要用的权限、事件和回调，确认后发布一个版本。没开通的，它就收不到或回不了。</Text>
             <View class="flex-row">
-              <TextLink label="一键开通" onPress={() => void openUrl(url()).catch(() => undefined)} />
+              <Action edge="start" go label="一键开通" onPress={() => void openUrl(url()).catch(() => undefined)} />
             </View>
           </View>
         )}
@@ -356,13 +356,13 @@ function CodeStep(props: { link: string; code: string; /** The console's page th
         <View selectable>
           <Text style={{ ...type.read, ...num, color: token("foreground") }}>{props.code}</Text>
         </View>
-        <TextLink label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />
+        <Action label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />
       </View>
       <QrCode text={props.link} label="打开机器人的二维码" />
       <View class="flex-row items-center gap-3">
         <Button small kind="primary" label="在飞书里打开" onPress={open} />
         <If when={unopened()}>
-          <Text style={{ ...type.caption, color: token("destructive") }}>打不开，用手机扫上面的码</Text>
+          <Meta wrong>打不开，用手机扫上面的码</Meta>
         </If>
       </View>
     </View>
@@ -384,7 +384,7 @@ function LinkStep(props: { link: string }) {
       <View class="flex-row items-center gap-3">
         <Button small kind="primary" label="在 Telegram 里打开" onPress={open} />
         <If when={unopened()}>
-          <Text style={{ ...type.caption, color: token("destructive") }}>打不开，用手机扫上面的码</Text>
+          <Meta wrong>打不开，用手机扫上面的码</Meta>
         </If>
       </View>
     </View>
@@ -420,7 +420,7 @@ function WechatStep(props: { b: BridgeView; send: Send }) {
         <If when={over()}>
           <Button small kind="primary" label="换一个码" onPress={() => void props.send({ kind: "wechat_login", agent: props.b.agent }, "没拿到二维码")} />
         </If>
-        <TextLink label="先不接" onPress={() => void props.send({ kind: "wechat_cancel", agent: props.b.agent }, "没停下")} />
+        <Action label="先不接" onPress={() => void props.send({ kind: "wechat_cancel", agent: props.b.agent }, "没停下")} />
       </View>
     </View>
   );
@@ -440,7 +440,7 @@ function People(props: { s: Snapshot; agent: AgentView; desk: Desk; form: Form |
           <CardHead icon="contacts" title="它认识的人" count={mine().length} />
         </View>
         <If when={!props.form}>
-          <TextLink label="添加" onPress={() => props.onForm(blank())} />
+          <Action lead="plus" label="添加" onPress={() => props.onForm(blank())} />
         </If>
       </View>
       <If when={props.form && !props.form.was}>
@@ -519,7 +519,7 @@ function GroupRow(props: { g: GroupView; s: Snapshot; first: boolean; onMode: (m
           <Mark name={groupName(g())} size={24} />
           <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{groupName(g())}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[where(), g().mode === "self" ? "自己看着回" : "被叫到才回"].join(" · ")}</Text>
+            <Meta one>{[where(), g().mode === "self" ? "自己看着回" : "被叫到才回"].join(" · ")}</Meta>
           </View>
         </>
       )}
@@ -542,7 +542,7 @@ function GroupRow(props: { g: GroupView; s: Snapshot; first: boolean; onMode: (m
           />
           <If when={!screens}>
             <View class="flex-row">
-              <TextLink label="不再读" onPress={props.onStop} />
+              <Action edge="start" label="不再读" onPress={props.onStop} />
             </View>
           </If>
         </View>
@@ -584,11 +584,11 @@ function ContactRow(props: { c: ContactView; s: Snapshot; desk: Desk; held: Held
               <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{ways()}</Text>
             </View>
             <If when={!screens}>
-              <View class="flex-row items-center gap-3">
-                <TextLink label={reading() ? "收起记忆" : "记忆"} name={nameThen(c().name, reading() ? "收起记忆" : "的记忆")} onPress={() => reading.set(!reading())} />
-                <TextLink label="修改" onPress={props.onEdit} />
-                <TextLink label="移除" tone="danger" onPress={props.onRemove} />
-              </View>
+              <Actions>
+                <Action label={reading() ? "收起记忆" : "记忆"} name={nameThen(c().name, reading() ? "收起记忆" : "的记忆")} onPress={() => reading.set(!reading())} />
+                <Action label="修改" onPress={props.onEdit} />
+                <Action label="移除" tone="danger" onPress={props.onRemove} />
+              </Actions>
             </If>
           </View>
           {/* On a phone its screen is where it is read. */}
@@ -654,7 +654,7 @@ function ContactForm(props: { desk: Desk; form: Form; onForm: (f: Form | null) =
       </If>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" label={f().was ? "存下" : "加上"} onPress={() => void save()} />
-        <TextLink label="算了" onPress={() => props.onForm(null)} />
+        <Button kind="secondary" label="取消" onPress={() => props.onForm(null)} />
       </View>
     </View>
   );

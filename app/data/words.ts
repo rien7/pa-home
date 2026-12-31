@@ -58,7 +58,7 @@ export const phoneWord = (t: Pick<PushTargetView, "address">) => {
 };
 /** Why no phone rings now, though there is one; null: it does. */
 export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay" | "pushRefused">): string | null =>
-  s.relay?.by !== "hub" ? "没接着 pa-hub，现在不会响" : !s.settings.notify ? "上面选了「不通知」，手机也不会响" : s.relay.state !== "open" ? "现在没连上 pa-hub，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在 pa-hub 上另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
+  s.relay?.by !== "hub" ? "没接着 pa-hub，现在不会响" : !s.settings.notify ? "上面关了「通知你」，手机也不会响" : s.relay.state !== "open" ? "现在没连上 pa-hub，接上了才会响" : s.pushRefused ? "这台的令牌不能发提醒，所以不会响。在 pa-hub 上另建一个令牌，除了 relay:open 还带上 push:wake 和 push:target，再到「中继」里换上" : null;
 
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };

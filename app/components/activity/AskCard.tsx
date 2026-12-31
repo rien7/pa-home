@@ -12,11 +12,12 @@ import { type Signal, signal, Text, token, View } from "nsh";
 import { Face } from "../agent/Face";
 import { Button } from "../base/Button";
 import { TextField } from "../base/TextField";
-import { TextLink } from "../base/TextLink";
+import { Action } from "../base/Button";
 import { Glyph } from "../status/Glyph";
 import { Meter } from "../status/Meter";
 import { num, type, type Status, type Tone } from "../theme";
 import { CallLine } from "./CallLine";
+import { Meta } from "../base/Words";
 
 /** `typed`: an answer in the person's own words (the free field), its label the words in 「」. */
 export type AskOption = { label: string; primary?: boolean; recommended?: boolean; stop?: boolean; typed?: boolean };
@@ -82,7 +83,7 @@ function Answered(props: Props & { answer: AskAnswer }) {
         <Face tone={props.tone} mood="idle" size={18} />
         <Glyph status={glyphOf(a())} size={10} />
         <Text style={{ ...type.caption, color: headColor(), fontWeight: "600", maxWidth: "55%", numberOfLines: 1 }}>{headOf(a())}</Text>
-        <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{props.where}</Text>
+        <Meta one>{props.where}</Meta>
         <View class="flex-1" />
         <If when={a().at && a().state !== "sending"}>
           <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), numberOfLines: 1 }}>{a().at}</Text>
@@ -94,7 +95,7 @@ function Answered(props: Props & { answer: AskAnswer }) {
           <View class="flex-row items-center gap-3">
             <Meter value={a().left ?? 1} width={64} label={`${a().seconds ?? 0} 秒后发出`} />
             <Text class="flex-1" style={{ ...type.caption, ...num, color: token("muted-foreground"), numberOfLines: 1 }}>{`${a().seconds ?? 0} 秒后发出`}</Text>
-            <TextLink tone="strong" label="撤回" onPress={props.onUndo} />
+            <Action tone="strong" label="撤回" onPress={props.onUndo} />
           </View>
         </If>
         <If when={a().state === "running" && a().call}>
@@ -106,7 +107,7 @@ function Answered(props: Props & { answer: AskAnswer }) {
               {a().note ?? ""}
             </Text>
             <If when={a().state === "done" && a().lasting}>
-              <TextLink label="收回" onPress={props.onRevoke} />
+              <Action label="收回" onPress={props.onRevoke} />
             </If>
             <If when={a().state === "failed"}>
               <Button small label="重试" onPress={props.onRetry} />
@@ -129,7 +130,7 @@ function Open(props: Props & { draft: Signal<string> }) {
         <Face tone={props.tone} mood="idle" size={18} />
         <Glyph status="waiting" size={10} />
         <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600", maxWidth: "40%", numberOfLines: 1 }}>{props.kind}</Text>
-        <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{props.where}</Text>
+        <Meta one>{props.where}</Meta>
         <View class="flex-1" />
         <If when={props.expires}>
           <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), maxWidth: "40%", numberOfLines: 1 }}>{`${props.expires} 过期`}</Text>

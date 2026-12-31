@@ -6,6 +6,7 @@ import { Text, token, View } from "nsh";
 
 import { Row } from "../base/Row";
 import { num, type } from "../theme";
+import { Meta } from "../base/Words";
 
 export function Entry(props: { lead?: any; title: string; sub?: string; /** When, said small after the title, never a column of its own. */ at?: string; dim?: boolean; tail?: any; first?: boolean; /** Opens what it names. */ onPress?: () => void; children?: any }) {
   return (
@@ -21,7 +22,7 @@ export function Entry(props: { lead?: any; title: string; sub?: string; /** When
           </If>
         </View>
         <If when={props.sub}>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.sub}</Text>
+          <Meta>{props.sub}</Meta>
         </If>
         {props.children}
       </View>

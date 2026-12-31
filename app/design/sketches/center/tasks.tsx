@@ -5,7 +5,7 @@
 // every lane. Below, the same tasks grouped by what they need.
 import { Scroll, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Glyph, Lanes, num, PageHead, Row, Segmented, Steps, TextLink, type } from "../../../components";
+import { Button, Card, CardHead, Face, Glyph, Lanes, num, PageHead, Row, Views, Steps, Action, type } from "../../../components";
 
 import { padX, Shell } from "./shell";
 import { type Scene, type TaskRun, toneOf, usual } from "./state";
@@ -66,7 +66,7 @@ function TaskLine(props: { t: TaskRun; first: boolean }) {
           <Button small label="重试" />
         </If>
         <If when={t().status === "live"}>
-          <TextLink tone="danger" label="停止" />
+          <Action tone="danger" label="停止" />
         </If>
       </View>
     </Row>
@@ -82,7 +82,7 @@ export function TasksPage(props: { scene?: Scene }) {
     <Shell scope="all" section="tasks" scene={sc()}>
       <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
         <PageHead title="任务" sub={`今天 ${runs().length} 个 · ${live} 个没完成 · agent 交给 worker 去做的事都在这里`}>
-          <Segmented items={["今天", "7 天", "全部"]} on={0} />
+          <Views items={["今天", "7 天", "全部"]} on={0} />
         </PageHead>
         <Card gap={8}>
           <CardHead title="最近 3 小时" count={`另外 ${lanes(runs()).hidden} 个已结束，在下面的列表里`} />

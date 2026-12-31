@@ -3,7 +3,7 @@
 // from and that it may do whatever the app may.
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, TextLink, type } from "../components";
+import { Meta, Button, Card, CardHead, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, Action, type } from "../components";
 import type { OfferView, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { API, type Extended, type ExtensionState } from "../data/extensions";
@@ -150,7 +150,7 @@ function Installed(props: { x: ExtensionState; first: boolean; name: string; fro
           <Why failed={props.failed} />
           <If when={!screens && props.onRemove}>
             <View class="flex-row">
-              <TextLink label="卸载" tone="danger" onPress={() => props.onRemove!()} />
+              <Action edge="start" label="卸载" tone="danger" onPress={() => props.onRemove!()} />
             </View>
           </If>
         </View>
@@ -179,7 +179,7 @@ function Sources(props: { shop: Shop; given: string[]; all: ExtensionState[]; op
           <CardHead title="可以装的" />
         </View>
         <If when={props.given.length}>
-          <TextLink label={props.shop.looking() ? "正在看" : "再看一次"} onPress={() => void props.shop.look()} />
+          <Action label={props.shop.looking() ? "正在看" : "再看一次"} onPress={() => void props.shop.look()} />
         </If>
       </View>
       <If when={!props.given.length}>
@@ -195,7 +195,7 @@ function Sources(props: { shop: Shop; given: string[]; all: ExtensionState[]; op
                 </If>
                 <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{x().source}</Text>
               </View>
-              <TextLink label="去掉来源" tone="danger" onPress={() => props.onDrop(x().source)} />
+              <Action label="去掉来源" tone="danger" onPress={() => props.onDrop(x().source)} />
             </View>
             <SourceLine view={x().view} looking={props.shop.looking()} />
             <Each of={x().view?.offers ?? []} key={(o) => o.id}>
@@ -271,7 +271,7 @@ function Offer(props: { o: OfferView; first: boolean; source: string; has?: Exte
               <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{o().description}</Text>
             </If>
             <If when={unfit()}>
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`装不了：它是给 ${o().api} 版的扩展接口做的，这里是 ${API} 版`}</Text>
+              <Meta>{`装不了：它是给 ${o().api} 版的扩展接口做的，这里是 ${API} 版`}</Meta>
             </If>
           </View>
           <If when={props.has} else={
@@ -291,11 +291,11 @@ function Offer(props: { o: OfferView; first: boolean; source: string; has?: Exte
               <Text style={{ ...type.micro, color: token("muted-foreground"), paddingTop: 6 }}>从这里下载</Text>
               <Text style={{ ...type.caption, color: token("foreground") }}>{o().url}</Text>
             </View>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>没有人核对过它是谁写的。只装你信得过的来源里的</Text>
+            <Meta>没有人核对过它是谁写的。只装你信得过的来源里的</Meta>
             <Why failed={props.failed} />
             <View class="flex-row items-center gap-4">
               <Button kind="primary" small label={props.busy ? "正在装" : "装进应用"} onPress={props.onPut} />
-              <TextLink label="先不" onPress={() => props.onOpen(false)} />
+              <Action label="先不" onPress={() => props.onOpen(false)} />
             </View>
           </View>
         </If>

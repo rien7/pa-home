@@ -2,7 +2,7 @@
 // report to hand to someone else, shown before it goes anywhere.
 import { Clipboard, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Fitted, Glyph, num, Page, PageHead, Row, TextLink, type } from "../components";
+import { Button, Card, CardHead, Face, Fitted, Glyph, num, Page, PageHead, Row, Action, type } from "../components";
 import type { DiagnosticsView, LogLine, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayShort, hm, linkSaid, refusalWord, type Trouble, troublesOf } from "../data/words";
@@ -71,7 +71,7 @@ export function WhyNot(props: { desk: Desk }) {
   const got = signal<DiagnosticsView | null | undefined>(undefined);
   const lines = () => (got()?.log ?? []).slice(-12);
   return (
-    <If when={got() !== undefined} else={<TextLink label="看它的日志" onPress={() => void props.desk.diagnostics().then((v) => got.set(v))} />}>
+    <If when={got() !== undefined} else={<Action label="看它的日志" onPress={() => void props.desk.diagnostics().then((v) => got.set(v))} />}>
       <View selectable style={{ maxWidth: 560, padding: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") }}>
         <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{lines().length ? lines().map((l) => `${hm(l.at)} ${l.text}`).join("\n") : "它什么都没记下"}</Text>
       </View>
@@ -95,7 +95,7 @@ function Log(props: { s: Snapshot; scope: Scope; view: DiagnosticsView | null | 
             <View class="flex-1">
               <CardHead title="daemon 日志" count={props.view ? "新的在上" : ""} />
             </View>
-            <TextLink label="再读一次" onPress={props.onRead} />
+            <Action label="再读一次" onPress={props.onRead} />
           </View>
           <If when={shown().length} else={<Quiet text={empty()} />}>
             <Each of={shown()} key={(l, i) => `${l.at}/${i}/${l.text}`}>
@@ -120,7 +120,7 @@ function Log(props: { s: Snapshot; scope: Scope; view: DiagnosticsView | null | 
             </Each>
             <If when={lines().length > shown().length}>
               <View class="flex-row" style={{ paddingTop: 8 }}>
-                <TextLink label={`再看 ${lines().length - shown().length} 行`} onPress={() => all.set(true)} />
+                <Action edge="start" label={`再看 ${lines().length - shown().length} 行`} onPress={() => all.set(true)} />
               </View>
             </If>
           </If>

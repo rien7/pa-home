@@ -5,7 +5,7 @@
 // elsewhere (another device, the chat) leaves the list.
 import { signal, Text, token, View } from "nsh";
 
-import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, TextLink, type } from "../components";
+import { Meta, AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, Action, type } from "../components";
 import type { AskView, Snapshot } from "../../protocol/src/index.ts";
 import type { AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -92,13 +92,13 @@ export function AskList(props: { desk: Desk; items: AskView[]; compact?: boolean
         )}
       </Each>
       <If when={props.limit && shown().length > props.limit}>
-        <TextLink label={`还有 ${shown().length - props.limit!} 件`} />
+        <View style={{ paddingTop: 10 }}><Meta>{`还有 ${shown().length - props.limit!} 件`}</Meta></View>
       </If>
       <If when={props.offer}>
         {(o) => (
           <View class="flex-row flex-wrap items-center gap-2" style={{ borderTopWidth: 1, borderColor: token("border"), marginTop: 8, paddingTop: 12 }}>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{o().text}</Text>
-            <TextLink label={o().label} onPress={() => o().onPress()} />
+            <Meta>{o().text}</Meta>
+            <Action label={o().label} onPress={() => o().onPress()} />
           </View>
         )}
       </If>
