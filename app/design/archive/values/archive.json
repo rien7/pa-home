@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "page": "values",
+  "moves": [
+    [
+      "pages/values.tsx",
+      "archive/values/values.tsx"
+    ],
+    [
+      "sketches/values/a.tsx",
+      "archive/values/sketches/values/a.tsx"
+    ],
+    [
+      "sketches/values/b.tsx",
+      "archive/values/sketches/values/b.tsx"
+    ],
+    [
+      "sketches/values/data.ts",
+      "archive/values/sketches/values/data.ts"
+    ]
+  ],
+  "archivedAt": "2026-12-31T04:45:29.875Z"
+}

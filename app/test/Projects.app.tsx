@@ -22,12 +22,22 @@ mount(() => (
       if (c.kind === "project_restore") return change(c.project, ({ archivedAt: _, ...p }) => p);
       if (c.kind === "plugin_mount" && c.plugin !== "todo") {
         const { plugin, agent, name } = c;
-        return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, private: p.kind === "owner", agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
+        const { snapshot } = change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin, private: p.kind === "owner", agent, name }] : p.mounts.filter((m) => m.plugin !== plugin || m.agent !== agent || m.name !== name) }));
+        const private_ = s.projects.find((p) => p.id === c.project)?.kind === "owner";
+        const at = <T extends { project: string }>(mounts: T[]) => (c.on ? [...mounts, { project: c.project, private: private_ }] : mounts.filter((m) => m.project !== c.project));
+        // The plugin says it too.
+        if (plugin === "server") return { snapshot: { ...snapshot, plugins: snapshot.plugins.map((x) => (x.agent === agent && x.name === name ? { ...x, mounts: at(x.mounts) } : x)) } };
+        return { snapshot: { ...snapshot, uses: snapshot.uses.map((u) => (u.agent === agent && u.package === name ? { ...u, mounts: at(u.mounts) } : u)) } };
       }
       if (c.kind === "plugin_mount") return change(c.project, (p) => ({ ...p, mounts: c.on ? [...p.mounts, { plugin: "todo", private: p.kind === "owner", items: [], more: 0 }] : p.mounts.filter((m) => m.plugin !== c.plugin) }));
       if (c.kind === "mount_values") {
         if (c.values.some((v) => v.name.includes(" "))) return { result: { ok: false, error: "values", code: "invalid", field: "values" } };
-        return change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || !("name" in m) || m.name !== c.name ? m : { plugin: m.plugin, agent: m.agent, name: m.name, private: m.private, ...(c.values.length ? { own: { names: c.values.map((v) => v.name) } } : {}) })) }));
+        const own = c.values.length ? { own: { names: c.values.map((v) => v.name) } } : {};
+        const at = <T extends { project: string; private: boolean }>(mounts: T[]) => mounts.map((m) => (m.project !== c.project ? m : { project: m.project, private: m.private, ...own }));
+        const { snapshot } = change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || !("name" in m) || m.name !== c.name ? m : { plugin: m.plugin, agent: m.agent, name: m.name, private: m.private, ...own })) }));
+        // The plugin says it too.
+        if (c.plugin === "server") return { snapshot: { ...snapshot, plugins: snapshot.plugins.map((x) => (x.agent === c.agent && x.name === c.name ? { ...x, mounts: at(x.mounts) } : x)) } };
+        return { snapshot: { ...snapshot, uses: snapshot.uses.map((u) => (u.agent === c.agent && u.package === c.name ? { ...u, mounts: at(u.mounts) } : u)) } };
       }
       if (c.kind === "mount_set") return change(c.project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin !== c.plugin || ("name" in c && "name" in m && (m.agent !== c.agent || m.name !== c.name)) ? m : { ...m, private: c.private })) }));
       const items = (project: string, f: (all: TodoView[]) => TodoView[]) => change(project, (p) => ({ ...p, mounts: p.mounts.map((m) => (m.plugin === "todo" ? { ...m, items: f(m.items) } : m)) }));

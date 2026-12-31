@@ -133,6 +133,7 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: mount_set p-tank true memory");
   await app.press("插件");
+  await app.press("field-notes · 家里的 Mac mini >> nth=1");
   await app.press("field-notes · 家里的 Mac mini 设为私密");
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: mount_set home:work true package work field-notes");

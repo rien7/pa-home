@@ -621,12 +621,6 @@ export const ownOff = (x: Hangable) => !!x.own && (x.own.lost || x.own.state ===
 export const ownWord = (has: boolean) => (has ? "改单独的值" : "单独填值");
 /** The parts of an agent's package that are for one project alone. */
 const partsAt = (s: Snapshot, m: GivenPlugin, project: string) => (m.plugin === "package" ? s.parts.filter((p) => p.agent === m.agent && p.plugin === m.name && p.project === project) : []);
-/** Where one has values of its own, a line each. */
-export const ownLines = (s: Snapshot, mounts: HungOn[]): string[] =>
-  hangsOn(s, mounts).flatMap((p) => {
-    const own = mounts.find((x) => x.project === p.id)?.own;
-    return own ? [`在${p.kind === "home" ? "它自己那里" : placeName(p)}${ownLine(own)}`] : [];
-  });
 export function hangable(s: Snapshot, p: ProjectView): Hangable[] {
   const at = (m: GivenPlugin) => p.mounts.find((x) => x.plugin === m.plugin && x.agent === m.agent && x.name === m.name);
   return s.agents
@@ -649,11 +643,6 @@ export const placeName = (p: ProjectView) => (p.kind === "home" ? "它自己" : 
 export const privateWord = (to: boolean) => (to ? "设为私密" : "不再私密");
 /** The same of one thing somewhere, about to be done or done: "把「我」的笔记设为私密". */
 export const privateThen = (where: string, m: Parameters<typeof mountThen>[1], to: boolean, done = false) => nameThen(mountThen(`把${where}的`, m), to ? (done ? "设成了私密" : "设为私密") : done ? "改成了不再私密" : "改成不再私密");
-/** Where something is private, and what that does. */
-export function privateLine(s: Snapshot, mounts: HungOn[]): string | undefined {
-  const there = hangsOn(s, mounts.filter((m) => m.private));
-  return there.length ? `在${there.map((p) => (p.kind === "home" ? "它自己那里" : placeName(p))).join("、")}是私密的：读过外来的内容以后，要往里写会先问你` : undefined;
-}
 /** Where it hangs, unless it is where everything new does: with the agent itself, and nowhere else. On projects the agent has not open it is there, and waits. */
 export function hangsLine(s: Snapshot, a: AgentView, mounts: HungOn[]): string | undefined {
   const on = hangsOn(s, mounts);
@@ -1032,9 +1021,6 @@ export const codeLine = (p: PackageView, now: number): string =>
 
 /** A setting by the name the plugin gave it. */
 export const settingName = (s: PluginSetting) => s.label ?? s.name;
-
-/** Those it cannot do without and that are not set yet in this agent. */
-export const settingsMissing = (p: PackageView | undefined, u: PackageUse): PluginSetting[] => (p?.settings ?? []).filter((x) => x.required && !u.values.includes(x.name));
 
 /** Why a setting's options are not listed, by what the daemon said. */
 export const optionsWord: Record<Exclude<SettingOptions, { options: unknown }>["problem"] | "no_daemon", string> = {

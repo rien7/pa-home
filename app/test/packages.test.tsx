@@ -31,9 +31,13 @@ test("one whose servers hang nowhere is not still going in; one of skills alone 
 
 test("an installed plugin is made private where it hangs; one of skills alone has nothing to be private", async () => {
   const app = await page("生活 PA");
+  await app.press("field-notes >> nth=1");
   await app.press("field-notes 设为私密");
   await app.wait(5200);
   expect(sent(app)).toBe("sent: mount_set home:life package life/field-notes private");
+  await app.press("回到插件");
+  await app.press("reading-list >> nth=1");
+  expect(app.texts()).not.toContain("挂在哪");
   await expect(app.press("reading-list 设为私密")).rejects.toThrow();
 });
 
@@ -54,6 +58,8 @@ test("a directory is installed, updated from where it was, and a wrong one is to
 test("a program of a plugin runs once its owner saw what it is", async () => {
   const app = await page("工作 PA");
   expect(app.texts()).toContain("有 1 个技能、说明，2 样要你看一下");
+  expect(app.texts()).toContain("要登录");
+  await app.press("field-notes >> nth=1");
   await app.press("看看它要运行什么");
   expect(app.texts()).toContain("/usr/bin/node /home/owner/.pa-home/plugins/field-notes/server.js --store /home/owner/.pa-home/agents/work/packages/field-notes");
   await app.press("让它运行");
@@ -64,17 +70,21 @@ test("a program of a plugin runs once its owner saw what it is", async () => {
   expect(sent(app)).toBe("sent: package_trust work field-notes local synthetic | plugin_login work field-notes/web | package_untrust work field-notes local");
 });
 
-test("the values it wants are typed once, for one agent; what is not typed stays", async () => {
+test("the values it wants are typed once, for one agent; how it is asked takes effect when picked", async () => {
   const app = await page("生活 PA");
-  expect(app.texts()).toContain("web：还差 FIELD_KEY");
   expect(app.texts()).toContain("这台电脑上没装它，在上面装好就能接着用");
-  await app.press("填上");
+  expect(app.texts()).toContain("要填 1 项");
+  await app.press("field-notes >> nth=1");
+  expect(app.texts()).toContain("web：还差 FIELD_KEY");
+  await app.press("FIELD_KEY，平时：还没填");
   await app.type("FIELD_KEY", "synthetic");
-  await app.press("不用问你");
   await app.press("存下");
-  expect(sent(app)).toBe('sent: package_set life field-notes {"ask":"never","values":[{"name":"FIELD_KEY","value":"synthetic"}]}');
+  await app.press("不用问你");
+  expect(sent(app)).toBe('sent: package_set life field-notes {"values":[{"name":"FIELD_KEY","value":"synthetic"}]} | package_set life field-notes {"ask":"never"}');
   await app.press("再试一次");
-  await app.press("启用");
+  await app.press("回到插件");
+  await app.press("reading-list >> nth=1");
+  await app.press("reading-list 启用");
   expect(sent(app)).toContain("plugin_retry life field-notes local | package_set life reading-list true");
 });
 
@@ -106,39 +116,45 @@ test("a plugin's code runs once its files were approved, and the approval is tak
 
 test("a setting is picked from what its code lists, and what depends on it is listed again", async () => {
   const app = await page("工作 PA");
-  expect(app.texts()).toContain("还要设 Lody workspace");
-  expect(app.texts()).toContain("它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看");
-  await app.press("填上");
+  expect(app.texts()).toContain("要填 1 项");
+  await app.press("lody >> nth=1");
+  await app.press("LODY_WORKSPACE，平时：还没填");
   expect(app.texts()).toContain("批准它的代码以后才列得出来");
+  // Its code is approved from its page too.
   await app.press("lody 看看它的代码");
   await app.press("批准");
-  // Listed now; the one the code says first is picked, and the computers of it are listed.
+  // Listed now; the one the code says first is picked.
   await app.wait(50);
   expect(app.texts()).toContain("自己的");
-  expect(app.texts()).toContain("laptop");
   await app.press("团队");
+  await app.press("存下");
+  // What depends on it is listed by the one it has now.
+  await app.press("LODY_MACHINE，平时：没给");
   await app.wait(50);
   expect(app.texts()).toContain("build (offline)");
   expect(app.texts()).not.toContain("laptop");
   await app.press("studio");
   await app.press("存下");
-  expect(sent(app)).toBe(`sent: package_code_trust lody ${codePlugin().code!.hash} | package_set work lody {"ask":"writes","values":[{"name":"LODY_WORKSPACE","value":"ws-team"},{"name":"LODY_MACHINE","value":"m-studio"}]}`);
-  expect(app.texts()).not.toContain("还要设 Lody workspace");
+  expect(sent(app)).toBe(`sent: package_code_trust lody ${codePlugin().code!.hash} | package_set work lody {"values":[{"name":"LODY_WORKSPACE","value":"ws-team"}]} | package_set work lody {"values":[{"name":"LODY_WORKSPACE"},{"name":"LODY_MACHINE","value":"m-studio"}]}`);
+  expect(app.texts()).not.toContain("还没填");
 });
 
 test("a computer is not set when it need not be; why the list is not there is said", async () => {
   const app = await page("工作 PA");
   await app.press("lody 看看它的代码");
   await app.press("批准");
-  await app.press("填上");
+  await app.press("lody >> nth=1");
+  await app.press("LODY_WORKSPACE，平时：还没填");
   await app.wait(50);
-  await app.press("不设");
   await app.press("存下");
-  expect(sent(app)).toContain(`package_set work lody {"ask":"writes","values":[{"name":"LODY_WORKSPACE","value":"ws-own"}]}`);
-  // Saved: what it is set to is picked again, and the computers of it are listed.
-  await app.press("修改 >> nth=1");
+  expect(sent(app)).toContain(`package_set work lody {"values":[{"name":"LODY_WORKSPACE","value":"ws-own"}]}`);
+  // Saved: the computers of the one it has are listed.
+  await app.press("LODY_MACHINE，平时：没给");
   await app.wait(50);
   expect(app.texts()).toContain("laptop");
+  await app.press("不设");
+  await app.press("存下");
+  expect(sent(app).endsWith(`package_set work lody {"values":[{"name":"LODY_WORKSPACE"}]}`)).toBe(true);
 });
 
 test("what the sources have is installed and updated from there; one refused says why", async () => {
