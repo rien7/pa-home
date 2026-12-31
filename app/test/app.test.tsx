@@ -68,6 +68,18 @@ test("on a desktop Return sends; send waits until there is something to send, an
   expect(app.texts()).toContain("正在送…");
 });
 
+test("the field is as tall as its words, with room to spare, up to eight lines; only past them do the words scroll inside", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  const tall = () => app.layout("消息")!.height;
+  const one = tall();
+  await app.type("消息", "一\n二\n三");
+  expect(tall()).toBe(one + 2 * (one - 2));
+  await app.type("消息", "\n四\n五\n六\n七\n八\n九\n十\n十一");
+  expect(tall()).toBe(8 * (one - 2) + 2);
+});
+
 test("an agent's markdown is drawn, not shown as marks; a message under the pointer can be copied", async () => {
   const app = await open(entry, desktop);
   await app.press("工作 PA");

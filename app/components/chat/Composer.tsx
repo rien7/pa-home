@@ -30,6 +30,8 @@ export function Composer(props: {
   /** The words' height: a line at least, `most` lines at most, then it scrolls inside. */
   const most = () => (phone() ? 5 : 8);
   const height = () => Math.min(Math.max(tall(), lh()), lh() * most());
+  /** Past `most` lines the words scroll inside, and only then is there a bar to show. */
+  const over = () => tall() > lh() * most() + 1;
   const can = () => !!props.value.trim() || props.files.length > 0;
   const field = () => (
     <Input
@@ -37,13 +39,14 @@ export function Composer(props: {
       placeholder={props.placeholder}
       accessibilityLabel="消息"
       multiline
+      scrollbar={over()}
       submitBehavior={phone() ? "newline" : "submit"}
       returnKeyType={phone() ? "default" : "send"}
       onChange={(e) => props.onChange(e.value)}
       onSubmit={() => can() && props.onSend()}
       onContentSizeChange={(e) => tall.set(e.size.height)}
       onPaste={(e) => e.files.length && props.onPaste?.(e.files)}
-      style={{ ...type.body, color: token("foreground"), height: height(), minWidth: 0, flexGrow: 1, flexShrink: 1, padding: 0, backgroundColor: "transparent", borderWidth: 0 }}
+      style={{ ...type.body, color: token("foreground"), height: height() + 2, minWidth: 0, flexGrow: 1, flexShrink: 1, padding: 0, backgroundColor: "transparent", borderWidth: 0 }}
     />
   );
   const chips = () => (
