@@ -131,8 +131,8 @@ test("connected, the hub is made to have what is here: what it lacks, what diffe
   await quietly();
   expect(asked).toEqual([]);
   turn(true);
-  await until(() => there().length === 3 && there()[0]![1] === at("lacking"), "the same as here");
-  expect(there()).toEqual([[1, at("lacking"), TEXT], [2, at("differing"), TEXT], [3, at("same"), TEXT]]);
+  // One at a time: the one it lacks is there before the one that differs is made the same.
+  await until(() => Bun.deepEquals(there(), [[1, at("lacking"), TEXT], [2, at("differing"), TEXT], [3, at("same"), TEXT]]), "the same as here");
   // What is the same is left alone.
   await until(() => asked.length === 4, "all it asked");
   expect(asked.map((a) => [a.op, a.input.device])).toEqual([["push.target.list", undefined], ["push.target.remove", 9], ["push.target.set", 1], ["push.target.set", 2]]);
@@ -337,6 +337,27 @@ test("another token begins anew, whatever was let go of with the one before", as
   token = good;
   turn(true);
   expect(push!.refused()).toBe(false);
+  await quietly();
+  expect(push!.refused()).toBe(false);
+});
+
+test("what a token let go of was not good for, heard only after, is not held against the next", async () => {
+  await settled();
+  const good = token;
+  token = hub.addPrincipal({ tenant, name: "less", kind: "daemon", scopes: ["relay:open"] }, 0).token;
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  // Its answer to the number comes only once another token is in its place.
+  ill = () => (asked.at(-1)!.op === "push.wake.send" ? held.then(() => Response.json({ error: { code: "forbidden", message: "synthetic" } }, { status: 403 })) : Response.json([]));
+  const before = wakes().length;
+  turn(true);
+  say({ open: 1 });
+  await until(() => wakes().length > before, "the number is sent");
+  say({ notify: false });
+  ill = null;
+  token = good;
+  turn(true);
+  answer();
   await quietly();
   expect(push!.refused()).toBe(false);
 });
