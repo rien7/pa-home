@@ -251,7 +251,7 @@ describe("an agent that is given one", () => {
     await install(plugin({}, { web: web() }));
     await set({ ask: "always", values: [{ name: "FIELD_KEY", value: "synthetic-secret" }] });
     await is("server:web", "ready");
-    const made = await send({ kind: "agent_create", spec: { name: "Copy", tone: "blue", host: "", runtime: "demo" }, from: { agent: "work", plugins: true } });
+    const made = await send({ kind: "agent_create", spec: { name: "Copy", tone: "blue", runtime: "demo" }, from: { agent: "work", plugins: true } });
     const id = (made as { agent: string }).agent;
     await see((s) => part(s, "server:web", id)?.state === "needs_setup", "it wants its own");
     expect(await use(id)).toMatchObject({ on: true, ask: "always", values: [] });

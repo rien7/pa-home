@@ -147,7 +147,7 @@ function Report(props: { desk: Desk; view: DiagnosticsView }) {
   return (
     <Card>
       <CardHead title="给帮忙的人" />
-      <Text style={{ ...type.body, color: token("foreground-secondary") }}>一份 JSON：版本、各个 agent 的状态、出错的轮次和上面的日志。对话、记忆、任务内容都不在里面；名字、邮箱、目录、网址和密钥换掉了。它只存在 daemon 那台电脑上，发给谁由你。发之前先看一眼。</Text>
+      <Text style={{ ...type.body, color: token("foreground-secondary") }}>一份 JSON：版本、各个 agent 的状态、出错的轮次和上面的日志。对话、记忆、任务内容都不在里面；名字、邮箱、目录、网址和密钥换掉了。它只存在 agent 所在的电脑上，发给谁由你。发之前先看一眼。</Text>
       <View class="flex-row flex-wrap items-center gap-3">
         <Button label={open() ? "收起来" : "看看里面"} onPress={() => open.set(!open())} />
         <Button label={copied() ? "拷贝好了" : "拷贝"} onPress={copy} />

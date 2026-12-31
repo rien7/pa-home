@@ -5,7 +5,8 @@ import { Text, token, View } from "nsh";
 
 import { Face, Glyph, Icon, type IconName, Action, type, type Tone } from "../components";
 import type { Desk } from "../data/desk";
-import { linkSaid } from "../data/words";
+import type { Hosts } from "../data/hosts";
+import { farBar, linkSaid } from "../data/words";
 
 export type Scope = "all" | string;
 
@@ -42,7 +43,16 @@ export function Failed(props: { text: string | null }) {
 }
 
 /** Shown over every screen while the daemon is not followed; what is on screen is its last word. */
-export function LinkBar(props: { desk: Desk }) {
+export function LinkBar(props: { desk: Desk; /** The computers, where they are named: several, or a phone's one. */ hosts?: Hosts; onHosts?: () => void }) {
+  return (
+    <If when={!props.hosts} else={<FarBar hosts={props.hosts!} onHosts={props.onHosts} />}>
+      <HereBar desk={props.desk} />
+    </If>
+  );
+}
+
+/** The daemon of the only computer, this one. */
+function HereBar(props: { desk: Desk }) {
   return (
     <If when={props.desk.link() !== "live"}>
       <View class="flex-row items-center gap-2 px-4" style={{ minHeight: 32, paddingVertical: 6, backgroundColor: token("muted"), borderBottomWidth: 1, borderColor: token("border") }} accessibilityLiveRegion="polite">
@@ -51,6 +61,26 @@ export function LinkBar(props: { desk: Desk }) {
           {`${linkSaid(props.desk).title}（${props.desk.url()}），下面是最后一次看到的样子`}
         </Text>
         <If when={props.desk.link() === "down" && props.desk.starting() !== "now" && props.desk.replacing() !== "now" ? props.desk.start() : null}>{(start) => <Action label="启动它" tone="strong" onPress={() => start()()} />}</If>
+      </View>
+    </If>
+  );
+}
+
+/** The computers that are named, by those that cannot be reached; this machine's daemon can be started from here. */
+function FarBar(props: { hosts: Hosts; onHosts?: () => void }) {
+  const off = () => props.hosts.all().filter((h) => h.desk.link() !== "live" && h.desk.link() !== "connecting");
+  const here = () => off().find((h) => !h.key)?.desk;
+  return (
+    <If when={off().length}>
+      <View class="flex-row items-center gap-2 px-4" style={{ minHeight: 32, paddingVertical: 6, backgroundColor: token("muted"), borderBottomWidth: 1, borderColor: token("border") }} accessibilityLiveRegion="polite">
+        <Glyph status="held" size={10} />
+        <Text class="flex-1" style={{ ...type.caption, color: token("foreground") }}>
+          {farBar(off().map((h) => h.name))}
+        </Text>
+        <If when={here() && here()!.link() === "down" && here()!.starting() !== "now" && here()!.replacing() !== "now" ? here()!.start() : null}>{(start) => <Action label="启动它" tone="strong" onPress={() => start()()} />}</If>
+        <If when={props.onHosts}>
+          <Action go label="看看" onPress={() => props.onHosts?.()} />
+        </If>
       </View>
     </If>
   );

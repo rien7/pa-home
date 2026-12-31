@@ -72,7 +72,7 @@ test("a program of a plugin runs once its owner saw what it is", async () => {
 
 test("the values it wants are typed once, for one agent; how it is asked takes effect when picked", async () => {
   const app = await page("生活 PA");
-  expect(app.texts()).toContain("这台电脑上没装它，在上面装好就能接着用");
+  expect(app.texts()).toContain("它所在的电脑上没装这个，在上面装好就能接着用");
   expect(app.texts()).toContain("要填 1 项");
   await app.press("field-notes >> nth=1");
   expect(app.texts()).toContain("web：还差 FIELD_KEY");

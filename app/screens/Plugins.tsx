@@ -171,7 +171,7 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
       <Field label="名字" error={wrong("name")} hint="工具名前面会带上它，比如 notes">
         <TextField width={240} placeholder="notes" label="名字" value={f().name} onChange={(name) => set({ name })} />
       </Field>
-      <Field label={url() ? "请求头" : "环境变量"} error={wrong("values")} hint={url() ? "它要密钥的话填在这里；要登录的，接上以后再登录。值加密存在这台电脑上" : "它要的密钥填在这里，加密存在这台电脑上"}>
+      <Field label={url() ? "请求头" : "环境变量"} error={wrong("values")} hint={url() ? "它要密钥的话填在这里；要登录的，接上以后再登录。值加密存在它所在的电脑上" : "它要的密钥填在这里，加密存在它所在的电脑上"}>
         <View class="gap-2">
           <Each of={f().values} key={(_, i) => i}>
             {(v, i) => (

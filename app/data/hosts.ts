@@ -2,14 +2,15 @@
 // added, each reached at an address on this machine (an SSH tunnel's end) or
 // through a relay, with a token of its own, given once for a code. Screens read one `Desk` of all of
 // them: what is another host's carries its key before the id (`h1~work`), and
-// a command goes to the host its id names.
-import { computed, signal, Storage, type StorageModule } from "nsh";
+// a command goes to the host its id names. What is the owner's own they all keep the same (`mine.ts`).
+import { computed, effect, signal, Storage, type StorageModule } from "nsh";
 
 import type { ActionView, Command, CommandResult, HungOn, MemoryNote, MountView, Pair, Paired, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import { type KeptKey, newKey, readLine } from "../../sealed/src/index";
 import { keptBefore } from "./before";
 import { type Desk, liveDesk, noDesk } from "./desk";
 import { type Away, type Elsewhere, hostOf, mark } from "./ids";
+import { copiesOf, ofOwn } from "./mine";
 import { type Answer, type Dialed, relayWire, type Wire } from "./wire";
 
 /** A host the owner added, as it is kept. `token`: the app's own there. `peer`: its daemon's public key; `url` is then the relay's. */
@@ -157,14 +158,13 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
       ...a,
       id: id(a.id),
       runtime: id(a.runtime),
-      host: a.host || h.name,
       projects: live ? a.projects.map(id) : [],
       ...(live ? {} : { away: h.name, state: "error" as const, problem: undefined, up: false, turn: null, calls: [], next: null, background: null, workers: 0 }),
     })),
     projects: s.projects.map((p): Elsewhere => ({ ...p, id: id(p.id), agents: p.agents.map(id), mounts: p.mounts.map(mounted), on: h.name, ...(live ? {} : { open: false }) })),
     removed: s.removed.map((r) => ({ ...r, id: id(r.id) })),
-    templates: s.templates.map((t) => ({ ...t, id: id(t.id), name: `${t.name} · ${h.name}`, spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
-    runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id), name: `${r.name} · ${h.name}` })),
+    templates: s.templates.map((t) => ({ ...t, id: id(t.id), spec: { ...t.spec, runtime: id(t.spec.runtime) } })),
+    runtimes: s.runtimes.map((r): RuntimeView => ({ ...r, id: id(r.id) })),
     asks: of(s.asks),
     // Who said a line is an agent as well as who it is about.
     tasks: of(s.tasks).map((t) => ({ ...t, ...at(t.project), ...(live ? {} : { actions: t.actions.map(({ running: _, ...x }) => x) }), lines: t.lines.map((l) => (raw.has(l.by) ? { ...l, by: id(l.by) } : l)) })),
@@ -177,7 +177,7 @@ function shareOf(h: HostState, s: Snapshot): Snapshot {
     contacts: of(s.contacts),
     strangers: of(s.strangers),
     plugins: of(s.plugins).map((p) => ({ ...p, mounts: p.mounts.map(hung) })),
-    packages: s.packages.map((p) => ({ ...p, id: id(p.id), name: `${p.name} · ${h.name}` })),
+    packages: s.packages.map((p) => ({ ...p, id: id(p.id) })),
     uses: of(s.uses).map((u) => ({ ...u, package: id(u.package), mounts: u.mounts.map(hung) })),
     // The servers given by hand are no plugin of a host's.
     parts: of(s.parts).map((p) => (p.plugin === BY_HAND ? p : { ...p, plugin: id(p.plugin), ...at(p.project) })),
@@ -245,8 +245,27 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     return n;
   };
 
+  /** What is the owner's own is changed where it is kept with its time, this machine's first; the others are brought up to it (`mine.ts`). */
+  const mine = () => all().find((h) => h.desk.link() === "live" && h.desk.snapshot()?.setAt)?.desk;
+  /** Each copy is sent once: what comes of it shows in the next snapshot. */
+  const sent = new Set<string>();
+  effect(() => {
+    const seen = all().flatMap((h) => {
+      const s = h.desk.link() === "live" ? h.desk.snapshot() : null;
+      return s ? [{ key: h.key, s }] : [];
+    });
+    if (seen.length < 2) return;
+    for (const { key, command } of copiesOf(seen)) {
+      const id = `${key} ${JSON.stringify(command)}`;
+      if (sent.has(id)) continue;
+      sent.add(id);
+      void deskOf(key)?.command(command).catch(() => undefined);
+    }
+  });
+
   const gone: CommandResult = { ok: false, error: "no such host", code: "not_found" };
   const command = async (c: Command): Promise<CommandResult> => {
+    if (ofOwn(c) && !("at" in c && c.at !== undefined)) return (mine() ?? base()).command(c);
     if (c.kind === "action_undo") {
       const [key, id] = lines.get(c.id) ?? ["", c.id];
       return deskOf(key)?.command({ ...c, id }) ?? gone;

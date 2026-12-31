@@ -11,9 +11,10 @@ import { DayStrip, type DayMark } from "../status/DayStrip";
 import { num, type, type Mood, type Tone } from "../theme";
 import type { AgentFix } from "./AgentCard";
 import { Face } from "./Face";
-import { Meta } from "../base/Words";
+import { Label, Meta } from "../base/Words";
 
-export type RosterAgent = { id: string; name: string; host: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[] };
+/** `group`: the computer it is on, where there are several, said above the first of its agents. */
+export type RosterAgent = { id: string; name: string; group?: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[] };
 
 const STRIP = 300;
 
@@ -27,28 +28,37 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
         <Card gap={0}>
           <Each of={props.agents}>
             {(a, i) => (
-              <View class="flex-row items-center gap-3" style={{ minHeight: 56, borderTopWidth: i() ? 1 : 0, borderColor: token("border") }}>
-                <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
-                <View style={{ width: strips() ? 132 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1 }}>
-                  <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
-                  <Meta one>{strips() ? a().host : a().status}</Meta>
-                </View>
-                <If when={strips()}>
-                  <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary"), numberOfLines: 1 }}>
-                    {a().status}
-                  </Text>
-                </If>
-                <View style={{ minWidth: 72, alignItems: "flex-end" }}>
-                  <If when={a().fix} else={<If when={a().waiting}><Tag text={`${a().waiting} 件等你`} tone="wait" /></If>}>
-                    {(f) => <Action label={f().label} tone="strong" onPress={f().onPress} />}
-                  </If>
-                </View>
-                <If when={strips()}>
-                  <View style={{ width: STRIP }}>
-                    <DayStrip marks={a().marks} now={props.now} since={props.since} from={from()} to={to()} labels={false} />
+              <>
+                <If when={a().group && a().group !== props.agents[i() - 1]?.group}>
+                  <View style={{ paddingTop: i() ? 16 : 0, paddingBottom: 4 }}>
+                    <Label>{a().group}</Label>
                   </View>
                 </If>
-              </View>
+                <View class="flex-row items-center gap-3" style={{ minHeight: 56, borderTopWidth: i() && a().group === props.agents[i() - 1]?.group ? 1 : 0, borderColor: token("border") }}>
+                  <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
+                  <View style={{ width: strips() ? 132 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1 }}>
+                    <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
+                    <If when={!strips()}>
+                      <Meta one>{a().status}</Meta>
+                    </If>
+                  </View>
+                  <If when={strips()}>
+                    <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary"), numberOfLines: 1 }}>
+                      {a().status}
+                    </Text>
+                  </If>
+                  <View style={{ minWidth: 72, alignItems: "flex-end" }}>
+                    <If when={a().fix} else={<If when={a().waiting}><Tag text={`${a().waiting} 件等你`} tone="wait" /></If>}>
+                      {(f) => <Action label={f().label} tone="strong" onPress={f().onPress} />}
+                    </If>
+                  </View>
+                  <If when={strips()}>
+                    <View style={{ width: STRIP }}>
+                      <DayStrip marks={a().marks} now={props.now} since={props.since} from={from()} to={to()} labels={false} />
+                    </View>
+                  </If>
+                </View>
+              </>
             )}
           </Each>
           <If when={strips()}>

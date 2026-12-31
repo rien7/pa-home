@@ -48,9 +48,9 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
   const mode = given.approvals;
   if (mode !== undefined && mode !== null && !isMode(mode)) refuse("approvals", "unknown");
-  return { name, tone: given.tone, host: text("host", given.host).slice(0, 40), runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
+  return { name, tone: given.tone, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
 }
 
-/** Whether the agent must start again for the change; its face and its host's name are only shown. */
+/** Whether the agent must start again for the change; its face is only shown. */
 export const needsRestart = (a: AgentSpec, b: AgentSpec): boolean =>
   a.name !== b.name || a.runtime !== b.runtime || (a.model ?? "") !== (b.model ?? "") || (a.effort ?? "") !== (b.effort ?? "") || (a.serviceTier ?? "") !== (b.serviceTier ?? "") || (a.cwd ?? "") !== (b.cwd ?? "") || (a.maxWorkers ?? 0) !== (b.maxWorkers ?? 0);

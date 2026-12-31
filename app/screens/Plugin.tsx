@@ -345,7 +345,7 @@ function Values(props: { desk: Desk; s: Snapshot; one: One; open?: string }) {
           <Action edge="start" lead="plus" label="加一项" onPress={() => (open.set(null), adding.set(true))} />
         </View>
       </If>
-      <Meta>{places().length ? "「跟平时一样」的地方用平时的。" : ""}值加密存在 daemon 那台电脑上，agent 看不到</Meta>
+      <Meta>{places().length ? "「跟平时一样」的地方用平时的。" : ""}值加密存在 agent 所在的电脑上，agent 看不到</Meta>
     </View>
   );
 }

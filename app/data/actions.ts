@@ -7,9 +7,10 @@ const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
 const quoted = (t: string) => `「${t}」`;
 
 export const toneWord: Record<Tone, string> = { blue: "蓝", green: "绿", violet: "紫" };
-const fieldName: Record<AgentField, string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", effort: "思考强度", serviceTier: "速度", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
+/** `host`: what an agent was once said to run on, in a log from before protocol 39. */
+const fieldName: Record<AgentField | "host", string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", effort: "思考强度", serviceTier: "速度", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
 
-function fieldValue(f: AgentField, of: Partial<AgentSpec>, s: Snapshot): string {
+function fieldValue(f: AgentField | "host", of: Partial<AgentSpec> & { host?: string }, s: Snapshot): string {
   if (f === "runtime") return of.runtime ? runtimeName(s, of.runtime) : "";
   if (f === "tone") return of.tone ? toneWord[of.tone] : "";
   if (f === "approvals") return of.approvals ? modeWord[of.approvals].label : "跟着设置";
@@ -30,7 +31,7 @@ export const bytesWord = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n /
 function settingValue(k: keyof Settings, of: Partial<Settings>): string {
   switch (k) {
     case "timeZone":
-      return zones.find((z) => z.id === of.timeZone)?.label ?? of.timeZone ?? "跟着 daemon 那台";
+      return zones.find((z) => z.id === of.timeZone)?.label ?? of.timeZone ?? "跟着电脑";
     case "language":
       return languages.find((l) => l.id === of.language)?.label ?? of.language ?? "跟着对话";
     case "notify":

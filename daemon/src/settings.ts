@@ -36,6 +36,14 @@ function languageOf(given: string): string | null {
   }
 }
 
+/**
+ * A copy of what the owner set on another computer at `at` is taken over what is
+ * here (set at `here`): it was set later, or at the same time to a value whose
+ * JSON sorts after, so that every daemon comes to the same one.
+ */
+export const later = (at: number, value: unknown, here: number | undefined, was: unknown): boolean =>
+  at > (here ?? 0) || (at === (here ?? 0) && JSON.stringify(value ?? null) > JSON.stringify(was ?? null));
+
 const refuse = (field: keyof Settings, why: string): never => {
   throw new Refused("invalid", `${field}: ${why}`, field);
 };

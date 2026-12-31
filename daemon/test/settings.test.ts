@@ -102,6 +102,47 @@ test("the app sees the settings, changes them, and they outlive the daemon", asy
   expect(did).toEqual([["pa-homed", "--home", "/h"], null]);
 });
 
+test("the owner's own settings say when they were set; a copy from another computer is taken over older ones only, and not logged", async () => {
+  place = makePlace();
+  const host = place.host();
+  desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), machine: thisMachine({ home: "/h", command: ["pa-homed"] }), settleMs: 10, tickMs: 200 });
+  await host.idle();
+  expect((await desk.snapshot()).setAt).toEqual({});
+  const before = Date.now();
+  await desk.command({ kind: "settings_update", settings: { timeZone: "Asia/Shanghai", approvals: "allow" } });
+  await desk.command({ kind: "owner_update", name: "Ann" });
+  const { setAt } = await desk.snapshot();
+  // What is one computer's own is not stamped.
+  expect(Object.keys(setAt!).sort()).toEqual(["name", "timeZone"]);
+  expect(setAt!.timeZone).toBeGreaterThanOrEqual(before);
+  const logged = (await desk.actions()).length;
+
+  // Set before what is here: left.
+  expect(await desk.command({ kind: "settings_update", settings: { timeZone: "Asia/Tokyo", language: "en" }, at: before - 1 })).toEqual({ ok: true });
+  expect(await desk.command({ kind: "owner_update", name: "Bo", at: before - 1 })).toEqual({ ok: true });
+  let s = await desk.snapshot();
+  expect([s.settings.timeZone, s.settings.language, s.owner.name]).toEqual(["Asia/Shanghai", "en", "Ann"]);
+  expect(s.setAt!.language).toBe(before - 1);
+
+  // Set later: taken, at the time it was set there.
+  const later = setAt!.timeZone! + 1000;
+  await desk.command({ kind: "settings_update", settings: { timeZone: null }, at: later });
+  await desk.command({ kind: "owner_update", name: "Bo", at: later });
+  s = await desk.snapshot();
+  expect([s.settings.timeZone, s.owner.name, s.setAt!.timeZone, s.setAt!.name]).toEqual([undefined, "Bo", later, later]);
+  // At the same time, the one whose JSON sorts after wins, wherever it is said first.
+  await desk.command({ kind: "settings_update", settings: { language: "de" }, at: before - 1 });
+  expect((await desk.snapshot()).settings.language).toBe("en");
+  await desk.command({ kind: "settings_update", settings: { language: "fr" }, at: before - 1 });
+  expect((await desk.snapshot()).settings.language).toBe("fr");
+
+  expect((await desk.actions()).length).toBe(logged);
+  // Only the owner's own come as copies.
+  expect(await desk.command({ kind: "settings_update", settings: { approvals: "deny" }, at: later })).toMatchObject({ ok: false, code: "invalid", field: "approvals" });
+  expect(await desk.command({ kind: "settings_update", settings: { language: "en" }, at: Number.NaN })).toMatchObject({ ok: false, code: "invalid", field: "at" });
+  expect(place.store.setAt().name).toBe(later);
+});
+
 test("one agent can have a mode of its own, changed without starting it again", async () => {
   place = makePlace();
   place.add({ id: "work", name: "Work" });
@@ -109,7 +150,7 @@ test("one agent can have a mode of its own, changed without starting it again", 
   desk = createDesk({ host, runtimes: createRuntimes({ list: [] }), settleMs: 10, tickMs: 200 });
   await host.idle();
   const was = host.agents()[0]!.hosted;
-  const spec = { name: "Work", tone: "blue" as const, host: "here", runtime: "demo" };
+  const spec = { name: "Work", tone: "blue" as const, runtime: "demo" };
   expect(await desk.command({ kind: "agent_update", agent: "work", version: 1, spec: { ...spec, approvals: "deny" } })).toEqual({ ok: true });
   await host.idle();
   expect((await desk.snapshot()).agents[0]).toMatchObject({ approvals: "deny", version: 2, state: "running" });
@@ -125,7 +166,7 @@ test("the daemon and the app are one version", () => {
 test("a store from before the settings is taken over with its agents", () => {
   const dir = mkdtempSync(join(tmpdir(), "pa-home-test-"));
   const path = join(dir, "host.db");
-  const spec = { name: "Work", tone: "blue" as const, host: "", runtime: "demo" };
+  const spec = { name: "Work", tone: "blue" as const, runtime: "demo" };
   const before = openStore(path);
   before.add({ ...spec, id: "work", dir, paused: false, createdAt: 1 });
   before.close();

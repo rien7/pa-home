@@ -79,7 +79,7 @@ const two = (here: Snapshot, link: Link, trouble?: "relay" | "away"): Hosts => {
   return { all: () => all, add: async () => ({ ok: false, why: "unreachable" }), addByLine: async () => ({ ok: false, why: "away" }), rename: () => {}, remove: () => {} };
 };
 const hosted = (nav: Nav, link: Link = "live", here: Snapshot = usual, trouble?: "relay" | "away") => {
-  const hosts = two({ ...here, agents: here.agents.map((a) => ({ ...a, host: "公司笔记本" })) }, link, trouble);
+  const hosts = two(here, link, trouble);
   return which.frame(() => <Root desk={mergedDesk(hosts)} hosts={hosts} nav={nav} />);
 };
 const RELAY_STATES = [undefined, "connecting", "open", "unreachable", "key", "replaced", "busy"] as const;
@@ -337,6 +337,9 @@ export default definePage({
     { id: "link-app-old", title: "The daemon is ahead of the app", titleZh: "应用比 daemon 旧", size: [820, 560], category: "state", ...withUpdate({ section: "now", scope: "all" }, true) },
     { id: "hosts", title: "Two computers", titleZh: "两台电脑", size: [1280, 1000], category: "usage", ...hosted({ section: "now", scope: "all" }) },
     { id: "hosts-down", title: "Two computers · one out of reach", titleZh: "两台电脑 · 一台连不上", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "h1~work" }, "down") },
+    { id: "hosts-down-all", title: "Two computers · one out of reach, all agents", titleZh: "两台电脑 · 一台连不上，全部", size: [1280, 1000], category: "state", ...hosted({ section: "now", scope: "all" }, "down") },
+    { id: "agent-new-hosts", title: "A new agent · on which computer", titleZh: "新 agent · 在哪台电脑", size: [1280, 1500], category: "usage", ...hosted({ section: "agent", scope: "all" }) },
+    { id: "runtimes-hosts", title: "Runtimes · two computers", titleZh: "运行时 · 两台电脑", size: [1280, 1100], category: "usage", ...hosted({ section: "runtimes", scope: "all" }) },
     { id: "agent-move", title: "An agent's settings · to another computer", titleZh: "agent 的设置 · 搬到别的电脑", size: [1280, 1650], category: "usage", ...hosted({ section: "agent", scope: "life", edit: "life" }, "live", withDirectory) },
     { id: "agent-move-taken", title: "To another computer · no room there", titleZh: "搬到别的电脑 · 那边占着", size: [390, 1850], category: "state", ...hosted({ section: "agent", scope: "work", edit: "work" }) },
     { id: "agent-moving", title: "An agent on its way", titleZh: "搬到半路的 agent", size: [760, 160], category: "state", ...which.frame(() => (
@@ -348,7 +351,7 @@ export default definePage({
     { id: "hosts-page", title: "Computers", titleZh: "电脑", size: [1280, 900], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "refused", pairing) },
     { id: "phones", title: "A phone that rings · every state", titleZh: "手机提醒 · 各种情况", size: [820, 2960], category: "state", ...which.frame(() => <PhoneStates />) },
     { id: "phones-narrow", title: "A phone that rings · every state · on a phone", titleZh: "手机提醒 · 各种情况 · 手机上", size: [390, 3350], category: "state", ...which.frame(() => <PhoneStates />) },
-    { id: "hosts-settings", title: "Settings of one of two computers", titleZh: "两台里一台的设置", size: [1280, 900], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
+    { id: "hosts-settings", title: "Settings · yours for all, then each computer's", titleZh: "设置 · 你的一份，再是每台电脑自己的", size: [1280, 2400], category: "usage", ...hosted({ section: "settings", scope: "all" }) },
     { id: "hosts-narrow", title: "Computers · on a phone", titleZh: "电脑 · 手机上", size: [390, 1100], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", pairing) },
     { id: "relay", title: "Computers · through a relay", titleZh: "电脑 · 经中继", size: [1280, 1150], category: "usage", ...hosted({ section: "hosts", scope: "all" }, "live", relayed, "away") },
     { id: "relay-states", title: "The relay · every state", titleZh: "中继 · 各种情况", size: [820, 1100], category: "state", ...which.frame(() => <RelayStates of={RELAY_STATES} by="key" />) },

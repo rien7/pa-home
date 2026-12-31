@@ -6,7 +6,7 @@ import { didWord, findActions } from "../data/actions";
 
 test("a line says what was done, and what it was before", () => {
   expect(didWord({ kind: "answer", title: "去吗？", choice: "去", text: "下午" }, usual)).toEqual({ text: "答了「去吗？」", detail: "去，还说：下午" });
-  expect(didWord({ kind: "settings_update", setting: "timeZone", was: {}, now: { timeZone: "Asia/Tokyo" } }, usual)).toEqual({ text: "改了设置：时区", detail: "跟着 daemon 那台 → 东京" });
+  expect(didWord({ kind: "settings_update", setting: "timeZone", was: {}, now: { timeZone: "Asia/Tokyo" } }, usual)).toEqual({ text: "改了设置：时区", detail: "跟着电脑 → 东京" });
   expect(didWord({ kind: "agent_update", fields: ["runtime"], was: { runtime: "claude" }, now: { runtime: "codex" } }, usual).detail).toBe("Claude Code → Codex");
   expect(didWord({ kind: "memory_edit", lines: [{ was: "- a", text: null }, { was: "- b", text: null }] }, usual)).toEqual({ text: "删了 2 条记忆", detail: "a\nb" });
 });

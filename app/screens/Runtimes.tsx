@@ -27,7 +27,7 @@ export function RuntimesPage(props: { desk: Desk; first?: string; /** Back to wh
   };
   const sub = () => {
     const n = s().runtimes.filter(ready).length;
-    return n ? `agent 靠它们思考和动手；daemon 这台电脑上现在有 ${n} 个能用` : "agent 靠它们思考和动手；装好一个、登录上，就能用了";
+    return n ? `agent 靠它们思考和动手；现在有 ${n} 个能用` : "agent 靠它们思考和动手；装好一个、登录上，就能用了";
   };
   return (
     <Page>

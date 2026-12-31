@@ -52,8 +52,8 @@ const undo = async (d: Desk, id: number) => {
 
 test("an agent's changes are noted with what they were, and undone latest first", async () => {
   const d = await open();
-  const { tone, host: where, runtime } = (await d.snapshot()).agents[0]!;
-  const spec = { name: "Work", tone, host: where, runtime };
+  const { tone, runtime } = (await d.snapshot()).agents[0]!;
+  const spec = { name: "Work", tone, runtime };
   const first = await does(d, { kind: "agent_update", agent: "work", version: 1, spec: { ...spec, name: "Desk" } });
   expect(first).toMatchObject({ agent: { id: "work", name: "Desk" }, did: { kind: "agent_update", fields: ["name"], was: { name: "Work" }, now: { name: "Desk" } }, undo: true });
   const second = await does(d, { kind: "agent_update", agent: "work", version: 2, spec: { ...spec, name: "Desk", maxWorkers: 2 } });

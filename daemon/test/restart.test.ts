@@ -126,7 +126,7 @@ describe("the restart", () => {
       return (await (await fetch(`${on.url}${path}`, c ? { method: "POST", headers, body: JSON.stringify(c) } : { headers })).json()) as T;
     };
     const look = () => ask<Snapshot>("/snapshot");
-    const made = await ask<CommandResult>("/command", { kind: "agent_create", spec: { name: "Work", tone: "blue", host: "", runtime: "demo" } });
+    const made = await ask<CommandResult>("/command", { kind: "agent_create", spec: { name: "Work", tone: "blue", runtime: "demo" } });
     if (!made.ok) throw new Error(made.error);
     await until(async () => (await look()).agents[0]?.state === "running", "it runs");
     await ask("/command", { kind: "text", agent: made.agent!, text: "整理三家报价" });

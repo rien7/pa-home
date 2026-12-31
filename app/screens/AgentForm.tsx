@@ -7,14 +7,15 @@ import { Meta, Checkbox, ActRow, Button, Card, CardHead, type Choice, Choices, F
 import type { AgentField, AgentSpec, ApprovalMode, ModelOption, ModelsView, ModelView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
-import { hostOf } from "../data/ids";
+import { awayOf, hostOf } from "../data/ids";
 import { roomFor } from "../data/move";
 import { agentOf, dayWord, effortWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, tierWord, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, Quiet } from "./parts";
 
 /** What is filled in. `agent` and `version`: the one being changed, as it was read. `from`: what a new one starts from. */
-export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom };
+/** `on`: of a new one, the computer it is to be made on, by the host's key, where there are several. */
+export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom; on?: string };
 
 const TONES: { id: Tone; label: string }[] = [
   { id: "blue", label: "蓝" },
@@ -69,14 +70,14 @@ export function withModel(spec: AgentSpec, models: ModelsView | null | undefined
 export function blankDraft(s: Snapshot): Draft {
   const n = (t: Tone) => s.agents.filter((a) => a.tone === t).length;
   const tone = TONES.map((t) => t.id).sort((a, b) => n(a) - n(b))[0]!;
-  return { spec: { name: "", tone, host: "", runtime: "" } };
+  return { spec: { name: "", tone, runtime: "" } };
 }
 
 export function draftOf(s: Snapshot, id: string): Draft | null {
   const a = agentOf(s, id);
   if (!a) return null;
-  const { name, tone, host, runtime, model, effort, serviceTier, cwd, maxWorkers, approvals } = a;
-  return { agent: id, version: a.version, spec: { name, tone, host, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  const { name, tone, runtime, model, effort, serviceTier, cwd, maxWorkers, approvals } = a;
+  return { agent: id, version: a.version, spec: { name, tone, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 /** What there is to start from, by its key: an agent, or a template. */
@@ -88,10 +89,11 @@ export function likeDraft(s: Snapshot, d: Draft, from: Pick<StartFrom, "agent" |
   const like = from?.agent ? agentOf(s, from.agent) : s.templates.find((t) => t.id === from?.template)?.spec;
   const { name, tone, cwd } = d.spec;
   const own = { name, tone, ...(cwd ? { cwd } : {}) };
-  if (!from || !like) return { spec: { ...own, host: "", runtime: "" } };
-  const { host, runtime, model, effort, serviceTier, maxWorkers, approvals } = like;
+  const on = d.on === undefined ? {} : { on: d.on };
+  if (!from || !like) return { ...on, spec: { ...own, runtime: "" } };
+  const { runtime, model, effort, serviceTier, maxWorkers, approvals } = like;
   const there = s.runtimes.some((r) => r.id === runtime);
-  return { from: { ...from, memory: true, plugins: true }, spec: { ...own, host, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(there && effort ? { effort } : {}), ...(there && serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  return { ...on, from: { ...from, memory: true, plugins: true }, spec: { ...own, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(there && effort ? { effort } : {}), ...(there && serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 type Props = {
@@ -105,6 +107,8 @@ type Props = {
   onLike?: (agent: string) => void;
   /** To a runtime's place, or to all of them. */
   onRuntime: (id?: string) => void;
+  /** The computers a new one can be made on, where there are several. */
+  hosts?: Hosts;
 };
 
 export function AgentForm(props: Props) {
@@ -121,16 +125,23 @@ export function AgentForm(props: Props) {
   };
 
   const from = () => props.draft.from;
-  /** An agent stays on the computer it is on, and a new one is made where what it starts from is: it is given a runtime from there. */
-  const near = () => {
+  /** Where a new one can be made: the computers that answer. */
+  const computers = () => (props.hosts?.all() ?? []).filter((h) => h.desk.link() === "live");
+  /** The computer it is on, or a new one is to be made on: where what it starts from is, else the one picked, else the first. */
+  const where = () => {
     const at = editing() ?? from()?.agent ?? from()?.template;
-    return at ? s().runtimes.filter((r) => hostOf(r.id)[0] === hostOf(at)[0]) : s().runtimes;
+    return at ? hostOf(at)[0] : (props.draft.on ?? computers()[0]?.key ?? "");
   };
+  const ofWhere = (id: string) => !props.hosts || hostOf(id)[0] === where();
+  /** An agent stays on the computer it is on: it is given a runtime from there. */
+  const near = () => s().runtimes.filter((r) => ofWhere(r.id));
   const sources = (): Choice[] => [
     { id: BLANK, label: "从头开始" },
-    ...s().templates.map((t) => ({ id: keyOf({ template: t.id }), label: t.name, note: "模板" })),
-    ...s().agents.map((a) => ({ id: keyOf({ agent: a.id }), label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> })),
+    ...s().templates.filter((t) => ofWhere(t.id)).map((t) => ({ id: keyOf({ template: t.id }), label: t.name, note: "模板" })),
+    ...s().agents.filter((a) => ofWhere(a.id) && !awayOf(a)).map((a) => ({ id: keyOf({ agent: a.id }), label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> })),
   ];
+  /** Another computer: what it would start from and run on are of this one. */
+  const moveTo = (key: string) => props.onDraft({ ...props.draft, on: key, from: undefined, spec: { ...spec(), runtime: "", model: undefined, effort: undefined, serviceTier: undefined } });
   const start = (key: string) => props.onDraft(likeDraft(s(), props.draft, key === BLANK ? undefined : key.startsWith("a/") ? { agent: key.slice(2) } : { template: key.slice(2) }));
   /** What there is to bring along. */
   const brings = () => {
@@ -210,6 +221,11 @@ export function AgentForm(props: Props) {
 
   return (
     <View class="gap-6">
+      <If when={!editing() && computers().length > 1}>
+        <Field label="在哪台电脑" hint="它跑在那台电脑上，用那边的运行时和目录。建好以后也能搬">
+          <Choices label="在哪台电脑" items={computers().map((h) => ({ id: h.key || HERE, label: h.name }))} value={where() || HERE} onChange={(id) => moveTo(id === HERE ? "" : id)} />
+        </Field>
+      </If>
       <If when={!editing() && sources().length > 1}>
         <Field label="照着哪个建" hint={from() ? "对话、联系人、消息平台和工作目录不带过来。建好以后各是各的" : undefined}>
           <Choices label="照着哪个建" items={sources()} value={keyOf(from())} onChange={start} />
@@ -279,9 +295,6 @@ export function AgentForm(props: Props) {
       <Field label="工作目录（可不填）" hint="它在这里读写文件。留空就给它一个自己的" error={wrong() === "cwd" ? fieldWord("cwd") : null}>
         <TextField width={400} placeholder="~/work" label="工作目录" value={spec().cwd ?? ""} onChange={(cwd) => set({ cwd })} />
       </Field>
-      <Field label="在哪台电脑（可不填）" hint="只是给你认的名字，显示在它的名字下面">
-        <TextField width={280} placeholder="这台电脑" label="在哪台电脑" value={spec().host} onChange={(host) => set({ host })} />
-      </Field>
       <Field label="最多几个 worker 同时做事">
         <Choices label="最多几个 worker 同时做事" items={[{ id: "", label: "默认" }, ...workers().map((n) => ({ id: String(n), label: String(n) }))]} value={spec().maxWorkers ? String(spec().maxWorkers) : ""} onChange={(id) => set({ maxWorkers: id ? Number(id) : undefined })} />
       </Field>
@@ -340,8 +353,10 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
 }
 
 /** Templates, to let go of. */
-function Templates(props: { desk: Desk }) {
+/** `of`: where there are several computers, the one whose are shown. */
+function Templates(props: { desk: Desk; of?: string }) {
   const s = () => props.desk.snapshot() as Snapshot;
+  const templates = () => s().templates.filter((t) => props.of === undefined || hostOf(t.id)[0] === props.of);
   const held = heldChange();
   const remove = (t: TemplateView) => {
     const { desk } = props;
@@ -351,11 +366,11 @@ function Templates(props: { desk: Desk }) {
     });
   };
   return (
-    <If when={s().templates.length || held.note()}>
+    <If when={templates().length || held.note()}>
       <Card gap={0}>
-        <CardHead title="模板" count={s().templates.length || ""} />
+        <CardHead title="模板" count={templates().length || ""} />
         <HeldBar held={held} />
-        <Each of={s().templates} key={(t) => t.id}>
+        <Each of={templates()} key={(t) => t.id}>
           {(t, i) => (
             <ActRow title={t().name} first={i() === 0} acts={[{ label: "删掉", tone: phone() ? "danger" : "plain", onPress: () => remove(t()) }]}>
               <View class="flex-1" style={{ minWidth: 0 }}>
@@ -455,7 +470,11 @@ function Elsewhere(props: { desk: Desk; hosts: Hosts; agent: string; onMove: (ag
 }
 
 /** The form as a page of its own. */
-export function AgentPage(props: Props & { /** The computers, and the way to another, when there are several. */ hosts?: Hosts; onMove?: (agent: string, to: HostState) => void }) {
+/** This machine, among the choices. */
+const HERE = "here";
+
+/** The form as a page of its own. `hosts`: the computers, and the way to another, when there are several. */
+export function AgentPage(props: Props & { onMove?: (agent: string, to: HostState) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   return (
     <>
@@ -463,11 +482,11 @@ export function AgentPage(props: Props & { /** The computers, and the way to ano
       <Card>
         <AgentForm {...props} />
       </Card>
-      <If when={props.draft.agent} else={<><Templates desk={props.desk} /><RemovedList desk={props.desk} onBack={props.onDone} /></>}>
+      <If when={props.draft.agent} else={<><Templates desk={props.desk} of={props.hosts ? (props.draft.on ?? (props.hosts.all().find((h) => h.desk.link() === "live")?.key ?? "")) : undefined} /><RemovedList desk={props.desk} onBack={props.onDone} /></>}>
         {(id) => (
           <>
             <Again desk={props.desk} agent={id()} onLike={props.onLike} />
-            <If when={props.onMove && (props.hosts?.all().length ?? 1) > 1 ? props.hosts : undefined}>{(h) => <Elsewhere desk={props.desk} hosts={h()} agent={id()} onMove={props.onMove!} />}</If>
+            <If when={props.onMove ? props.hosts : undefined}>{(h) => <Elsewhere desk={props.desk} hosts={h()} agent={id()} onMove={props.onMove!} />}</If>
           </>
         )}
       </If>

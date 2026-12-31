@@ -48,7 +48,7 @@ test("the log's end, over its last turn, with the agent each line is about", () 
 describe("what is taken out", () => {
   const s = {
     owner: { id: "owner", name: "Lin Example" },
-    agents: [{ id: "work", name: "工作 PA", host: "Lin's laptop", cwd: "/srv/secret-project" }],
+    agents: [{ id: "work", name: "工作 PA", cwd: "/srv/secret-project" }],
     removed: [],
     templates: [{ name: "做研究的" }],
     projects: [{ kind: "project", name: "老房翻新", cwd: "/srv/reno" }],

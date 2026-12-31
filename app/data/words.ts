@@ -63,6 +63,12 @@ export const phonesSilent = (s: Pick<Snapshot, "settings" | "relay" | "pushRefus
 /** Another host is not there, through a relay: which of the two it is. */
 export const troubleWord: Record<Missing, string> = { relay: "连不上中继，一直在重试", away: "中继连上了，那台不在。它没开，或者没连着中继" };
 
+/** Where something of a computer is, in a hint: this machine needs no name. */
+export const onComputer = (h: { key: string; name: string } | undefined) => (!h || !h.key ? "这台电脑上" : `「${h.name}」上`);
+
+/** Over every page: the computers that cannot be reached, by name, and what is shown of them. */
+export const farBar = (names: string[]) => `${names.map((n) => `「${n}」`).join("、")}现在连不上，${names.length > 1 ? "它们" : "它"}的 agent 是最后一次看到的样子`;
+
 /** The link to another host's daemon, in a few words. */
 export const farWord: Record<Link, string> = { live: "连着", connecting: "正在连", down: "连不上。那台没开，或者通道断了，一直在重试", refused: "那边不让它进了。重新要一个码，在这里再加一次", daemon_old: "那边的 daemon 该升级了", app_old: "这个应用该升级了，那边的 daemon 更新" };
 
@@ -172,7 +178,6 @@ export function openAsks(s: Snapshot, agent?: string): AskView[] {
 export const well = (a: AgentView) => a.state === "running";
 
 /** Where it runs, as the owner calls it. */
-export const hostName = (a: AgentView) => a.host || "这台电脑";
 
 /** A runtime's name for people. */
 export const runtimeName = (s: Snapshot, id: string) => s.runtimes.find((r) => r.id === id)?.name ?? id;
@@ -237,8 +242,8 @@ export function refusalWord(r: Extract<CommandResult, { ok: false }>): string {
   }
 }
 
-/** The line under an agent's name in the sidebar. */
-export const agentSub = (a: AgentView, s: Snapshot) => (well(a) ? hostName(a) : a.state === "error" ? problemWord(a, s) : `${hostName(a)} · ${stateWord[a.state]}`);
+/** What is said of an agent beside its name where it is picked: only what is off. Where it runs is said by the computer it is grouped under. */
+export const agentSub = (a: AgentView, s: Snapshot): string | undefined => (well(a) ? undefined : a.state === "error" ? problemWord(a, s) : stateWord[a.state]);
 
 export function moodOf(a: AgentView, s: Snapshot): Mood {
   if (!well(a)) return "offline";
@@ -825,14 +830,14 @@ export function fieldWord(f: AgentField): string {
     case "runtime":
       return "选一个运行时";
     case "cwd":
-      return "要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起";
+      return "要一个 agent 所在的电脑上已经有的目录，从 / 或 ~ 写起";
     default:
       return "这个不行，换一个";
   }
 }
 
 /** What an install will do, in a line above its commands. */
-export const planWord = (p: InstallPlanView) => (p.ok ? "会在 daemon 那台电脑上运行它的官方安装程序：" : p.steps?.length ? `${reasonOf(p.reason)}：` : reasonOf(p.reason));
+export const planWord = (p: InstallPlanView) => (p.ok ? "会在 agent 所在的电脑上运行它的官方安装程序：" : p.steps?.length ? `${reasonOf(p.reason)}：` : reasonOf(p.reason));
 
 export const bridgeName: Record<BridgeKind, string> = { telegram: "Telegram", wechat: "微信", lark: "飞书" };
 
@@ -993,7 +998,7 @@ export function partName(s: Snapshot, p: PartView): string {
 
 /** How a server of an installed plugin stands. */
 export function partLine(p: PartView): string {
-  if (p.state === "needs_approval") return "要在 daemon 那台电脑上运行程序，你看过才让它跑";
+  if (p.state === "needs_approval") return "要在 agent 所在的电脑上运行程序，你看过才让它跑";
   if (p.state === "unsupported") return "这一样这里用不了";
   if (p.state === "needs_setup") return `还差 ${(p.missing ?? []).join("、")}`;
   return pluginLine({ ...p, state: p.state });
@@ -1099,7 +1104,7 @@ export function useStatus(u: PackageUse, parts: PartView[], a: AgentView, hung =
   return (["failed", "waiting", "live", "held"] as const).find((x) => all.includes(x)) ?? "done";
 }
 export function useLine(u: PackageUse, parts: PartView[], a: AgentView, hung = true): string {
-  if (u.problem === "gone") return "这台电脑上没装它，在上面装好就能接着用";
+  if (u.problem === "gone") return "它所在的电脑上没装这个，在上面装好就能接着用";
   if (!u.on) return "停用了，agent 看不到它的东西";
   if (u.problem) return "没能装进去";
   if (!a.up) return "agent 停着，没在用";
@@ -1212,7 +1217,7 @@ export const settingWord: Partial<Record<keyof Settings, string>> = {
 };
 
 /** Starting at login, by what this machine has for it. */
-export const atLoginWord = (h: HostView) => (h.service === null ? "daemon 那台电脑上没有 launchd 或 systemd，要自己启动它" : h.service.on ? "每次登录那台电脑，它就跟着起来；出错退出了也会自己再起" : "现在要打开应用才会启动它。启动后关掉应用它也还在");
+export const atLoginWord = (h: HostView) => (h.service === null ? "那台电脑上没有 launchd 或 systemd，要自己启动 daemon" : h.service.on ? "每次登录那台电脑，它就跟着起来；出错退出了也会自己再起" : "现在要打开应用才会启动它。启动后关掉应用它也还在");
 
 /** Something that does not work, and since when, if that is known. `said`: what was said of it, as it was. */
 export type Trouble = { id: string; at?: number; status: Status; text: string; said?: string };
