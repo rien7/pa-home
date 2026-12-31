@@ -4,7 +4,7 @@
   "plugins": [
     {
       "name": "lody",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
       "url": "lody/",
       "files": [
@@ -14,15 +14,15 @@
         },
         {
           "path": "README.md",
-          "sha256": "5c70bfb72d21a416d7e7397bc73b8b9e7346f787faaf332600bad7d19ed9ec71"
+          "sha256": "aa64a7140b7e595eb0da01b453c35a9e4d18552ca1dfef1ef1a3d9350f1ac8ba"
         },
         {
           "path": "daemon/cli.ts",
-          "sha256": "ea8de3a166022bfb2057f95d8ed7fb355307fcc159d3b471926ef12f5f772825"
+          "sha256": "643c760f294ca11a234825f1d4e0653e88ba00ef31230d7b0efdacdf90b0862c"
         },
         {
           "path": "daemon/index.ts",
-          "sha256": "e1ade5fa9fe89ff44335ddfb657f32a76fc0ef82e3adb3681a6b11001659f7ce"
+          "sha256": "7a82d73c7ccdcd4071eee866e2eabf5d2da10ede13d8acb9920cdf474f2b51cb"
         },
         {
           "path": "daemon/watch.ts",
@@ -30,7 +30,7 @@
         },
         {
           "path": "plugin.json",
-          "sha256": "fa065b2b40cf63bf59613bb260b2a5583fe30bacebfe9ff94030369703fe4f7f"
+          "sha256": "1e5dff315943849263a34462638bd1f861e3986f9cd6fad0b6a8c85d2f39706b"
         }
       ]
     }

@@ -4,7 +4,8 @@
 // answer at once. What runs Lody is its CLI (`cli.ts`); what watches is
 // `watch.ts`. The workspace is the owner's choice (`LODY_WORKSPACE`), and so
 // are the computer used when none is named (`LODY_MACHINE`) and the agent on it
-// (`LODY_AGENT`).
+// (`LODY_AGENT`), and, when it is not found by itself, where Lody's CLI is
+// (`LODY_CLI`).
 //
 // No tool has a field called `project`: pa-home hangs a plugin's tools on its
 // projects with a parameter of that name, and the kit leaves out a tool whose
@@ -33,7 +34,9 @@ export interface Deps {
 
 export function makePlugin(deps: Deps = {}): Plugin {
   return (api: PluginApi): PluginCode => {
-    const lody = deps.lody ?? lodyCli();
+    /** The CLI the owner named, or the one found. */
+    const cli = (values: Record<string, string>) => deps.lody ?? lodyCli(str(values.LODY_CLI) ? { bin: str(values.LODY_CLI)! } : {});
+    const lody = cli(api.values);
     const workspace = str(api.values.LODY_WORKSPACE);
     const machine = str(api.values.LODY_MACHINE);
     const agentConfig = str(api.values.LODY_AGENT);
@@ -273,6 +276,8 @@ export function makePlugin(deps: Deps = {}): Plugin {
     return {
       tools: [start, send, status, read, cancel, list, watchTool, unwatch],
       async options(setting, values, signal): Promise<SettingOption[]> {
+        // As the form has it now, though not kept yet.
+        const lody = cli(values);
         if (setting === "LODY_WORKSPACE") {
           const r = await lody.json(["workspace", "list", "--json"], { signal });
           type Space = { id?: string; name?: string; slug?: string; isDefault?: boolean };

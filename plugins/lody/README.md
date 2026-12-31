@@ -7,8 +7,14 @@ handed nothing to can be watched the same way.
 
 ## What it needs
 
-- The `lody` CLI on the daemon's PATH, signed in. It is run with the daemon's
-  HOME and PATH only.
+- The `lody` CLI, signed in: on the daemon's PATH, or where Lody's installer
+  puts it when it leaves PATH alone (`~/.local/bin/lody`, or the service it
+  runs, `~/.lody/daemon-managed/service`). Elsewhere, set its path as
+  **Lody CLI** (`LODY_CLI`). It is run with the daemon's HOME and PATH only.
+  The `lody` inside Lody's desktop app (`Lody.app/Contents/Resources/…/cli/lody`)
+  will not do: it is another CLI, without `session observe`, `workspace list`,
+  `machine list` or `agent-config list`. With only the app, install the CLI
+  with Lody's installer too.
 - Its code approved, on the plugin's page: it runs in the daemon.
 - For each agent that has it: **Lody workspace** (`LODY_WORKSPACE`), chosen from
   those the CLI can see, and if you like a **default computer** (`LODY_MACHINE`)
