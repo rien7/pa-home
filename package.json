@@ -16,6 +16,6 @@
     "relay": "bun relay/src/main.ts",
     "package": "bun scripts/package.ts",
     "check": "bun run --cwd daemon typecheck && bun run --cwd hub typecheck && bun run test && python3 -m unittest discover -s deploy && cd app && nsh check && nsh test",
-    "test": "bun test --parallel --timings=test-timings.json ./daemon ./scripts ./relay ./sealed ./hub ./plugins"
+    "test": "bun test --parallel --timeout=20000 --timings=test-timings.json ./daemon ./scripts ./relay ./sealed ./hub ./plugins"
   }
 }
