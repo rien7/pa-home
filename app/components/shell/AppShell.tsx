@@ -1,10 +1,11 @@
-// The app's skeleton. Wide: a sidebar whose top picks the scope (all agents, or
-// one) and whose list picks a plugin, in groups, setup small at its foot; the
-// page sits on it as a raised sheet. Below 720pt the sidebar folds into a top
+// The app's skeleton. Wide: a strip across the top picks the scope (all agents,
+// or one), beside the window's buttons on a desktop; the sidebar under it picks
+// a plugin, in groups, setup small at its foot; the page sits on their plane as
+// a raised sheet. Below 720pt the sidebar folds into a top
 // bar: the plugin you are on, and scope as faces. What the agents are, the
 // counts, the groups and the footer come from the host; the shell knows no agent.
 import { effect, safeArea, Scroll, type ScrollRef, Text, token, View } from "nsh";
-import { TitleBar } from "nsh/base";
+import { TitleBar, Tooltip } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 
 import { Face } from "../agent/Face";
@@ -46,25 +47,61 @@ function AllMark(props: { agents: ShellAgent[] }) {
   );
 }
 
-function ScopeRow(props: { label: string; sub?: string; selected: boolean; lead: any; onPress?: () => void }) {
+/** One choice of scope in the wide top strip: `lead` (a face, or the agents' mark), and `label` shown beside it only while it is picked; `tip`: what the hint under it says. */
+function ScopeChip(props: { label: string; tip?: string; selected: boolean; lead: any; onPress?: () => void }) {
   return (
     <View
       role="button"
       onPress={props.onPress}
+      accessibilityLabel={props.label}
       accessibilityState={{ selected: props.selected }}
-      class="flex-row items-center gap-3 px-2"
-      style={{ height: props.sub ? 44 : 36, borderRadius: token("radius-row"), backgroundColor: props.selected ? token("card") : "transparent", borderWidth: props.selected ? 1 : 0, borderColor: token("border") }}
+      tooltip={
+        <Tooltip placement="bottom" class="gap-0.5 px-2 py-1" style={{ borderRadius: token("radius-row"), backgroundColor: token("card"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow }}>
+          <Text style={{ ...type.caption, color: token("foreground") }}>{props.label}</Text>
+          <If when={props.tip}>
+            <Text style={{ ...type.micro, color: token("muted-foreground") }}>{props.tip}</Text>
+          </If>
+        </Tooltip>
+      }
+      class="flex-row items-center justify-center gap-2"
+      style={{ height: token("height-control"), minWidth: token("height-control"), paddingLeft: props.selected ? 4 : 0, paddingRight: props.selected ? 12 : 0, borderRadius: token("radius-pill"), backgroundColor: props.selected ? token("card") : "transparent", borderWidth: props.selected ? 1 : 0, borderColor: token("border") }}
       hoverStyle={{ backgroundColor: props.selected ? token("card") : token("sidebar-accent") }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
     >
       {props.lead}
-      <View class="flex-1" style={{ minWidth: 0 }}>
-        <Text style={{ ...type.body, color: token("sidebar-foreground"), fontWeight: props.selected ? "600" : "400" }}>{props.label}</Text>
-        <If when={props.sub}>
-          <Text style={{ ...type.micro, color: token("muted-foreground"), numberOfLines: 1 }}>{props.sub}</Text>
-        </If>
-      </View>
+      <If when={props.selected}>
+        <Text style={{ ...type.body, fontWeight: "600", color: token("sidebar-foreground"), maxWidth: 160, numberOfLines: 1 }}>{props.label}</Text>
+      </If>
     </View>
+  );
+}
+
+/** Wide: whose things are shown, picked in the strip across the window's top, beside the window's buttons on a desktop that hides the system's title bar; a hairline goes between the agents of one computer and the next. */
+function ScopeStrip(props: Props) {
+  const picker = (
+    <>
+      <ScopeChip label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark agents={props.agents} />} onPress={() => props.onScope?.("all")} />
+      <Each of={props.agents}>
+        {(a, i) => (
+          <>
+            <If when={a().group && a().group !== props.agents[i() - 1]?.group}>
+              <View style={{ width: 1, height: 16, marginHorizontal: 4, backgroundColor: token("sidebar-border") }} />
+            </If>
+            <ScopeChip label={a().name} tip={[a().group, a().sub].filter(Boolean).join(" · ") || undefined} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />
+          </>
+        )}
+      </Each>
+      <If when={props.onAdd}>
+        <ScopeChip label="新 agent" selected={!!props.adding} lead={<View class="items-center justify-center" style={{ width: 24, height: 24 }}><Icon name="add" /></View>} onPress={() => props.onAdd?.()} />
+      </If>
+    </>
+  );
+  return (
+    <If when={titleBar().height > 0} else={<View class="flex-row items-center gap-1" style={{ height: 48 + safeArea().top, paddingTop: safeArea().top, paddingLeft: 12 + safeArea().left, paddingRight: 12 + safeArea().right }}>{picker}</View>}>
+      <TitleBar class="items-center gap-1" style={{ height: titleBar().height, paddingLeft: 8, paddingRight: 12 }}>
+        {picker}
+      </TitleBar>
+    </If>
   );
 }
 
@@ -105,25 +142,9 @@ function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
 
 function Sidebar(props: Props) {
   return (
-    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: titleBar().height > 0 ? 0 : 16 + safeArea().top, paddingBottom: 16 + safeArea().bottom, paddingLeft: 12 + safeArea().left, paddingRight: 12 }}>
-      {/* Agents and plugins scroll when there are many agents; the footer stays. */}
+    <View class="gap-3" style={{ width: token("width-sidebar"), backgroundColor: token("sidebar"), paddingTop: 4, paddingBottom: 16 + safeArea().bottom, paddingLeft: 12 + safeArea().left, paddingRight: 12 }}>
+      {/* The sections scroll when there are many; the footer stays. */}
       <Scroll class="flex-1" contentClass="gap-6" scrollbar={false}>
-        <View class="gap-1">
-          <ScopeRow label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark agents={props.agents} />} onPress={() => props.onScope?.("all")} />
-          <Each of={props.agents}>
-            {(a, i) => (
-              <>
-                <If when={a().group && a().group !== props.agents[i() - 1]?.group}>
-                  <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 12, paddingBottom: 2, numberOfLines: 1 }}>{a().group}</Text>
-                </If>
-                <ScopeRow label={a().name} sub={a().sub} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />
-              </>
-            )}
-          </Each>
-          <If when={props.onAdd}>
-            <ScopeRow label="新 agent" selected={!!props.adding} lead={<View class="items-center justify-center" style={{ width: 24, height: 24 }}><Icon name="add" /></View>} onPress={() => props.onAdd?.()} />
-          </If>
-        </View>
         <Each of={runs(props.sections.filter((x) => !x.foot))}>
           {(run) => (
             <View class="gap-1">
@@ -248,14 +269,12 @@ export function AppShell(props: Props & { children: any }) {
       when={narrow()}
       else={
         <View class="flex-1" style={{ backgroundColor: token("sidebar") }}>
-          {/* With the app's own title bar, the sidebar's plane runs up under the window's buttons; the strip moves the window. */}
-          <If when={titleBar().height > 0}>
-            <TitleBar style={{ height: titleBar().height }} />
-          </If>
+          {/* The sidebar's plane runs up into the strip; with the app's own title bar, the strip is it, beside the window's buttons, and moves the window. */}
+          <ScopeStrip {...props} />
           <View class="flex-1 flex-row">
             <Sidebar {...props} />
             {/* The page: a sheet on the sidebar's plane, so where you are and what you read are two layers. */}
-            <View class="flex-1" style={{ marginTop: titleBar().height > 0 ? 0 : 8 + safeArea().top, marginBottom: 8 + safeArea().bottom, marginRight: 8 + safeArea().right, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
+            <View class="flex-1" style={{ marginBottom: 8 + safeArea().bottom, marginRight: 8 + safeArea().right, borderRadius: token("radius"), backgroundColor: token("background"), borderWidth: 1, borderColor: token("border"), boxShadow: floatShadow, overflow: "hidden" }}>
               {props.children}
             </View>
           </View>

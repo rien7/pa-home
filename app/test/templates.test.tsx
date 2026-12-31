@@ -52,7 +52,7 @@ test("from an agent's settings: another like it, or a template of it", async () 
 test("what it was to be like is gone by now: said, and what was filled in stays", async () => {
   const app = await page();
   await app.press("新 agent");
-  await app.press("生活 PA");
+  await app.press("生活 PA >> nth=1");
   await app.type("名字", "三号");
   await app.press("建好它");
   expect(has(app, "照着的那个已经不在了")).toBe(true);

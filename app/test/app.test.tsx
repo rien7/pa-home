@@ -181,7 +181,7 @@ test("memory across agents is a list to pick one", async () => {
   const app = await open(entry, desktop);
   await app.press("记忆");
   expect(app.texts()).toContain("3 处要看一眼");
-  await app.press("生活 PA >> nth=1");
+  await app.press("text:生活 PA");
   expect(app.texts()).toContain("可能重复");
   expect(app.texts()).toContain("对花生过敏");
 });
