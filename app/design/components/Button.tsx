@@ -1,4 +1,4 @@
-import { Button } from "../../components/base/Button";
+import { Button, IconButton } from "../../components/base/Button";
 import { definePage, defineParams } from "../seji";
 import { Stage } from "../sketches/stage";
 
@@ -74,6 +74,7 @@ export default definePage({
         </Stage>
       ),
     },
+    { id: "icon", title: "Icon alone: at a card's head", titleZh: "只有图标：卡片头部", category: "style", size: [360, 100], render: () => <Stage row card><IconButton icon="journal" label="工作 PA · 记录" /><IconButton icon="settings" label="工作 PA · 设置" /></Stage> },
     { id: "worst-case", title: "Worst case", titleZh: "极端内容", category: "content", size: [360, 120], render: () => <Stage row><Button label="允许读取邮箱「项目往来」文件夹这一次" kind="primary" /></Stage> },
   ],
 });

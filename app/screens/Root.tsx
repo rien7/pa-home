@@ -5,7 +5,7 @@
 import { safeArea, type ScrollRef, signal, Text, token, View } from "nsh";
 import { createNavStack, NavStack, type NavStackState } from "nsh/base";
 
-import { Meta, AppShell, Button, Choices, Foot, Glyph, type Item, Meter, num, padX, Page, phone, PhoneScreen, PhoneShell, type PhoneTab, Screens, type ShellSection, type, type Who } from "../components";
+import { Meta, AppShell, Button, Choices, Foot, Glyph, type Item, Meter, num, padX, Page, phone, PhoneScreen, PhoneShell, type PhoneTab, Screens, type ShellSection, type } from "../components";
 import type { AgentView, GivenPlugin, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -15,6 +15,7 @@ import { awayOf, hostOf, mark } from "../data/ids";
 import { moveAgent } from "../data/move";
 import type { Updates } from "../data/update";
 import { agentOf, agentSub, farWord, troubleWord, linkSaid, moodOf, movedWord, openAsks, partsOff, refusalWord, serversOff, streamLabel, underWay } from "../data/words";
+import { AgentHome, AgentSettings } from "./Agent";
 import { AgentPage, blankDraft, type Draft, draftOf, likeDraft } from "./AgentForm";
 import { BackupsPage } from "./Backups";
 import { ChatPage } from "./Chat";
@@ -29,6 +30,7 @@ import { MemoryPage } from "./Memory";
 import { MorePage } from "./More";
 import { inScope, LinkBar, ofExtension, Quiet, type Scope, type Section } from "./parts";
 import { ProjectsPage } from "./Projects";
+import { RecordsPage } from "./Records";
 import { RemindersPage } from "./Reminders";
 import { FirstHost, HostsPage } from "./Hosts";
 import { type PluginForm, PluginsPage } from "./Plugins";
@@ -36,12 +38,11 @@ import { RuntimesPage } from "./Runtimes";
 import { SettingsPage } from "./Settings";
 import { UpdateLine } from "./Update";
 import { TaskPage, TasksPage } from "./Tasks";
-import { quotaWarnings } from "../data/usage";
 import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 export type { Section };
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the one whose page is open. */ given?: GivenPlugin; /** With `plugins`: the form of a server being added, at first; on its page, the value open (`NAME@place`) and the connection being changed. */ plugin?: PluginForm; value?: string; connecting?: boolean | string; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean; /** What came of changes whose page was left, at first (a design frame). */ behind?: Parameters<typeof LeftBehind>[0]["first"] };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal` or `record`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the one whose page is open. */ given?: GivenPlugin; /** With `plugins`: the form of a server being added, at first; on its page, the value open (`NAME@place`) and the connection being changed. */ plugin?: PluginForm; value?: string; connecting?: boolean | string; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean; /** With `record`: the view and the filter shown at first (a design frame). */ records?: { view?: number; filter?: string }; /** What came of changes whose page was left, at first (a design frame). */ behind?: Parameters<typeof LeftBehind>[0]["first"] };
 
 /** On a phone: the sections opened many times a day, each a tab; the rest is behind 更多. */
 const TABS = ["now", "streams", "tasks", "reminders", "more"] as const;
@@ -51,8 +52,8 @@ const isTab = (x: Section): x is TabId => (TABS as readonly string[]).includes(x
 const names = (n: Partial<Nav>) => !!(n.task || n.turn || n.stream || n.project || n.given);
 /** A phone's screen: a page, with whose things when that is its own; or an item opened from a list. */
 type Shown = { page: Nav; own?: boolean } | { item: Item };
-/** Pages whose things are some agent's: there one picks whose. */
-const OF_AGENTS: Section[] = ["now", "streams", "tasks", "reminders", "more", "projects", "memory", "contacts", "grants", "journal", "usage", "plugins"];
+/** The pages of one agent: its own, its settings, its record. */
+const OWN: Section[] = ["now", "self", "record"];
 
 /** The pages about one computer at a time: with several, which is picked at the top. 设置 is the owner's and the app's first, and then one computer's (`SettingsPage`). */
 const OF_ONE = ["diagnostics", "backups", "runtimes"];
@@ -80,8 +81,10 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const extension = (section: Section) => props.extended?.sections().find((x) => ofExtension(x.id) === section);
   /** An extension's page that is gone, or not there yet, leaves 现在. */
   const section = (): Section => (nav().section.startsWith("x:") && !extension(nav().section) ? "now" : nav().section);
-  props.extended?.onOpen((id, whose) => go({ section: ofExtension(id), ...(whose ? { scope: whose } : {}) }));
-  props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : go({ section: "now", scope: to.agent, ask: to })));
+  /** One agent's things: on a phone a screen of its own, over what is open; whose things the other screens show stays as it is. */
+  const ofAgent = (agent: string, n: Partial<Nav> & { section: Section }) => (screens ? screens.of(n.section, agent, n) : go({ ...n, scope: agent }));
+  props.extended?.onOpen((id, whose) => (whose ? ofAgent(whose, { section: ofExtension(id) }) : go({ section: ofExtension(id), scope: "all" })));
+  props.alerts?.onOpen((to) => (to === "usage" ? go({ section: "usage", scope: "all" }) : ofAgent(to.agent, { section: "now", ask: to })));
   // What is filled in stays while you go and fix a runtime.
   const draft = signal<Draft | null>(props.nav?.edit && s() ? draftOf(s()!, props.nav.edit) : props.nav?.like && s() ? likeDraft(s()!, blankDraft(s()!), { agent: props.nav.like }) : null);
   const add = () => {
@@ -93,6 +96,11 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     go({ section: "agent", edit: id });
   };
   let form: ScrollRef | undefined;
+  /** From its settings: the form of a new one like it. */
+  const likeFrom = (id: string) => {
+    draft.set(likeDraft(s()!, blankDraft(s()!), { agent: id }));
+    go({ section: "agent" });
+  };
   const like = (id: string) => {
     draft.set(likeDraft(s()!, blankDraft(s()!), { agent: id }));
     // On a phone its screen is the one that is open: it is a new one's from here on.
@@ -103,7 +111,8 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     const wasNew = !draft()?.agent;
     draft.set(null);
     screens?.leave();
-    go({ section: wasNew ? "streams" : "now", scope: id });
+    if (wasNew) go({ section: "streams", scope: "all", stream: { agent: id, id: "chat" } });
+    else ofAgent(id, { section: "now" });
   };
   const toRuntime = (runtime?: string) => go({ section: "runtimes", runtime, back: true });
   const several = () => (props.hosts?.all().length ?? 1) > 1;
@@ -131,7 +140,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     if (screens) {
       screens.leave();
       if (scope() === id) screens.scope.set("all");
-    } else if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: nav().section === "agent" ? "now" : nav().section, task: undefined });
+    } else if (nav().scope === id) nav.set({ ...nav(), scope: "all", section: ["agent", ...OWN].includes(nav().section) ? "now" : nav().section, task: undefined, turn: undefined });
   };
   const held = heldChange();
   const remove = (id: string, name: string) =>
@@ -158,13 +167,14 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       moving.set({ name, to: to.name, share: 0 });
       const r = await moveAgent(from, to, { id: hostOf(id)[1], state }, (share) => moving.set({ name, to: to.name, share }));
       moving.set(null);
-      if (r.ok) go({ section: "now", scope: mark(to.key, r.id) });
+      if (r.ok) ofAgent(mark(to.key, r.id), { section: "now" });
       const word = movedWord(r, name, to.name, from.name);
       return r.ok ? word : { failed: word };
     });
   };
   const sections = (snap: Snapshot): ShellSection[] => {
-    const whose = scope();
+    // The faces at the top lead to each agent's page; they pick nothing: the sidebar counts all of them.
+    const whose: Scope = "all";
     return [
       // What is opened many times a day: no heading.
       { id: "now", label: "现在", icon: "now", count: openAsks(snap).filter((a) => inScope(whose, a.agent)).length, urgent: true },
@@ -175,8 +185,6 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       { id: "memory", label: "记忆", icon: "memory", count: snap.memory.filter((m) => inScope(whose, m.agent)).reduce((n, m) => n + m.findings, 0), group: "它记着的" },
       { id: "contacts", label: "联系人", icon: "contacts", count: snap.strangers.filter((x) => inScope(whose, x.agent)).length + snap.bridges.filter((b) => inScope(whose, b.agent) && b.state === "expired").length, group: "它记着的" },
       { id: "grants", label: "授权", icon: "grants", group: "它记着的" },
-      { id: "journal", label: "日志", icon: "journal", group: "回头看" },
-      { id: "usage", label: "用量", icon: "usage", count: quotaWarnings(snap, (a) => inScope(whose, a)).length, group: "回头看" },
       ...(props.extended?.sections() ?? []).map((x): ShellSection => ({ id: ofExtension(x.id), label: x.label, icon: x.icon ?? "plugins", count: counted(x.count && (() => x.count!(whose))), urgent: x.urgent, group: "扩展" })),
       { id: "plugins", label: "插件", icon: "plugins", count: serversOff(snap, (a) => inScope(whose, a)).length + partsOff(snap, (a) => inScope(whose, a)).length, foot: true },
       { id: "runtimes", label: "运行时", icon: "runtimes", foot: true },
@@ -218,8 +226,10 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 onDraft={(d) => draft.set(d)}
                 onDone={made}
                 onCancel={() => {
+                  const was = draft()?.agent;
                   draft.set(null);
-                  back({ section: "now" });
+                  if (was && !screens) go({ section: "self", scope: was });
+                  else back({ section: "now" });
                 }}
                 onRuntime={toRuntime}
                 onLike={like}
@@ -230,9 +240,51 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
           </View>
         </Page>
       </If>
-      <If when={section() === "now" && snap().agents.length > 0}>
-        <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => go({ section: "tasks", task: { agent, id } })} onProject={(project) => go({ section: "projects", project })} groupOf={groupOf} nameOn={nameOn} />
+      <If when={section() === "now" && snap().agents.length > 0 && nav().scope === "all"}>
+        <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope="all" onAgent={screens ? (id) => ofAgent(id, { section: "now" }) : undefined} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => go({ section: "tasks", task: { agent, id } })} onProject={(project) => go({ section: "projects", project })} groupOf={groupOf} nameOn={nameOn} />
       </If>
+      {/* One agent's own pages: a page each, so what is picked on one is not another's. */}
+      <Each of={OWN.includes(section()) && nav().scope !== "all" ? [`${section()}/${nav().scope}`] : []} key={(k) => k}>
+        {() => {
+          const id = nav().scope;
+          const toOwn = !screens ? () => go({ section: "now", scope: id }) : undefined;
+          return (
+            <>
+              <If when={section() === "now"}>
+                <AgentHome
+                  desk={props.desk}
+                  agent={id}
+                  ask={nav().ask}
+                  extended={props.extended}
+                  on={nameOn(id)}
+                  onSection={(to) => ofAgent(id, { section: to })}
+                  onRecord={() => ofAgent(id, { section: "record" })}
+                  onSettings={() => ofAgent(id, { section: "self" })}
+                  onTask={(agent, task) => go({ section: "tasks", task: { agent, id: task } })}
+                  onFix={(runtime) => go({ section: "runtimes", runtime })}
+                  onUsage={() => go({ section: "usage", scope: "all" })}
+                />
+              </If>
+              <If when={section() === "self"}>
+                <AgentSettings
+                  desk={props.desk}
+                  agent={id}
+                  hosts={several() ? props.hosts : undefined}
+                  onBack={toOwn}
+                  onSection={(to) => ofAgent(id, { section: to })}
+                  onProject={(project) => ofAgent(id, { section: "projects", project })}
+                  onForm={() => edit(id)}
+                  onLike={likeFrom}
+                  onRemove={remove}
+                />
+              </If>
+              <If when={section() === "record"}>
+                <RecordsPage desk={props.desk} agent={id} open={nav().turn?.id} view={nav().records?.view} filter={nav().records?.filter} onBack={toOwn} onUsage={() => go({ section: "usage", scope: "all" })} onOpen={screens ? (turn) => ofAgent(id, { section: "record", turn: { agent: id, id: turn } }) : undefined} onStream={(agent, stream, seq) => go({ section: "streams", stream: { agent, id: stream, seq } })} />
+              </If>
+            </>
+          );
+        }}
+      </Each>
       <If when={section() === "tasks"}>
         <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => go({ section: "tasks", task: { agent, id } })} />}>
           {(t) => <TaskPage desk={props.desk} agent={t().agent} id={t().id} onBack={() => back()} />}
@@ -242,7 +294,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         <RemindersPage desk={props.desk} scope={nav().scope} />
       </If>
       <If when={section() === "streams"}>
-        <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onOpen={screens ? (agent, id) => go({ section: "streams", stream: { agent, id } }) : undefined} onTurn={(agent, id) => go({ section: "journal", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
+        <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onOpen={screens ? (agent, id) => go({ section: "streams", stream: { agent, id } }) : undefined} onTurn={(agent, id) => ofAgent(agent, { section: "record", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
       </If>
       <If when={section() === "contacts"}>
         <ContactsPage desk={props.desk} scope={nav().scope} open={props.nav?.contacts} />
@@ -331,14 +383,16 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 <AppShell
                   agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
                   sections={sections(snap())}
+                  all={false}
+                  title={nav().scope !== "all" && OWN.includes(section()) ? titleOf(snap(), nav(), [], false) : section() === "agent" ? titleOf(snap(), nav(), [], !!draft()?.agent) : undefined}
                   scope={nav().scope}
-                  section={["diagnostics", "backups", "hosts"].includes(section()) ? "settings" : section()}
+                  section={["diagnostics", "backups", "hosts"].includes(section()) ? "settings" : OWN.includes(section()) && nav().scope !== "all" ? "" : section()}
                   footer={footer()}
                   onFooter={props.hosts ? toHosts : undefined}
                   onAdd={add}
                   adding={section() === "agent" && !draft()?.agent}
-                  onScope={(id) => go({ scope: id, ...(section() === "agent" ? { section: "now" as const } : {}) })}
-                  onSection={(id) => go({ section: id as Section })}
+                  onScope={(id) => go({ section: "now", scope: id })}
+                  onSection={(id) => go({ section: id as Section, scope: "all" })}
                 >
                   {told()}
                   {pages(snap, nav, section)}
@@ -348,7 +402,6 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
           >
             {(at) => {
               const tabs = (): PhoneTab[] => [...sections(snap()).filter((x) => isTab(x.id as Section)).map((x) => ({ id: x.id, label: x.label, icon: x.id as TabId, count: x.id === "reminders" ? undefined : x.count })), { id: "more", label: "更多", icon: "more" }];
-              const who = (): Who => ({ on: scope(), choices: [{ id: "all", label: "全部" }, ...snap().agents.map((a) => ({ id: a.id, label: a.name, badge: openAsks(snap(), a.id).length > 0 }))], onPick: (id) => at().scope.set(id), onAdd: add });
               return (
                 <PhoneShell
                   tabs={tabs()}
@@ -374,13 +427,12 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                             <PhoneScreen
                               title={titleOf(snap(), route.page, sections(snap()), !!draft()?.agent)}
                               root={depth() === 0}
-                              large={!names(route.page) && !(several() && OF_ONE.includes(route.page.section))}
-                              who={!route.own && !names(route.page) && (OF_AGENTS.includes(route.page.section) || route.page.section.startsWith("x:")) && snap().agents.length ? who() : undefined}
+                              large={!names(route.page) && !(several() && OF_ONE.includes(route.page.section)) && !(route.own && route.page.section === "now")}
                               onBack={back}
                             >
                               {pages(
                                 snap,
-                                () => ({ ...route.page, ...(route.own ? {} : { scope: scope() }), ...(route.page.section === "now" ? { ask: at().ask() } : {}) }),
+                                () => ({ ...route.page, ...(route.own ? {} : { scope: scope() }), ...(route.page.section === "now" && !route.own ? { ask: at().ask() } : {}) }),
                                 () => route.page.section,
                               )}
                             </PhoneScreen>
@@ -401,14 +453,19 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
 
 /** Where a phone is: a stack of screens in each tab, and whose things all of them show. */
 function phoneScreens(first?: Nav) {
-  const at: TabId = first && isTab(first.section) ? first.section : first ? "more" : "now";
-  const scope = signal<Scope>(first?.scope ?? "all");
+  /** One agent's own pages open over 现在. */
+  const ownFirst = !!first && first.scope !== "all" && OWN.includes(first.section);
+  const at: TabId = ownFirst ? "now" : first && isTab(first.section) ? first.section : first ? "more" : "now";
+  const scope = signal<Scope>(ownFirst ? "all" : (first?.scope ?? "all"));
   const tab = signal<TabId>(at);
   /** The ask 现在 puts first: a notice led to it. */
   const ask = signal<AskRef | undefined>(first?.ask);
   const stacks = Object.fromEntries(TABS.map((t) => [t, createNavStack<Shown>([{ page: { section: t, scope: "all" } }])])) as Record<TabId, NavStackState<Shown>>;
   const stack = () => stacks[tab()];
-  if (first && (!isTab(first.section) || names(first))) {
+  if (first && ownFirst) {
+    if (first.section !== "now") stacks.now.push({ page: { section: "now", scope: first.scope }, own: true });
+    stacks.now.push({ page: first, own: true });
+  } else if (first && (!isTab(first.section) || names(first))) {
     if (["diagnostics", "backups", "hosts"].includes(first.section)) stacks[at].push({ page: { section: "settings", scope: "all" } });
     stacks[at].push({ page: first });
   }
@@ -431,7 +488,7 @@ function phoneScreens(first?: Nav) {
     back,
   };
   const screens: Screens = { open: (item) => stack().push({ item }), close: back };
-  return { scope, tab, ask, stacks, stack, open, way, screens, /** Back to the tab's first screen. */ leave: () => stack().popToRoot(), /** One agent's page, whoever else is shown. */ of: (section: Section, agent: string) => stack().push({ page: { section, scope: agent }, own: true }) };
+  return { scope, tab, ask, stacks, stack, open, way, screens, /** Back to the tab's first screen. */ leave: () => stack().popToRoot(), /** One agent's page, whoever else is shown. */ of: (section: Section, agent: string, more?: Partial<Nav>) => stack().push({ page: { ...more, section, scope: agent }, own: true }) };
 }
 
 /** What the bar calls a page. */
@@ -443,9 +500,12 @@ function titleOf(snap: Snapshot, n: Nav, sections: ShellSection[], editing: bool
   }
   if (n.task) return "任务";
   if (n.turn) return "这一轮";
+  if (n.section === "now" && n.scope !== "all") return agentOf(snap, n.scope)?.name ?? "";
+  if (n.section === "self") return "设置";
+  if (n.section === "record") return "记录";
   if (n.project) return "项目";
   if (n.given) return n.given.name;
-  if (n.section === "agent") return editing ? "它的设置" : "新 agent";
+  if (n.section === "agent") return editing ? "基本设置" : "新 agent";
   const own: Partial<Record<Section, string>> = { more: "更多", hosts: "电脑", backups: "备份", diagnostics: "诊断" };
   return own[n.section] ?? sections.find((x) => x.id === n.section)?.label ?? "";
 }

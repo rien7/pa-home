@@ -149,13 +149,13 @@ export const since = (from: number, now: number) => {
 export const seconds = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.round(ms / 1000)} 秒`);
 
 export const reasonWord: Record<TurnReason, string> = {
-  person: "有人找它",
-  agent: "它自己约的",
-  auto: "例行",
-  follow_up: "接着上一轮",
-  retry: "重来一次",
-  recover: "重启后接上",
-  runtime: "运行时叫醒",
+  person: "收到消息",
+  agent: "自行安排",
+  auto: "定时",
+  follow_up: "接续",
+  retry: "重试",
+  recover: "恢复",
+  runtime: "运行时唤醒",
 };
 
 /** A stream's name for people: the chat with you, a task's title, or what the stream calls itself. */
@@ -1249,7 +1249,7 @@ export function troublesOf(s: Snapshot, agent: string, turns = 5): Trouble[] {
   for (const b of s.bridges)
     if (b.agent === agent && (b.state === "expired" || outOfReach(b) || b.unsent)) now.push({ id: `bridge/${b.bridge}`, at: outOfReach(b) ?? b.unsent?.at, status: b.state === "expired" ? "waiting" : outOfReach(b) ? bridgeStatus(b) : "failed", text: `${bridgeName[b.bridge]}：${b.state === "expired" || outOfReach(b) ? bridgeLine(b, s.now) : unsentWord(b)}`, said: b.state === "expired" || outOfReach(b) ? b.connection?.error : b.unsent?.said });
   const failed = s.turns.filter((t) => t.agent === agent && ["failed", "stalled", "exited"].includes(t.outcome ?? "")).slice(0, turns);
-  return [...now, ...failed.map((t): Trouble => ({ id: `turn/${t.id}`, at: t.startedAt, status: "failed", text: `${reasonWord[t.reason]}的一轮${t.outcome === "stalled" ? "没有动静，被停下了" : t.outcome === "exited" ? "，运行时自己退出了" : "没做成"}`, said: t.failure }))];
+  return [...now, ...failed.map((t): Trouble => ({ id: `turn/${t.id}`, at: t.startedAt, status: "failed", text: `${reasonWord[t.reason]}触发的一轮：${t.outcome === "stalled" ? "无响应，已停止" : t.outcome === "exited" ? "运行时退出" : "失败"}`, said: t.failure }))];
 }
 
 /** How an agent's move to another computer went. */

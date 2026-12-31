@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { memory, mini, ownValuesWrong, usual } from "../data/fixture";
 import { fixedDesk } from "../data/desk";
@@ -48,13 +49,16 @@ test("agents of both are picked at the top and listed under their computer, and 
   await app.press("家务 PA");
   await app.press("今天换");
   await app.wait(5500);
+  await app.press("家务 PA · 设置");
   await app.press("暂停");
   expect(sent(app)).toEqual(["h1: answer work chat 4 a", "h1: agent_pause work"]);
   await app.press("对话");
+  await app.press("家务 PA · 和你的对话");
   await app.waitFor("text:chat of h1");
-  await app.press("工作 PA");
+  await app.press("工作 PA · 和你的对话");
   await app.waitFor("text:chat of here");
-  await app.press("现在");
+  await app.press("工作 PA >> nth=0");
+  await app.press("工作 PA · 设置");
   await app.press("暂停");
   expect(sent(app).at(-1)).toBe("here: agent_pause work");
 });
@@ -186,8 +190,7 @@ test("a project stays on its computer: read, changed and made there, with the ag
 
 test("an agent stays on its computer: its settings offer the runtimes there", async () => {
   const app = await page();
-  await app.press("家务 PA");
-  await app.press("它的设置");
+  await viaSettings(app, "家务 PA", "运行时与模型");
   expect(has(app, "Claude Code")).toBe(true);
   expect(app.texts()).not.toContain("Codex");
   // Where it runs is no setting of its own.
@@ -224,8 +227,8 @@ test("a new agent like another, or from a template, is made on the same computer
 test("the owner's log is one, and an action is undone where it was done", async () => {
   const app = await page();
   await app.press("家务 PA");
-  await app.press("日志 >> nth=0");
-  await app.press("你做的");
+  await app.press("家务 PA · 记录");
+  await app.press("操作");
   await app.waitFor("text:撤销");
   await app.press("撤销 >> nth=0");
   await app.wait(5500);
@@ -278,6 +281,7 @@ test("one that cannot be reached is said, and its agents stay without their butt
   expect(app.texts()).toContain("连不上家里的 Mac mini");
   expect(app.texts()).not.toContain("暂停");
   await app.press("工作 PA");
+  await app.press("工作 PA · 设置");
   expect(app.texts()).toContain("暂停");
 });
 
@@ -377,7 +381,8 @@ test("a plugin is each computer's own: installed, given and taken away where it 
 
 const toMove = async (app: App, agent = "生活 PA") => {
   await app.press(agent);
-  await app.press("它的设置");
+  await app.press(`${agent} · 设置`);
+  await app.press("迁移到其他电脑");
 };
 const at = (port: number) => [{ ...MINI, url: `http://127.0.0.1:${port}` }];
 
@@ -394,6 +399,8 @@ test("an agent moves to another computer after a while: stopped here, carried in
   expect(sent(app)).toEqual(["here: agent_remove life 家里的 Mac mini", "h1: piece - 0+60/100", "h1: piece p1 60+40/100", "h1: backup_restore /y/life.tar.gz"]);
   expect(has(app, "「生活 PA」搬到「家里的 Mac mini」了")).toBe(true);
   // Its page is open, where it is now.
+  expect(has(app, "家里的 Mac mini · 没在回复谁")).toBe(true);
+  await app.press("生活 PA · 设置");
   await app.press("暂停");
   expect(sent(app).at(-1)).toBe("h1: agent_pause life");
   await app.press("新 agent");
@@ -433,6 +440,7 @@ test("a place that is taken, a runtime that is not there and computers out of re
   await toMove(down);
   expect(down.texts()).toContain("别的电脑现在都连不上，连上了再搬");
   const alone = await page([]);
-  await toMove(alone);
-  expect(alone.texts()).not.toContain("搬到别的电脑");
+  await alone.press("生活 PA");
+  await alone.press("生活 PA · 设置");
+  expect(alone.texts()).not.toContain("迁移到其他电脑");
 });

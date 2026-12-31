@@ -8,13 +8,13 @@ import { Fitted } from "../base/Fitted";
 import { Tag } from "../base/Tag";
 import { Action } from "../base/Button";
 import { DayStrip, type DayMark } from "../status/DayStrip";
-import { num, type, type Mood, type Tone } from "../theme";
+import { num, ring, type, type Mood, type Tone } from "../theme";
 import type { AgentFix } from "./AgentCard";
 import { Face } from "./Face";
 import { Label, Meta } from "../base/Words";
 
 /** `group`: the computer it is on, where there are several, said above the first of its agents. */
-export type RosterAgent = { id: string; name: string; group?: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[] };
+export type RosterAgent = { id: string; name: string; group?: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[]; /** Its face and name lead to its own page. */ onPress?: () => void };
 
 const STRIP = 300;
 
@@ -35,12 +35,22 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
                   </View>
                 </If>
                 <View class="flex-row items-center gap-3" style={{ minHeight: 56, borderTopWidth: i() && a().group === props.agents[i() - 1]?.group ? 1 : 0, borderColor: token("border") }}>
-                  <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
-                  <View style={{ width: strips() ? 132 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1 }}>
-                    <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
-                    <If when={!strips()}>
-                      <Meta one>{a().status}</Meta>
-                    </If>
+                  <View
+                    role={a().onPress ? "button" : undefined}
+                    accessibilityLabel={a().onPress ? a().name : undefined}
+                    onPress={a().onPress}
+                    class="flex-row items-center gap-3"
+                    style={{ width: strips() ? 176 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1, borderRadius: token("radius-row") }}
+                    activeStyle={a().onPress ? { opacity: 0.75 } : undefined}
+                    focusVisibleStyle={a().onPress ? ring() : undefined}
+                  >
+                    <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
+                    <View class="flex-1" style={{ minWidth: 0 }}>
+                      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
+                      <If when={!strips()}>
+                        <Meta one>{a().status}</Meta>
+                      </If>
+                    </View>
                   </View>
                   <If when={strips()}>
                     <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary"), numberOfLines: 1 }}>

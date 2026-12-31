@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { toUsage } from "./ways";
 
 import { quotaShort, usual } from "../data/fixture";
 import { lastDays, paceOf, quotaWarnings, short } from "../data/usage";
@@ -59,7 +60,7 @@ test("two weeks have every day, the empty ones too", () => {
 
 test("a day picked in the chart is told in numbers, and the limits are read again on a press", async () => {
   const app = await start("./Desk.app.tsx");
-  await app.press("用量");
+  await toUsage(app);
   expect(has(app, "今天 51.4 万 token · 17 轮")).toBe(true);
   await app.press("昨天，90.4 万");
   expect(has(app, "昨天 90.4 万 token")).toBe(true);

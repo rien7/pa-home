@@ -37,8 +37,8 @@ test("a computer is added with its line, followed and told what to do, all throu
   const [h] = JSON.parse(after(app, "kept")) as { url: string; token: string; peer: string }[];
   expect(h).toMatchObject({ key: "h1", name: "书房", url: "wss://relay.example.com", token: "t-far" });
   expect(after(app, "line")).toBe(`wss://relay.example.com/#${h!.peer}.K7MW-Q2XF`);
-  await app.press("现在");
   await app.press("家务 PA");
+  await app.press("家务 PA · 设置");
   await app.press("暂停");
   await until(app, () => sent(app).length > 1, "the command");
   expect(sent(app).at(-1)).toBe("far: agent_pause work");

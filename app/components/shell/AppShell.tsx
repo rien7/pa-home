@@ -15,7 +15,7 @@ import { floatShadow, narrow, num, type, type Mood, type Tone } from "../theme";
 export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
 export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean; /** The group it is in, said above its first; sections of one group come together. Left out: the first group, which has no heading. */ group?: string; /** Setup: small, at the sidebar's foot. */ foot?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
-type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; /** The footer opens where the link is settled: the computers. */ onFooter?: () => void; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
+type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; /** The footer opens where the link is settled: the computers. */ onFooter?: () => void; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean; /** 全部 is a choice; false: the agents are ways to their own pages, and none is picked but the one whose page is open. */ all?: boolean; /** What the narrow bar calls a page that is none of the sections. */ title?: string };
 
 /** All agents in one mark, their faces side by side: none yet, an empty outline; one large; two, three or four small in a square; past four, three and how many more. */
 function AllMark(props: { agents: ShellAgent[] }) {
@@ -83,7 +83,9 @@ function ScopeChip(props: { label: string; tip?: string; selected: boolean; lead
 function ScopeStrip(props: Props) {
   const picker = (
     <>
-      <ScopeChip label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark agents={props.agents} />} onPress={() => props.onScope?.("all")} />
+      <If when={props.all !== false}>
+        <ScopeChip label="全部" selected={!props.adding && props.scope === "all"} lead={<AllMark agents={props.agents} />} onPress={() => props.onScope?.("all")} />
+      </If>
       <Each of={props.agents}>
         {(a, i) => (
           <>
@@ -207,7 +209,7 @@ function Bar(props: { own: boolean; children: any }) {
 }
 
 function TopBar(props: Props) {
-  const s = () => props.sections.find((x) => x.id === props.section) ?? (props.adding ? { icon: "add" as const, label: "新 agent" } : { icon: "settings" as const, label: "agent 的设置" });
+  const s = () => props.sections.find((x) => x.id === props.section) ?? (props.adding ? { icon: "add" as const, label: "新 agent" } : { icon: "settings" as const, label: props.title ?? "agent 的设置" });
   // On a desktop with the app's own title bar, the bar is the title bar, beside the window's buttons; on a phone it sits under the status bar.
   return (
     <Bar own={titleBar().height > 0}>
@@ -216,6 +218,7 @@ function TopBar(props: Props) {
         {s().label}
       </Text>
       {/* Whose things are shown: at the bar's right end, away from the window's buttons. */}
+      <If when={props.all !== false}>
       <View
         role="button"
         onPress={() => props.onScope?.("all")}
@@ -226,6 +229,7 @@ function TopBar(props: Props) {
       >
         <Text style={{ ...type.caption, color: token("sidebar-foreground") }}>全部</Text>
       </View>
+      </If>
       <Each of={props.agents}>
         {(a) => (
           <View

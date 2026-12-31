@@ -25,7 +25,7 @@ test("with the app in front only the number changes", async () => {
 
 test("pressing a notification opens its ask, on top of its agent's page", async () => {
   const app = await start();
-  await app.press("日志 >> nth=0");
+  await app.press("联系人");
   await app.press("ask comes");
   await app.press("press it");
   const texts = app.texts();

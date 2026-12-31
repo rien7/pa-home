@@ -10,9 +10,10 @@ const until = async (app: App, f: () => boolean, what: string) => {
   if (!f()) throw new Error(`not there: ${what}\n${app.texts().join("\n")}`);
 };
 /** Whose things are shown. The system's own menu is not in a headless run; the app's, for where there is none, has the same in it. */
-const who = async (app: App, name: string) => {
-  await app.press("看谁：全部");
+/** An agent's settings: its card on 现在, then the way there on its card. */
+const settingsOf = async (app: App, name: string) => {
   await app.press(name);
+  await app.press(`${name} · 设置`);
 };
 /** What a phone keeps once it was given a computer. */
 const PEER = "c3ludGhldGljLWtleS1ub3QtYS1yZWFsLW9uZS0wMDA";
@@ -33,7 +34,7 @@ test("a phone runs no daemon: it begins by being given a computer, through a rel
   expect(JSON.parse(after(app, "kept"))).toMatchObject([{ key: "h1", name: "书房", url: "wss://relay.example.com", token: "t-far" }]);
   // It is the only one: not one among several.
   expect(has(app, "这台电脑")).toBe(false);
-  await who(app, "家务 PA · 有事等你");
+  await settingsOf(app, "家务 PA");
   await app.press("暂停");
   await until(app, () => sent(app).length > 1, "the command");
   expect(sent(app).at(-1)).toBe("far: agent_pause work");
@@ -120,16 +121,18 @@ test("the sections opened many times a day are the system's tabs, with what wait
 test("更多 has every other section, in the sidebar's groups; one opens over it, and back is the system's", async () => {
   const app = await day();
   await tab(app, "更多");
-  for (const x of ["它记着的", "回头看", "项目", "记忆", "联系人", "授权", "日志", "用量", "插件", "运行时", "设置"]) expect(has(app, x)).toBe(true);
+  for (const x of ["它记着的", "项目", "记忆", "联系人", "授权", "插件", "运行时", "设置"]) expect(has(app, x)).toBe(true);
+  // What is looked back on is each agent's record, on its page.
+  for (const x of ["回头看", "日志", "用量"]) expect(has(app, x)).toBe(false);
   // A finger high, each.
   expect(app.layout("text:记忆")!.y - app.layout("text:项目")!.y).toBeGreaterThanOrEqual(52);
-  await app.press("用量");
-  await app.waitFor("text:额度");
+  await app.press("授权");
+  await app.waitFor("text:calendar_write");
   // Nothing of the app's own to go back with.
   expect(app.texts().some((t) => t.startsWith("‹"))).toBe(false);
   await app.back();
-  await until(app, () => !has(app, "额度"), "更多 again");
-  expect(has(app, "回头看")).toBe(true);
+  await until(app, () => !has(app, "calendar_write"), "更多 again");
+  expect(has(app, "它记着的")).toBe(true);
 });
 
 test("a task's row opens it, and it is stopped there, at the foot of its screen", async () => {
@@ -193,12 +196,20 @@ test("a conversation scrolls only up and down: nothing in it reaches past its co
   expect(out).toEqual([]);
 });
 
-test("whose things are shown is asked in the bar, and holds in every tab", async () => {
+test("an agent's card on 现在 opens its page, over 现在; its record and its settings open over that, and the other tabs keep every agent's", async () => {
   const app = await day();
-  await who(app, "生活 PA · 有事等你");
-  await tab(app, "任务");
+  await app.press("生活 PA");
+  await app.waitFor("label:生活 PA · 设置");
   expect(has(app, "把 2025 年的账单归档")).toBe(true);
-  expect(has(app, "把会议纪要发给 Ann")).toBe(false);
+  expect(has(app, "整理三家供应商的报价对比")).toBe(false);
+  await app.press("生活 PA · 记录");
+  await app.waitFor("text:活动");
+  await app.back();
+  await app.press("生活 PA · 设置");
+  expect(has(app, "运行时与模型")).toBe(true);
+  await tab(app, "任务");
+  expect(has(app, "把会议纪要发给 Ann")).toBe(true);
+  expect(has(app, "把 2025 年的账单归档")).toBe(true);
 });
 
 test("a rule's row has nothing small to press: it opens the rule, and what is done there is said on the list", async () => {
@@ -241,7 +252,7 @@ test("a remembered line opens on a screen of its own, and is changed or taken aw
   const app = await day();
   await tab(app, "更多");
   await app.press("记忆");
-  await who(app, "工作 PA · 有事等你");
+  await app.press("13 条 · 4 份笔记 · 最近改动 今天 14:07");
   await app.press("水电单单独一个文件夹 >> nth=1");
   await app.waitFor("text:这条记忆");
   await app.press("改");

@@ -10,7 +10,7 @@ test("what is wrong with an agent: its state, its plugins and messengers, then i
   const lark = troublesOf(contactsWrong, "life").find((t) => t.id === "bridge/lark");
   expect(lark).toMatchObject({ status: "failed", text: "飞书：16:48 有一条没发出去：飞书不收这条" });
   expect(lark?.said?.includes("im:message:send_as_bot")).toBe(true);
-  expect(troublesOf(lifeDown, "life").map((t) => t.text)).toEqual(["Claude Code 没装", "微信：13:05 有一条没发出去：要你先在微信里写一句，它才能回", "有人找它的一轮没做成"]);
+  expect(troublesOf(lifeDown, "life").map((t) => t.text)).toEqual(["Claude Code 没装", "微信：13:05 有一条没发出去：要你先在微信里写一句，它才能回", "收到消息触发的一轮：失败"]);
 });
 
 const page = async () => {
@@ -21,14 +21,11 @@ const page = async () => {
   return app;
 };
 
-test("the log has the newest line first; one agent's page has its own lines and the daemon's", async () => {
+test("the log has the newest line first, every agent's lines and the daemon's", async () => {
   const app = await page();
   const at = (t: string) => app.texts().findIndex((x) => x.includes(t));
   expect(at("mcp notes: did not start")).toBeLessThan(at("limits: the account's page"));
   expect(at("telegram: cannot be reached")).toBeGreaterThan(0);
-  await app.press("工作 PA");
-  await app.waitFor("text:limits: the account's page did not answer");
-  expect(at("telegram: cannot be reached")).toBe(-1);
 });
 
 test("the report is seen before it goes anywhere, copied and saved", async () => {

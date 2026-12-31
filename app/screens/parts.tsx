@@ -11,19 +11,22 @@ import { farBar, linkSaid } from "../data/words";
 export type Scope = "all" | string;
 
 /** `agent`: a new one, or one's settings; it has no place among the plugins. `diagnostics`, `backups` and `hosts` are pages of 设置. `more`: on a phone, the list of those that are no tab. `x:…`: an extension's. */
-export type Section = "agent" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "projects" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts" | "more" | `x:${string}`;
+export type Section = "agent" | "self" | "record" | "now" | "tasks" | "reminders" | "streams" | "contacts" | "memory" | "projects" | "grants" | "journal" | "plugins" | "usage" | "runtimes" | "settings" | "diagnostics" | "backups" | "hosts" | "more" | `x:${string}`;
 export const ofExtension = (id: string): Section => `x:${id}`;
 
 export const inScope = (scope: Scope, agent: string) => scope === "all" || scope === agent;
 
-export function Source(props: { icon: IconName; tone?: Tone; scope: Scope }) {
+/** `bare`: the card names its one source already, and whose it is: nothing is drawn. */
+export function Source(props: { icon: IconName; tone?: Tone; scope: Scope; bare?: boolean }) {
   return (
+    <If when={!props.bare}>
     <View class="flex-row items-center gap-2">
       <Icon name={props.icon} size={14} color={token("muted-foreground")} />
       <If when={props.scope === "all" && props.tone}>
         <Face tone={props.tone!} mood="idle" size={16} />
       </If>
     </View>
+    </If>
   );
 }
 

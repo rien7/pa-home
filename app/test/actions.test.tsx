@@ -80,7 +80,7 @@ test("undone where it can be; what moved on says so at its line", async () => {
   await app.waitFor("text:没撤销：那之后又变过了，撤不回去");
 });
 
-test("searched as it is typed; one agent's page has only its own", async () => {
+test("searched as it is typed; an agent's record has only its own", async () => {
   const app = await page();
   await app.type("找你做过的事", "微信");
   await app.wait(20);
@@ -91,6 +91,8 @@ test("searched as it is typed; one agent's page has only its own", async () => {
   await app.waitFor("text:没有提到「没有的事」的");
   await app.clear("找你做过的事");
   await app.press("工作 PA");
+  await app.press("工作 PA · 记录");
+  await app.press("操作");
   await app.waitFor("text:收回了长期允许的 send_mail");
   expect(app.texts()).not.toContain("接上了微信");
   expect(app.texts()).not.toContain("改了设置：安静时段");
