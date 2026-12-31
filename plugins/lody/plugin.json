@@ -1,6 +1,6 @@
 {
   "name": "lody",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Hand work to Lody sessions on your computers and go on: the agent is told when a session is done, with its reply.",
   "daemon": "daemon/index.ts",
   "settings": [
@@ -25,6 +25,12 @@
       "description": "Which of the default computer's agents (such as Claude Code or Codex) a session runs. Needed when it has several.",
       "kind": "choice",
       "options": "code"
+    },
+    {
+      "name": "LODY_CLI",
+      "label": "Lody CLI",
+      "description": "The path of the lody command, when it is not on the daemon's PATH nor where Lody's installer puts it (~/.local/bin/lody, ~/.lody/daemon-managed/service). Left empty, it is looked for there.",
+      "kind": "text"
     }
   ]
 }
