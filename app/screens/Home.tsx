@@ -1,36 +1,33 @@
 // 现在: every agent's live state, then the day by tense — what waits on you,
 // what is under way, what comes next, what just happened. Scoped to one agent
 // it is that agent's page: its card on top, the same blocks below.
-import { signal, Text, token, View } from "nsh";
+import { Text, token, View } from "nsh";
 
-import { AgentCard, AgentRoster, type AgentTag, Button, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, Page, phone, type Status, Steps, Action, Actions, type } from "../components";
+import { AgentCard, AgentRoster, type AgentTag, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, Page, phone, type Status, Steps, Action, type } from "../components";
 import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
 import { awayOf } from "../data/ids";
 import type { Updates } from "../data/update";
-import { apartKey, apartList, apartName, apartStatus, apartWord, brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, nameThen, openAsks, openWord, projectName, reasonWord, refusalWord, routine, runtimeName, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, untouchedWord, well } from "../data/words";
+import { apartKey, apartList, apartName, apartStatus, apartWord, brief, day, dayMarks, dayShort, fixWord, forProject, hm, moodOf, nameThen, openAsks, openWord, projectName, reasonWord, routine, runtimeName, seconds, since, statusOf, stepsOf, taskLine, taskStatus, turnResult, turnStatus, underWay, untouched, untouchedWord, well } from "../data/words";
 import { AskList } from "./Asks";
 import { HeldBar, heldChange, stillSo } from "./hold";
 import { BridgeNotice } from "./Contacts";
 import { Overviews } from "./Extensions";
 import { UpdateNotice } from "./Update";
 import { QuotaNotice } from "./Usage";
-import { Failed, inScope, ofExtension, Quiet, type Scope, type Section, Source } from "./parts";
+import { inScope, ofExtension, Quiet, type Scope, type Section, Source } from "./parts";
 
 const HELD: Record<string, string> = {
-  burst: "消息太密，先攒一攒",
+  burst: "消息密集，合并处理",
   quiet_hours: "免打扰时段",
-  agent_rate: "它回得太频繁，歇一下",
-  auto_rate: "例行的太频繁",
-  screen_window: "等着一起筛",
-  screen_later: "筛过，晚点再看",
-  screening: "在筛",
-  parked: "停在这里",
-  loop_guard: "像在兜圈子，先停下",
-  refused: "运行时不肯这样开会话，等新消息再试",
-  restart: "daemon 换好以后再看",
+  agent_rate: "回复过频，暂停中",
+  auto_rate: "例行过频，暂停中",
+  screen_window: "等待筛选",
+  screen_later: "已筛选，稍后处理",
+  screening: "筛选中",
+  parked: "已搁置",
 };
 
 function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
@@ -40,7 +37,7 @@ function tagsOf(a: AgentView, s: Snapshot): AgentTag[] {
     ...a.apart.filter((x) => x.state === "failed").map((x) => ({ text: `${apartName(x)}：对话没打开` })),
     ...(a.projects.length ? [{ text: openWord(a, s) }] : []),
     ...(a.next ? [{ text: `${hm(a.next.at)} ${reasonWord[a.next.reason]}` }] : []),
-    ...a.held.slice(0, 2).map((h) => ({ text: `${h.stream === "chat" ? "你的消息" : h.stream}：${HELD[h.by] ?? h.by}` })),
+    ...a.held.slice(0, 2).map((h) => ({ text: `暂缓：${h.stream === "chat" ? "你的消息" : h.stream}（${HELD[h.by] ?? h.by}）` })),
   ].map((t) => (well(a) ? t : { text: t.text }));
 }
 
@@ -56,7 +53,7 @@ function callOf(a: AgentView, s: Snapshot) {
 }
 
 /** `on`: the computer it is on, where there are several; one out of reach says so already. */
-export function Presence(props: { s: Snapshot; agent: AgentView; on?: string; onFix?: (runtime: string) => void }) {
+export function Presence(props: { s: Snapshot; agent: AgentView; on?: string; onFix?: (runtime: string) => void; /** In place of how many wait: what its own page leads to. */ aside?: any; /** Its face and name lead to its own page. */ onPress?: () => void }) {
   return (
     <AgentCard
       name={props.agent.name}
@@ -69,12 +66,14 @@ export function Presence(props: { s: Snapshot; agent: AgentView; on?: string; on
       tags={tagsOf(props.agent, props.s)}
       marks={dayMarks(props.s, props.agent.id)}
       now={hm(props.s.now)}
+      aside={props.aside}
+      onPress={props.onPress}
     />
   );
 }
 
 /** 进行中: tasks under way with their steps and the call their worker is in, and idle work. */
-export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: string, id: string) => void }) {
+export function UnderWay(props: { s: Snapshot; scope: Scope; /** The card names its one source: rows draw no source icon. */ bare?: boolean; onTask?: (agent: string, id: string) => void }) {
   const tasks = () => props.s.tasks.filter((t) => inScope(props.scope, t.agent) && underWay(t));
   const bg = () => props.s.agents.filter((a) => inScope(props.scope, a.id) && a.background);
   const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
@@ -85,7 +84,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
       </If>
       <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
         {(t, i) => (
-          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} />} onPress={phone() ? () => props.onTask?.(t().agent, t().id) : undefined}>
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} bare={props.bare} />} onPress={phone() ? () => props.onTask?.(t().agent, t().id) : undefined}>
             <If when={stepsOf(t())}>
               {(st) => (
                 <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
@@ -101,7 +100,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; onTask?: (agent: st
         )}
       </Each>
       <Each of={bg()}>
-        {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} scope={props.scope} />} />}
+        {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} scope={props.scope} bare={props.bare} />} />}
       </Each>
     </View>
   );
@@ -122,7 +121,7 @@ export function Apart(props: { s: Snapshot; agent: AgentView }) {
 }
 
 /** 接下来: reminders and the turns agents booked themselves, by time. */
-export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
+export function Next(props: { s: Snapshot; scope: Scope; /** The card names its one source: rows draw no source icon. */ bare?: boolean; limit?: number }) {
   const rows = () =>
     [
       ...props.s.agents.filter((a) => inScope(props.scope, a.id) && a.next).map((a) => ({ agent: a, at: a.next!.at, title: reasonWord[a.next!.reason], sub: `${a.name}自己约的下一轮`, icon: "now" as IconName })),
@@ -146,7 +145,7 @@ export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
             at={dayShort(r().at, props.s.now) === "今天" ? hm(r().at) : `${dayShort(r().at, props.s.now)} ${hm(r().at)}`}
             title={r().title}
             sub={r().sub}
-            tail={<Source icon={r().icon} tone={r().agent.tone} scope={props.scope} />}
+            tail={<Source icon={r().icon} tone={r().agent.tone} scope={props.scope} bare={props.bare} />}
           />
         )}
       </Each>
@@ -155,7 +154,7 @@ export function Next(props: { s: Snapshot; scope: Scope; limit?: number }) {
 }
 
 /** 刚才: the last hours, newest first — answers you gave and turns that ended. */
-export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit?: number }) {
+export function Recent(props: { s: Snapshot; scope: Scope; /** The card names its one source: rows draw no source icon. */ bare?: boolean; hours?: number; limit?: number }) {
   const from = () => props.s.now - (props.hours ?? 3) * 3600_000;
   const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
   type Line = { key: string; at: number; status: Status; title: string; sub: string; icon: IconName; agent: string };
@@ -189,10 +188,10 @@ export function Recent(props: { s: Snapshot; scope: Scope; hours?: number; limit
         <Quiet text="这几个小时没什么事" />
       </If>
       <Each of={lines()} key={(l) => l.key}>
-        {(l, i) => <Entry first={i() === 0} lead={<Glyph status={l().status} />} at={hm(l().at)} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} />} />}
+        {(l, i) => <Entry first={i() === 0} lead={<Glyph status={l().status} />} at={hm(l().at)} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} bare={props.bare} />} />}
       </Each>
       <If when={quiet().length}>
-        <Entry first={!lines().length} lead={<Glyph status="done" />} at={`${quiet().length} 轮`} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} />} />
+        <Entry first={!lines().length} lead={<Glyph status="done" />} at={`${quiet().length} 轮`} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} bare={props.bare} />} />
       </If>
     </View>
   );
@@ -225,35 +224,16 @@ export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: stri
 }
 const staleIn = (s: Snapshot, scope: Scope) => s.projects.filter((p) => untouched(p) && (scope === "all" || p.agents.includes(scope))).sort((a, b) => untouched(b)! - untouched(a)!);
 
-export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void; /** Where there are several computers: the heading of an agent's, and its name. */ groupOf?: (agent: string) => string | undefined; nameOn?: (agent: string) => string | undefined }) {
+export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; /** To an agent's own page. */ onAgent?: (agent: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void; /** Where there are several computers: the heading of an agent's, and its name. */ groupOf?: (agent: string) => string | undefined; nameOn?: (agent: string) => string | undefined }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
-  const failed = signal<string | null>(null);
   const still = heldChange();
-  /** The one agent in view, where it can be changed from here. */
-  const own = () => (props.scope === "all" || (agents()[0] && awayOf(agents()[0]!)) ? undefined : agents()[0]);
-  const hold = async (a: AgentView) => {
-    const paused = a.state === "paused";
-    const r = await props.desk.command({ kind: paused ? "agent_resume" : "agent_pause", agent: a.id });
-    failed.set(r.ok ? null : `${paused ? "没能继续" : "没能暂停"}：${refusalWord(r)}`);
-  };
   return (
     <Page>
       <View class="flex-row items-baseline gap-3">
         <Text style={{ ...type.title, color: token("foreground") }}>{day(s().now)}</Text>
         <Text style={{ ...type.body, ...num, color: token("muted-foreground") }}>{hm(s().now)}</Text>
-        <View class="flex-1" />
-        <If when={phone() ? undefined : own()}>
-          {(a) => (
-            <Actions buttons>
-              <Button small kind="ghost" go label="它的设置" onPress={() => props.onEdit?.(a().id)} />
-              <Button small label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
-              <Button small kind="danger" label="移除" onPress={() => props.onRemove?.(a().id, a().name)} />
-            </Actions>
-          )}
-        </If>
       </View>
-      <Failed text={failed()} />
       <UpdateNotice updates={props.updates} desk={props.desk} s={s()} onSettings={props.onSection && (() => props.onSection?.("settings"))} />
       <QuotaNotice s={s()} scope={props.scope} onUsage={props.onUsage} />
       <BridgeNotice s={s()} scope={props.scope} onContacts={props.onContacts} />
@@ -264,7 +244,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <Each of={agents()} key={(a) => a.id}>
               {(a) => (
                 <View style={col(1)}>
-                  <Presence s={s()} agent={a()} on={props.nameOn?.(a().id)} onFix={props.onFix} />
+                  <Presence s={s()} agent={a()} on={props.nameOn?.(a().id)} onFix={props.onFix} onPress={props.onAgent && (() => props.onAgent!(a().id))} />
                 </View>
               )}
             </Each>
@@ -273,7 +253,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
       >
         <AgentRoster
           now={hm(s().now)}
-          agents={agents().map((a) => ({ id: a.id, name: a.name, group: props.groupOf?.(a.id), tone: a.tone, mood: moodOf(a, s()), status: [props.groupOf?.(a.id) && awayOf(a) ? undefined : statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, group: props.groupOf?.(a.id), tone: a.tone, mood: moodOf(a, s()), status: [props.groupOf?.(a.id) && awayOf(a) ? undefined : statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id), ...(props.onAgent ? { onPress: () => props.onAgent!(a.id) } : {}) }))}
         />
       </If>
       <View style={cols()}>
@@ -294,14 +274,6 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <CardHead title="进行中" more="任务" onMore={() => props.onSection?.("tasks")} />
             <UnderWay s={s()} scope={props.scope} onTask={props.onTask} />
           </Card>
-          <If when={props.scope !== "all" && agents()[0]?.apart.length ? agents()[0] : undefined}>
-            {(a) => (
-              <Card gap={0}>
-                <CardHead title="和别人的对话" more="联系人" onMore={() => props.onSection?.("contacts")} />
-                <Apart s={s()} agent={a()} />
-              </Card>
-            )}
-          </If>
           <Card gap={0}>
             <CardHead title="接下来" more="提醒" onMore={() => props.onSection?.("reminders")} />
             <Next s={s()} scope={props.scope} limit={5} />
@@ -320,15 +292,6 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
           </If>
         </View>
       </View>
-      <If when={phone() ? own() : undefined}>
-        {(a) => (
-          <View class="gap-2">
-            <Button large label="它的设置" onPress={() => props.onEdit?.(a().id)} />
-            <Button large label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
-            <Button large kind="danger" label="移除" onPress={() => props.onRemove?.(a().id, a().name)} />
-          </View>
-        )}
-      </If>
     </Page>
   );
 }

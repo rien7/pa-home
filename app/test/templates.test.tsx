@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { SELF_WORD } from "../data/words";
 
@@ -35,8 +36,10 @@ test("one that has nothing to bring asks nothing; back to a blank one, what was 
 
 test("from an agent's settings: another like it, or a template of it", async () => {
   const app = await page();
+  // 存为模板 in its settings leads to the form, where the template is named.
   await app.press("工作 PA");
-  await app.press("它的设置");
+  await app.press("工作 PA · 设置");
+  await app.press("存为模板");
   await app.press("存下");
   expect(app.texts()).toContain("给模板起个名字");
   await app.type("模板的名字", "查资料的");
@@ -109,11 +112,9 @@ test("nothing written of who it is, nothing is sent of it", async () => {
 
 test("a daemon from before who an agent is was kept: no card of it among the notes, no field, nothing sent", async () => {
   const app = await open("./OldDaemon.app.tsx", { clock: {}, width: 1280, height: 2200, platform: "macos" });
-  await app.press("工作 PA >> nth=0");
-  await app.press("记忆");
+  await viaSettings(app, "工作 PA", "记忆");
   expect(app.texts()).toContain("说话简短，先给结论，不用感叹号");
   expect(app.texts()).not.toContain(SELF_WORD.about);
-  await app.press("全部 >> nth=0");
   await app.press("新 agent");
   await app.type("名字", "论文 PA");
   expect(app.texts()).not.toContain(SELF_WORD.field);

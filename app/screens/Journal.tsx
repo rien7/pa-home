@@ -148,7 +148,7 @@ function TurnRow(props: { s: Snapshot; t: TurnView; wide: boolean; /** Of the lo
             </View>
             <View class="flex-row items-center gap-2">
               {face(14)}
-              <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[reasonWord[t().reason], about(), `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "还在进行"].filter(Boolean).join(" · ")}</Text>
+              <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{[reasonWord[t().reason], about(), `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "进行中"].filter(Boolean).join(" · ")}</Text>
             </View>
           </View>
         </ListRow>
@@ -206,7 +206,7 @@ function Exchange(props: { s: Snapshot; t: TurnView; title: string; lines: { str
 function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
   const t = () => props.t;
   const read = () => t().read.map((r) => ({ stream: r.stream, seq: r.to, text: `${r.to - r.from + 1} 条消息` }));
-  const posted = () => t().posted.map((p) => ({ stream: p.stream, seq: p.seq, text: p.text || "很早的一条，这里没有原文", ...(p.ask ? { ask: true } : {}) }));
+  const posted = () => t().posted.map((p) => ({ stream: p.stream, seq: p.seq, text: p.text || "原文已不在记录中", ...(p.ask ? { ask: true } : {}) }));
   return (
     <Scroll style={{ ...(narrow() || phone() ? { flex: 1 } : { width: token("width-inspector"), borderLeftWidth: 1 }), borderColor: token("border"), backgroundColor: phone() ? token("background") : token("card") }} contentClass="gap-5" contentStyle={{ paddingHorizontal: phone() ? 16 : 24, paddingTop: phone() ? 12 : 32, paddingBottom: 40 + (phone() ? safeArea().bottom : 0) }}>
       <View class="gap-2">
@@ -216,26 +216,26 @@ function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
           <View class="flex-1" />
           <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={20} />
         </View>
-        <Text style={{ ...type.title, color: token("foreground") }}>{turnResult(t())}</Text>
+        <Text style={{ ...type.title, color: token("foreground"), numberOfLines: 2 }}>{turnResult(t())}</Text>
         <Text style={{ ...type.body, color: token("muted-foreground") }}>
-          {[t().focus.length ? `关于 ${t().focus.map((f) => streamName(props.s, t().agent, f)).join("、")}` : "", `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "还在进行", t().tokens ? `用量 ${wan(t().tokens!)} tokens` : "", t().cost ? `花了 ${money(t().cost!)}` : ""].filter(Boolean).join(" · ")}
+          {[t().focus.length ? `对话：${t().focus.map((f) => streamName(props.s, t().agent, f)).join("、")}` : "", `${t().steps.length} 步`, t().ms !== undefined ? seconds(t().ms!) : t().abandoned ? "" : "进行中", t().tokens ? `用量 ${wan(t().tokens!)} tokens` : "", t().cost ? `费用 ${money(t().cost!)}` : ""].filter(Boolean).join(" · ")}
         </Text>
         <If when={t().abandoned}>
-          <Text style={{ ...type.body, color: token("foreground-secondary") }}>做到一半，它或者 daemon 停了，所以没有结果</Text>
+          <Text style={{ ...type.body, color: token("foreground-secondary") }}>中途停止（agent 或 daemon 退出），没有结果</Text>
         </If>
         <If when={t().firstOutputMs !== undefined}>
           <View class="gap-1" style={{ paddingTop: 4 }}>
             <If when={t().ms}>
               <Meter track={false} width={240} value={1} lead={leadOf(t())} tone={meterTone(t())} />
             </If>
-            <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{`等了 ${seconds(t().firstOutputMs!)}才有第一个字`}</Text>
+            <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{`首字 ${seconds(t().firstOutputMs!)}`}</Text>
           </View>
         </If>
       </View>
-      <Exchange s={props.s} t={t()} title="它看了" lines={read()} onStream={props.onStream} />
+      <Exchange s={props.s} t={t()} title="读取" lines={read()} onStream={props.onStream} />
       <View class="gap-2">
-        <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>每一步</Text>
-        <If when={t().steps.length} else={<Quiet text="这一轮没有调用工具" />}>
+        <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>步骤</Text>
+        <If when={t().steps.length} else={<Quiet text="未调用工具" />}>
           <Each of={t().steps}>
             {(st, i) => (
               <View class="flex-row gap-3">
@@ -266,11 +266,11 @@ function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
           </Each>
         </If>
       </View>
-      <Exchange s={props.s} t={t()} title="它说了" lines={posted()} onStream={props.onStream} />
+      <Exchange s={props.s} t={t()} title="发出" lines={posted()} onStream={props.onStream} />
     </Scroll>
   );
 }
 
 /** A held call waits for you; it did not go wrong. */
 const stepStatus = (st: TurnView["steps"][number]) => (st.kind !== "tool" || st.outcome === "ok" ? "done" : st.outcome === "held" ? "waiting" : "failed");
-const stepWord: Record<string, string> = { notice: "看到了新消息", approval: "请你批准", stalled: "卡住了一会", task: "任务开始或结束", recovered: "恢复过来" };
+const stepWord: Record<string, string> = { notice: "收到新消息", approval: "请求批准", stalled: "无响应", task: "任务开始或结束", recovered: "已恢复" };

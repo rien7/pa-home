@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { codePlugin, usual } from "../data/fixture";
 import { useLine, useStatus } from "../data/words";
@@ -7,8 +8,8 @@ const desktop = { clock: {}, width: 1280, height: 2600, platform: "macos" as con
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
 const page = async (scope?: string) => {
   const app = await open("./Packages.app.tsx", desktop);
-  if (scope) await app.press(scope);
-  await app.press("插件");
+  if (scope) await viaSettings(app, scope, "插件");
+  else await app.press("插件");
   return app;
 };
 

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { didWord } from "../data/actions";
 import { usual } from "../data/fixture";
@@ -51,8 +52,7 @@ test("提醒 lists the rules, with their next times in the week; one is paused, 
 
 test("an agent's own 提醒 has only its rules, and says how to have one when there are none", async () => {
   const app = await open("./Desk.app.tsx", desktop);
-  await app.press("生活 PA");
-  await app.press("提醒 >> nth=0");
+  await viaSettings(app, "生活 PA", "规则");
   expect(app.texts()).toContain("房东来信");
   expect(app.texts()).not.toContain("早上说今天的会");
   const fresh = await open("./NoRules.app.tsx", desktop);

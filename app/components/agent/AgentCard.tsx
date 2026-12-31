@@ -9,7 +9,7 @@ import { Button } from "../base/Button";
 import { Card } from "../base/Card";
 import { Tag } from "../base/Tag";
 import { DayStrip, type DayMark } from "../status/DayStrip";
-import { type, type Mood, type Tone } from "../theme";
+import { ring, type, type Mood, type Tone } from "../theme";
 import { Face } from "./Face";
 
 export type AgentCall = { tool: string; title: string; since?: string };
@@ -17,18 +17,28 @@ export type AgentCall = { tool: string; title: string; since?: string };
 export type AgentFix = { label: string; onPress?: () => void };
 export type AgentTag = { text: string; tone?: "plain" | "live" | "wait" };
 
-export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status: string; waiting?: number; call?: AgentCall; fix?: AgentFix; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string }) {
+export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status: string; waiting?: number; call?: AgentCall; fix?: AgentFix; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string; /** At the head's end in place of how many wait (said below it on the agent's own page): what the card leads to. */ aside?: any; /** Its face and name lead to its own page. */ onPress?: () => void }) {
   const off = () => props.mood === "offline";
   return (
     <Card grow={1} gap={12}>
       <View class="flex-row items-center gap-3">
-        <Face tone={props.tone} mood={props.mood} size={44} badge={(props.waiting ?? 0) > 0} />
-        <View class="flex-1" style={{ minWidth: 0 }}>
-          <Text style={{ ...type.read, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{props.name}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{props.status}</Text>
+        <View
+          role={props.onPress ? "button" : undefined}
+          accessibilityLabel={props.onPress ? props.name : undefined}
+          onPress={props.onPress}
+          class="flex-1 flex-row items-center gap-3"
+          style={{ minWidth: 0, borderRadius: token("radius-row") }}
+          activeStyle={props.onPress ? { opacity: 0.75 } : undefined}
+          focusVisibleStyle={props.onPress ? ring() : undefined}
+        >
+          <Face tone={props.tone} mood={props.mood} size={44} badge={(props.waiting ?? 0) > 0} />
+          <View class="flex-1" style={{ minWidth: 0 }}>
+            <Text style={{ ...type.read, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{props.name}</Text>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{props.status}</Text>
+          </View>
         </View>
-        <If when={props.waiting}>
-          <Tag text={`${props.waiting} 件等你`} tone="wait" />
+        <If when={props.aside} else={<If when={props.waiting}><Tag text={`${props.waiting} 件等你`} tone="wait" /></If>}>
+          {props.aside}
         </If>
         <If when={props.fix}>{(f) => <Button small label={f().label} onPress={f().onPress} />}</If>
       </View>

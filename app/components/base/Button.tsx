@@ -94,3 +94,21 @@ export function Actions(props: { label?: string; children: any; edge?: "start" |
     </Toolbar>
   );
 }
+
+/** A command drawn as its icon alone, named for the screen reader: a round ghost of a control's height. For a card's head, where words would crowd its name. */
+export function IconButton(props: { icon: IconName; label: string; onPress?: () => void }) {
+  return (
+    <Press
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      hitSlop={phone() ? 4 : undefined}
+      class="items-center justify-center"
+      style={{ width: token("height-control"), height: token("height-control"), borderRadius: token("radius-pill") }}
+      hoverStyle={{ backgroundColor: token("muted") }}
+      activeStyle={{ opacity: 0.75 }}
+      focusVisibleStyle={ring()}
+    >
+      <Icon name={props.icon} color={token("foreground-secondary")} />
+    </Press>
+  );
+}

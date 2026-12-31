@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { ownValues, ownValuesLost, ownValuesWrong, projectsUntouched, usual } from "../data/fixture";
 import { authorIn, forProject, hangable, inHand, openWord, ownOff, projectLine, projectName, troublesOf, untouched } from "../data/words";
@@ -38,12 +39,9 @@ test("现在 says what an agent has open", async () => {
   expect(app.texts()).toContain("开着「老房翻新」");
 });
 
-test("the list has 我, those under way and those put away; an agent's page only its own", async () => {
+test("the list has 我, those under way and those put away", async () => {
   const app = await start();
   for (const t of ["我", "老房翻新", "水电改完，等周四验收 · 今天 12:20 · 3 件待办", "供应商年审", "收起来的", "国庆去云南"]) expect(app.texts()).toContain(t);
-  await app.press("工作 PA >> nth=0");
-  expect(app.texts()).toContain("供应商年审");
-  expect(app.texts()).not.toContain("国庆去云南");
 });
 
 test("a project's page: where it stands apart, the owner's lines marked, and a line of theirs written after a hold", async () => {
@@ -373,8 +371,7 @@ test("values of a project's own that do not do are told, there and among what is
 
 test("of an agent's own notes made private, those about contacts and groups are said not to be", async () => {
   const app = await open(entry, desktop);
-  await app.press("生活 PA >> nth=0");
-  await app.press("记忆");
+  await viaSettings(app, "生活 PA", "记忆");
   expect(app.texts()).toContain("一直都在");
   await app.press("笔记设为私密");
   await app.wait(5200);
@@ -408,27 +405,22 @@ test("a task and a reminder say which project they are for; one of the agent's o
 
 test("what hangs on an agent's own project is with its notes, which stay", async () => {
   const app = await open(entry, desktop);
-  await app.press("生活 PA >> nth=0");
-  await app.press("记忆 >> nth=0");
+  await viaSettings(app, "生活 PA", "记忆");
   for (const t of ["把旧的行程笔记并成一份", "挂着的插件", "生活 PA 的 MCP 服务器", "卸下 maps", "卸下待办"]) expect(app.texts()).toContain(t);
   expect(app.texts()).not.toContain("卸下笔记");
 });
 
 test("the note an agent reads first says that the owner's lines go to its conversations with others too, unless it is private", async () => {
   const app = await open(entry, desktop);
-  await app.press("生活 PA >> nth=0");
-  await app.press("记忆 >> nth=0");
+  await viaSettings(app, "生活 PA", "记忆");
   expect(app.texts()).toContain("每次开始干活前它都会先读这一份。你写的那几条，它和别人说话时也看得到，也会照做");
   await app.press("笔记设为私密");
   await app.wait(5200);
   expect(app.texts()).toContain("每次开始干活前它都会先读这一份");
 });
 
-test("what an agent is to do is for one of those that take part: the one whose page it is, or another that is picked", async () => {
+test("what an agent is to do is for one of those that take part: the first, or another that is picked", async () => {
   const app = await start();
-  await app.press("现在 >> nth=0");
-  await app.press("工作 PA >> nth=0");
-  await app.press("项目 >> nth=0");
   await app.press("老房翻新");
   await app.type("加一件待办", "选门把手");
   // Until it is an agent's there is none to pick.
@@ -437,11 +429,11 @@ test("what an agent is to do is for one of those that take part: the one whose p
   await app.press("agent 做");
   expect(picks()).toBe(before + 1);
   await app.press("加上");
-  expect(sent(app)).toBe("sent: todo_add p-move work 选门把手");
+  expect(sent(app)).toBe("sent: todo_add p-move life 选门把手");
   await app.press("修改：选门把手");
-  await app.press("生活 PA >> nth=1");
+  await app.press("工作 PA >> nth=1");
   await app.press("保存");
-  expect(sent(app)).toContain('todo_change p-move t-4 v1 {"text":"选门把手","by":"agent","agent":"life"}');
+  expect(sent(app)).toContain('todo_change p-move t-4 v1 {"text":"选门把手","by":"agent","agent":"work"}');
   // As it was, nothing is sent.
   await app.press("修改：选门把手");
   await app.press("保存");
@@ -500,16 +492,14 @@ test("现在 says of which projects nobody wrote for long where they stand, the 
   expect(app.texts()).toContain("生活 PA 写的 · 12 月 12 日 20:10");
 });
 
-test("an agent's page says it of the projects it takes part in; the list marks those under way", async () => {
+test("现在 says it of the projects; the list marks those under way", async () => {
   const app = await open("./Untouched.app.tsx", desktop);
   await app.press("项目 >> nth=0");
   expect(app.texts().filter((t) => t === "可能过时")).toHaveLength(2);
   await app.press("国庆去云南");
   expect(app.texts()).not.toContain("可能过时");
-  await app.press("生活 PA >> nth=0");
   await app.press("现在 >> nth=0");
   expect(app.texts()).toContain("「老房翻新」的现状 16 天没更新");
-  expect(app.texts()).not.toContain("「供应商年审」的现状，你说还是这样已经 17 天了");
   expect(untouched(projectsUntouched.projects.find((p) => p.id === "p-trip")!)).toBeUndefined();
 });
 
@@ -583,7 +573,7 @@ test("a change that went as its page was left says on the next one that it did n
   expect(sent(app)).toContain("project_status_confirm p-move");
   expect(app.texts()).not.toContain("知道了");
   await app.press("现状还是这样");
-  await app.press("日志");
+  await app.press("联系人");
   expect(app.texts()).toContain("「记下「供应商年审」的现状还是这样」没做成");
   expect(app.texts()).toContain("没记下：刚有人写了新的，先看看新的");
   // On whatever page.
@@ -602,7 +592,7 @@ test("so does one that was under way as the page was left, and one that broke in
   expect(app.texts()).toContain("「收起「老房翻新」」没做成：应用里出错了，再试一次");
   expect(app.texts()).not.toContain("知道了");
   await app.press("收起来");
-  await app.press("日志");
+  await app.press("联系人");
   expect(app.texts()).toContain("「收起「老房翻新」」没做成");
   expect(app.texts()).toContain("应用里出错了，再试一次");
   await app.press("知道了");
@@ -610,7 +600,7 @@ test("so does one that was under way as the page was left, and one that broke in
   await app.press("国庆去云南");
   await app.press("拿回来");
   await app.wait(5200);
-  await app.press("日志");
+  await app.press("联系人");
   expect(app.texts()).not.toContain("知道了");
   await app.wait(1000);
   expect(app.texts()).toContain("「拿回「国庆去云南」」没做成");

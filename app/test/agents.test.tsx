@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { SELF_WORD } from "../data/words";
 
@@ -53,8 +54,7 @@ test("the first run: what to call you, a runtime, the first agent, then its chat
 
 test("settings: what is there is filled in; changed elsewhere meanwhile, a second save goes through", async () => {
   const app = await first();
-  await app.press("现在");
-  await app.press("它的设置");
+  await viaSettings(app, "工作 PA", "运行时与模型");
   expect(app.texts()).toContain("工作 PA 的设置");
   await app.clear("名字");
   await app.type("名字", "办公 PA");
@@ -67,19 +67,22 @@ test("settings: what is there is filled in; changed elsewhere meanwhile, a secon
 
 test("pausing goes at once and comes back; removing is held, and can be undone", async () => {
   const app = await first();
-  await app.press("现在");
+  // What is done to it as a whole is at the end of its settings.
+  await app.press("工作 PA >> nth=0");
+  await app.press("工作 PA · 设置");
   await app.press("暂停");
   expect(last(app)).toBe("agent_pause new");
   await app.press("继续");
   expect(last(app)).toBe("agent_resume new");
   await app.press("移除");
   // Held wherever you go meanwhile.
-  await app.press("日志 >> nth=0");
+  await app.press("联系人 >> nth=0");
   await app.wait(1000);
   await app.press("撤回");
   await app.wait(6000);
   expect(last(app)).toBe("agent_resume new");
-  await app.press("现在");
+  await app.press("工作 PA >> nth=0");
+  await app.press("工作 PA · 设置");
   await app.press("移除");
   await app.wait(5200);
   expect(last(app)).toBe("agent_remove new");

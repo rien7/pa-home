@@ -57,7 +57,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
 }
 
 /** One account's limits. */
-function Account(props: { s: Snapshot; r: RuntimeView; wide: boolean; first: boolean }) {
+export function Account(props: { s: Snapshot; r: RuntimeView; wide: boolean; first: boolean }) {
   const q = () => props.r.quota;
   const credit = () => (q()?.credits?.unlimited ? "另有不限量的额外额度" : q()?.credits?.available && q()?.credits?.balance ? `额外额度还有 ${q()!.credits!.balance}` : "");
   return (
@@ -122,7 +122,7 @@ function Limit(props: { w: QuotaWindow; wide: boolean; quota?: QuotaView; now: n
 }
 
 /** An agent's last two weeks, and the picked day in numbers. */
-function Days(props: { s: Snapshot; agent: AgentView }) {
+export function Days(props: { s: Snapshot; agent: AgentView }) {
   const days = () => lastDays(props.s.usage.find((u) => u.agent === props.agent.id), props.s.now);
   const picked = signal<string | null>(null);
   const day = () => days().find((d) => d.day === picked()) ?? days().at(-1)!;

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { toUsage } from "./ways";
 
 const desktop = (width: number) => ({ clock: {}, width, height: 1600, platform: "macos" as const });
 type App = Awaited<ReturnType<typeof open>>;
@@ -38,7 +39,7 @@ test("and a list when it has less, though the window is wider than that: the tim
 test("a wide window with the detail pane open leaves 日志 616pt: a list; a wider one, a table", async () => {
   const app = await open("./Journal.app.tsx", desktop(1280));
   await app.press("日志 >> nth=0");
-  expect(app.texts().some((t) => / · \d+ 步/.test(t) && t.startsWith("有人找它"))).toBe(true);
+  expect(app.texts().some((t) => / · \d+ 步/.test(t) && t.startsWith("收到消息"))).toBe(true);
   expect(app.texts().some((t) => /^\d+ 步$/.test(t))).toBe(false);
   await app.setViewport(1440, 1600);
   expect(app.texts().some((t) => /^\d+ 步$/.test(t))).toBe(true);
@@ -46,7 +47,7 @@ test("a wide window with the detail pane open leaves 日志 616pt: a list; a wid
 
 test("a limit: name, bar, share and restart in columns; narrow, the bar runs under the words, as long as their line", async () => {
   const app = await open("./Usage.app.tsx", desktop(1280));
-  await app.press("用量");
+  await toUsage(app);
   const bar = () => at(app, "role:progressbar >> nth=0").width;
   expect(bar()).toBe(160);
   await app.setViewport(600, 1600);

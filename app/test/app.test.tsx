@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { viaSettings } from "./ways";
 
 import { SELF_WORD } from "../data/words";
 
@@ -48,8 +49,8 @@ test("the sidebar opens tasks; a task opens its page; a note is sent", async () 
 
 test("the chat sends what you type to the agent", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   await app.type("消息", "周报先别发");
   await app.press("发送");
   expect(sent(app)).toBe("sent: text work 周报先别发");
@@ -57,8 +58,8 @@ test("the chat sends what you type to the agent", async () => {
 
 test("on a desktop Return sends; send waits until there is something to send, and what was said shows at once, on its way", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   expect(app.enabled("label:发送")).toBe(false);
   await app.type("消息", "周报先别发");
   expect(app.enabled("label:发送")).toBe(true);
@@ -72,8 +73,8 @@ test("on a desktop Return sends; send waits until there is something to send, an
 
 test("the field is as tall as its words, with room to spare, up to eight lines; only past them do the words scroll inside", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   const tall = () => app.layout("消息")!.height;
   const one = tall();
   await app.type("消息", "一\n二\n三");
@@ -84,8 +85,8 @@ test("the field is as tall as its words, with room to spare, up to eight lines; 
 
 test("an agent's markdown is drawn, not shown as marks; a message under the pointer can be copied", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   expect(app.texts()).toContain("A：12.4 万，含税");
   expect(app.texts().some((t) => t.includes("**"))).toBe(false);
   expect(app.count("label:复制这条")).toBe(0);
@@ -96,8 +97,8 @@ test("an agent's markdown is drawn, not shown as marks; a message under the poin
 
 test("scrolled up from the newest, a round button leads back down", async () => {
   const app = await open(entry, { ...desktop, height: 560 });
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   expect(app.count("label:到最新")).toBe(0);
   await app.scroll("text:收好了，和 A 的放在一起", -600);
   await app.waitFor("label:到最新");
@@ -107,8 +108,8 @@ test("scrolled up from the newest, a round button leads back down", async () => 
 
 test("the list says where an agent is answering now", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   // 工作 PA's turn is about Ann.
   expect(app.texts().filter((t) => t === "正在回复…")).toHaveLength(1);
   expect(app.texts()).not.toContain("报价表今天能给吗？");
@@ -134,19 +135,19 @@ test("narrow: 对话 lists the conversations first; one opens as its own screen,
 
 test("a conversation says the agent is answering only when its turn is about that conversation", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   // 工作 PA's turn is about Ann, not about the owner's chat.
   expect(app.texts()).not.toContain("工作 PA · 正在回复");
   expect(app.texts()).not.toContain("正在想怎么回");
-  await app.press("飞书 · Ann");
+  await app.press("工作 PA · 飞书 · Ann");
   expect(app.texts()).toContain("工作 PA · 正在回复");
 });
 
 test("an ask in a conversation is answered under the message that asked", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   expect(app.texts()).toContain("第 52 周周报写好了，发到团队频道前要你点头");
   await app.press("允许一次 · 推荐");
   await app.wait(5200);
@@ -156,13 +157,13 @@ test("an ask in a conversation is answered under the message that asked", async 
 
 test("someone else's conversation is read, not written in, and leads to your chat; a group names who said what", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
-  await app.press("飞书 · Ann");
+  await app.press("工作 PA · 和你的对话");
+  await app.press("工作 PA · 飞书 · Ann");
   expect(app.texts()).toContain("报价表今天能给吗？");
   expect(app.texts()).toContain("工作 PA在这里替你说话，你在这里只看");
   expect(app.count("label:发送")).toBe(0);
-  await app.press("飞书 · 设计评审");
+  await app.press("工作 PA · 飞书 · 设计评审");
   expect(app.texts()).toContain("周予");
   expect(app.texts()).toContain("设计组助理");
   expect(app.texts()).toContain("评审纪要模板.docx");
@@ -173,8 +174,8 @@ test("someone else's conversation is read, not written in, and leads to your cha
 
 test("files picked in your chat go to the daemon at once and with what you say; one can be taken out first, and files go without words too", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   app.onPick(() => [
     { name: "报价单-C.pdf", type: "application/pdf", data: new Uint8Array([1, 2, 3]) },
     { name: "旧的.txt", data: new Uint8Array([4]) },
@@ -207,8 +208,7 @@ test("narrow: a task in the list keeps its steps and start under its title, and 
 
 test("memory: a line shows what it said before; an edit is held, then sent with what the line read", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA >> nth=0");
-  await app.press("记忆");
+  await viaSettings(app, "工作 PA", "记忆");
   expect(app.texts()).toContain("要你看一眼");
   // The owner's lines, two of who it is, one here and one about a contact: the agent asks before it changes them.
   expect(app.texts().filter((t) => t === "固定")).toHaveLength(4);
@@ -228,8 +228,7 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
 
 test("memory: who it is comes first, a line opens as any other, and a line the owner writes there is held, then sent", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA >> nth=0");
-  await app.press("记忆");
+  await viaSettings(app, "工作 PA", "记忆");
   expect(app.texts()).toContain(SELF_WORD.title);
   expect(app.texts()).toContain(SELF_WORD.about);
   await app.press("他忙的时候只回一句，细节等他问");
@@ -243,8 +242,7 @@ test("memory: who it is comes first, a line opens as any other, and a line the o
 
 test("memory: keeping one of two duplicates removes the other; undo sends nothing", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA >> nth=0");
-  await app.press("记忆");
+  await viaSettings(app, "工作 PA", "记忆");
   await app.press("只留这条 >> nth=0");
   await app.press("撤回");
   await app.wait(5500);
@@ -266,8 +264,8 @@ test("memory across agents is a list to pick one", async () => {
 
 test("memory, narrow: a line opens as its own screen, and back returns to the list", async () => {
   const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
-  await app.press("工作 PA");
   await app.press("记忆 >> nth=0");
+  await app.press("13 条 · 4 份笔记 · 最近改动 今天 14:07");
   expect(app.shows("回到记忆")).toBe(false);
   await app.press("Ann 喜欢先看结论，再看表");
   expect(app.shows("回到记忆")).toBe(true);
@@ -302,8 +300,7 @@ test("grants: each lasting grant says how it came; 收回 is held, then sent", a
 
 test("a line being taken out of one agent's notes is taken out of that one's when another is picked", async () => {
   const app = await open(entry, desktop);
-  await app.press("工作 PA >> nth=0");
-  await app.press("记忆 >> nth=0");
+  await viaSettings(app, "工作 PA", "记忆");
   await app.press("删掉 >> nth=0");
   expect(app.texts().some((t) => t.startsWith("5 秒后删掉"))).toBe(true);
   await app.press("生活 PA >> nth=0");
@@ -314,23 +311,23 @@ test("a grant that is being taken back is taken back when the page is left", asy
   const app = await open(entry, desktop);
   await app.press("授权");
   await app.press("收回 >> nth=1");
-  await app.press("日志");
+  await app.press("联系人");
   expect(sent(app)).toBe("sent: revoke_grant work work tool:calendar_write");
 });
 
 test("an agent that cannot run says why, and takes no message", async () => {
   const app = await open("./Refused.app.tsx", desktop);
   expect(app.texts()).toContain("Claude Code 没装");
-  await app.press("生活 PA >> nth=0");
   await app.press("对话");
+  await app.press("生活 PA · 和你的对话");
   expect(app.texts()).toContain("Claude Code 没装，现在收不到消息");
   expect(app.count("label:发送")).toBe(0);
 });
 
 test("a message that does not arrive says so and stays in the field", async () => {
   const app = await open("./Refused.app.tsx", desktop);
-  await app.press("工作 PA >> nth=0");
   await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
   await app.type("消息", "周报先别发");
   await app.press("发送");
   expect(app.texts()).toContain("没送到：它现在没在运行");
@@ -355,7 +352,7 @@ test("narrow, in the app's own title bar: what the bar says starts past the wind
 
 test("wide, in the app's own title bar: whose things are shown sits at the strip's right end, clear of the window's buttons", async () => {
   const app = await open(entry, { clock: {}, width: 1280, height: 900, platform: "macos" as const, modules: { "nsh/desktop": { titleBar: { height: 40, left: 78, right: 0 } } } });
-  const all = app.layout("全部 >> nth=0")!;
+  const all = app.layout("工作 PA >> nth=0")!;
   const add = app.layout("新 agent >> nth=0")!;
   expect(all.y).toBeLessThan(40);
   expect(all.x).toBeGreaterThan(78);
