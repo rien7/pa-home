@@ -1,6 +1,6 @@
 {
   "name": "@pa-home/daemon",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "private": true,
   "type": "module",
   "dependencies": {
