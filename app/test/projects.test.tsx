@@ -440,7 +440,7 @@ test("what an agent is to do is for one of those that take part: the one whose p
   await app.press("加上");
   expect(sent(app)).toBe("sent: todo_add p-move work 选门把手");
   await app.press("修改：选门把手");
-  await app.press("生活 PA");
+  await app.press("生活 PA >> nth=1");
   await app.press("保存");
   expect(sent(app)).toContain('todo_change p-move t-4 v1 {"text":"选门把手","by":"agent","agent":"life"}');
   // As it was, nothing is sent.
@@ -455,7 +455,7 @@ test("one that no longer takes part is given nothing new, and keeps what it has"
   await app.press("老房翻新");
   await app.type("加一件待办", "选门把手");
   await app.press("agent 做");
-  await app.press("生活 PA");
+  await app.press("生活 PA >> nth=1");
   await app.press("改名字、agent 和目录");
   await app.press("谁参与：生活 PA");
   await app.press("存下");
@@ -470,7 +470,7 @@ test("one that no longer takes part is given nothing new, and keeps what it has"
   const before = named();
   await app.press("修改：约监理周四上午来验收");
   expect(named()).toBe(before + 1);
-  await app.press("工作 PA");
+  await app.press("工作 PA >> nth=1");
   await app.press("保存");
   expect(sent(app)).toContain('"by":"agent","agent":"work"}');
 });

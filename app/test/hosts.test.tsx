@@ -33,9 +33,13 @@ test("one computer is as it was: no headings, and the same snapshot", async () =
   expect(app.texts()).not.toContain("这台电脑");
 });
 
-test("agents of both are in the sidebar under their computer, and what is said goes to the right one", async () => {
+test("agents of both are picked at the top, each saying its computer, and what is said goes to the right one", async () => {
   const app = await page();
-  expect(app.texts()).toContain("这台电脑");
+  await app.hover("label:工作 PA");
+  await app.wait(600);
+  expect(app.texts()).toContain("这台电脑 · 公司笔记本");
+  await app.hover("label:家务 PA");
+  await app.wait(600);
   expect(app.texts()).toContain("家里的 Mac mini");
   expect(app.texts()).toContain("连着 2 台电脑");
   // Both have an agent `work`.
@@ -157,7 +161,7 @@ test("a project stays on its computer: read, changed and made there, with the ag
   expect(app.texts()).toContain("我 · 家里的 Mac mini");
   await app.press("鱼缸换水 · 家里的 Mac mini");
   await app.press("改名字、agent 和目录");
-  expect(app.texts().filter((t) => t === "生活 PA")).toHaveLength(1);
+  expect(app.texts()).not.toContain("生活 PA");
   await app.type("名字", "二");
   await app.press("存下");
   expect(sent(app).at(-1)).toBe("h1: project_save p-tank 鱼缸换水二 work");
@@ -184,7 +188,7 @@ test("an agent stays on its computer: its settings offer the runtimes there", as
 test("a new agent like another, or from a template, is made on the same computer", async () => {
   const app = await page();
   await app.press("新 agent");
-  await app.press("家务 PA");
+  await app.press("家务 PA >> nth=1");
   expect(app.texts()).not.toContain("Pi");
   await app.type("名字", "园艺");
   await app.press("建好它");
@@ -236,6 +240,8 @@ test("what is held for one computer goes to that one when another is picked", as
 
 test("one that cannot be reached is said, and its agents stay without their buttons", async () => {
   const app = await page([{ ...MINI, url: "http://127.0.0.1:4399" }]);
+  await app.hover("label:家务 PA");
+  await app.wait(600);
   expect(app.texts()).toContain("家里的 Mac mini · 连不上");
   expect(app.texts()).toContain("2 台电脑，1 台连不上");
   await app.press("家务 PA");
