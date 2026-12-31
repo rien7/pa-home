@@ -155,6 +155,8 @@ const HEAD = 64;
 const RUN = 5 * 60_000;
 /** Further from the newest than this, the thread no longer follows what comes. */
 const AWAY = 120;
+/** How far a message's row reaches past the reading column on each side, for the highlight of the one led to. */
+const GUTTER = 8;
 
 type ThreadProps = { desk: Desk; stream: StreamView; /** The message to show first. */ at?: number; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void; onChat?: () => void };
 
@@ -352,6 +354,7 @@ function Thread(props: ThreadProps) {
       <View class="flex-1">
         <Scroll
           ref={(r: ScrollRef) => log.set(r)}
+          testID="thread"
           class="flex-1"
           keyboardDismissMode="interactive"
           scrollEventThrottle={50}
@@ -361,9 +364,10 @@ function Thread(props: ThreadProps) {
             if (!off && fresh()) fresh.set(0);
           }}
           scrollbarInset={{ bottom: dock() }}
-          contentStyle={{ paddingTop: 8, paddingBottom: dock() + 16, paddingHorizontal: padX(), alignItems: "center" }}
+          contentStyle={{ paddingTop: 8, paddingBottom: dock() + 16, paddingHorizontal: padX() - GUTTER, alignItems: "center" }}
         >
-          <View style={{ width: "100%", maxWidth: token("width-thread") }}>
+          {/* A row's highlight reaches into the gutter, which is the column's own: what the thread holds is never wider than the screen, or it pans sideways on iOS. */}
+          <View style={{ width: "100%", maxWidth: token("width-thread") + 2 * GUTTER, paddingHorizontal: GUTTER }}>
             <If when={all().length} else={<Hello stream={props.stream} agent={agent()} />}>
               <Each of={all()} key={(m) => m.seq}>
                 {(m, i) => {
@@ -390,9 +394,9 @@ function Thread(props: ThreadProps) {
                         style={{
                           justifyContent: mine() ? "flex-end" : "flex-start",
                           marginTop: first() && i() ? 12 : 2,
-                          marginHorizontal: -8,
+                          marginHorizontal: -GUTTER,
                           padding: m().seq === props.at ? 8 : 0,
-                          paddingHorizontal: 8,
+                          paddingHorizontal: GUTTER,
                           borderRadius: token("radius"),
                           backgroundColor: m().seq === props.at ? token("accent") : "transparent",
                         }}
