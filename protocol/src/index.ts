@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 39;
+export const PROTOCOL = 40;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -320,6 +320,13 @@ export interface ProjectView {
 export const STATUS_NOTE = "notes/status.md";
 /** Most characters of it. */
 export const STATUS_MAX = 4000;
+
+/** 「它是谁」: the note in an agent's own notes that says who it is, given whole in every conversation of its. The owner's lines there bind it; its own it may change. It cannot be removed (protocol 40). */
+export const SELF_NOTE = "notes/self.md";
+/** Most characters the owner gives it at once, when the agent is made. */
+export const SELF_MAX = 4000;
+/** The first protocol that has it: an app shows it only with a daemon that does. */
+export const SELF_SINCE = 40;
 
 export interface AskOption {
   id: string;
@@ -1199,7 +1206,7 @@ export interface StartFrom {
   /** One of the two. */
   agent?: string;
   template?: string;
-  /** The notes, as they are now. */
+  /** The notes, as they are now. Who it is (`SELF_NOTE`) comes either way (protocol 40). */
   memory?: boolean;
   /** The MCP servers and plugins, without the values they were given and their sign-ins. */
   plugins?: boolean;
@@ -1570,7 +1577,8 @@ export type Command =
    */
   | { kind: "restart_prepare"; by: number }
   /** A new agent, started at once. The result names it. */
-  | { kind: "agent_create"; spec: AgentSpec; from?: StartFrom }
+  /** `self`: what the owner wrote of who it is (`SELF_NOTE`), their lines there; only without `from`, which brings its own (protocol 40). Refused (`invalid`) past `SELF_MAX`. */
+  | { kind: "agent_create"; spec: AgentSpec; from?: StartFrom; self?: string }
   /** Keep what an agent is now to make others from. Refused (`taken`) when there is one of that name. */
   | { kind: "template_save"; agent: string; name: string }
   | { kind: "template_remove"; template: string }
@@ -1698,7 +1706,7 @@ export type InstallProblem = "no_manifest" | "bad_name" | "reserved" | "leads_ou
 export type RefusalCode = InstallProblem | "not_found" | "not_running" | "changed" | "invalid" | "settled" | /** The notes, or what is still to do, would be longer, or more, than are kept. */ "too_much" | "busy" | "unsupported" | "unreachable" | "taken" | SignInProblem;
 
 /** What a refused command was about: a setting of an agent, a bot's token, a Lark app (its id, secret, or bot), a contact. */
-export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "hub" | "agents" | "app" | "secret" | "bot" | "address" | "text";
+export type RefusedField = AgentField | keyof Settings | "token" | "contact" | "at" | "values" | "backup" | "code" | "url" | "key" | "hub" | "agents" | "app" | "secret" | "bot" | "address" | "text" | "self";
 
 export type CommandResult = { ok: true; agent?: string; /** The project that was made. */ project?: string; /** The plugin that was installed. */ package?: string; /** A page to open in the browser. */ open?: string; /** A file it wrote, on the daemon's machine. */ path?: string } | { ok: false; error: string; code?: RefusalCode; field?: RefusedField };
 

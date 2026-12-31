@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import { OLDEST_DAEMON, PROJECT_FIELD, PROTOCOL } from "../../protocol/src/index.ts";
+import { OLDEST_DAEMON, PROJECT_FIELD, PROTOCOL, SELF_MAX, SELF_NOTE } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
@@ -516,7 +516,20 @@ export function lineSource(l: MemoryLine, author: Author, now: number): string {
 export const textLines = (n: MemoryNote) => n.lines.filter((l) => l.kind === "text" && l.id !== null);
 
 /** A note's name on screen: the entry note is 总览. */
-export const noteName = (n: MemoryNote) => (n.entry ? "总览" : n.title || n.key);
+export const noteName = (n: MemoryNote) => (n.entry ? "总览" : n.key === SELF_NOTE ? SELF_WORD.title : n.title || n.key);
+
+/** 「它是谁」: who an agent is, a note it reads whole in all its conversations. */
+export const SELF_WORD = {
+  title: "它是谁",
+  about: "它每次开始干活前都会整篇读一遍，和别人说话时也是。你写的标着「固定」，它照做，要改会先问你；它也会写下自己摸出来的做法",
+  empty: "写下它该是什么样：怎么说话、怎么称呼你、做事的分寸",
+  /** What a new agent starts with, for the owner to change before it is made. */
+  start: ["- 像熟人发消息那样说话，口语、自然，不打官腔", "- 先说结果，再说过程；拿不准的地方点明是哪一处", "- 闲聊就顺着接，不硬给结论，也不推销功能"].join("\n"),
+  field: "它是谁（可不填）",
+  hint: "每行一条。建好后它每次开始干活前都会读，你写的它照做；以后在「记忆」里改",
+  carried: "「它是谁」总会跟着带过来",
+  long: `「它是谁」太长了，最多 ${SELF_MAX} 个字`,
+};
 
 /** What a finding is, in a few words, and the line under it. */
 export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: string; sub: string } {

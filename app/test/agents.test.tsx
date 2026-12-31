@@ -1,5 +1,10 @@
 import { expect, open, test } from "nsh/test";
 
+import { SELF_WORD } from "../data/words";
+
+/** Who a new one is when it starts from nothing and nobody changed it. */
+const START = ` self ${JSON.stringify(SELF_WORD.start)}`;
+
 const desktop = { clock: {}, width: 1280, height: 1200, platform: "macos" as const };
 type App = { texts(): string[] };
 const sent = (app: App) => (app.texts().find((t) => t.startsWith("sent:")) ?? "").slice(6);
@@ -39,7 +44,7 @@ test("the first run: what to call you, a runtime, the first agent, then its chat
   await app.clear("工作目录");
   await app.type("工作目录", "~/work");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"sonnet","cwd":"~/work"}');
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"sonnet","cwd":"~/work"}' + START);
   // Its chat is open, to say the first thing.
   await app.type("消息", "你好");
   await app.press("发送");
@@ -95,7 +100,7 @@ test("a runtime that does not work leads to its fix, and what was filled in is s
   await app.type("找一个模型", "model-17");
   await app.press("lab/model-17");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","runtime":"pi","model":"lab/model-17"}');
+  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","runtime":"pi","model":"lab/model-17"}' + START);
 });
 
 test("how hard it thinks and how fast it answers are the model's to offer; another model lets go of what it does not take", async () => {
@@ -119,7 +124,7 @@ test("how hard it thinks and how fast it answers are the model's to offer; anoth
   expect(app.texts()).not.toContain("速度");
   await app.press("高");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"haiku","effort":"high"}');
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"haiku","effort":"high"}' + START);
 });
 
 test("a model that has no levels of thinking asks for none", async () => {

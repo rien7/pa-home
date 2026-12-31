@@ -4,18 +4,18 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Meta, Checkbox, ActRow, Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, phone, TextField, Action, type Tone, type } from "../components";
-import type { AgentField, AgentSpec, ApprovalMode, ModelOption, ModelsView, ModelView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
+import { type AgentField, type AgentSpec, type ApprovalMode, type ModelOption, type ModelsView, type ModelView, type RemovedAgent, SELF_MAX, SELF_SINCE, type Snapshot, type StartFrom, type TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
 import { roomFor } from "../data/move";
-import { agentOf, dayWord, effortWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, stuckWord, tierWord, usable } from "../data/words";
+import { agentOf, dayWord, effortWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, SELF_WORD, stuckWord, tierWord, usable } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, Quiet } from "./parts";
 
-/** What is filled in. `agent` and `version`: the one being changed, as it was read. `from`: what a new one starts from. */
+/** What is filled in. `agent` and `version`: the one being changed, as it was read. `from`: what a new one starts from. `self`: who a new one is (「它是谁」), when it starts from nothing. */
 /** `on`: of a new one, the computer it is to be made on, by the host's key, where there are several. */
-export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom; on?: string };
+export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom; on?: string; self?: string };
 
 const TONES: { id: Tone; label: string }[] = [
   { id: "blue", label: "蓝" },
@@ -70,7 +70,7 @@ export function withModel(spec: AgentSpec, models: ModelsView | null | undefined
 export function blankDraft(s: Snapshot): Draft {
   const n = (t: Tone) => s.agents.filter((a) => a.tone === t).length;
   const tone = TONES.map((t) => t.id).sort((a, b) => n(a) - n(b))[0]!;
-  return { spec: { name: "", tone, runtime: "" } };
+  return { spec: { name: "", tone, runtime: "" }, self: SELF_WORD.start };
 }
 
 export function draftOf(s: Snapshot, id: string): Draft | null {
@@ -90,10 +90,12 @@ export function likeDraft(s: Snapshot, d: Draft, from: Pick<StartFrom, "agent" |
   const { name, tone, cwd } = d.spec;
   const own = { name, tone, ...(cwd ? { cwd } : {}) };
   const on = d.on === undefined ? {} : { on: d.on };
-  if (!from || !like) return { ...on, spec: { ...own, runtime: "" } };
+  // What was written of who it is stays, for when it starts from nothing again.
+  const self = d.self === undefined ? {} : { self: d.self };
+  if (!from || !like) return { ...on, ...self, spec: { ...own, runtime: "" } };
   const { runtime, model, effort, serviceTier, maxWorkers, approvals } = like;
   const there = s.runtimes.some((r) => r.id === runtime);
-  return { ...on, from: { ...from, memory: true, plugins: true }, spec: { ...own, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(there && effort ? { effort } : {}), ...(there && serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  return { ...on, ...self, from: { ...from, memory: true, plugins: true }, spec: { ...own, runtime: there ? runtime : "", ...(there && model ? { model } : {}), ...(there && effort ? { effort } : {}), ...(there && serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 type Props = {
@@ -155,6 +157,8 @@ export function AgentForm(props: Props) {
   const runtime = () => spec().runtime || near().find(ready)?.id || "";
   /** What holds for all agents where this one is to be. */
   const forAll = () => (props.desk.of?.(runtime()).snapshot() ?? s()).settings.approvals;
+  /** The daemon it is to be made on keeps who it is. */
+  const knowsSelf = () => (props.desk.of?.(runtime()).snapshot() ?? s()).protocol >= SELF_SINCE;
   const pickable = (): Choice[] =>
     near()
       .filter((r) => usable(r) || r.id === runtime())
@@ -207,9 +211,11 @@ export function AgentForm(props: Props) {
     const given: AgentSpec = { ...rest, runtime: runtime(), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd?.trim() ? { cwd: cwd.trim() } : {}) };
     const id = editing();
     sending.set(true);
-    const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given, ...(from() ? { from: from() } : {}) });
+    const self = !from() && knowsSelf() ? props.draft.self?.trim() : undefined;
+    const r = await props.desk.command(id ? { kind: "agent_update", agent: id, version: props.draft.version ?? 0, spec: given } : { kind: "agent_create", spec: given, ...(from() ? { from: from() } : {}), ...(self ? { self } : {}) });
     sending.set(false);
     if (r.ok) return props.onDone(id ?? r.agent ?? "");
+    if (r.code === "invalid" && r.field === "self") return failed.set(`没建成：${SELF_WORD.long}`);
     if (r.code === "invalid" && r.field) return wrong.set(r.field as AgentField);
     if (r.code === "not_found" && !id) return failed.set("没建成：照着的那个已经不在了，换一个或者从头开始");
     if (r.code === "changed" && id) {
@@ -227,7 +233,7 @@ export function AgentForm(props: Props) {
         </Field>
       </If>
       <If when={!editing() && sources().length > 1}>
-        <Field label="照着哪个建" hint={from() ? "对话、联系人、消息平台和工作目录不带过来。建好以后各是各的" : undefined}>
+        <Field label="照着哪个建" hint={from() ? `对话、联系人、消息平台和工作目录不带过来${knowsSelf() ? `，${SELF_WORD.carried}` : ""}。建好以后各是各的` : undefined}>
           <Choices label="照着哪个建" items={sources()} value={keyOf(from())} onChange={start} />
         </Field>
         <If when={brings().lines}>
@@ -250,6 +256,11 @@ export function AgentForm(props: Props) {
       <Field label="样子">
         <Choices label="样子" items={TONES.map((t) => ({ ...t, lead: <Face tone={t.id} mood="idle" size={20} /> }))} value={spec().tone} onChange={(id) => set({ tone: id as Tone })} />
       </Field>
+      <If when={!editing() && !from() && knowsSelf()}>
+        <Field label={SELF_WORD.field} hint={SELF_WORD.hint}>
+          <TextField grow lines={5} max={SELF_MAX} label={SELF_WORD.title} placeholder={SELF_WORD.empty} value={props.draft.self ?? ""} onChange={(self) => props.onDraft({ ...props.draft, self })} />
+        </Field>
+      </If>
       <Field label="运行时" error={wrong() === "runtime" ? fieldWord("runtime") : null}>
         <View class="gap-2">
           <If when={pickable().length} else={<Text style={{ ...type.body, color: token("foreground") }}>还没有能用的</Text>}>

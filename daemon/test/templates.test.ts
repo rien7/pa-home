@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Command, Snapshot, StartFrom } from "../../protocol/src/index.ts";
+import { type Command, SELF_MAX, SELF_NOTE, type Snapshot, type StartFrom } from "../../protocol/src/index.ts";
 import { createDesk, type Desk } from "../src/desk.ts";
 import { sealingKey } from "../src/home.ts";
 import type { Host } from "../src/host.ts";
@@ -89,6 +89,28 @@ test("only what is asked for comes along", async () => {
   const id = await make("Study", { agent: "work" });
   expect(await texts(id)).toEqual([]);
   expect((await desk.snapshot()).plugins.filter((p) => p.agent === id)).toEqual([]);
+});
+
+test("who it is comes along, the notes or not; one made from nothing is who the owner says", async () => {
+  await ok({ kind: "memory_edit", project: "home:work", edits: [{ key: SELF_NOTE, index: 0, was: null, text: "- 说话简短" }] });
+  const turn = { kind: "turn" as const, id: "t1", author: "agent" as const, at: new Date().toISOString() };
+  const work = host.agents().find((a) => a.row.id === "work")!.hosted!.memory.space();
+  expect(await work.write(SELF_NOTE, "- 说话简短\n- 先给结论\n", turn)).toMatchObject({ ok: true });
+  const whose = async (id: string) => (await desk.memory(`home:${id}`)).notes.find((n) => n.key === SELF_NOTE)?.lines.flatMap((l) => (l.kind === "text" && l.via ? [[l.text, l.via.kind]] : [])) ?? [];
+  // From another agent without its notes: who it is, and nothing more.
+  const study = await make("Study", { agent: "work" });
+  expect(await whose(study)).toEqual([["- 说话简短", "owner"], ["- 先给结论", "system"]]);
+  expect((await texts(study)).sort()).toEqual(["- 先给结论", "- 说话简短"]);
+  // From a template, the same.
+  await ok({ kind: "template_save", agent: "work", name: "简短的" });
+  const t = (await desk.snapshot()).templates[0]!;
+  expect(await whose(await make("Brief", { template: t.id }))).toEqual([["- 说话简短", "owner"], ["- 先给结论", "system"]]);
+  // From nothing: what the owner wrote, a line each, theirs.
+  const spec = { name: "Fresh", tone: "green" as const, runtime: "demo" };
+  const { agent } = await ok({ kind: "agent_create", spec, self: "- 叫我老板\n\n- 回答先给结论\n" });
+  expect(await whose(agent!)).toEqual([["- 叫我老板", "owner"], ["- 回答先给结论", "owner"]]);
+  expect(await send({ kind: "agent_create", spec: { ...spec, name: "Long" }, self: "x".repeat(SELF_MAX + 1) })).toMatchObject({ ok: false, code: "invalid", field: "self" });
+  expect((await desk.snapshot()).agents.map((a) => a.name)).not.toContain("Long");
 });
 
 test("a template keeps an agent as it was, without its place and its secrets, after it is gone and a restart", async () => {

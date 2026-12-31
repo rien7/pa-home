@@ -1,5 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
+import { SELF_WORD } from "../data/words";
+
 const entry = "./Desk.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -208,8 +210,8 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
   await app.press("工作 PA >> nth=0");
   await app.press("记忆");
   expect(app.texts()).toContain("要你看一眼");
-  // The owner's lines, one here and one about a contact: the agent asks before it changes them.
-  expect(app.texts().filter((t) => t === "固定")).toHaveLength(2);
+  // The owner's lines, two of who it is, one here and one about a contact: the agent asks before it changes them.
+  expect(app.texts().filter((t) => t === "固定")).toHaveLength(4);
   await app.press("报价对比用公司模板，放在共享盘「采购」");
   // The line before the owner's edit, struck through on the rail.
   expect(app.texts()).toContain("报价对比用公司模板");
@@ -222,6 +224,21 @@ test("memory: a line shows what it said before; an edit is held, then sent with 
   expect(sent(app)).toBe("sent: none");
   await app.wait(3200);
   expect(sent(app)).toBe("sent: memory_edit home:work MEMORY.md:2=- 报价对比用公司模板，放在共享盘「采购」（2026）");
+});
+
+test("memory: who it is comes first, a line opens as any other, and a line the owner writes there is held, then sent", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA >> nth=0");
+  await app.press("记忆");
+  expect(app.texts()).toContain(SELF_WORD.title);
+  expect(app.texts()).toContain(SELF_WORD.about);
+  await app.press("他忙的时候只回一句，细节等他问");
+  expect(app.texts().some((t) => t.startsWith("它是谁 · 工作 PA 记下的"))).toBe(true);
+  await app.type("给「它是谁」写一条", "回答控制在三句以内");
+  await app.press("写下");
+  expect(app.texts()).toContain("撤回");
+  await app.wait(5200);
+  expect(sent(app)).toBe("sent: memory_edit home:work notes/self.md:0=- 回答控制在三句以内");
 });
 
 test("memory: keeping one of two duplicates removes the other; undo sends nothing", async () => {
