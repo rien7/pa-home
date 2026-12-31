@@ -33,7 +33,7 @@ import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
-import { changed as changedSettings, later, machineZone, ownerNote, quietUntil } from "./settings.ts";
+import { changed as changedSettings, later, machineZone, ownerNote, quietFrom, quietUntil } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
 import type { AgentRow, Owner, SetAt, Store } from "./store.ts";
 import type { TemplateStore } from "./templates.ts";
@@ -275,6 +275,7 @@ export function createHost(o: HostOptions): Host {
       zone: () => o.store.settings().timeZone ?? machineZone(),
       judge: () => judges.current(),
       quietUntil: (at) => quietUntil(o.store.settings(), at),
+      quietFrom: (at) => quietFrom(o.store.settings(), at),
       onAttention(was, did) {
         o.store.actions.add({ ...attentionAct(row.id, was, did, true), at: now(), name: e.row.name });
         changed();

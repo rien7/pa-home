@@ -85,6 +85,8 @@ export interface AgentPackages {
   /** What its code lists for a setting, as it runs in the agent now. */
   /** `over`: what the owner picked and has not saved yet, of the settings that are not secrets. */
   options(name: string, setting: string, signal: AbortSignal, over?: Readonly<Record<string, string>>): Promise<SettingOptions>;
+  /** How things stand, as the code of each plugin running now says (`PluginCode.situation`), of those `which` picks; one that fails says nothing. */
+  situation(which: (name: string) => boolean, signal: AbortSignal): Promise<{ plugin: string; text: string }[]>;
   retry(name: string, server: ServerAt): Promise<void>;
   login(name: string, server: ServerAt, redirectUrl: string): Promise<{ url: string; state: string }>;
   finish(name: string, server: ServerAt, given: string): Promise<void>;
@@ -353,6 +355,22 @@ export async function createAgentPackages(o: AgentPackagesOptions): Promise<Agen
       const picked = Object.fromEntries(Object.entries(over).filter(([k, v]) => open.has(k) && typeof v === "string"));
       const r = await code.options(setting, { ...(opened.get(name) ?? {}), ...picked }, signal);
       return "detail" in r && r.detail ? { ...r, detail: masked(name, r.detail) } : r;
+    },
+    async situation(which, signal) {
+      const said = await Promise.all(
+        [...codes.entries()]
+          .filter(([name]) => which(name))
+          .map(async ([plugin, code]) => {
+            try {
+              const text = await code.situation(signal);
+              return text === null ? [] : [{ plugin, text: masked(plugin, text) }];
+            } catch (e) {
+              o.log(`plugin ${plugin}: how things stand: ${masked(plugin, e instanceof Error ? e.message : String(e)).slice(0, SAID)}`);
+              return [];
+            }
+          }),
+      );
+      return said.flat();
     },
     async retry(name, server) {
       find(name);

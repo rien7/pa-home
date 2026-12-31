@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 41;
+export const PROTOCOL = 42;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -528,13 +528,32 @@ export type AttentionSource =
   | { kind: "group"; stream: string }
   | { kind: "contact"; contact: string };
 
-/** One judging: of where, and what came of it. `concern`: which it was about, by id. `limit`: too many were asked for lately. */
+/**
+ * A look the agent takes of itself, not for something that came in: at
+ * something of a plugin when it begins or is due (`due`, `PluginEventKind.at`);
+ * at what it said it would look at again (`watch`); over how the owner's day
+ * stands, a few times a day (`round`). Each is judged as what comes in is.
+ */
+export type AttentionLook = "due" | "watch" | "round";
+
+/** One judging: of where, and what came of it. `concern`: which it was about, by id. `limit`: too many were asked for lately. `look`: of a look (`source` the plugin's, of `due`; none of the others). */
 export interface AttentionJudged {
   at: number;
-  source: AttentionSource;
+  source?: AttentionSource;
+  look?: AttentionLook;
   outcome: "woke" | "skipped" | "later" | "failed" | "limit";
   concern?: string;
   urgency?: AttentionUrgency;
+}
+
+/** A look it is to take (`AttentionLook`), and of what. */
+export interface AttentionNext {
+  at: number;
+  look: AttentionLook;
+  /** What it is to look at, in the words it was set with (the agent's, or what a plugin told of). */
+  about: string;
+  /** Of `due`: whose. */
+  plugin?: string;
 }
 
 /** What an agent pays attention to, and where (`attention_set`), and the last judgings, newest first. Nothing is judged while it is not `on`, or no judge is set (`Snapshot.judge`). */
@@ -545,6 +564,8 @@ export interface AttentionView {
   concerns: AttentionConcern[];
   sources: (AttentionSource & { by: "owner" | "agent" })[];
   recent: AttentionJudged[];
+  /** The looks it is to take next, soonest first; a few. */
+  next: AttentionNext[];
 }
 
 /** At most so many concerns, and so many sources, an agent has. */
@@ -564,6 +585,8 @@ export interface JudgeView {
 export interface PluginEventKind {
   kind: string;
   description?: string;
+  /** What its `at` is: when it begins (`starts`: a meeting), or by when it is to be done (`due`: a task). Of these the agent is to be told before, or when, it comes; absent: nothing. */
+  at?: "starts" | "due";
 }
 
 /** The messengers an agent can be reached in. */

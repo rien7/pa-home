@@ -107,8 +107,12 @@ export interface RulesOptions {
 export interface Rules {
   /** Its tools, and the clock while the agent runs. */
   plugin: AgentPlugin;
-  /** A plugin's code tells of something (`PluginApi.emit`): checked, it throws for what is not right. What it is when it is new or other than it was, and whether a rule fired for it; null: it was told of already, or is gone. */
-  emit(plugin: string, event: unknown): Promise<{ e: Happened; fired: boolean } | null>;
+  /** A plugin's code tells of something (`PluginApi.emit`): checked, it throws for what is not right. What it is when it is new or other than it was, and whether a rule fired for it (none does for what is `standing`); null: it was told of already, or is gone. */
+  emit(plugin: string, event: unknown): Promise<{ e: Happened; fired: boolean; standing?: true } | null>;
+  /** What is kept of what a plugin told of, by its key. */
+  happened(plugin: string, key: string): Promise<Happened | undefined>;
+  /** All that is kept of what plugins told of. */
+  kept(): Promise<Happened[]>;
   view(agent: string): Promise<RuleView[]>;
   /** The owner lets it go on, or not. Refused (`not_found`) for one not there, or ended. */
   set(id: string, on: boolean): Promise<{ title: string; changed: boolean }>;
@@ -200,8 +204,8 @@ export const matches = (match: RuleCondition[] | undefined, record: unknown) => 
 
 // ——— what is given ———
 
-/** What a plugin's code told of, checked; null: it is gone. A string: what is wrong. */
-export function happenedOf(plugin: string, given: unknown, declared: readonly string[], now: number): Happened | { gone: string } | string {
+/** What a plugin's code told of, checked; null: it is gone. A string: what is wrong. `standing`: what is the case, not news (`Happening.standing`). */
+export function happenedOf(plugin: string, given: unknown, declared: readonly string[], now: number): (Happened & { standing?: true }) | { gone: string } | string {
   if (!given || typeof given !== "object" || Array.isArray(given)) return "an event is an object";
   const e = given as Record<string, unknown>;
   if (typeof e.kind !== "string" || !declared.includes(e.kind)) return declared.length ? `kind is one of ${declared.join(", ")} (plugin.json \`events\`), not ${JSON.stringify(e.kind)}` : "the plugin tells of no events: plugin.json has no `events`";
@@ -211,7 +215,9 @@ export function happenedOf(plugin: string, given: unknown, declared: readonly st
   if (e.at !== undefined && (typeof e.at !== "number" || !Number.isFinite(e.at))) return "at is a time in ms";
   if (e.record !== undefined && (!e.record || typeof e.record !== "object" || Array.isArray(e.record))) return "a record is an object";
   if (e.record !== undefined && JSON.stringify(e.record).length > MAX_RECORD) return `a record is at most ${MAX_RECORD} characters as JSON`;
+  if (e.standing !== undefined && e.standing !== true) return "standing is true, or absent";
   return {
+    ...(e.standing === true ? { standing: true as const } : {}),
     plugin,
     kind: e.kind,
     key: e.key,
@@ -450,17 +456,18 @@ export function createRules(o: RulesOptions): Rules {
     });
 
   const emit = (plugin: string, given: unknown) =>
-    serial(async (): Promise<{ e: Happened; fired: boolean } | null> => {
+    serial(async (): Promise<{ e: Happened; fired: boolean; standing?: true } | null> => {
       const declared = o.kinds().find((k) => k.plugin === plugin)?.events.map((e) => e.kind) ?? [];
-      const e = happenedOf(plugin, given, declared, now());
-      if (typeof e === "string") throw new Error(e);
-      if ("gone" in e) {
-        const k = eventKey(plugin, e.gone);
+      const given_ = happenedOf(plugin, given, declared, now());
+      if (typeof given_ === "string") throw new Error(given_);
+      if ("gone" in given_) {
+        const k = eventKey(plugin, given_.gone);
         if (!events.delete(k)) return null;
         await o.kv.put(k, undefined);
         arm();
         return null;
       }
+      const { standing, ...e } = given_;
       const k = eventKey(plugin, e.key);
       const was = events.get(k);
       const fresh = !was || !same([was.kind, was.text, was.at, was.record], [e.kind, e.text, e.at, e.record]);
@@ -474,6 +481,11 @@ export function createRules(o: RulesOptions): Rules {
         }
       }
       if (!fresh) return null;
+      // What is the case is kept for `before` and for what the agent looks at, not news to fire on.
+      if (standing) {
+        arm();
+        return { e, fired: false, standing };
+      }
       const t = now();
       const digest = createHash("sha256").update(JSON.stringify([e.kind, e.text, e.at, e.record])).digest("hex").slice(0, 16);
       let changed = false;
@@ -755,6 +767,14 @@ export function createRules(o: RulesOptions): Rules {
   return {
     plugin,
     emit,
+    async happened(plugin, key) {
+      await load();
+      return events.get(eventKey(plugin, key));
+    },
+    async kept() {
+      await load();
+      return [...events.values()];
+    },
     view: (agent) =>
       serial(async () => {
         const t = now();

@@ -20,7 +20,10 @@ gives it to agents. `plugins/lody` is one with code and settings;
     { "name": "NOTE", "kind": "text" },
     { "name": "TOKEN", "kind": "secret", "required": true }
   ],
-  "events": [{ "kind": "meeting", "description": "A meeting on the owner's calendar, with when it begins." }]
+  "events": [
+    { "kind": "meeting", "description": "A meeting on the owner's calendar, with when it begins.", "at": "starts" },
+    { "kind": "task", "description": "A task with its due time.", "at": "due" }
+  ]
 }
 ```
 
@@ -36,7 +39,10 @@ gives it to agents. `plugins/lody` is one with code and settings;
   default export is a `Plugin` (`protocol/src/plugin.ts`).
 - `events`: what its code tells of with `api.emit`, for the agent's rules to
   watch (below). A `kind` is lowercase letters, digits and `_.:-`; the
-  `description` is read by the agent, so it says what the record holds.
+  `description` is read by the agent, so it says what the record holds. `at`
+  says what an event's `at` is: when it begins (`starts`), or by when it is to
+  be done (`due`). The agent looks at such an event of itself then (below,
+  Attention); without `at`, only rules do.
 
 ## Code
 
@@ -55,6 +61,7 @@ const plugin: Plugin = (api) => ({
     },
   }],
   async options(setting, values, signal) { return [{ value: "a", label: "A", default: true }]; },
+  async situation(signal) { return "2 tasks overdue; 3 meetings left today"; },
   close() { /* the agent stops */ },
 });
 export default plugin;
@@ -98,7 +105,18 @@ the plugin works as without it.
   long before; `record` (JSON, up to 20000 characters) is what a rule's
   conditions are tried on; `text` is what the agent reads. A kind that
   `events` does not name is refused. What is told of is kept a week, what
-  says when it will be until a day after that.
+  says when it will be until a day after that. `standing: true` (API 1.3)
+  tells of what is the case, not news: what is open when the code starts, or
+  what it finds when it looks again. It is kept like the rest (so `before`
+  rules fire before it, and the agent looks at it when it is due), but no rule
+  of the event fires for it, and it is not judged as news. Told again without
+  it once it changed, it is news.
+- `situation(signal)` (API 1.3) says, in a few lines, how things stand now:
+  what is open, what is due today, what is out of the ordinary. The agent asks
+  it when it looks over the owner's day (below), at most 15 seconds, and reads
+  2000 characters of it; null says nothing. What it says the same as at the
+  last look is nothing new, so say it the same way while nothing changed (no
+  "now" and no "in 5 minutes" in it).
 - `api.store` is its own, in the agent's data, `api.dir` a directory of its own;
   `api.signal` aborts when the agent stops, and `close` is called then.
 - `options` is called in the running agent, with what is set now, at most 15
@@ -106,8 +124,9 @@ the plugin works as without it.
 - The agent's workers do not have it.
 - `api.api` is the API's version: a new minor adds, a new major takes away or
   changes. 1.1 added `api.owner`, the options of `tell` and a call's `project`;
-  1.2 added `api.emit` and `events`. A plugin that uses them and may run in an
-  older daemon looks first.
+  1.2 added `api.emit` and `events`; 1.3 `standing`, `situation` and the `at`
+  of `events`. A plugin that uses them and may run in an older daemon looks
+  first.
 - A module that throws or does not load leaves the agent running: the plugin is
   shown as failed, with why.
 
@@ -155,8 +174,28 @@ you pay attention to; it is for today"). Judge calls are limited (60 an hour,
 500 a day). Without a judge, or with attention off, nothing is judged and all
 is as before.
 
+An agent also looks of itself, not only at what comes in, and each look is
+judged as what comes in is:
+- **When it is due.** What a plugin on the list tells of with an `at` that
+  `events` says the meaning of is looked at: what `starts`, half an hour
+  before; what is `due`, then, two hours after, and at the end of the next
+  quiet hours, while the plugin still tells of it. Moved, it is looked at
+  when it is now; gone, not at all.
+- **What it said it would look at again.** The agent has `watch`,
+  `watch_list` and `watch_cancel`: at that time it is told of it again, with
+  what it wrote. That wakes it also where nothing is judged.
+- **A round over the owner's day.** While there is a judge and a plugin on
+  the list, every hour and a half while things change and less often while
+  they do not (up to four hours): what the plugins on the list told of that is
+  open or soon, and what their code says (`situation`), beside how it stood at
+  the last look. The first round is a quarter of an hour after the quiet hours
+  end, the last an hour before they begin. When nothing changed nothing is
+  judged; the judge is told to wake the agent only for what is new or more
+  pressing since.
+
 The owner sets the concerns, the sources, the level and on or off on the 提醒
-page (关注), and sees what the last judgings made of what came in. The agent
+page (关注), and sees the looks to come and what the last judgings made of
+what came in. The agent
 has `attention_get` and `attention_update`. With these it may add concerns,
 remove its own, put sources on the list or take them off, and lower the level,
 20 times a day at most. Raising the level, turning attention on or off, and

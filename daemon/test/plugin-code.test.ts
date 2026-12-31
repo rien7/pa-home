@@ -89,6 +89,10 @@ export default function plugin(api) {
       if (values.KEY === "picked") throw new Error("a secret came from the app");
       return setting === "ROOM" ? [{ value: "r1", label: "Room one" }, { value: "r2", label: "Room two", default: true }] : [];
     },
+    async situation() {
+      if (api.values.NOTE === "fail") throw new Error("the bell is down");
+      return api.values.NOTE === "quiet" ? null : "  2 rings today  ";
+    },
   };
 }
 `;
@@ -96,7 +100,7 @@ const MANIFEST = {
   name: "tally",
   version: "0.1.0",
   daemon: "daemon/index.ts",
-  events: [{ kind: "ping", description: "Someone rang." }, { kind: "Bad kind" }, { kind: "ping" }],
+  events: [{ kind: "ping", description: "Someone rang." }, { kind: "Bad kind" }, { kind: "ping" }, { kind: "visit", at: "starts" }, { kind: "chore", at: "soon" }],
   settings: [
     { name: "ROOM", label: "Room", kind: "choice", options: "code", required: true },
     { name: "NOTE", label: "Note", kind: "text" },
@@ -297,7 +301,7 @@ describe("how what it tells wakes the agent", () => {
 describe("what it tells of, for the agent's rules", () => {
   test("a rule of it fires as from the plugin; the owner sees it, pauses it, removes it, and can undo each", async () => {
     await install();
-    expect((await view()).events).toEqual([{ kind: "ping", description: "Someone rang." }]);
+    expect((await view()).events).toEqual([{ kind: "ping", description: "Someone rang." }, { kind: "visit", at: "starts" }, { kind: "chore" }]);
     await give({ ask: "never" });
     await approve();
     await has("tally-emit");
@@ -358,6 +362,33 @@ describe("its settings", () => {
     const u = await see((s) => s.uses.find((x) => x.package === "tally" && x.values.length === 3), "kept");
     expect(u.shown).toEqual({ ROOM: "r1", NOTE: "by the window" });
     expect(JSON.stringify(await desk.snapshot())).not.toContain("synthetic-secret");
+  });
+
+  test("its code says how things stand; what it says begins is looked at a while before, once it is on the list and there is a judge", async () => {
+    await install();
+    await give({ ask: "never" });
+    await approve();
+    await has("tally-emit");
+    expect(await hosted().packages.situation(() => true, AbortSignal.timeout(5000))).toEqual([{ plugin: "tally", text: "2 rings today" }]);
+    expect(await hosted().packages.situation((p) => p !== "tally", AbortSignal.timeout(5000))).toEqual([]);
+    const looks = async () => (await hosted().inbox.history("chat", { limit: 200 })).filter((e) => e.author.id === "watch");
+    const visit = { kind: "visit", key: "v1", text: "The plumber comes", at: Date.now() + 10 * 60_000 };
+    expect(await call("tally-emit", { event: visit })).toMatchObject({ ok: true });
+    expect(await send({ kind: "attention_set", agent: "work", sources: [{ kind: "plugin", plugin: "tally" }] })).toEqual({ ok: true });
+    expect(await send({ kind: "judge_set", judge: { provider: "typesafe", key: "synthetic-key" } })).toEqual({ ok: true });
+    // What was told of before is looked at once the setup changes.
+    expect(await send({ kind: "attention_set", agent: "work", level: "eager" })).toEqual({ ok: true });
+    const [look] = await until(async () => {
+      const l = await looks();
+      return l.length > 0 && l;
+    }, "it is looked at");
+    expect(look!.text).toStartWith("A look at what tally told of (visit). It begins in ");
+    expect(look!.text).toEndWith("\nThe plumber comes");
+    // Looked at, it goes; the round stays.
+    await see((x) => x.attention.find((v) => v.agent === "work")?.next.map((n) => n.look).join() === "round", "only the round is to come");
+    await give({ values: [{ name: "NOTE", value: "fail" }] });
+    await has("tally-emit");
+    expect(await hosted().packages.situation(() => true, AbortSignal.timeout(5000))).toEqual([]);
   });
 
   test("its code lists the options of one that says so, as the agent runs it", async () => {
