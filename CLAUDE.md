@@ -6,4 +6,5 @@
 - Fixtures and test data are synthetic. Never commit real config (`pa.config.json`), `host.db`, agent data, transcripts or screenshots of real use.
 - Read `app/design/design.md` before changing the UI; check rendered frames with `seji shot desk/<frame>` and `seji check --a11y`.
 - Every daemon behaviour has a test in `daemon/test`, every app flow in `app/test`. Run `bun run check` before committing.
+- This repository is public and has no OTA: no `.nshpkg` packages, no code that fetches them, no keys for them. A release is a tag (`docs/releases.md`): the desktops update from its archives, and an app built on pa-home moves onto the tag in its own repository and sends it to its phones from there. A fix to what pa-home draws is made here, not in such an app.
 - Commit only the files you changed.
