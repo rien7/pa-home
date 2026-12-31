@@ -346,5 +346,9 @@ the app after a download, as it is not signed with an Apple Developer ID;
 bun run check   # daemon typecheck + tests, the relay's, the hub's and deploy's (Python 3), app typecheck + tests
 ```
 
+The tests run side by side, a file to a core; `test-timings.json` says how long
+each file takes, so the slowest begin first. After adding a slow one:
+`bun run test --update-timings`.
+
 Design: `seji hub add app`, then the `desk` page shows the real screens on
 synthetic snapshots (`app/data/fixture.ts`).
