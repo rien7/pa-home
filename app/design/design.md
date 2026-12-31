@@ -22,7 +22,7 @@
 ## Never
 
 - No serif type anywhere (user, 2026-12-28).
-- No ornament without meaning: every mark is one of the shared glyphs, faces or a plugin's one micro-visualization, drawn on 1.5pt strokes (user, 2026-12-28). A chevron, a back arrow, a check and a plus are drawn `<Icon>`s too, never typed characters (user, 2026-12-31). The icons are Kubai Line's (`icon-paths.ts`), stroked to 1.5pt at 16pt like the rest (user, 2026-12-31).
+- No ornament without meaning: every mark is one of the shared glyphs, faces or a plugin's one micro-visualization, drawn on 1.5pt strokes (user, 2026-12-28). A chevron, a back arrow, a check and a plus are drawn `<Icon>`s too, never typed characters (user, 2026-12-31). The icons are Kubai Line's (`icon-paths.ts`), stroked to 1.5pt at 16pt like the rest, each with Kubai's own motion played once when the pointer comes over it or over the sidebar row it is in, still when less motion is asked for; drawn by the app (`icon-motion.ts`), not by kubai-icons-nsh, so nothing is built in Rust (user, 2026-12-31).
 - Colour is never the only identity: an agent is its face plus its name, a status is its glyph shape (round center).
 - No KPI tiles, dropdown selects or charts with axes on an overview (round center).
 

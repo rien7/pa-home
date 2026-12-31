@@ -26,5 +26,17 @@ export default definePage({
         </Stage>
       ),
     },
+    {
+      id: "motion",
+      title: "Their motion, a moment at a time",
+      titleZh: "悬停动效：逐个时刻",
+      category: "state",
+      size: [960, 360],
+      render: () => (
+        <Stage gap={12}>
+          <Each of={[0, 120, 250, 400, 600]}>{(ms) => <Stage row gap={14}><Each of={names}>{(n) => <Icon name={n()} size={24} color={token("foreground")} at={ms()} />}</Each></Stage>}</Each>
+        </Stage>
+      ),
+    },
   ],
 });
