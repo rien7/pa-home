@@ -1,5 +1,5 @@
 // The tab bar's icons as documents, the way the system's bar takes them: the
-// same Kubai Line paths as `<Icon>` (base/icon-paths.ts), on their 24pt grid.
+// same Kubai Line shapes as `<Icon>`, as paths (base/icon-paths.ts) on their 24pt grid.
 // The system tints them. The SF Symbol is what shows while one is not drawn yet.
 import { paths } from "../base/icon-paths";
 

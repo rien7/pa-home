@@ -189,5 +189,8 @@
         "agent-off-face": "#6F6F76"
       }
     }
+  },
+  "dependencies": {
+    "kubai-icons-nsh": "^0.40.0"
   }
 }

@@ -1,38 +1,41 @@
-// The icons: one family, Kubai Line's (`icon-paths.ts`), on a 24pt grid,
-// stroked so that at 16pt the line is 1.5pt, as every other mark here. The
-// plugins' marks, and the controls' own (chevron, back, check, plus, send's
-// up, down to the newest): drawn, never typed as `›` or `✓`.
-import { Canvas, Path2D, token, type CanvasRenderingContext2D } from "nsh";
-
-import { paths } from "./icon-paths";
+// The icons: one family, Kubai Line's, drawn natively by kubai-icons-nsh, its
+// lines 1.5pt at 16pt as every other mark here. Each plays its own small
+// motion when the pointer comes over it (still when less motion is asked for).
+// The plugins' marks, and the controls' own (chevron, back, check, plus,
+// send's up, down to the newest): drawn, never typed as `›` or `✓`.
+import { token } from "nsh";
+import { ArrowDown, ArrowUp, Bell, ChartBar, Check, ChevronLeft, ChevronRight, Clock, Folder, Key, Layers, LineIcon, Link, ListChecks, Logs, MessageSquare, MoreHorizontal, NotebookText, Plus, Puzzle, Sliders, SquareTerminal, User } from "kubai-icons-nsh/line";
 
 export type IconName = "now" | "tasks" | "reminders" | "memory" | "contacts" | "grants" | "streams" | "journal" | "runtimes" | "bridges" | "plugins" | "usage" | "settings" | "add" | "projects" | "todos" | "more" | "chevron" | "back" | "check" | "plus" | "up" | "down";
 
-/** Each icon's parts, made once. */
-const made = new Map<IconName, [string, Path2D][]>();
-const partsOf = (n: IconName) => {
-  let p = made.get(n);
-  if (!p) made.set(n, (p = paths[n].map(([how, d]) => [how, new Path2D(d)] as [string, Path2D])));
-  return p;
+/** Each name's icon in Kubai Line. */
+const icons: Record<IconName, string> = {
+  now: Clock,
+  tasks: Layers,
+  reminders: Bell,
+  memory: NotebookText,
+  contacts: User,
+  grants: Key,
+  streams: MessageSquare,
+  journal: Logs,
+  runtimes: SquareTerminal,
+  bridges: Link,
+  plugins: Puzzle,
+  usage: ChartBar,
+  settings: Sliders,
+  add: Plus,
+  projects: Folder,
+  todos: ListChecks,
+  more: MoreHorizontal,
+  chevron: ChevronRight,
+  back: ChevronLeft,
+  check: Check,
+  plus: Plus,
+  up: ArrowUp,
+  down: ArrowDown,
 };
 
-export function Icon(props: { name: IconName; size?: number; color?: string }) {
-  const s = () => props.size ?? 16;
-  return <Canvas accessible={false} style={{ width: s(), height: s(), flexShrink: 0 }} draw={(cx) => drawIcon(cx, props.name, s(), props.color ?? token("foreground-secondary"))} />;
-}
-
-function drawIcon(cx: CanvasRenderingContext2D, n: IconName, s: number, col: string) {
-  cx.save();
-  cx.scale(s / 24, s / 24);
-  cx.strokeStyle = col;
-  cx.fillStyle = col;
-  // 1.5pt at 16pt, in the grid's units.
-  cx.lineWidth = 2.25;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  for (const [how, p] of partsOf(n)) {
-    if (how.includes("f")) cx.fill(p);
-    if (how.includes("s")) cx.stroke(p);
-  }
-  cx.restore();
+export function Icon(props: { name: IconName; size?: number; color?: string; /** Plays its motion while true (a button around it under the pointer); left out, it follows the pointer over the icon itself. */ hover?: boolean }) {
+  // 2.25 of the 24 units it is wide: 1.5pt at 16pt.
+  return <LineIcon icon={icons[props.name]} size={props.size ?? 16} strokeWidth={2.25} color={props.color ?? token("foreground-secondary")} hover={props.hover} style={{ flexShrink: 0 }} />;
 }
