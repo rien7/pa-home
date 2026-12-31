@@ -3,7 +3,7 @@ import { Icon, type IconName } from "../../components/base/Icon";
 import { definePage, defineParams } from "../seji";
 import { Stage } from "../sketches/stage";
 
-const names: IconName[] = ["now", "tasks", "reminders", "memory", "projects", "contacts", "grants", "streams", "journal", "runtimes", "bridges", "plugins", "usage", "settings", "add"];
+const names: IconName[] = ["now", "tasks", "reminders", "memory", "projects", "contacts", "grants", "streams", "journal", "runtimes", "bridges", "plugins", "usage", "settings", "add", "todos", "more", "chevron", "back", "check", "plus", "up", "down"];
 const params = defineParams({
   name: { type: "select", default: "now", options: names },
   size: { type: "number", default: 16, min: 12, max: 48 },
@@ -18,11 +18,11 @@ export default definePage({
       title: "The family at 16 and 24",
       titleZh: "全部图标：16 和 24",
       category: "style",
-      size: [400, 140],
+      size: [640, 200],
       render: () => (
         <Stage gap={16}>
-          <Stage row gap={16}><Each of={names}>{(n) => <Icon name={n()} />}</Each></Stage>
-          <Stage row gap={16}><Each of={names}>{(n) => <Icon name={n()} size={24} color={token("foreground")} />}</Each></Stage>
+          <Stage row gap={14}><Each of={names}>{(n) => <Icon name={n()} />}</Each></Stage>
+          <Stage row gap={14}><Each of={names}>{(n) => <Icon name={n()} size={24} color={token("foreground")} />}</Each></Stage>
         </Stage>
       ),
     },

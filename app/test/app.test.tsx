@@ -53,6 +53,53 @@ test("the chat sends what you type to the agent", async () => {
   expect(sent(app)).toBe("sent: text work 周报先别发");
 });
 
+test("on a desktop Return sends; send waits until there is something to send, and what was said shows at once, on its way", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  expect(app.enabled("label:发送")).toBe(false);
+  await app.type("消息", "周报先别发");
+  expect(app.enabled("label:发送")).toBe(true);
+  await app.submit("消息");
+  expect(sent(app)).toBe("sent: text work 周报先别发");
+  expect(app.value("消息")).toBe("");
+  expect(app.enabled("label:发送")).toBe(false);
+  expect(app.texts()).toContain("周报先别发");
+  expect(app.texts()).toContain("正在送…");
+});
+
+test("an agent's markdown is drawn, not shown as marks; a message under the pointer can be copied", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  expect(app.texts()).toContain("A：12.4 万，含税");
+  expect(app.texts().some((t) => t.includes("**"))).toBe(false);
+  expect(app.count("label:复制这条")).toBe(0);
+  await app.hover("text:收好了，和 A 的放在一起");
+  await app.press("label:复制这条");
+  expect(app.texts()).toContain("已复制");
+});
+
+test("scrolled up from the newest, a round button leads back down", async () => {
+  const app = await open(entry, { ...desktop, height: 560 });
+  await app.press("工作 PA");
+  await app.press("对话");
+  expect(app.count("label:到最新")).toBe(0);
+  await app.scroll("text:收好了，和 A 的放在一起", -600);
+  await app.waitFor("label:到最新");
+  await app.press("label:到最新");
+  await app.waitUntil(() => app.count("label:到最新") === 0);
+});
+
+test("the list says where an agent is answering now", async () => {
+  const app = await open(entry, desktop);
+  await app.press("工作 PA");
+  await app.press("对话");
+  // 工作 PA's turn is about Ann.
+  expect(app.texts().filter((t) => t === "正在回复…")).toHaveLength(1);
+  expect(app.texts()).not.toContain("报价表今天能给吗？");
+});
+
 test("narrow: the sections are tabs under the top bar", async () => {
   const app = await open(entry, { clock: {} });
   await app.press("任务 >> nth=0");
@@ -100,14 +147,14 @@ test("someone else's conversation is read, not written in, and leads to your cha
   await app.press("飞书 · Ann");
   expect(app.texts()).toContain("报价表今天能给吗？");
   expect(app.texts()).toContain("工作 PA在这里替你说话，你在这里只看");
-  expect(app.texts()).not.toContain("发送");
+  expect(app.count("label:发送")).toBe(0);
   await app.press("飞书 · 设计评审");
   expect(app.texts()).toContain("周予");
   expect(app.texts()).toContain("设计组助理");
   expect(app.texts()).toContain("评审纪要模板.docx");
   await app.press("去跟工作 PA说");
   expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
-  expect(app.texts()).toContain("发送");
+  expect(app.count("label:发送")).toBe(1);
 });
 
 test("files picked in your chat go to the daemon at once and with what you say; one can be taken out first, and files go without words too", async () => {
@@ -126,7 +173,9 @@ test("files picked in your chat go to the daemon at once and with what you say; 
   await app.type("消息", "这份也收好");
   await app.press("发送");
   expect(sent(app)).toBe("sent: text work 这份也收好 file-1");
-  expect(app.texts()).not.toContain("报价单-C.pdf");
+  // Off the field, and in the thread at once with what was said, on its way.
+  expect(app.count("label:移除报价单-C.pdf")).toBe(0);
+  expect(app.texts()).toContain("正在送…");
   app.onPick(() => [{ name: "合同.docx", data: new Uint8Array([5]) }]);
   await app.press("加文件");
   await app.press("发送");
@@ -246,7 +295,7 @@ test("an agent that cannot run says why, and takes no message", async () => {
   await app.press("生活 PA >> nth=0");
   await app.press("对话");
   expect(app.texts()).toContain("Claude Code 没装，现在收不到消息");
-  expect(app.texts()).not.toContain("发送");
+  expect(app.count("label:发送")).toBe(0);
 });
 
 test("a message that does not arrive says so and stays in the field", async () => {
