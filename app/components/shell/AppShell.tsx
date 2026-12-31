@@ -150,13 +150,15 @@ function Sidebar(props: Props) {
   );
 }
 
-/** The narrow top bar's frame: the window's own title bar on a desktop that hides the system's, else a bar that runs up under a phone's status bar. */
+/** The narrow top bar's frame: the window's own title bar on a desktop that hides the system's, else a bar that runs up under a phone's status bar. In the title bar its content starts past the window's buttons (macOS's at the left, Windows' and GTK's at the right), by the width they take. */
 function Bar(props: { own: boolean; children: any }) {
   const look = () => ({ height: 52, borderBottomWidth: 1, borderColor: token("sidebar-border"), backgroundColor: token("sidebar") });
   return (
     <If when={props.own} else={<View class="flex-row items-center gap-3 px-4" style={{ ...look(), height: 52 + safeArea().top, paddingTop: safeArea().top }}>{props.children}</View>}>
-      <TitleBar class="items-center gap-3 px-4" style={look()}>
-        {props.children}
+      <TitleBar class="items-center" style={{ ...look(), paddingLeft: 0, paddingRight: 0 }}>
+        <View class="flex-1 flex-row items-center gap-3" style={{ alignSelf: "stretch", minWidth: 0, paddingLeft: titleBar().left > 0 ? titleBar().left + 8 : 16, paddingRight: titleBar().right > 0 ? titleBar().right + 8 : 16 }}>
+          {props.children}
+        </View>
       </TitleBar>
     </If>
   );
@@ -168,9 +170,10 @@ function TopBar(props: Props) {
   return (
     <Bar own={titleBar().height > 0}>
       <Icon name={s().icon} color={token("sidebar-foreground")} />
-      <Text class="flex-1" style={{ ...type.body, fontWeight: "600", color: token("sidebar-foreground") }}>
+      <Text class="flex-1" style={{ ...type.body, fontWeight: "600", color: token("sidebar-foreground"), minWidth: 0, numberOfLines: 1 }}>
         {s().label}
       </Text>
+      {/* Whose things are shown: at the bar's right end, away from the window's buttons. */}
       <View
         role="button"
         onPress={() => props.onScope?.("all")}
