@@ -274,3 +274,12 @@ test("narrow, in the app's own title bar: what the bar says starts past the wind
   const add = app.layout("新 agent")!;
   expect(add.x + add.width).toBe(600 - 16);
 });
+
+test("wide, in the app's own title bar: whose things are shown sits at the strip's right end, clear of the window's buttons", async () => {
+  const app = await open(entry, { clock: {}, width: 1280, height: 900, platform: "macos" as const, modules: { "nsh/desktop": { titleBar: { height: 40, left: 78, right: 0 } } } });
+  const all = app.layout("全部 >> nth=0")!;
+  const add = app.layout("新 agent >> nth=0")!;
+  expect(all.y).toBeLessThan(40);
+  expect(all.x).toBeGreaterThan(78);
+  expect(add.x + add.width).toBe(1280 - 12);
+});
