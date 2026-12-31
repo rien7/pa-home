@@ -4,7 +4,7 @@
 // a raised sheet. Below 720pt the sidebar folds into a top
 // bar: the plugin you are on, and scope as faces. What the agents are, the
 // counts, the groups and the footer come from the host; the shell knows no agent.
-import { effect, safeArea, Scroll, type ScrollRef, Text, token, View } from "nsh";
+import { effect, safeArea, Scroll, type ScrollRef, signal, Text, token, View } from "nsh";
 import { TitleBar, Tooltip } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 
@@ -125,17 +125,21 @@ function runs(list: ShellSection[]): ShellSection[][] {
 /** A section in the sidebar: its icon, label and count; `quiet`: setup, small, at the foot. */
 function SectionRow(props: Props & { s: ShellSection; quiet?: boolean }) {
   const on = () => props.section === props.s.id;
+  // Its icon moves when the row is under the pointer, not only the icon.
+  const over = signal(false);
   return (
     <View
       role="button"
       onPress={() => props.onSection?.(props.s.id)}
+      onMouseEnter={() => over.set(true)}
+      onMouseLeave={() => over.set(false)}
       accessibilityState={{ selected: on() }}
       class="flex-row items-center gap-3 px-2"
       style={{ height: props.quiet ? token("height-control-sm") : token("height-control"), borderRadius: token("radius-row"), backgroundColor: on() ? token("sidebar-accent") : "transparent" }}
       hoverStyle={{ backgroundColor: token("sidebar-accent") }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
     >
-      <Icon name={props.s.icon} size={props.quiet ? 14 : 16} color={on() ? token("sidebar-foreground") : props.quiet ? token("muted-foreground") : token("foreground-secondary")} />
+      <Icon name={props.s.icon} hover={over()} size={props.quiet ? 14 : 16} color={on() ? token("sidebar-foreground") : props.quiet ? token("muted-foreground") : token("foreground-secondary")} />
       <Text class="flex-1" style={{ ...(props.quiet ? type.caption : type.body), color: on() ? token("sidebar-foreground") : props.quiet ? token("muted-foreground") : token("foreground-secondary"), fontWeight: on() ? "600" : "400", numberOfLines: 1 }}>
         {props.s.label}
       </Text>
