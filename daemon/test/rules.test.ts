@@ -172,6 +172,22 @@ describe("when a plugin tells of something", () => {
     expect((await w.rules.view("work"))[0]).toMatchObject({ fired: 2 });
   });
 
+  test("what is standing is kept, for `before` and to be looked at, and no rule of the event fires for it; changed and told as news, it does", async () => {
+    const w = await world();
+    await created(w, { title: "Any mail", do: "Tell the owner.", when: { kind: "event", plugin: "cal", event: "mail" } });
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m1", text: "Open since Monday", at: T0 + HOUR, standing: true })).toMatchObject({ e: { key: "m1", at: T0 + HOUR }, fired: false, standing: true });
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m1", text: "Open since Monday", at: T0 + HOUR, standing: true })).toBeNull();
+    expect(await w.said()).toEqual([]);
+    expect(await w.rules.happened("cal", "m1")).toMatchObject({ kind: "mail", text: "Open since Monday", at: T0 + HOUR });
+    expect((await w.rules.happened("cal", "m1")) as unknown as { standing?: true }).not.toHaveProperty("standing");
+    expect((await w.rules.kept()).map((e) => e.key)).toEqual(["m1"]);
+    expect(await w.rules.emit("cal", { kind: "mail", key: "m1", text: "Answered", at: T0 + HOUR })).toMatchObject({ fired: true });
+    expect(await w.said()).toHaveLength(1);
+    await expect(w.rules.emit("cal", { kind: "mail", key: "m2", text: "x", standing: "yes" })).rejects.toThrow("standing");
+    await w.rules.emit("cal", { kind: "mail", key: "m1", gone: true });
+    expect(await w.rules.happened("cal", "m1")).toBeUndefined();
+  });
+
   test("what the plugin does not say it tells of, or not rightly, is refused", async () => {
     const w = await world();
     await expect(w.rules.emit("cal", { kind: "call", key: "c1", text: "x" })).rejects.toThrow("kind is one of meeting, mail");

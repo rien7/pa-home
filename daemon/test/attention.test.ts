@@ -4,9 +4,10 @@ import type { Answer } from "@rien7/agent/judge";
 import { p, scriptedJudge } from "@rien7/agent/judge/testing";
 import { memoryKv, type PluginContext } from "@rien7/agent/kit";
 import type { ScreenItem } from "@rien7/agent/run";
-import { type AttentionDid, type AttentionOptions, type AttentionSetup, createAttention, SELF_PER_DAY } from "../src/attention.ts";
+import { AFTER_DUE, type AttentionDid, type AttentionOptions, type AttentionSetup, createAttention, ROUND_ID, ROUND_MS, ROUND_QUIET, SELF_PER_DAY, WATCH_CLOCK } from "../src/attention.ts";
 import type { GroupInfo } from "../src/channels.ts";
 import { memberOf } from "../src/plugin-code.ts";
+import type { Happened } from "../src/rules.ts";
 import { allDown, up } from "./up.ts";
 
 afterEach(allDown);
@@ -218,4 +219,162 @@ test("a plugin may be on the list for one kind of what it tells of; on it for al
   await a.heard("mail", { kind: "mail", key: "m2", text: "周末聚餐，定了" });
   expect((await inbox.read("work", "chat")).entries.map((e) => e.text)).toEqual(["mail 说（mail）：周末聚餐，定了"]);
   expect((await tool("attention_get").run({}, {})).text).toContain("- plugin mail (event bill) (the owner's): the plugin mail, of what it tells of as bill");
+});
+
+// ——— its own looks ———
+
+const until = async <T>(f: () => Promise<T | undefined | false> | T | undefined | false, what: string, ms = 3_000): Promise<T> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await f();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+const MIN = 60_000;
+const happened = (key: string, at: number, text: string, kind = "bill"): Happened => ({ plugin: "mail", kind, key, text, at, told: Date.now() });
+
+async function looking(more: Partial<AttentionOptions> = {}) {
+  const kept = new Map<string, Happened>();
+  let said: string | null = null;
+  const judge = scriptedJudge(() => ({ wake: p(0.9), urgency: choice("now") }));
+  const m = await made({
+    judge: () => ({ judge, id: "1" }),
+    told: { happened: async (_p, key) => kept.get(key), kept: async () => [...kept.values()] },
+    timing: (plugin, kind) => (plugin !== "mail" ? undefined : kind === "bill" ? "due" : kind === "meeting" ? "starts" : undefined),
+    situation: async (which) => (said !== null && which("mail") ? [{ plugin: "mail", text: said }] : []),
+    kinds: () => [{ plugin: "mail", events: ["mail", "bill", "meeting"] }],
+    zone: () => "UTC",
+    ...more,
+  });
+  const looks = await m.a.watches.setup({ kv: () => memoryKv(), now: () => new Date(), inbox: m.inbox } as unknown as PluginContext);
+  await looks.start?.();
+  const written = async () => (await m.inbox.history("chat", { limit: 50 })).filter((e) => e.author.id === WATCH_CLOCK.id);
+  return { ...m, kept, judge, looks, written, says: (x: string | null) => (said = x) };
+}
+
+test("what a plugin on the list says is due is looked at then, and again a while after; what is gone, or at another time, writes nothing", async () => {
+  const { a, kept, written, judge, parts, looks } = await looking();
+  // Not on the list: not looked at.
+  const bill = happened("b1", Date.now() - MIN, "电费 120 元，今天交");
+  kept.set("b1", bill);
+  await a.timed(bill);
+  expect(await a.watches.list()).toEqual([]);
+
+  await a.set({ sources: [{ kind: "plugin", plugin: "mail" }] });
+  await a.timed(bill);
+  const [e] = await until(async () => {
+    const w = await written();
+    return w.length === 1 && w;
+  }, "it is looked at");
+  expect(e!.text).toStartWith("A look at what mail told of (bill). It was due at ");
+  expect(e!.text).toEndWith("and is still open.\n电费 120 元，今天交");
+  expect([e!.kind, e!.wake]).toEqual(["event", "screen"]);
+  const dues = async () => (await a.watches.list()).filter((w) => w.id.startsWith("due:"));
+  const [again] = await until(async () => {
+    const l = await dues();
+    return l.length === 1 && Date.parse(l[0]!.at) === bill.at! + AFTER_DUE && l;
+  }, "again later");
+  expect(again).toMatchObject({ id: "due:mail:b1", by: "host" });
+  // And a round, once there is something to look over.
+  expect((await a.view("work")).next).toEqual([
+    { at: bill.at! + AFTER_DUE, look: "due", about: "电费 120 元，今天交", plugin: "mail" },
+    { at: expect.any(Number), look: "round", about: "A look over how the owner's day stands." },
+  ]);
+  // Told again as it is: no second look set.
+  await a.timed(bill);
+  expect(await dues()).toHaveLength(1);
+
+  expect(await parts.screen?.([{ item: item("chat", 1, 1), entries: [e!] }], signal)).toEqual([{ wake: true, why: "it wants you now" }]);
+  expect((judge.calls[0]!.evidence as { from: string }).from).toBe("the plugin mail, of what it tells of as bill: a look at something of it, as it begins or is due");
+  expect(judge.calls[0]!.instructions).toContain("A look over the owner's day shows how things stand now and at the last look");
+  expect((await a.view("work")).recent[0]).toMatchObject({ look: "due", source: { kind: "plugin", plugin: "mail", event: "bill" }, outcome: "woke" });
+
+  // A meeting: a while before it begins. Moved meanwhile: that look writes nothing, and goes.
+  const meeting = happened("m1", Date.now() + 10 * MIN, "周会", "meeting");
+  kept.set("m1", { ...meeting, at: meeting.at! + 60 * MIN });
+  await a.timed(meeting);
+  await until(async () => !(await a.watches.list()).some((w) => w.id === "due:mail:m1"), "it goes");
+  expect(await written()).toHaveLength(1);
+  // What began long ago, or was due long ago, is the rounds'.
+  await a.timed(happened("m2", Date.now() - 60 * MIN, "早会", "meeting"));
+  await a.timed(happened("b2", Date.now() - 3 * 60 * MIN, "水费"));
+  expect((await dues()).map((w) => w.id)).toEqual(["due:mail:b1"]);
+  await looks.close?.();
+});
+
+test("what the agent said it would look at again wakes it also where nothing is judged; its own looks there do not", async () => {
+  const { parts } = await made();
+  const look = (who: "agent" | "host", watch: string) => ({ ...by(WATCH_CLOCK.id, "system", "x"), data: { watch, by: who, at: "2026-12-31T00:00:00Z" } }) as unknown as ViewEntry;
+  expect(await parts.screen?.([{ item: item("chat", 1, 1), entries: [look("agent", "w1")] }, { item: item("chat", 1, 1), entries: [look("host", ROUND_ID)] }], signal)).toEqual(["wake", "skip"]);
+});
+
+test("a round: how things stand, beside the last look; when nothing changed nothing is written, and the next is later; none in the quiet hours", async () => {
+  const { a, kept, written, judge, parts, says, looks, quietFor } = await looking();
+  // Nothing on the list: no rounds.
+  await a.set({ level: "eager" });
+  await until(async () => true, "swept");
+  expect(await a.watches.list()).toEqual([]);
+  await a.set({ sources: [{ kind: "plugin", plugin: "mail" }] });
+  const round = await until(async () => (await a.watches.list()).find((w) => w.id === ROUND_ID), "a round is set");
+  expect(Date.parse(round.at)).toBeGreaterThan(Date.now() + ROUND_MS.first - MIN);
+
+  kept.set("b9", happened("b9", Date.now() - 30 * MIN, "燃气费"));
+  says("3 封未读账单");
+  const go = () => a.watches.set({ id: ROUND_ID, stream: "chat", at: new Date().toISOString(), about: "A look over how the owner's day stands.", of: ROUND_ID });
+  const next = async (n: number) => {
+    await until(async () => (await written()).length === n && Date.parse((await a.watches.list()).find((w) => w.id === ROUND_ID)?.at ?? "0") > Date.now(), `round ${n}`);
+    return Date.parse((await a.watches.list()).find((w) => w.id === ROUND_ID)!.at) - Date.now();
+  };
+  await go();
+  const gap = await next(1);
+  expect(gap).toBeGreaterThan(ROUND_MS.changed - MIN);
+  expect(gap).toBeLessThanOrEqual(ROUND_MS.changed);
+  const first = (await written())[0]!;
+  expect(first.text).toContain("How things stand now:");
+  expect(first.text).toContain("overdue (mail, bill): 燃气费");
+  expect(first.text).toContain("mail says how things stand:\n3 封未读账单");
+  expect(first.text).toEndWith("This is the first look.");
+
+  // The same: nothing written, and it looks less often.
+  await go();
+  await until(async () => Date.parse((await a.watches.list()).find((w) => w.id === ROUND_ID)?.at ?? "0") > Date.now() + ROUND_MS.changed + MIN, "later");
+  expect(await written()).toHaveLength(1);
+
+  says("4 封未读账单");
+  await go();
+  await next(2);
+  const second = (await written())[1]!;
+  expect(second.text).toContain("mail says how things stand:\n4 封未读账单");
+  expect(second.text).toContain("At the last look,");
+  expect(second.text).toContain("3 封未读账单");
+  expect(await parts.screen?.([{ item: item("chat", 1, 1), entries: [second] }], signal)).toEqual([{ wake: true, why: "it wants you now" }]);
+  expect((judge.calls.at(-1)!.evidence as { from: string }).from).toBe("its regular look over how the owner's day stands, with how it stood at the last look");
+  expect((await a.view("work")).recent[0]).toMatchObject({ look: "round", outcome: "woke" });
+  expect((await a.view("work")).recent[0]!.source).toBeUndefined();
+
+  // Within quiet hours: the next is once they end.
+  const end = Date.now() + 5 * 3_600_000;
+  quietFor(end);
+  says("5 封未读账单");
+  await go();
+  await until(async () => (await a.watches.list()).find((w) => w.id === ROUND_ID && Date.parse(w.at) === end + ROUND_QUIET.after), "after the quiet hours");
+
+  // Taken off the list: no more rounds.
+  await a.set({ sources: [] });
+  await until(async () => !(await a.watches.list()).some((w) => w.id === ROUND_ID), "no round");
+  await looks.close?.();
+});
+
+test("the last round of the day is a while before the quiet hours begin", async () => {
+  const from = Date.now() + 2 * 3_600_000;
+  const { a, says, looks, written } = await looking({ quietFrom: () => from });
+  await a.set({ sources: [{ kind: "plugin", plugin: "mail" }] });
+  says("1 封未读账单");
+  await until(async () => (await a.watches.list()).find((w) => w.id === ROUND_ID), "a round is set");
+  await a.watches.set({ id: ROUND_ID, stream: "chat", at: new Date().toISOString(), about: "x", of: ROUND_ID });
+  await until(async () => (await written()).length === 1, "looked");
+  await until(async () => (await a.watches.list()).find((w) => w.id === ROUND_ID && Date.parse(w.at) === from - ROUND_QUIET.before), "the last before them");
+  await looks.close?.();
 });

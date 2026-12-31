@@ -46,6 +46,9 @@ const MAX_SETTINGS = 40;
 const MAX_OPTIONS = 500;
 /** How long the owner waits for a setting's options. */
 export const OPTIONS_MS = 15_000;
+/** How long the agent waits for how things stand (`PluginCode.situation`), and how much of it it reads. */
+export const SITUATION_MS = 15_000;
+export const MAX_SITUATION = 2000;
 
 const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 
@@ -94,7 +97,8 @@ export function eventsOf(manifest: Record<string, unknown>): PluginEventKind[] {
     const kind = typeof e.kind === "string" ? e.kind : "";
     if (!KIND.test(kind) || out.some((x) => x.kind === kind)) continue;
     const description = typeof e.description === "string" && e.description.trim() ? e.description.trim().slice(0, 500) : undefined;
-    out.push({ kind, ...(description ? { description } : {}) });
+    const at = e.at === "starts" || e.at === "due" ? e.at : undefined;
+    out.push({ kind, ...(description ? { description } : {}), ...(at ? { at } : {}) });
   }
   return out;
 }
@@ -213,6 +217,8 @@ export interface CodeSpec {
 /** The code, once it is set up in the agent: for what the owner's page asks of it. */
 export interface LoadedCode {
   options(setting: string, values: Readonly<Record<string, string>>, signal: AbortSignal): Promise<SettingOptions>;
+  /** How things stand, as its code says (`PluginCode.situation`); null: it says nothing, or has nothing to say. Throws when it failed. */
+  situation(signal: AbortSignal): Promise<string | null>;
 }
 
 /**
@@ -229,7 +235,7 @@ export function withCode(base: AgentPlugin, o: CodeSpec, hooks: { loaded(code: L
       const stop = new AbortController();
       ctx.signal.addEventListener("abort", () => stop.abort(), { once: true });
       const api: PluginApi = {
-        api: "1.2",
+        api: "1.3",
         agent: ctx.agent,
         values: { ...o.values },
         dir: o.dir,
@@ -285,6 +291,11 @@ export function withCode(base: AgentPlugin, o: CodeSpec, hooks: { loaded(code: L
           } catch (e) {
             return { problem: "failed", detail: errorText(e).slice(0, 600) };
           }
+        },
+        async situation(signal) {
+          if (typeof made.situation !== "function") return null;
+          const said = await made.situation(AbortSignal.any([signal, stop.signal, AbortSignal.timeout(SITUATION_MS)]));
+          return typeof said === "string" && said.trim() ? said.trim().slice(0, MAX_SITUATION) : null;
         },
       });
       return {

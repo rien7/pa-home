@@ -8,7 +8,7 @@ import { signal, Text, token, View } from "nsh";
 import { Label, Meta, Choices, ActRow, Button, Card, CardHead, Face, phone, Row, Tag, TextField, Action, type } from "../components";
 import type { AttentionLevel, AttentionSource, AttentionView, Command, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, hm, judgedWord, levelBody, levelWord, refusalWord, sourceLine, sourcesFor } from "../data/words";
+import { agentOf, hm, judgedFrom, judgedWord, levelBody, levelWord, nextLook, refusalWord, sourceLine, sourcesFor } from "../data/words";
 import { HeldBar, heldChange } from "./hold";
 import { inScope, Quiet, type Scope } from "./parts";
 
@@ -149,14 +149,30 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
         </If>
       </View>
 
+      <If when={v().next.length}>
+        <View>
+          <Label>接下来会看</Label>
+          <Each of={v().next.slice(0, 5)} key={(x) => `${x.at}/${x.look}/${x.about}`}>
+            {(x, i) => (
+              <Row first={i() === 0} dense>
+                <View class="flex-1 flex-row flex-wrap items-baseline gap-2" style={{ minWidth: 0 }}>
+                  <Text style={{ ...type.body, color: token("foreground") }}>{nextLook(x(), props.s.now).what}</Text>
+                  <Meta>{nextLook(x(), props.s.now).when}</Meta>
+                </View>
+              </Row>
+            )}
+          </Each>
+        </View>
+      </If>
+
       <If when={v().recent.length}>
         <View>
           <Label>刚才判断的</Label>
-          <Each of={v().recent.slice(0, 5)} key={(j) => `${j.at}/${keyOf(j.source)}`}>
+          <Each of={v().recent.slice(0, 5)} key={(j) => `${j.at}/${j.look ?? ""}/${j.source ? keyOf(j.source) : ""}`}>
             {(j, i) => (
               <Row first={i() === 0} dense>
                 <View class="flex-1 flex-row flex-wrap items-baseline gap-2" style={{ minWidth: 0 }}>
-                  <Text style={{ ...type.body, color: token("foreground") }}>{`${sourceLine(props.s, j().source, v().agent)}：${judgedWord(j(), v())}`}</Text>
+                  <Text style={{ ...type.body, color: token("foreground") }}>{`${judgedFrom(props.s, j(), v().agent)}：${judgedWord(j(), v())}`}</Text>
                   <Meta>{hm(j().at)}</Meta>
                 </View>
               </Row>

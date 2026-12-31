@@ -1,4 +1,4 @@
-// The API pa-home gives to a plugin's code, version 1.2 (`docs/plugins.md`).
+// The API pa-home gives to a plugin's code, version 1.3 (`docs/plugins.md`).
 // A plugin names a module in its `plugin.json` (`"daemon": "daemon/index.ts"`);
 // once the owner approved its files, the daemon imports it in each agent that
 // has the plugin, and calls its default export with this object:
@@ -81,6 +81,14 @@ export interface Happening {
   record?: Record<string, unknown>;
   /** It is no more (an event taken off a calendar): nothing fires before it. */
   gone?: true;
+  /**
+   * It is the case, not news (1.3): what the code finds when it looks, such
+   * as what is open when it starts. Kept, so rules fire before it and the
+   * agent looks at it when it is due (\`plugin.json\` \`events\` \`at\`); no rule
+   * of the event fires for it, and it is not put to the agent's attention.
+   * Told again without it once it changes, it is news.
+   */
+  standing?: true;
 }
 
 /** One of a setting's options. `default`: chosen when nothing is yet. */
@@ -100,7 +108,7 @@ export interface PluginStore {
 
 export interface PluginApi {
   /** The API's version. */
-  api: "1.2";
+  api: "1.3";
   /** The id of the agent it is in. */
   agent: string;
   /** What the owner set for this agent, by the names in `settings` (and those `mcp.json` asks for). */
@@ -136,6 +144,14 @@ export interface PluginCode {
    * plugin's settings, in the agent as it runs.
    */
   options?(setting: string, values: Readonly<Record<string, string>>, signal: AbortSignal): Promise<SettingOption[]>;
+  /**
+   * How things stand now, in a few lines for the agent (1.3): what is open,
+   * what is due today, what is out of the ordinary. Asked when the agent
+   * looks over the owner's day, a few times a day while its attention is on
+   * and the plugin is on its list. null: nothing to say. Kept short: at most
+   * 2000 characters are read, and it is given 15 seconds.
+   */
+  situation?(signal: AbortSignal): Promise<string | null>;
   /** The agent stops: let go of what runs. */
   close?(): void | Promise<void>;
 }

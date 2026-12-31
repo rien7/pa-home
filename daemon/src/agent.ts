@@ -98,6 +98,8 @@ export interface HostedAgentOptions {
   judge?: () => { judge: Judge; id: string } | null;
   /** Within the owner's quiet hours: when they end. */
   quietUntil?: (now: number) => number | undefined;
+  /** Out of the owner's quiet hours: when they next begin. */
+  quietFrom?: (now: number) => number | undefined;
   /** It changed what it pays attention to itself: what that was before. */
   onAttention?: (was: AttentionSetup, did: AttentionDid) => void;
   /** What it works in, and what of its plugins hangs on each. */
@@ -272,6 +274,11 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     chat: CHAT,
     judge: o.judge ?? (() => null),
     quietUntil: o.quietUntil ?? (() => undefined),
+    ...(o.quietFrom ? { quietFrom: o.quietFrom } : {}),
+    zone: o.zone ?? machineZone,
+    told: rules,
+    timing: (plugin, kind) => kinds().find((k) => k.plugin === plugin)?.events.find((e) => e.kind === kind)?.at,
+    situation: (which, signal) => packages.situation(which, signal),
     groups: () => channels.groups(),
     contactOf: (stream) => channels.contactOf(stream),
     contacts: () => channels.view(false).contacts.map((c) => c.name),
@@ -284,9 +291,12 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...shared,
     signIns,
     // What no rule took is for its judge, when the plugin is on its list.
+    // What says when it begins or is due is looked at then, whatever a rule did.
     emit: async (plugin, event) => {
       const told = await rules.emit(plugin, event);
-      if (told && !told.fired) await attention.heard(plugin, told.e);
+      if (!told) return;
+      if (!told.fired && !told.standing) await attention.heard(plugin, told.e);
+      await attention.timed(told.e);
     },
     kv: prefixKv(store, "desk/packages/"),
     installed: o.installed ?? { dir: () => null, trust: memoryTrust(), code: async () => null, list: () => [] },
@@ -375,7 +385,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
           runOf: channels.runOf,
           audience: channels.audience,
           // `host`: what it is told of the owner's time zone. No workers, and nobody else to write to.
-          plugins: ["host", ...[notes, self, remind, choices, turns, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
+          plugins: ["host", ...[notes, self, remind, choices, turns, peers, groups, attention.plugin, attention.watches, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
           chat: CHAT,
           dir: o.apart,
           ready: () => o.projects.shownList(o.id),
@@ -411,7 +421,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every((chat) => known(chat) || channels.ours(stream, chat)),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
-    plugins: [rest, notes, self, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)],
+    plugins: [rest, notes, self, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, attention.plugin, attention.watches, ...hosts, ...hanging.map((x) => x.plugin)],
     ...(apart ? { runs: apart.runs } : {}),
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),

@@ -10,7 +10,7 @@ import { hostOf, awayOf, onOf } from "./ids";
 import { topicOf } from "./phone";
 import type { Moved } from "./move";
 import type { Missing } from "./wire";
-import type { ApprovalMode, AttentionChange, AttentionJudged, AttentionLevel, AttentionSource, AttentionUrgency, AttentionView, JudgeProvider, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView, RuleView, RuleWhen } from "../../protocol/src/index.ts";
+import type { ApprovalMode, AttentionChange, AttentionJudged, AttentionLevel, AttentionNext, AttentionSource, AttentionUrgency, AttentionView, JudgeProvider, HostView, Settings, AgentField, AgentState, AgentView, ApartView, AskMode, AskView, BridgeKind, BridgeView, CommandResult, ContactView, GivenPlugin, HungOn, PluginView, QuotaView, QuotaWindow, GrantView, RelayView, InstallPlanView, MemoryFinding, MemoryLine, MemoryNote, MemoryWriter, ModelView, OwnPlugin, OwnValues, PackageUse, PackageView, PartState, PartView, ProjectView, RuntimeJob, RuntimeView, Snapshot, SourceView, StreamView, TaskStatus, TaskView, TodoBy, TodoView, TurnReason, TurnView, PluginSetting, SettingOptions, PushTargetView, RuleView, RuleWhen } from "../../protocol/src/index.ts";
 
 /** The link to the daemon: what is so, and what to do about it. */
 export function linkWord(link: Link, protocol: number | null): { title: string; body: string } {
@@ -1337,6 +1337,22 @@ export function sourcesFor(s: Snapshot, agent: string): AttentionSource[] {
     ...s.groups.filter((g) => g.agent === agent && g.mode === "self").map((g) => ({ kind: "group" as const, stream: g.stream })),
     ...s.contacts.filter((c) => c.agent === agent).map((c) => ({ kind: "contact" as const, contact: c.name })),
   ].filter((x) => !has(x));
+}
+
+/** What one judging was of: where it came from, or which look of its own. */
+export function judgedFrom(s: Snapshot, j: AttentionJudged, agent?: string): string {
+  if (j.look === "watch") return "它说过要回头看的事";
+  if (j.look === "round") return "定时看一眼今天";
+  if (j.look === "due") return j.source ? `到点看${sourceLine(s, j.source, agent)}` : "到点看一眼";
+  return j.source ? sourceLine(s, j.source, agent) : "一处地方";
+}
+
+/** A look to come: when, and of what. */
+export function nextLook(x: AttentionNext, now: number): { when: string; what: string } {
+  const when = `${sameDay(x.at, now) ? "" : `${dayShort(x.at, now)} `}${hm(x.at)}`;
+  if (x.look === "round") return { when, what: "看一眼今天的情况" };
+  if (x.look === "watch") return { when, what: `回头看：${x.about}` };
+  return { when, what: `${x.plugin ? `${x.plugin}：` : ""}${x.about}` };
 }
 
 /** What came of one judging. */

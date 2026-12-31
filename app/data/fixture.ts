@@ -532,12 +532,17 @@ export const usual: Snapshot = {
         { kind: "contact", contact: "设计组助理", by: "agent" },
       ],
       recent: [
+        { at: at(14, 0), look: "round", outcome: "skipped" },
         { at: at(13, 52), source: { kind: "group", stream: "group:telegram:-1001002:7" }, outcome: "woke", concern: "c-bids", urgency: "today" },
         { at: at(11, 41), source: { kind: "group", stream: "group:telegram:-1001002:7" }, outcome: "skipped" },
         { at: at(9, 5), source: { kind: "contact", contact: "设计组助理" }, outcome: "skipped" },
       ],
+      next: [
+        { at: at(15, 30), look: "watch", about: "供应商下午说会回报价，没回就提醒 Ann" },
+        { at: at(16, 0), look: "round", about: "A look over how the owner's day stands." },
+      ],
     },
-    { agent: "life", on: false, level: "quiet", concerns: [], sources: [], recent: [] },
+    { agent: "life", on: false, level: "quiet", concerns: [], sources: [], recent: [], next: [] },
   ],
   judge: { provider: "openrouter", model: "jev-latest" },
   streams: [

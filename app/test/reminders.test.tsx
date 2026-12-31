@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 import { didWord } from "../data/actions";
 import { usual } from "../data/fixture";
-import { judgedWord, ruleLine, ruleWhen, sourceLine, sourcesFor } from "../data/words";
+import { judgedFrom, judgedWord, nextLook, ruleLine, ruleWhen, sourceLine, sourcesFor } from "../data/words";
 
 const desktop = { clock: {}, width: 1280, height: 1600, platform: "macos" as const };
 const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
@@ -62,7 +62,16 @@ test("an agent's own 提醒 has only its rules, and says how to have one when th
 
 test("what the judge made of what came in, and what changed of what an agent pays attention to, in words", () => {
   const [work] = usual.attention;
-  expect(work!.recent.map((j) => judgedWord(j, work!))).toEqual(["叫醒了它：供应商报价 · 今天内", "没叫醒它，算它看过了", "没叫醒它，算它看过了"]);
+  expect(work!.recent.map((j) => judgedWord(j, work!))).toEqual(["没叫醒它，算它看过了", "叫醒了它：供应商报价 · 今天内", "没叫醒它，算它看过了", "没叫醒它，算它看过了"]);
+  // Its own looks: of what was due, what it said it would look at again, and its round over the day.
+  expect(work!.recent.map((j) => judgedFrom(usual, j, "work"))[0]).toBe("定时看一眼今天");
+  expect(judgedFrom(usual, { at: 0, look: "due", source: { kind: "plugin", plugin: "mail", event: "bill" }, outcome: "woke" }, "work")).toBe("到点看插件「mail 的 bill」");
+  expect(judgedFrom(usual, { at: 0, look: "watch", outcome: "woke" }, "work")).toBe("它说过要回头看的事");
+  expect(work!.next.map((x) => nextLook(x, usual.now))).toEqual([
+    { when: "15:30", what: "回头看：供应商下午说会回报价，没回就提醒 Ann" },
+    { when: "16:00", what: "看一眼今天的情况" },
+  ]);
+  expect(nextLook({ at: usual.now + 86_400_000, look: "due", about: "电费", plugin: "mail" }, usual.now).what).toBe("mail：电费");
   expect(judgedWord({ at: 0, source: { kind: "plugin", plugin: "mail" }, outcome: "later", urgency: "today" }, work!)).toBe("不急，等安静时段过了");
   // What could be judged too: its plugin that tells of something is not on, its other contact is.
   expect(sourcesFor(usual, "work")).toEqual([{ kind: "contact", contact: "Ann" }]);
@@ -86,6 +95,9 @@ test("提醒 says what wakes each agent; a concern is added and one taken off, a
   expect(app.texts()).toContain("它加的");
   expect(app.texts()).toContain("群「供应商对接」");
   expect(app.texts()).toContain("群「供应商对接」：叫醒了它：供应商报价 · 今天内");
+  expect(app.texts()).toContain("定时看一眼今天：没叫醒它，算它看过了");
+  expect(app.texts()).toContain("接下来会看");
+  expect(app.texts()).toContain("回头看：供应商下午说会回报价，没回就提醒 Ann");
   expect(app.texts()).toContain("停着：什么都不先判断，来了就照常叫醒它");
 
   await app.type("工作 PA再关注一件事", "快递");

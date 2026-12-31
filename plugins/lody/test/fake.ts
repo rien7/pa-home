@@ -194,7 +194,7 @@ export function fakeApi(o: { values?: Record<string, string>; store?: PluginStor
   const told: { where: string; text: string }[] = [];
   const logged: string[] = [];
   const api: PluginApi = {
-    api: "1.2",
+    api: "1.3",
     agent: "agent-1",
     values: o.values ?? { LODY_WORKSPACE: "ws-b" },
     dir: "/nowhere",

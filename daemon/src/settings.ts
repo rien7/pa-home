@@ -115,6 +115,17 @@ export function quietUntil(s: Settings, now: number, zone = machineZone()): numb
   return end + (off > DAY / 2 ? off - DAY : off) * MINUTE;
 }
 
+/** Out of quiet hours: when they next begin. The same moment however often it is asked. */
+export function quietFrom(s: Settings, now: number, zone = machineZone()): number | undefined {
+  if (!s.quiet || quietUntil(s, now, zone) !== undefined) return undefined;
+  const at = s.timeZone ?? zone;
+  const { from } = s.quiet;
+  const here = minuteOf(now, at);
+  const start = Math.floor(now / MINUTE) * MINUTE + ahead(here, from) * MINUTE;
+  const off = ahead(minuteOf(start, at), from);
+  return start + (off > DAY / 2 ? off - DAY : off) * MINUTE;
+}
+
 /** What every session of an agent is told of the owner. Read by the model only. */
 export function ownerNote(s: Settings, zone = machineZone()): string {
   const at = s.timeZone ?? zone;
