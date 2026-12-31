@@ -28,10 +28,11 @@ env:
   IDROID_COMMIT: 3dab29335d2776e1a44a693fe1d9b11b10350d41
 
 jobs:
-  # No secret comes near what builds and tests.
-  linux:
+  # No secret comes near what builds and tests. The tests run beside the builds;
+  # nothing is published unless they pass.
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +48,21 @@ jobs:
         if: github.ref_type == 'tag'
         run: bun scripts/release.ts check "$GITHUB_REF_NAME"
       - run: bun run check
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: native-shell/setup-nsh@5ce16dbf260bdee02389660fe5a33ada1b82eac6 # v1.0.0
+        with:
+          version: ${{ env.NSH_VERSION }}
+      - run: bun install --frozen-lockfile
       - name: Where this build looks for updates
         if: vars.UPDATE_URL != ''
         run: bun scripts/release.ts configure
@@ -163,7 +179,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [linux, macos]
+    needs: [test, linux, macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -46,8 +46,9 @@ The upload speaks plain S3, so another store works with its own endpoint.
    git push origin v1.1.0
    ```
 
-`.github/workflows/release.yml` checks the versions, runs `bun run check`, builds
-for Linux (x86_64) and macOS (Apple silicon), then signs and uploads, and makes
+`.github/workflows/release.yml` checks the versions, runs `bun run check` while it
+builds for Linux (x86_64) and macOS (Apple silicon), then, when both are done and
+the check passed, signs and uploads, and makes
 the GitHub release of the tag with `pa-home-<version>-<system>.tar.gz`. The jobs
 that build see no secret. The archives go up first and `latest.json` last; a
 version that is there already is refused. Run by hand (*Run workflow*), it only

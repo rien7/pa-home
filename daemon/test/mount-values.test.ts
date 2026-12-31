@@ -256,6 +256,8 @@ test("what the owner said of a project stays when what is so by default changes"
   const install = async (over: object) => {
     writeFileSync(join(dir, "plugin.json"), JSON.stringify({ name: "field-notes", ...over }));
     expect(await u.send({ kind: "package_install", path: dir })).toMatchObject({ ok: true });
+    // The agent starts again with it: what is said to it next waits for that.
+    await u.host.idle();
   };
   writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { web: { type: "http", url: mcp.url } } }));
   await install({ version: "1", private: true });

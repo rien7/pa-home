@@ -100,7 +100,9 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
   let token = "";
   const listeners = new Set<() => void>();
   const refused = () => refusals.size > 0 && relay.hub() !== null;
-  const heard = (what: "targets" | "wake", wrong: Wrong | null) => {
+  const heard = (what: "targets" | "wake", wrong: Wrong | null, by: string) => {
+    // Asked with a token let go of meanwhile: what that one was not good for is no news of this one.
+    if (by !== relay.hub()?.token) return wrong?.why ?? null;
     const was = refusals.size;
     if (wrong === null) refusals.delete(what);
     else if (wrong.refused) refusals.add(what);
@@ -114,12 +116,12 @@ export function createPush({ store, relay, log = () => {}, now = Date.now, settl
     stale = false;
     const wrong = await syncTargets(at, store.list);
     if (wrong !== null) stale = true;
-    return heard("targets", wrong);
+    return heard("targets", wrong, at.token);
   };
   const number = async (at: NonNullable<ReturnType<Relay["hub"]>>) => {
     const it = owed;
     if (!it) return null;
-    const wrong = heard("wake", await wake(at, it.count, it.once));
+    const wrong = heard("wake", await wake(at, it.count, it.once), at.token);
     if (wrong !== null) return wrong;
     // Let go of meanwhile: there are fewer, and that is what they know of.
     if (!owed) return null;
