@@ -51,11 +51,11 @@ const at = (daemon: string, more: Partial<Snapshot["host"]> = {}): Snapshot => (
 
 void Storage.getItem("how").then((said) => {
   const how = said ?? "";
-  const here = played(at(how === "newer" ? "1.10.0" : how === "same" ? "1.9.0" : "1.2.0"), how === "protocol" ? OLDEST_DAEMON - 1 : PROTOCOL);
+  const here = played(at(how === "newer" ? "4.10.0" : how === "same" ? "4.9.0" : "1.2.0"), how === "protocol" ? OLDEST_DAEMON - 1 : PROTOCOL);
   let settle: (r: Started) => void = () => {};
   const launch = (what: "start" | "restart") => (say(what), new Promise<Started>((r) => (settle = r)));
   const far = played({ ...mini, host: { ...mini.host, versions: { ...mini.host.versions, daemon: "0.1.0" } } });
-  const hosts = hostsOf(liveDesk(async () => ({ url: "http://127.0.0.1:4319", token: "t", wire: here.wire }), launch, "1.9.0"), {
+  const hosts = hostsOf(liveDesk(async () => ({ url: "http://127.0.0.1:4319", token: "t", wire: here.wire }), launch, "4.9.0"), {
     storage: { ...Storage, getItem: async (k: string) => (k === "hosts" && how === "two" ? JSON.stringify([{ key: "h1", name: "书房", url: "http://127.0.0.1:4320", token: "t" }]) : null), setItem: async () => {} } as never,
     before: async () => null,
     open: () => liveDesk(async () => ({ url: "http://127.0.0.1:4320", token: "t", named: true, wire: far.wire })),
@@ -64,7 +64,7 @@ void Storage.getItem("how").then((said) => {
   const does: Record<string, () => void> = {
     waits: () => here.show(at("1.2.0", { restarting: { since: usual.now, by: usual.now + 300_000, waits: { agents: ["work"], runtimes: [], backup: true } } })),
     stops: () => here.show(null),
-    "comes up": () => (here.show(at("1.9.0")), settle({ ok: true })),
+    "comes up": () => (here.show(at("4.9.0")), settle({ ok: true })),
     "is as old": () => (here.show(at("1.2.0")), settle({ ok: true })),
     fails: () => settle({ ok: false, why: "failed", detail: "it did not come up; see daemon.log" }),
     "is not there": () => settle({ ok: false, why: "missing" }),

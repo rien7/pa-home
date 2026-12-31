@@ -35,7 +35,7 @@ test("an older daemon is replaced by itself: what it waits for, the gap, and the
   expect(has(app, "正在换")).toBe(false);
   expect(app.texts()).toContain("已连上 daemon");
   await app.press("设置");
-  expect(app.texts().filter((t) => t === "1.9.0").length).toBe(1);
+  expect(app.texts().filter((t) => t === "4.9.0").length).toBe(1);
 });
 
 test("it fails: said with why on 现在, not tried again by itself, and again on a press", async () => {
