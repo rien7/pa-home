@@ -48,3 +48,5 @@ export * from "./shell/Stack";
 export * from "./calendar/DayBadge";
 export * from "./calendar/ReminderChip";
 export * from "./calendar/Week";
+export * from "./chat/Composer";
+export * from "./chat/FileChip";

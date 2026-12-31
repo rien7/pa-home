@@ -568,6 +568,7 @@ export const messages: Record<string, Message[]> = {
     { seq: 35, at: at(10, 5, 30), author: "work", person: false, text: "纪要发给 Ann 了，列了 4 条待办" },
     { seq: 36, at: at(10, 20), author: "owner", person: true, text: "这份也归到供应商那边", via: "telegram", files: ["报价单-B.pdf"] },
     { seq: 37, at: at(10, 20, 40), author: "work", person: false, text: "收好了，和 A 的放在一起" },
+    { seq: 38, at: at(10, 21, 10), author: "work", person: false, text: "顺手对了一下三家的报价：\n\n- **A**：12.4 万，含税\n- **B**：11.8 万，交期 6 周\n- **C**：还没回\n\n建议先跟 B 谈交期。" },
     { seq: 40, at: at(13, 50, 30), author: "work", person: false, text: "第 52 周周报写好了，发到团队频道前要你点头" },
   ],
   "work/feishu-ann": [

@@ -56,6 +56,19 @@ export const ring = () => ({ outlineWidth: 2, outlineStyle: "solid" as const, ou
 export const cardShadow = "0 1px 2px rgba(0,0,0,0.05)";
 export const floatShadow = "0 2px 8px rgba(0,0,0,0.08)";
 
+/** The system draws Liquid Glass: iOS and macOS 26, Android 13 and later. */
+export const nativeGlass = () => {
+  const v = parseFloat(platform.version) || 0;
+  return ((platform.os === "ios" || platform.os === "macos") && v >= 26) || (platform.os === "android" && v >= 33);
+};
+/** What floats over content (the chat's field, the way down to the newest): the system's glass where it draws one, a blurred see-through card where the system blurs (Apple's before 26), and a card with `floatShadow` elsewhere (the web, Linux, Windows), which never looks like glass. */
+export const glass = (press?: boolean) =>
+  nativeGlass()
+    ? { glassEffect: (press ? "regular interactive" : "regular") as "regular" | "regular interactive", backgroundColor: "transparent" }
+    : platform.os === "ios" || platform.os === "macos"
+      ? { backgroundColor: token("card-glass"), backdropFilter: "blur(24px)", borderWidth: 1, borderColor: token("border") }
+      : { backgroundColor: token("card"), boxShadow: floatShadow, borderWidth: 1, borderColor: token("border") };
+
 /** A phone or a tablet held in the hand: the system's bars and stacks, rows a finger finds (PhoneShell). Never by the window's width: a narrow window on a desktop is not a phone. */
 export const phone = () => !platform.desktop;
 /** Below 720pt the sidebar folds into a top bar and side-by-side columns stack. */

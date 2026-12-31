@@ -95,8 +95,8 @@ test("on a phone with a notch and a home indicator, nothing the app draws is und
   await until(app, () => has(app, "家务 PA"), "the agents there");
   await tab(app, "对话");
   await app.press("家务 PA · 和你的对话");
-  await app.waitFor("text:发送");
-  expect(foot(app, "text:发送")).toBeLessThanOrEqual(height(app) - insets.bottom);
+  await app.waitFor("label:发送");
+  expect(foot(app, "label:发送")).toBeLessThanOrEqual(height(app) - insets.bottom);
 });
 
 test("the sections opened many times a day are the system's tabs, with what waits in each; one keeps its screens while another shows", async () => {
@@ -149,8 +149,8 @@ test("a conversation takes the whole screen: the bars are the system's, the fiel
   const app = await day();
   await tab(app, "对话");
   await app.press("工作 PA · 和你的对话");
-  await app.waitFor("text:发送");
-  const gap = height(app) - insets.bottom - foot(app, "text:发送");
+  await app.waitFor("label:发送");
+  const gap = height(app) - insets.bottom - foot(app, "label:发送");
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(40);
   await app.back();
@@ -161,14 +161,14 @@ test("while the keyboard is up, a conversation's field rides on it and the messa
   const app = await day();
   await tab(app, "对话");
   await app.press("工作 PA · 和你的对话");
-  await app.waitFor("text:发送");
+  await app.waitFor("label:发送");
   const keyboard = 336;
   await app.setKeyboardHeight(keyboard);
-  const gap = height(app) - keyboard - foot(app, "text:发送");
+  const gap = height(app) - keyboard - foot(app, "label:发送");
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(40);
   await app.setKeyboardHeight(0);
-  expect(height(app) - insets.bottom - foot(app, "text:发送")).toBeLessThan(40);
+  expect(height(app) - insets.bottom - foot(app, "label:发送")).toBeLessThan(40);
 });
 
 test("whose things are shown is asked in the bar, and holds in every tab", async () => {
