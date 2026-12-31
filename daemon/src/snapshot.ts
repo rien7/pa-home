@@ -87,7 +87,7 @@ export function agentView(a: DeskAgent, now: Activity | null, lately?: AgentProb
     turn: now.turn ? { id: now.turn.id, reason: now.turn.reason as TurnReason, focus: now.turn.focus, startedAt: now.turn.startedAt, ending: now.turn.state === "ending" } : null,
     calls: now.calls.map((c) => ({ id: c.id, tool: c.tool, ...(c.title ? { title: c.title } : {}), startedAt: c.startedAt, ...(c.stream ? { stream: c.stream } : {}), ...(c.askedAt ? { asked: true } : {}) })),
     next: now.next ? { reason: now.next.reason as TurnReason, at: now.next.at } : null,
-    held: now.held.map((h) => ({ stream: h.stream, by: resting && h.by === "parked" ? "restart" : (h.by as HeldBy), ...(h.until ? { until: h.until } : {}) })),
+    held: now.held.map((h) => ({ stream: h.stream, by: resting && h.by === "parked" ? "restart" : (h.by as HeldBy), ...(h.until ? { until: h.until } : {}), ...(h.why ? { why: h.why } : {}) })),
     background: now.background ? { name: now.background.name, startedAt: now.background.startedAt } : null,
     workers: now.workers.length,
     apart,
@@ -343,6 +343,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   const memory = notes ? [await notes().catch(() => ({ agent: id, notes: 0, lines: 0, updatedAt: null, findings: 0 }))] : [];
   const lastEnd = turns.filter((t) => t.outcome && (t.endedAt ?? 0) >= a.startedAt).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   const kind = lastEnd?.outcome === "failed" ? turnProblem(lastEnd.failure) : null;
+  const recent: AgentProblem | null = kind ? { kind, ...(kind === "runtime_refused" && lastEnd?.errorShape ? { detail: lastEnd.errorShape } : {}) } : null;
   const now = a.live ? h.kit.activity() : null;
   const apart: ApartView[] = [];
   for (const r of now?.runs ?? []) {
@@ -350,7 +351,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
     // One with nobody to be with any more is not one that failed.
     if (whom) apart.push(apartView(r, whom));
   }
-  return { agents: [agentView(a, now, kind ? { kind } : null, resting, apart)], asks, tasks, turns, reminders, rules, attention, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
+  return { agents: [agentView(a, now, recent, resting, apart)], asks, tasks, turns, reminders, rules, attention, streams: streamViews, memory, grants, ...h.channels.view(a.live), plugins: h.servers.view(id, a.live), uses: h.packages.uses(id), parts: [...h.servers.parts(id, a.live), ...h.packages.parts(id, a.live)], usage: [h.usage.view(id)] };
 }
 
 /** `opened`: the projects an agent has open. */

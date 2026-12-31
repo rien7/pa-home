@@ -3,6 +3,7 @@
 //   bun daemon/src/main.ts [--home ~/.pa-home] [--port 4319] [--config pa.config.json]
 //   bun daemon/src/main.ts --demo [--port 4319]
 //   bun daemon/src/main.ts start | stop | restart | status | pair | service install | service uninstall
+//   bun daemon/src/main.ts mcp-bridge <url>    (started by a runtime: the agent's tools over stdio)
 //
 // The agents are in `<home>/host.db`, made and changed from the app. A
 // `pa.config.json` from before that is imported the first time. `--demo` runs
@@ -14,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRuntimes } from "@botiverse/oar";
 import { serveMcpTools } from "@botiverse/oar/mcp";
+import { runMcpBridge } from "@rien7/agent/oar";
 import { createBackups } from "./backups.ts";
 import { cli, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
@@ -22,7 +24,7 @@ import { createDevices } from "./devices.ts";
 import { createDesk } from "./desk.ts";
 import { apiToken, homeDir, sealingKey, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
-import { holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
+import { bridgeCommand, holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
 import { thisMachine } from "./machine.ts";
 import { createPush } from "./push.ts";
@@ -32,6 +34,15 @@ import { serveDesk, SIGNED_IN } from "./server.ts";
 import { openStore } from "./store.ts";
 
 const args = process.argv.slice(2);
+// A runtime that takes no MCP server with a credential starts this as the agent's tools: nothing else is done, and nothing else said on stdout.
+if (args[0] === "mcp-bridge") {
+  if (!args[1]) {
+    console.error("usage: mcp-bridge <url>");
+    process.exit(2);
+  }
+  await runMcpBridge({ url: args[1] });
+  process.exit(0);
+}
 const flag = (name: string) => {
   const i = args.indexOf(name);
   return i < 0 ? undefined : (args[i + 1] ?? "");
@@ -82,7 +93,7 @@ const host = createHost({
   store,
   home: data,
   runtime: (id, agent) => (id === "demo" ? { runtime: demoRuntime(agent), extra: demoTools() } : { runtime: defaultRuntimes.get(id) }),
-  ...(demo ? {} : { serve: serveMcpTools }),
+  ...(demo ? {} : { serve: serveMcpTools, bridge: bridgeCommand() }),
   key: sealingKey(data),
   log,
 });

@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 40;
+export const PROTOCOL = 41;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -124,7 +124,7 @@ export type Tone = "green" | "blue" | "violet";
 export type TurnReason = "person" | "agent" | "auto" | "follow_up" | "retry" | "recover" | "runtime";
 
 /** A rule that holds a stream back (`Held.by`). `restart`: this daemon is about to be replaced (`HostView.restarting`), and the next one takes it up. */
-export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard" | "restart";
+export type HeldBy = "burst" | "quiet_hours" | "agent_rate" | "auto_rate" | "screen_window" | "screen_later" | "screening" | "parked" | "loop_guard" | "refused" | "restart";
 
 /**
  * What becomes of a runtime's own request to run a command or touch a file:
@@ -168,9 +168,11 @@ export interface AgentProblem {
    * `runtime_missing`: not installed. `runtime_unsupported`: installed, but this
    * copy cannot be used. `not_logged_in`: signed out, or its credentials were
    * refused. `quota`: a usage limit or the account's credit is used up.
-   * `failed`: anything else; `detail` is the raw error.
+   * `runtime_refused`: the runtime will not open a session as this agent's
+   * would be (`detail`, raw: what it refused, and why). `failed`: anything
+   * else; `detail` is the raw error.
    */
-  kind: "runtime_missing" | "runtime_unsupported" | "not_logged_in" | "quota" | "failed";
+  kind: "runtime_missing" | "runtime_unsupported" | "not_logged_in" | "quota" | "runtime_refused" | "failed";
   detail?: string;
 }
 
@@ -195,7 +197,8 @@ export interface AgentView extends AgentSpec {
   calls: { id: string; tool: string; title?: string; startedAt: number; stream?: string; asked?: boolean }[];
   /** A turn due by itself. */
   next: { reason: TurnReason; at: number } | null;
-  held: { stream: string; by: HeldBy; until?: number }[];
+  /** `why`: of `refused`, what the runtime said (raw). */
+  held: { stream: string; by: HeldBy; until?: number; why?: string }[];
   /** Idle work running now. */
   background: { name: string; startedAt: number } | null;
   /** Workers running now. */

@@ -81,6 +81,8 @@ export interface HostOptions {
   /** The runtime of an agent; `agent` gives the agent once it is up. */
   runtime(id: string, agent: () => HostedAgent | null): RuntimeUse;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
+  /** How to start this program as the served tools' stdio bridge (`HostAgentOptions.bridge`). */
+  bridge?: { command: string; args?: string[] };
   /** Seals the agents' secrets (`sealingKey`). */
   key?: Uint8Array;
   /** Stand-ins for the messengers' servers. */
@@ -268,7 +270,7 @@ export function createHost(o: HostOptions): Host {
       installation,
       sessionOptions: (conversation, project) => ({ cwd: dirOfProject(project) ?? cwd, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}), ...(row.serviceTier ? { serviceTier: row.serviceTier } : {}), env: { CONVERSATION: conversation } }),
       db,
-      ...(serve && o.serve ? { serve: o.serve } : {}),
+      ...(serve && o.serve ? { serve: o.serve, ...(o.bridge ? { bridge: o.bridge } : {}) } : {}),
       about: () => ownerNote(o.store.settings()),
       zone: () => o.store.settings().timeZone ?? machineZone(),
       judge: () => judges.current(),
@@ -353,7 +355,8 @@ export function createHost(o: HostOptions): Host {
         }
         if (!check.ok) problem = check.problem;
       } catch (x) {
-        problem = { kind: "failed", detail: message(x) };
+        // The runtime will not have the agent as it is (its tools, say): another runtime will, the same one again will not.
+        problem = { kind: (x as { failure?: unknown } | null)?.failure === "refused" ? "runtime_refused" : "failed", detail: message(x) };
         await letGo(e);
       }
       log(`[${e.row.id}] does not run: ${problem?.kind}${problem?.detail ? ` (${problem.detail})` : ""}`);
@@ -639,7 +642,7 @@ export function createHost(o: HostOptions): Host {
       );
     },
     runtimesInUse: () => [...new Set([...entries.values()].filter((e) => !e.row.paused).map((e) => e.row.runtime))],
-    waitingFor: () => [...new Set([...entries.values()].filter((e) => e.state === "error" && e.problem && e.problem.kind !== "failed").map((e) => e.row.runtime))],
+    waitingFor: () => [...new Set([...entries.values()].filter((e) => e.state === "error" && e.problem && e.problem.kind !== "failed" && e.problem.kind !== "runtime_refused").map((e) => e.row.runtime))],
 
     purge() {
       for (const row of o.store.agents()) {
