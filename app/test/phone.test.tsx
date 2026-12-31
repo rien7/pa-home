@@ -171,6 +171,28 @@ test("while the keyboard is up, a conversation's field rides on it and the messa
   expect(height(app) - insets.bottom - foot(app, "label:发送")).toBeLessThan(40);
 });
 
+test("a conversation scrolls only up and down: nothing in it reaches past its column, so the thread is never wider than the screen", async () => {
+  const app = await day();
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("label:发送");
+  type Node = ReturnType<App["layoutTree"]>[number];
+  const find = (n: Node): Node | undefined => (n.testID === "thread" ? n : n.children.map(find).find(Boolean));
+  const thread = app.layoutTree().map(find).find(Boolean)!;
+  const column = thread.children[0]!.children[0]!;
+  expect(column.frame.x).toBeGreaterThanOrEqual(thread.frame.x);
+  expect(column.frame.x + column.frame.width).toBeLessThanOrEqual(thread.frame.x + thread.frame.width);
+  const out: string[] = [];
+  const walk = (n: Node) => {
+    for (const c of n.children) {
+      if (c.frame.width && (c.frame.x < column.frame.x - 0.5 || c.frame.x + c.frame.width > column.frame.x + column.frame.width + 0.5)) out.push(`${c.type} ${JSON.stringify(c.frame)}`);
+      if (c.type !== "scroll") walk(c);
+    }
+  };
+  walk(column);
+  expect(out).toEqual([]);
+});
+
 test("whose things are shown is asked in the bar, and holds in every tab", async () => {
   const app = await day();
   await who(app, "生活 PA · 有事等你");
