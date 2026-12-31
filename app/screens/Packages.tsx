@@ -5,12 +5,11 @@
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
 import { Label, Meta, Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, Action, Toggles, type } from "../components";
-import type { AgentView, AskMode, Command, GivenPlugin, HungOn, PackageUse, PackageView, PartView, PluginSetting, ProjectView, SettingOption, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
+import type { AgentView, Command, PackageUse, PackageView, PartView, PluginSetting, SettingOption, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { hostOf, mark } from "../data/ids";
-import { askModeWord, dayWord, hangsLine, hangsOn, hm, installWord, nameThen, ownLines, packageHolds, partLine, partName, partProblem, placeName, pluginStatus, PRIVATE_FIRST, privateLine, privateWord, refusalWord, signInWord, unusableLine, useLine, useStatus, codeLine, optionsWord, settingName, settingsMissing, sourceWord } from "../data/words";
-import { type Held, holdPrivate } from "./hold";
+import { dayWord, hm, installWord, nameThen, packageHolds, partLine, partName, partProblem, pluginStatus, PRIVATE_FIRST, refusalWord, signInWord, unusableLine, codeLine, optionsWord, settingName, sourceWord } from "../data/words";
 import { Quiet } from "./parts";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 
@@ -132,107 +131,12 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
   );
 }
 
-/** An installed plugin in one agent. `open`: its values are open at first (a design frame). */
-export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView; first: boolean; desk: Desk; send: Send; held: Held; open?: boolean }) {
-  const u = () => props.u;
-  const p = () => props.s.packages.find((x) => x.id === u().package);
-  const parts = () => props.s.parts.filter((x) => x.agent === u().agent && x.plugin === u().package);
-  const servers = () => (u().on ? parts().filter((x) => x.kind === "mcp" && x.name) : []);
-  const hung = () => !p()?.servers.length || hangsOn(props.s, u().mounts).length > 0;
-  const editing = signal(props.open ?? false);
-  const missing = () => settingsMissing(p(), u());
-  const wants = () => u().on && !u().problem && (servers().some((x) => x.state === "needs_setup") || missing().length > 0);
-  const name = () => p()?.name ?? hostOf(u().package)[1];
-  const unapproved = () => !!p()?.code && !p()!.code!.trusted;
-  const screens = itemScreens();
-  const turn = (on: boolean) => void props.send({ kind: "package_set", agent: u().agent, package: u().package, on }, on ? "没启用" : "没停用");
-  return (
-    <ItemRow
-      title={name()}
-      first={props.first}
-      acts={editing() ? [] : [!u().on && !u().problem && { label: "启用", tone: "strong", onPress: () => turn(true), stay: true }, wants() ? { label: "填上", tone: "strong", onPress: () => editing.set(true), stay: true } : { label: "修改", onPress: () => editing.set(true), stay: true }, u().on && { label: "停用", onPress: () => turn(false), stay: true }]}
-      brief={() => (
-        <>
-          <View style={{ paddingTop: 4 }}>
-            <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
-          </View>
-          <View class="flex-1" style={{ minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
-            <Text style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{useLine(u(), parts(), props.agent, hung())}</Text>
-          </View>
-        </>
-      )}
-    >
-      <Row first={props.first || !!screens} top>
-        <View style={{ paddingTop: 4 }}>
-          <Glyph status={useStatus(u(), parts(), props.agent, hung())} />
-        </View>
-        <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-          <View class="flex-row flex-wrap items-center gap-3">
-            <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}>
-              <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
-              <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: u().on && u().problem ? token("destructive") : token("foreground-secondary") }}>
-                {useLine(u(), parts(), props.agent, hung())}
-              </Text>
-              <If when={p()?.servers.length}>
-                <Notes lines={[hangsLine(props.s, props.agent, u().mounts), ...ownLines(props.s, u().mounts), privateLine(props.s, u().mounts)]} />
-              </If>
-              <If when={u().on && !u().problem}>
-                <Notes lines={[unapproved() ? "它的代码还没批准，批准以前它的工具用不了。在上面「装好的插件」里看" : undefined, missing().length ? `还要设 ${missing().map(settingName).join("、")}` : undefined]} />
-              </If>
-            </View>
-            <If when={!screens && !u().on && !u().problem}>
-              <Button small label="启用" onPress={() => turn(true)} />
-            </If>
-            <If when={!screens && wants() && !editing()}>
-              <Button small label="填上" onPress={() => editing.set(true)} />
-            </If>
-          </View>
-          <If when={u().on && u().detail ? u().detail : undefined}>{(d) => <Said text={d()} />}</If>
-          <Each of={servers()} key={(x) => x.id}>
-            {(x) => <ServerPart x={x()} s={props.s} desk={props.desk} send={props.send} />}
-          </Each>
-          <If when={editing()}>
-            <Terms u={u()} p={p()} desk={props.desk} onDone={() => editing.set(false)} />
-          </If>
-          <If when={!editing()}>
-            <View class="flex-row flex-wrap items-center gap-4">
-              <Meta>{askModeWord[u().ask]}</Meta>
-              <If when={!screens}>
-                <Action label="修改" onPress={() => editing.set(true)} />
-              </If>
-              <If when={!screens && u().on}>
-                <Action label="停用" onPress={() => turn(false)} />
-              </If>
-              <If when={p()?.servers.length}>
-                <PrivateLinks s={props.s} mounts={u().mounts} m={{ plugin: "package", agent: u().agent, name: u().package }} name={name()} desk={props.desk} held={props.held} />
-              </If>
-            </View>
-          </If>
-        </View>
-      </Row>
-    </ItemRow>
-  );
-}
-
-/** Of each project it hangs on: to make it private there, or not any more. */
-export function PrivateLinks(props: { s: Snapshot; mounts: HungOn[]; m: GivenPlugin; name: string; desk: Desk; held: Held }) {
-  const all = () => hangsOn(props.s, props.mounts);
-  const there = (p: ProjectView) => !!props.mounts.find((x) => x.project === p.id)?.private;
-  const label = (p: ProjectView) => `${all().length > 1 ? `在${placeName(p)}${p.kind === "home" ? "那里" : "里"}` : ""}${privateWord(!there(p))}`;
-  return (
-    <Each of={all()} key={(p) => p.id}>
-      {(p) => <Action label={label(p())} name={nameThen(props.name, label(p()))} onPress={() => holdPrivate(props.desk, props.held, p(), props.m, !there(p()), props.name)} />}
-    </Each>
-  );
-}
-
 /** What else there is to know of one, under how it stands. */
 export function Notes(props: { lines: (string | undefined)[] }) {
   return <Each of={props.lines.filter((t): t is string => !!t)}>{(t) => <Meta>{t()}</Meta>}</Each>;
 }
 
-function Said(props: { text: string }) {
+export function Said(props: { text: string }) {
   return (
     <View selectable style={{ ...panel(), paddingVertical: 8 }}>
       <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 8 }}>{props.text}</Text>
@@ -241,7 +145,7 @@ function Said(props: { text: string }) {
 }
 
 /** One server of a plugin, and what it waits for. */
-function ServerPart(props: { x: PartView; s: Snapshot; desk: Desk; send: Send }) {
+export function ServerPart(props: { x: PartView; s: Snapshot; desk: Desk; send: Send }) {
   const x = () => props.x;
   const at = () => ({ agent: x().agent, package: x().plugin, name: x().name!, ...(x().project ? { project: x().project } : {}) });
   const signIn = signingIn(props.desk);
@@ -342,91 +246,18 @@ export function Approve(props: { t: TrustView; onRun: () => void; onLater: () =>
   );
 }
 
-const ASKS: AskMode[] = ["writes", "always", "never"];
-
 /** Where it was installed from, to update it from there. */
 const fromOf = (p: PackageView, s: Snapshot): From => ((s.settings.sources ?? []).includes(p.from) ? { source: p.from, name: hostOf(p.id)[1] } : { path: p.from });
 
 /** What it sets: as the plugin says, and then the values kept that it does not name (as secrets). */
-function settingsOf(u: PackageUse, p?: PackageView): PluginSetting[] {
+export function settingsOf(u: PackageUse, p?: PackageView): PluginSetting[] {
   const said = p?.settings ?? [];
   return [...said, ...u.values.filter((n) => !said.some((x) => x.name === n)).map((name) => ({ name, kind: "secret" as const }))];
 }
 
-/** What it is set to in this agent, and when it is asked about. */
-function Terms(props: { u: PackageUse; p?: PackageView; desk: Desk; onDone: () => void }) {
-  const all = settingsOf(props.u, props.p);
-  const kept = (n: string) => props.u.values.includes(n);
-  const was = (x: PluginSetting) => (x.kind === "secret" ? "" : (props.u.shown?.[x.name] ?? ""));
-  /** As it is in the form: what is typed or picked. A secret left empty stays as it was. */
-  const now = signal<Record<string, string>>(Object.fromEntries(all.map((x) => [x.name, was(x)])));
-  const put = (n: string, v: string) => now.set({ ...now(), [n]: v });
-  const ask = signal(props.u.ask);
-  const busy = signal(false);
-  const error = signal<string | null>(null);
-  /** Those of the others that are no secret, as picked: what a list may depend on. */
-  const over = (n: string) => Object.fromEntries(all.filter((x) => x.kind !== "secret" && x.name !== n && now()[x.name]).map((x) => [x.name, now()[x.name]!]));
-  const save = async () => {
-    if (busy()) return;
-    busy.set(true);
-    const v = now();
-    const changed = all.some((x) => (v[x.name] ?? "") !== was(x));
-    const r = await props.desk.command({
-      kind: "package_set",
-      agent: props.u.agent,
-      package: props.u.package,
-      ask: ask(),
-      ...(changed ? { values: all.flatMap((x) => (v[x.name] && v[x.name] !== was(x) ? [{ name: x.name, value: v[x.name]! }] : (x.kind === "secret" || v[x.name]) && kept(x.name) ? [{ name: x.name }] : [])) } : {}),
-    });
-    busy.set(false);
-    if (r.ok) props.onDone();
-    else error.set(`没存上：${refusalWord(r)}`);
-  };
-  return (
-    <View style={{ ...panel(), gap: 16 }}>
-      <Each of={all} key={(x) => x.name}>
-        {(x) => {
-          const hint = () => x().description ?? (x().required && !kept(x().name) && !now()[x().name] ? "要填" : undefined);
-          return (
-            <If when={x().kind === "choice"} else={
-              <Field label={settingName(x())} hint={hint()}>
-                <TextField
-                  secret={x().kind === "secret"}
-                  width={320}
-                  placeholder={x().kind === "secret" ? (kept(x().name) ? "存着，不改就留空" : "值") : ""}
-                  label={x().name}
-                  value={now()[x().name] ?? ""}
-                  onChange={(t) => put(x().name, t)}
-                />
-              </Field>
-            }>
-              <Choice x={x()} u={props.u} desk={props.desk} hint={hint()} value={now()[x().name] ?? ""} over={over(x().name)} again={props.p?.code?.trusted?.at} onChange={(t) => put(x().name, t)} />
-            </If>
-          );
-        }}
-      </Each>
-      <If when={all.length}>
-        <Meta>只给这个 agent，加密存在 daemon 那台电脑上</Meta>
-      </If>
-      <Field label="用它的工具之前">
-        <Choices label="用它的工具之前" items={ASKS.map((id) => ({ id, label: askModeWord[id] }))} value={ask()} onChange={(id) => ask.set(id as AskMode)} />
-      </Field>
-      <If when={error()}>
-        <Text style={{ ...type.caption, color: token("destructive") }} accessibilityLiveRegion="polite">
-          {error()}
-        </Text>
-      </If>
-      <View class="flex-row items-center gap-4">
-        <Button kind="primary" label={busy() ? "正在存" : "存下"} onPress={() => void save()} />
-        <Button kind="secondary" label="取消" onPress={props.onDone} />
-      </View>
-    </View>
-  );
-}
-
 /** One of a list: the plugin's own, or what its code lists, again when what it depends on is picked. */
 /** `again`: when it changes, they are listed again (the code was approved). */
-function Choice(props: { x: PluginSetting; u: PackageUse; desk: Desk; hint?: string; value: string; over: Record<string, string>; again?: unknown; onChange: (v: string) => void }) {
+export function Choice(props: { x: PluginSetting; u: PackageUse; desk: Desk; hint?: string; value: string; over: Record<string, string>; again?: unknown; onChange: (v: string) => void }) {
   const fixed = Array.isArray(props.x.options) ? props.x.options : null;
   const listed = signal<SettingOption[] | null>(fixed);
   const looking = signal(false);
@@ -478,7 +309,7 @@ function Choice(props: { x: PluginSetting; u: PackageUse; desk: Desk; hint?: str
 }
 
 /** Its code: what it is, and the owner's approval of it as it is. `open`: its files are shown at first. */
-function Code(props: { p: PackageView; now: number; send: Send; open?: boolean }) {
+export function Code(props: { p: PackageView; now: number; send: Send; open?: boolean }) {
   const c = () => props.p.code!;
   const open = signal(props.open ?? false);
   const line = (label: string, text: string) => (
