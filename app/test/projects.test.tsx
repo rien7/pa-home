@@ -317,42 +317,41 @@ test("what hangs on a project, and its notes, is made private there after a hold
   expect(app.texts()).not.toContain("私密");
 });
 
-test("a server is given a key of a project's own there, which is not shown again; left empty it is as elsewhere", async () => {
+test("what a plugin is given on a project alone is given on its page, from the project's; it is not shown again, and taken back it is as elsewhere", async () => {
   const app = await start();
   await app.press("供应商年审");
   // Only what hangs there can be given one.
   await expect(app.press("notes 单独填值")).rejects.toThrow();
   await app.press("tracker 单独填值");
-  expect(app.texts()).toContain("tracker 的请求头，只在「供应商年审」里用");
+  expect(app.texts()).toContain("它不要什么值。要的话（比如一个密钥），加一项");
   await app.press("加一项");
-  await app.type("第 1 项的名字", "X Key");
+  await app.type("新一项的名字", "X Key");
   await app.press("存下");
-  expect(app.texts()).toContain("有一项只填了一半");
-  await app.type("第 1 项的值", "synthetic");
+  expect(app.texts()).toContain("名字和值都要填");
+  await app.type("新一项的值", "synthetic");
+  await app.press("只在「供应商年审」里");
   await app.press("存下");
-  expect(app.texts()).toContain("名字只能是字母、数字、_ 和 -，不能重复；值只能是一行，不能有换行");
-  await app.press("X Key 去掉");
-  await app.press("加一项");
-  await app.type("第 1 项的名字", "X-Key");
+  expect(app.texts()).toContain("名字只能是字母、数字、_ 和 -，不能重复；值只能是一行。标着「要重新填」的要先填上");
+  await app.clear("新一项的名字");
+  await app.type("新一项的名字", "X-Key");
+  await app.clear("新一项的值");
   // Copied with the end of its line, it goes without: a field of one line takes none.
-  await app.paste("第 1 项的值", { text: "synthetic\n" });
+  await app.paste("新一项的值", { text: "synthetic\n" });
   await app.press("存下");
-  expect(app.texts()).toContain("单独给了 X-Key");
   expect(sent(app)).toContain('mount_values p-bids server work/tracker [{"name":"X-Key","value":"synthetic"}]');
-  // Changed: what is not typed again stays.
-  await app.press("tracker 改单独的值");
-  await app.press("存下");
-  expect(sent(app).endsWith('mount_values p-bids server work/tracker [{"name":"X-Key"}]')).toBe(true);
-  await app.press("tracker 改单独的值");
-  await app.press("X-Key 去掉");
-  await app.press("存下");
+  // There, and not shown again; it is had nowhere else.
+  await app.press("X-Key，「供应商年审」里：存着");
+  expect(app.texts()).toContain("存着 ••••");
+  await app.press("不单独给了，用平时的");
   expect(sent(app).endsWith("mount_values p-bids server work/tracker []")).toBe(true);
-  expect(app.texts()).not.toContain("单独给了 X-Key");
   // An installed plugin takes the values it asks for.
+  await app.press("项目");
+  await app.press("供应商年审");
   await app.press("挂上 field-notes");
   await app.wait(5200);
   await app.press("field-notes 单独填值");
   await expect(app.press("加一项")).rejects.toThrow();
+  await app.press("FIELD_KEY，「供应商年审」里：跟平时一样");
   await app.type("FIELD_KEY", "synthetic-2");
   await app.press("存下");
   expect(sent(app).endsWith('mount_values p-bids package work/field-notes [{"name":"FIELD_KEY","value":"synthetic-2"}]')).toBe(true);

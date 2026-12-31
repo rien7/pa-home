@@ -6,7 +6,7 @@ import { safeArea, type ScrollRef, signal, Text, token, View } from "nsh";
 import { createNavStack, NavStack, type NavStackState } from "nsh/base";
 
 import { Meta, AppShell, Button, Choices, Foot, Glyph, type Item, Meter, num, padX, Page, phone, PhoneScreen, PhoneShell, type PhoneTab, Screens, type ShellSection, type, type Who } from "../components";
-import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
+import type { AgentView, GivenPlugin, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
 import type { Extended } from "../data/extensions";
@@ -41,14 +41,14 @@ import { UsagePage } from "./Usage";
 import { Welcome } from "./Welcome";
 
 export type { Section };
-export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the form open at first. */ plugin?: PluginForm; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `project`: what a plugin is given there alone is being filled in, at first. */ own?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean; /** What came of changes whose page was left, at first (a design frame). */ behind?: Parameters<typeof LeftBehind>[0]["first"] };
+export type Nav = { section: Section; scope: Scope; task?: { agent: string; id: string }; /** With `now`: the ask to put first. */ ask?: AskRef; runtime?: string; /** With `journal`: the turn to open. */ turn?: { agent: string; id: string }; /** With `streams`: the conversation to open, and the message in it. */ stream?: { agent: string; id: string; seq?: number }; /** With `contacts`: what is open at first. */ contacts?: Parameters<typeof ContactsPage>[0]["open"]; /** With `journal`: what the owner did. */ mine?: boolean; /** With `plugins`: the one whose page is open. */ given?: GivenPlugin; /** With `plugins`: the form of a server being added, at first; on its page, the value open (`NAME@place`) and the connection being changed. */ plugin?: PluginForm; value?: string; connecting?: boolean | string; /** With `projects`: the one to open; `making`: the form of a new one, at first. */ project?: string; making?: Parameters<typeof ProjectsPage>[0]["form"]; /** With `project`: where it stands is being written, at first. */ writing?: boolean; /** With `project`: the item of its 待办 that is being changed, at first. */ todo?: string; /** With `agent`: whose settings. */ edit?: string; /** With `agent`: a new one like this one, at first. */ like?: string; /** With `runtimes`: the form led here. */ back?: boolean; /** What came of changes whose page was left, at first (a design frame). */ behind?: Parameters<typeof LeftBehind>[0]["first"] };
 
 /** On a phone: the sections opened many times a day, each a tab; the rest is behind 更多. */
 const TABS = ["now", "streams", "tasks", "reminders", "more"] as const;
 type TabId = (typeof TABS)[number];
 const isTab = (x: Section): x is TabId => (TABS as readonly string[]).includes(x);
 /** It names a thing in its section, not the section: on a phone, a screen over the list. */
-const names = (n: Partial<Nav>) => !!(n.task || n.turn || n.stream || n.project);
+const names = (n: Partial<Nav>) => !!(n.task || n.turn || n.stream || n.project || n.given);
 /** A phone's screen: a page, with whose things when that is its own; or an item opened from a list. */
 type Shown = { page: Nav; own?: boolean } | { item: Item };
 /** Pages whose things are some agent's: there one picks whose. */
@@ -66,7 +66,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   const screens = phone() ? phoneScreens(props.nav) : null;
   const scope = () => (screens ? screens.scope() : nav().scope);
   const desktop: Way = {
-    go: (n) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, project: undefined, edit: undefined, back: undefined, ...n }),
+    go: (n) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, project: undefined, given: undefined, edit: undefined, back: undefined, ...n }),
     back: (to) => desktop.go(to ?? {}),
   };
   const { go, back } = screens?.way ?? desktop;
@@ -240,7 +240,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         <MemoryPage desk={props.desk} scope={nav().scope} onScope={(id) => (screens ? screens.of("memory", id) : go({ scope: id }))} />
       </If>
       <If when={section() === "projects"}>
-        <ProjectsPage desk={props.desk} hosts={several() ? props.hosts : undefined} scope={nav().scope} open={nav().project} form={props.nav?.making} writing={props.nav?.writing} own={props.nav?.own} editing={props.nav?.todo} onOpen={(project) => (project ? go({ section: "projects", project }) : back())} />
+        <ProjectsPage desk={props.desk} hosts={several() ? props.hosts : undefined} scope={nav().scope} open={nav().project} form={props.nav?.making} writing={props.nav?.writing} editing={props.nav?.todo} onOpen={(project) => (project ? go({ section: "projects", project }) : back())} onPlugin={(given) => go({ section: "plugins", given })} />
       </If>
       <If when={section() === "grants"}>
         <GrantsPage desk={props.desk} scope={nav().scope} />
@@ -249,7 +249,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         <JournalPage desk={props.desk} scope={nav().scope} mine={props.nav?.mine} open={nav().turn} onOpen={screens ? (agent, id) => go({ section: "journal", turn: { agent, id } }) : undefined} onStream={(agent, id, seq) => go({ section: "streams", stream: { agent, id, seq } })} />
       </If>
       <If when={section() === "plugins"}>
-        <PluginsPage desk={props.desk} hosts={props.hosts} extended={props.extended} scope={nav().scope} form={props.nav?.plugin} />
+        <PluginsPage desk={props.desk} hosts={props.hosts} extended={props.extended} scope={nav().scope} open={nav().given} onOpen={(given) => (given ? go({ section: "plugins", given }) : back())} form={props.nav?.plugin} value={props.nav?.value} connecting={props.nav?.connecting} />
       </If>
       <Each of={extension(section()) ? [extension(section())!] : []} key={(x) => x.n}>
         {(x) => <ExtensionPage section={x()} scope={nav().scope} />}
@@ -419,6 +419,7 @@ function titleOf(snap: Snapshot, n: Nav, sections: ShellSection[], editing: bool
   if (n.task) return "任务";
   if (n.turn) return "这一轮";
   if (n.project) return "项目";
+  if (n.given) return n.given.name;
   if (n.section === "agent") return editing ? "它的设置" : "新 agent";
   const own: Partial<Record<Section, string>> = { more: "更多", hosts: "电脑", backups: "备份", diagnostics: "诊断" };
   return own[n.section] ?? sections.find((x) => x.id === n.section)?.label ?? "";

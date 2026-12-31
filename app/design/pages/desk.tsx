@@ -11,7 +11,8 @@ import { type HostState, type Hosts, mergedDesk } from "../../data/hosts";
 import { ui } from "../../screens/Extensions";
 import { AddHost, AtRelay } from "../../screens/Hosts";
 import { heldChange } from "../../screens/hold";
-import { Approve, PackageRow, Packages } from "../../screens/Packages";
+import { Approve, Packages } from "../../screens/Packages";
+import { oneOf, PluginPage } from "../../screens/Plugin";
 import { Phones } from "../../screens/Phones";
 import { Moving, type Nav, Root } from "../../screens/Root";
 import { Extensions } from "../../screens/Shop";
@@ -204,10 +205,8 @@ const approved: Snapshot = { ...withCode, packages: withCode.packages.map((p) =>
 function SettingsFrame() {
   const desk = fixedDesk(approved);
   return (
-    <View class="flex-1" style={{ padding: 24, backgroundColor: token("background") }}>
-      <Card gap={0}>
-        <PackageRow u={approved.uses.find((u) => u.package === "lody")!} s={approved} agent={approved.agents.find((a) => a.id === "work")!} first desk={desk} send={async () => true} held={heldChange()} open />
-      </Card>
+    <View class="flex-1" style={{ backgroundColor: token("background") }}>
+      <PluginPage desk={desk} one={oneOf(approved, { plugin: "package", agent: "work", name: "lody" })!} held={heldChange()} send={async () => true} failed={null} onBack={() => {}} open="LODY_WORKSPACE@" />
     </View>
   );
 }
@@ -252,10 +251,15 @@ export default definePage({
     { id: "project-writing", title: "A project · the owner writes where it stands", titleZh: "一个项目 · 你在改现状", size: [1280, 1000], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", writing: true }) },
     { id: "project-untouched", title: "A project · nobody wrote for long where it stands", titleZh: "一个项目 · 现状很久没更新", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move" }, "untouched") },
     { id: "project-new", title: "A project · nothing written yet", titleZh: "一个项目 · 还什么都没写", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }) },
-    { id: "project-own", title: "A project · a server is given a key of its own", titleZh: "一个项目 · 给服务器单独填值", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids", own: "server/work/tracker" }, "values") },
+    { id: "project-own", title: "A project · a server has a key of its own there", titleZh: "一个项目 · 服务器在这里有单独的值", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }, "values") },
     { id: "project-own-wrong", title: "A project · values of its own that do not do", titleZh: "一个项目 · 单独的值不管用", size: [1280, 900], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }, "values_wrong") },
-    { id: "project-own-narrow", title: "A project · values of its own, on a phone", titleZh: "一个项目 · 单独填值，手机上", size: [390, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids", own: "server/work/tracker" }, "values") },
+    { id: "project-own-narrow", title: "A project · values of its own, on a phone", titleZh: "一个项目 · 单独的值，手机上", size: [390, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-bids" }, "values") },
     { id: "plugins-own", title: "Plugins · values of their own on a project, private by default", titleZh: "插件 · 单独的值，默认私密", size: [1280, 1500], category: "state", ...screen({ section: "plugins", scope: "work" }, "values_wrong") },
+    { id: "plugin-page", title: "A plugin's page · its values, everywhere and on each project", titleZh: "一个插件 · 平时和各个项目里的值", size: [1280, 1400], category: "usage", ...screen({ section: "plugins", scope: "work", given: { plugin: "server", agent: "work", name: "tracker" } }, "values_wrong") },
+    { id: "plugin-page-value", title: "A plugin's page · a project's value being given", titleZh: "一个插件 · 填一个项目里的值", size: [1280, 1500], category: "usage", ...screen({ section: "plugins", scope: "work", given: { plugin: "server", agent: "work", name: "tracker" }, value: "X-Key@p-bids" }, "values_wrong") },
+    { id: "plugin-page-connection", title: "A plugin's page · its connection being changed", titleZh: "一个插件 · 改连接", size: [1280, 1600], category: "usage", ...screen({ section: "plugins", scope: "work", given: { plugin: "server", agent: "work", name: "tracker" }, connecting: "https://mcp.example.org/tracker" }, "values") },
+    { id: "plugin-page-package", title: "A plugin's page · an installed one", titleZh: "一个插件 · 装上的插件", size: [1280, 1400], category: "usage", ...screen({ section: "plugins", scope: "work", given: { plugin: "package", agent: "work", name: "field-notes" } }, "values_wrong") },
+    { id: "plugin-page-narrow", title: "A plugin's page · on a phone", titleZh: "一个插件 · 手机上", size: [390, 1900], category: "usage", ...screen({ section: "plugins", scope: "work", given: { plugin: "server", agent: "work", name: "tracker" } }, "values_wrong") },
     { id: "project-away", title: "A project · put away", titleZh: "一个项目 · 收起来了", size: [1280, 700], category: "state", ...screen({ section: "projects", scope: "all", project: "p-trip" }) },
     { id: "project-narrow", title: "A project · on a phone", titleZh: "一个项目 · 手机上", size: [390, 1100], category: "usage", ...screen({ section: "projects", scope: "all", project: "p-move" }) },
     { id: "project-todo", title: "A project · an item is being changed", titleZh: "一个项目 · 你在改一件待办", size: [1280, 1100], category: "state", ...screen({ section: "projects", scope: "all", project: "p-move", todo: "t-visit" }) },
@@ -290,11 +294,11 @@ export default definePage({
     { id: "contacts-narrow", title: "Contacts · on a phone", titleZh: "联系人 · 手机上", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
     { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 2550], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },
-    { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1100], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", client: "", clientSecret: "", private: false, wantsClient: true } }, "fresh") },
+    { id: "plugins-add", title: "Plugins · adding one", titleZh: "插件 · 接一个", size: [1280, 1100], category: "usage", ...screen({ section: "plugins", scope: "work", plugin: { agent: "work", name: "tracker", at: "https://mcp.example.com/tracker", values: [{ name: "X-Key", value: "synthetic" }], ask: "writes", private: false } }, "fresh") },
     { id: "plugins-none", title: "Plugins · none yet", titleZh: "插件 · 还没有", size: [1280, 800], category: "state", ...screen({ section: "plugins", scope: "all" }, "fresh") },
     { id: "plugins-approve", title: "Plugins · what one runs", titleZh: "插件 · 它要运行什么", size: [760, 420], category: "state", ...which.frame((p) => <Look desk={deskOf(p.data)} />) },
     { id: "plugins-code", title: "Plugins · code of its own, and the hub", titleZh: "插件 · 带代码的插件和插件中心", size: [808, 1500], category: "state", render: () => <CodeFrame /> },
-    { id: "plugins-settings", title: "Plugins · its settings in one agent", titleZh: "插件 · 在一个 agent 里的设置", size: [808, 640], category: "state", render: () => <SettingsFrame /> },
+    { id: "plugins-settings", title: "Plugins · its settings in one agent", titleZh: "插件 · 在一个 agent 里的设置", size: [808, 1000], category: "state", render: () => <SettingsFrame /> },
     { id: "plugins-narrow", title: "Plugins · on a phone", titleZh: "插件 · 手机上", size: [390, 1500], category: "usage", ...screen({ section: "plugins", scope: "work" }, "servers") },
     { id: "extension", title: "An extension's page", titleZh: "扩展加的一页", size: [1280, 900], category: "usage", ...extended({ section: "x:field-notes.list", scope: "work" }) },
     { id: "extension-login", title: "An extension's page · sign in first", titleZh: "扩展加的一页 · 要先登录", size: [1280, 900], category: "state", ...extended({ section: "x:field-notes.list", scope: "work" }, "servers") },

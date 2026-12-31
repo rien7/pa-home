@@ -10,7 +10,6 @@ import { type Command, type CommandResult, type GivenPlugin, type OnProject, typ
 import type { Desk } from "../data/desk";
 import { agentOf, authorIn, doesWord, type Hangable, hangable, mountThen, nameThen, ownOff, ownWord, privateWord, projectName, refusalWord, type TodoItem, todoLine, todoMount, todosFor } from "../data/words";
 import { type Held, holdPrivate } from "./hold";
-import { OwnValues } from "./OwnValues";
 import { Failed, Quiet } from "./parts";
 
 /** Who does an item: the owner, or an agent by its id. */
@@ -183,7 +182,7 @@ function Item(props: { /** Those that take part in its project. */ agents: strin
 const OWN: { plugin: OwnPlugin; icon: IconName }[] = [{ plugin: "todo", icon: "todos" }];
 
 /** One plugin, hung or not. `still`: the project is put away, and nothing changes there. */
-function Hung(props: { icon: IconName; name: string; line: string; /** What it has of its own there. */ own?: string; /** That is what is not well. */ off?: boolean; onOwn?: () => void; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
+function Hung(props: { icon: IconName; name: string; line: string; /** What it has of its own there. */ own?: string; /** That is what is not well. */ off?: boolean; /** To its page, where its values are given. */ onOwn?: () => void; on: boolean; first?: boolean; still: boolean; /** It hangs there, and is private. */ private?: boolean; onPrivate: (to: boolean) => void; /** To hang it, or take it off; none for what is always there. */ label?: string; onPress?: () => void }) {
   const screens = itemScreens();
   const acts = () => [
     !!props.onOwn && { label: ownWord(!!props.own), name: nameThen(props.name, ownWord(!!props.own)), onPress: () => props.onOwn?.() },
@@ -207,7 +206,7 @@ function Hung(props: { icon: IconName; name: string; line: string; /** What it h
         </View>
         <If when={!screens && !props.still}>
           <Actions>
-            <If when={props.onOwn}>{(go) => <Action label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
+            <If when={props.onOwn}>{(go) => <Action go label={ownWord(!!props.own)} name={nameThen(props.name, ownWord(!!props.own))} onPress={() => go()()} />}</If>
             <If when={props.on}>
               <Action label={privateWord(!props.private)} name={nameThen(props.name, privateWord(!props.private))} onPress={() => props.onPrivate(!props.private)} />
             </If>
@@ -220,9 +219,7 @@ function Hung(props: { icon: IconName; name: string; line: string; /** What it h
 }
 
 /** What hangs on a project and what could: pa-home's own plugins, and those of the agents that take part. Its notes are none of them: they are always there. */
-export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held; /** What one is given there is being filled in, at first (a design frame). */ own?: string }) {
-  /** Of which one, by what `ofGiven` calls it. */
-  const filling = signal<string | null>(props.own ?? null);
+export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held; /** To the page of one an agent was given, where its values are. */ onPlugin?: (m: GivenPlugin) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const own = (plugin: OwnPlugin) => props.p.mounts.find((m) => m.plugin === plugin);
   const notes = () => props.p.mounts.find((m) => m.plugin === "memory");
@@ -258,12 +255,7 @@ export function MountsCard(props: { desk: Desk; p: ProjectView; held: Held; /** 
         </Each>
         <Each of={hangable(s(), props.p)} key={ofGiven}>
           {(x) => (
-            <>
-              <Hung own={x().ownLine} off={ownOff(x())} onOwn={x().on && filling() !== ofGiven(x()) && (x().takes.more || x().takes.names.length) ? () => filling.set(ofGiven(x())) : undefined} icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} private={x().private} onPrivate={(to) => hide(x().m, to, x().name)} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
-              <If when={x().on && !props.p.archivedAt && filling() === ofGiven(x())}>
-                <OwnValues x={x()} p={props.p} desk={props.desk} onDone={() => filling.set(null)} />
-              </If>
-            </>
+            <Hung own={x().ownLine} off={ownOff(x())} onOwn={x().on && props.onPlugin && (x().takes.more || x().takes.names.length) ? () => props.onPlugin?.(x().m) : undefined} icon="plugins" name={x().name} line={x().on ? x().line : `没挂 · ${x().line}`} on={x().on} still={!!props.p.archivedAt} private={x().private} onPrivate={(to) => hide(x().m, to, x().name)} label={mountThen(x().on ? "卸下" : "挂上", { plugin: x().m.plugin, name: x().name })} onPress={() => set(x().m, !x().on, x().name)} />
           )}
         </Each>
       </View>
