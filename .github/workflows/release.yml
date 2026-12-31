@@ -22,6 +22,10 @@ env:
   # nsh for macOS, run inside the macOS guest: the sha256 its release gives.
   NSH_MACOS_SHA256: d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd
   BUN_VERSION: 1.4.3
+  # iDroid, which runs the macOS guest: the guest action clones its newest commit
+  # unless one is there already. This one boots it; the kernel changes merged
+  # there on 2026-12-31 at 05:00 UTC restart the guest's launchd at boot.
+  IDROID_COMMIT: 3dab29335d2776e1a44a693fe1d9b11b10350d41
 
 jobs:
   # No secret comes near what builds and tests.
@@ -93,6 +97,13 @@ jobs:
           curl -fsSL --retry 5 -o .nsh/macos.tar.gz "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/nsh-macos-arm64.tar.gz"
           echo "$NSH_MACOS_SHA256  .nsh/macos.tar.gz" | sha256sum -c -
           tar -xzf .nsh/macos.tar.gz -C .nsh/macos
+      - name: iDroid at the commit that boots the guest
+        run: |
+          sudo mkdir -p /tmp/idroid-work
+          sudo chown "$(id -u):$(id -g)" /tmp/idroid-work
+          git init -q /tmp/idroid-work/iDroid
+          git -C /tmp/idroid-work/iDroid fetch -q --depth 1 https://github.com/tiann/iDroid.git "$IDROID_COMMIT"
+          git -C /tmp/idroid-work/iDroid checkout -q FETCH_HEAD
       - id: guest
         uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef # v1
         with:
