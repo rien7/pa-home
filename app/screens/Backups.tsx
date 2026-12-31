@@ -69,7 +69,7 @@ function Auto(props: { s: Snapshot; change: (c: Change) => Promise<unknown>; onM
   return (
     <Card gap={20}>
       <CardHead title="全部备份" />
-      <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上项目和你的设置。存在 daemon 那台电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
+      <Field label="自动备份" hint="所有 agent 的对话、记忆、任务、文件，加上项目和你的设置。存在 agent 所在的电脑上，和原件在同一块盘：要紧的话，自己再拷一份到别处">
         <Choices label="自动备份" items={[{ id: "", label: "不备份" }, { id: "day", label: "每天" }, { id: "week", label: "每周" }]} value={set()?.every ?? ""} onChange={(id) => void props.change({ backup: id ? { every: id as "day" | "week", keep: set()?.keep ?? 7 } : null })} />
       </Field>
       <If when={set()}>
@@ -145,7 +145,7 @@ function Archives(props: { desk: Desk; s: Snapshot; all: BackupView[] | null | u
     other.set(null);
     const v = path().trim() ? await props.desk.backup(path().trim()) : null;
     if (v) other.set(v);
-    else wrong.set("那里没有备份，或者不是这里做的。要写 daemon 那台电脑上的完整路径");
+    else wrong.set("那里没有备份，或者不是这里做的。要写 agent 所在的电脑上的完整路径");
   };
   const back = (b: BackupView, only?: BackupView["agents"][number]) => {
     const what = only ? `「${only.name}」` : b.of === "all" ? "全部，连项目、你的名字和设置" : b.project ? ofWord(b) : `「${ofWord(b)}」`;

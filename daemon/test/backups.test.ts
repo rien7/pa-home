@@ -57,7 +57,7 @@ const notes = async ({ desk }: Up) => (await desk.memory("home:work")).notes.fla
 test("everything goes into one file, made while the agents run, and comes back on an empty daemon as it was", async () => {
   const a = await up(oneAgent());
   a.place.add({ id: "life", name: "Life" });
-  await a.desk.command({ kind: "agent_create", spec: { name: "Life", tone: "green", host: "", runtime: "demo" } });
+  await a.desk.command({ kind: "agent_create", spec: { name: "Life", tone: "green", runtime: "demo" } });
   await a.host.idle();
   await a.desk.command({ kind: "agent_pause", agent: "life-2" });
   await a.desk.command({ kind: "settings_update", settings: { timeZone: "Asia/Tokyo" } });
@@ -211,7 +211,7 @@ test("a removed agent comes back from its export; another agent's place is not t
   expect(await notes(u)).toEqual(["- 一"]);
 
   const other = makePlace();
-  other.store.add({ id: "work", name: "Other", tone: "green", host: "", runtime: "demo", dir: join(other.dir, "agents/work"), paused: false, createdAt: 99 });
+  other.store.add({ id: "work", name: "Other", tone: "green", runtime: "demo", dir: join(other.dir, "agents/work"), paused: false, createdAt: 99 });
   const o = await up(other);
   expect(await o.desk.command({ kind: "backup_restore", path })).toMatchObject({ ok: false, code: "taken", field: "backup" });
   expect((await o.desk.snapshot()).agents.map((a) => [a.name, a.state])).toEqual([["Other", "running"]]);

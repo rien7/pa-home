@@ -145,7 +145,7 @@ test("it is given a directory for its workers, which is said on its page, and ta
   await app.press("改名字、agent 和目录");
   await app.type("目录", "~/nowhere");
   await app.press("存下");
-  expect(app.texts()).toContain("要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起");
+  expect(app.texts()).toContain("要一个 agent 所在的电脑上已经有的目录，从 / 或 ~ 写起");
   await app.press("取消");
   await app.press("改名字、agent 和目录");
   await app.type("目录", "~/reno");
@@ -366,7 +366,7 @@ test("values of a project's own that do not do are told, there and among what is
   expect(off(ownValues)).toEqual([]);
   expect(off(ownValuesWrong)).toEqual([
     ["failed", "插件 tracker 在「供应商年审」：单独给了 X-Key，没接上：HTTP 403: this key is of another team"],
-    ["waiting", "插件 field-notes 的 local（只给「供应商年审」）：要在 daemon 那台电脑上运行程序，你看过才让它跑"],
+    ["waiting", "插件 field-notes 的 local（只给「供应商年审」）：要在 agent 所在的电脑上运行程序，你看过才让它跑"],
   ]);
   expect(off(ownValuesLost)).toEqual([["waiting", "插件 tracker 在「供应商年审」：单独给的 X-Key 要重新填，填好之前这里用不了它"]]);
 });

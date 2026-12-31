@@ -35,11 +35,11 @@ test("the first run: what to call you, a runtime, the first agent, then its chat
   await app.press("Sonnet");
   await app.type("工作目录", "~/nowhere");
   await app.press("建好它");
-  expect(app.texts()).toContain("要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起");
+  expect(app.texts()).toContain("要一个 agent 所在的电脑上已经有的目录，从 / 或 ~ 写起");
   await app.clear("工作目录");
   await app.type("工作目录", "~/work");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","host":"","runtime":"claude","model":"sonnet","cwd":"~/work"}');
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"sonnet","cwd":"~/work"}');
   // Its chat is open, to say the first thing.
   await app.type("消息", "你好");
   await app.press("发送");
@@ -56,7 +56,7 @@ test("settings: what is there is filled in; changed elsewhere meanwhile, a secon
   await app.press("保存");
   expect(app.texts()).toContain("它的设置刚在别处改过。再按一次保存，就按这里填的来");
   await app.press("保存");
-  expect(last(app)).toBe('agent_update new v2 {"name":"办公 PA","tone":"blue","host":"","runtime":"claude"}');
+  expect(last(app)).toBe('agent_update new v2 {"name":"办公 PA","tone":"blue","runtime":"claude"}');
   expect(app.texts()).toContain("办公 PA");
 });
 
@@ -95,7 +95,7 @@ test("a runtime that does not work leads to its fix, and what was filled in is s
   await app.type("找一个模型", "model-17");
   await app.press("lab/model-17");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","host":"","runtime":"pi","model":"lab/model-17"}');
+  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","runtime":"pi","model":"lab/model-17"}');
 });
 
 test("how hard it thinks and how fast it answers are the model's to offer; another model lets go of what it does not take", async () => {
@@ -119,7 +119,7 @@ test("how hard it thinks and how fast it answers are the model's to offer; anoth
   expect(app.texts()).not.toContain("速度");
   await app.press("高");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","host":"","runtime":"claude","model":"haiku","effort":"high"}');
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"haiku","effort":"high"}');
 });
 
 test("a model that has no levels of thinking asks for none", async () => {

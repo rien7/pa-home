@@ -103,6 +103,9 @@ function Followee(props: { h: HostState; first: boolean; onName: (name: string) 
           </View>
         </If>
         <Meta>{[said(), agents() !== undefined ? `${agents()} 个 agent` : "", props.h.relay ? `经中继 ${props.h.relay}` : props.h.desk.url()].filter(Boolean).join(" · ")}</Meta>
+        <If when={link() === "live" && props.h.desk.snapshot() && !props.h.desk.snapshot()!.setAt}>
+          <Meta>那边的 daemon 旧，你的名字、时区、语言和通知不跟着别的电脑改。升级它就会跟上</Meta>
+        </If>
       </View>
     </ActRow>
   );

@@ -21,7 +21,6 @@ import type { Store } from "./store.ts";
 export interface ConfigAgent {
   id: string;
   name: string;
-  host?: string;
   tone?: Tone;
   runtime: string;
   model?: string;
@@ -81,7 +80,6 @@ export function importConfig(store: Store, path: string, home: string, now = Dat
         id: a.id,
         name: a.name,
         tone: a.tone ?? "blue",
-        host: a.host ?? "",
         runtime: a.runtime,
         ...(a.model ? { model: a.model } : {}),
         ...(a.cwd ? { cwd: a.cwd } : {}),

@@ -33,15 +33,17 @@ test("one computer is as it was: no headings, and the same snapshot", async () =
   expect(app.texts()).not.toContain("这台电脑");
 });
 
-test("agents of both are picked at the top, each saying its computer, and what is said goes to the right one", async () => {
+test("agents of both are picked at the top and listed under their computer, and what is said goes to the right one", async () => {
   const app = await page();
-  await app.hover("label:工作 PA");
-  await app.wait(600);
-  expect(app.texts()).toContain("这台电脑 · 公司笔记本");
   await app.hover("label:家务 PA");
   await app.wait(600);
   expect(app.texts()).toContain("家里的 Mac mini");
   expect(app.texts()).toContain("连着 2 台电脑");
+  // On 现在, each computer's agents under its name, said once.
+  const roster = app.texts().slice(app.texts().indexOf("14:20"), app.texts().indexOf("06:00"));
+  expect(roster.slice(1, 3)).toEqual(["这台电脑", "工作 PA"]);
+  expect(roster.filter((t) => t === "家里的 Mac mini")).toHaveLength(1);
+  expect(roster[roster.indexOf("家里的 Mac mini") + 1]).toBe("家务 PA");
   // Both have an agent `work`.
   await app.press("家务 PA");
   await app.press("今天换");
@@ -84,11 +86,15 @@ test("what was kept before the app had its id is taken over, once, and kept unde
   expect(has(await start({}), "连着 2 台电脑")).toBe(false);
 });
 
-test("a new agent is made where its runtime is", async () => {
+test("a new agent is made on the computer picked first, with a runtime of that one", async () => {
   const app = await page();
   await app.press("新 agent");
+  expect(app.texts()).toContain("Pi");
+  await app.press("家里的 Mac mini");
+  expect(app.texts()).not.toContain("Pi");
+  expect(app.texts().some((t) => t.includes(" · 家里的 Mac mini"))).toBe(false);
   await app.type("名字", "园艺");
-  await app.press("Claude Code · 家里的 Mac mini");
+  await app.press("Claude Code");
   await app.press("建好它");
   expect(sent(app).at(-1)).toBe("h1: agent_create - 园艺 on claude");
 });
@@ -133,8 +139,8 @@ test("what is to do, and what hangs where, is told by the ids of its computer, a
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: mount_set p-tank true memory");
   await app.press("插件");
-  await app.press("field-notes · 家里的 Mac mini >> nth=1");
-  await app.press("field-notes · 家里的 Mac mini 设为私密");
+  await app.press("field-notes >> nth=3");
+  await app.press("field-notes 设为私密");
   await app.wait(5200);
   expect(sent(app).at(-1)).toBe("h1: mount_set home:work true package work field-notes");
 });
@@ -182,24 +188,34 @@ test("an agent stays on its computer: its settings offer the runtimes there", as
   const app = await page();
   await app.press("家务 PA");
   await app.press("它的设置");
-  expect(has(app, "Claude Code · 家里的 Mac mini")).toBe(true);
+  expect(has(app, "Claude Code")).toBe(true);
   expect(app.texts()).not.toContain("Codex");
+  // Where it runs is no setting of its own.
+  expect(app.texts()).not.toContain("在哪台电脑");
 });
 
 test("a new agent like another, or from a template, is made on the same computer", async () => {
   const app = await page();
   await app.press("新 agent");
+  // Only what is on the computer picked is there to start from.
+  expect(app.texts()).not.toContain("家务 PA >> nth=1");
+  await app.press("家里的 Mac mini");
+  expect(app.texts()).not.toContain("工作 PA >> nth=1");
   await app.press("家务 PA >> nth=1");
   expect(app.texts()).not.toContain("Pi");
   await app.type("名字", "园艺");
   await app.press("建好它");
   expect(sent(app).at(-1)).toBe("h1: agent_create - 园艺 on claude like work");
   await app.press("新 agent");
-  await app.press("查资料的 · 家里的 Mac mini");
+  await app.press("家里的 Mac mini");
+  await app.press("查资料的");
   await app.type("名字", "读书");
   await app.press("建好它");
   expect(sent(app).at(-1)).toBe("h1: agent_create - 读书 on claude like 1");
   await app.press("新 agent");
+  // Each computer's templates, with the computer.
+  expect(app.texts()).not.toContain("删掉");
+  await app.press("家里的 Mac mini");
   await app.press("删掉");
   await app.wait(5500);
   expect(sent(app).at(-1)).toBe("h1: template_remove 1");
@@ -216,13 +232,18 @@ test("the owner's log is one, and an action is undone where it was done", async 
   expect(sent(app).at(-1)).toMatch(/^h1: action_undo [0-9]{1,6}$/);
 });
 
-test("settings are one computer's at a time", async () => {
+test("what is the owner's own is set once for all; what is a computer's, for the one picked", async () => {
   const app = await page();
   await app.press("设置");
+  expect(app.texts()).toContain("每台电脑自己的");
+  expect(app.texts()).toContain("各台电脑自己的");
   await app.press("东京");
+  expect(sent(app)).toEqual(['here: settings_update {"timeZone":"Asia/Tokyo"}']);
+  // Below, one computer's own: picking another leaves what is above as it is.
   await app.press("家里的 Mac mini");
-  await app.press("东京");
-  expect(sent(app)).toEqual(['here: settings_update {"timeZone":"Asia/Tokyo"}', 'h1: settings_update {"timeZone":"Asia/Tokyo"}']);
+  expect(app.texts().filter((t) => t === "东京")).toHaveLength(1);
+  await app.press("一律不许");
+  expect(sent(app).at(-1)).toBe('h1: settings_update {"approvals":"deny"}');
 });
 
 test("what is held for one computer goes to that one when another is picked", async () => {
@@ -245,6 +266,14 @@ test("one that cannot be reached is said, and its agents stay without their butt
   await app.wait(600);
   expect(app.texts()).toContain("家里的 Mac mini · 连不上");
   expect(app.texts()).toContain("2 台电脑，1 台连不上");
+  expect(app.texts()).toContain("「家里的 Mac mini」现在连不上，它的 agent 是最后一次看到的样子");
+  // The footer and the bar lead to the computers.
+  await app.press("看看");
+  expect(app.texts()).toContain("这个应用看着的");
+  await app.press("现在");
+  await app.press("2 台电脑，1 台连不上，看电脑");
+  expect(app.texts()).toContain("这个应用看着的");
+  await app.press("现在");
   await app.press("家务 PA");
   expect(app.texts()).toContain("连不上家里的 Mac mini");
   expect(app.texts()).not.toContain("暂停");
@@ -340,7 +369,7 @@ test("a plugin is each computer's own: installed, given and taken away where it 
   await app.press("家里的 Mac mini");
   await app.type("插件的目录", "~/plugins/other");
   await app.press("装上");
-  await app.press("给谁用 field-notes · 家里的 Mac mini：家务 PA");
+  await app.press("给谁用 field-notes：家务 PA");
   await app.press("移除 >> nth=1");
   await app.wait(5500);
   expect(sent(app)).toEqual(["h1: package_install ~/plugins/other", "h1: package_set work field-notes false", "h1: package_remove field-notes"]);

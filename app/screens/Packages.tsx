@@ -9,7 +9,7 @@ import type { AgentView, Command, PackageUse, PackageView, PartView, PluginSetti
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { hostOf, mark } from "../data/ids";
-import { dayWord, hm, installWord, nameThen, packageHolds, partLine, partName, partProblem, pluginStatus, PRIVATE_FIRST, refusalWord, signInWord, unusableLine, codeLine, optionsWord, settingName, sourceWord } from "../data/words";
+import { dayWord, hm, installWord, onComputer, nameThen, packageHolds, partLine, partName, partProblem, pluginStatus, PRIVATE_FIRST, refusalWord, signInWord, unusableLine, codeLine, optionsWord, settingName, sourceWord } from "../data/words";
 import { Quiet } from "./parts";
 import { panel, SignIn, signInLabel, signingIn } from "./SignIn";
 
@@ -31,7 +31,17 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
   const hosts = () => props.hosts?.all() ?? [];
   /** Which computer it goes to, by the host's key. */
   const to = signal("");
-  const shown = () => props.s.packages.filter((p) => props.agents.some((a) => hostOf(a.id)[0] === hostOf(p.id)[0]) || !props.agents.length);
+  const several = () => hosts().length > 1;
+  /** By computer, in the order they are followed. */
+  const order = (p: PackageView) => hosts().findIndex((h) => h.key === hostOf(p.id)[0]);
+  const shown = () => props.s.packages.filter((p) => props.agents.some((a) => hostOf(a.id)[0] === hostOf(p.id)[0]) || !props.agents.length).sort((a, b) => order(a) - order(b));
+  /** Above the first of a computer's, where there are several. */
+  const heading = (i: number) => {
+    const key = hostOf(shown()[i]!.id)[0];
+    return several() && (i === 0 || hostOf(shown()[i - 1]!.id)[0] !== key) ? hosts().find((h) => h.key === key)?.name : undefined;
+  };
+  /** Where a directory to install from is. */
+  const onWhich = () => onComputer(several() ? hosts().find((h) => h.key === to()) : hosts()[0]);
   /** `again`: the one it updates; `busy` is it, or the name of one from a source, or "" for the directory typed. */
   const install = async (from: From, key: string, again?: string) => {
     if (busy() !== null || ("path" in from && !from.path.trim())) return;
@@ -59,68 +69,77 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
           const key = () => hostOf(p().id)[0];
           const agents = () => props.agents.filter((a) => hostOf(a.id)[0] === key());
           return (
-            <ItemRow
-              title={p().name}
-              first={i() === 0}
-              acts={[{ label: busy() === p().id ? "正在更新" : "从那里更新", onPress: () => void install(fromOf(p(), props.s), key(), p().id), stay: true }, { label: "移除", tone: "danger", onPress: () => props.onRemove(p()) }]}
-              brief={() => (
-                <View class="flex-1" style={{ minWidth: 0 }}>
-                  <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{[p().name, p().version].filter(Boolean).join(" ")}</Text>
-                  <Text style={{ ...type.caption, color: p().problems.some((x) => x.state === "failed") || (p().code && !p().code!.trusted) ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{p().problems.length ? partProblem(p().problems[0]!) : p().code && !p().code!.trusted ? codeLine(p(), props.s.now) : p().description || packageHolds(p())}</Text>
-                </View>
-              )}
-            >
-              <Row first={i() === 0 || !!screens} top>
-                <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
-                  <View>
-                    <View class="flex-row items-center gap-2">
-                      <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), flexShrink: 1, numberOfLines: 1 }}>{p().name}</Text>
-                      <If when={p().version}>
-                        <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, numberOfLines: 1 }}>{p().version}</Text>
+            <>
+              <If when={heading(i())}>
+                {(name) => (
+                  <View style={{ paddingTop: i() ? 16 : 0, paddingBottom: 4 }}>
+                    <Label>{name()}</Label>
+                  </View>
+                )}
+              </If>
+              <ItemRow
+                title={p().name}
+                first={i() === 0 || !!heading(i())}
+                acts={[{ label: busy() === p().id ? "正在更新" : "从那里更新", onPress: () => void install(fromOf(p(), props.s), key(), p().id), stay: true }, { label: "移除", tone: "danger", onPress: () => props.onRemove(p()) }]}
+                brief={() => (
+                  <View class="flex-1" style={{ minWidth: 0 }}>
+                    <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{[p().name, p().version].filter(Boolean).join(" ")}</Text>
+                    <Text style={{ ...type.caption, color: p().problems.some((x) => x.state === "failed") || (p().code && !p().code!.trusted) ? token("destructive") : token("muted-foreground"), numberOfLines: 1 }}>{p().problems.length ? partProblem(p().problems[0]!) : p().code && !p().code!.trusted ? codeLine(p(), props.s.now) : p().description || packageHolds(p())}</Text>
+                  </View>
+                )}
+              >
+                <Row first={i() === 0 || !!screens || !!heading(i())} top>
+                  <View class="flex-1 gap-2" style={{ minWidth: 0 }}>
+                    <View>
+                      <View class="flex-row items-center gap-2">
+                        <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), flexShrink: 1, numberOfLines: 1 }}>{p().name}</Text>
+                        <If when={p().version}>
+                          <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 0, numberOfLines: 1 }}>{p().version}</Text>
+                        </If>
+                      </View>
+                      <If when={p().description}>
+                        <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{p().description}</Text>
+                      </If>
+                      <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
+                      <Each of={p().servers} key={(x) => x.name}>
+                        {(x) => <Meta one>{`${x().name}：${x().at}`}</Meta>}
+                      </Each>
+                      <Each of={p().problems} key={(x) => x.id}>
+                        {(x) => <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 3 }}>{partProblem(x())}</Text>}
+                      </Each>
+                    </View>
+                    <If when={p().code}>
+                      <Code p={p()} now={props.s.now} send={props.send} open={props.code === p().id} />
+                    </If>
+                    <If when={agents().length}>
+                      <Label>给谁用</Label>
+                      <Toggles
+                        label={`给谁用 ${p().name}`}
+                        items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
+                        on={props.s.uses.filter((u) => u.package === p().id && u.on).map((u) => u.agent)}
+                        onChange={(agent, on) => void props.send({ kind: "package_set", agent, package: p().id, on }, on ? "没给它" : "没停用")}
+                      />
+                    </If>
+                    <View class="flex-row flex-wrap items-center gap-4">
+                      <Meta one>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Meta>
+                      <If when={!screens}>
+                        <Action label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
+                        <Action label="移除" tone="danger" onPress={() => props.onRemove(p())} />
                       </If>
                     </View>
-                    <If when={p().description}>
-                      <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{p().description}</Text>
-                    </If>
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
-                    <Each of={p().servers} key={(x) => x.name}>
-                      {(x) => <Meta one>{`${x().name}：${x().at}`}</Meta>}
-                    </Each>
-                    <Each of={p().problems} key={(x) => x.id}>
-                      {(x) => <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 3 }}>{partProblem(x())}</Text>}
-                    </Each>
                   </View>
-                  <If when={p().code}>
-                    <Code p={p()} now={props.s.now} send={props.send} open={props.code === p().id} />
-                  </If>
-                  <If when={agents().length}>
-                    <Label>给谁用</Label>
-                    <Toggles
-                      label={`给谁用 ${p().name}`}
-                      items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
-                      on={props.s.uses.filter((u) => u.package === p().id && u.on).map((u) => u.agent)}
-                      onChange={(agent, on) => void props.send({ kind: "package_set", agent, package: p().id, on }, on ? "没给它" : "没停用")}
-                    />
-                  </If>
-                  <View class="flex-row flex-wrap items-center gap-4">
-                    <Meta one>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Meta>
-                    <If when={!screens}>
-                      <Action label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
-                      <Action label="移除" tone="danger" onPress={() => props.onRemove(p())} />
-                    </If>
-                  </View>
-                </View>
-              </Row>
-            </ItemRow>
+                </Row>
+              </ItemRow>
+            </>
           );
         }}
       </Each>
       <View style={{ paddingTop: 12, marginTop: shown().length ? 0 : 12, borderTopWidth: 1, borderColor: token("border"), gap: 12 }}>
-        <If when={hosts().length > 1}>
+        <If when={several()}>
           <Choices label="装在哪台电脑" items={hosts().map((h) => ({ id: h.key || "here", label: h.name }))} value={to() || "here"} onChange={(id) => to.set(id === "here" ? "" : id)} />
         </If>
         <Hub desk={props.desk} s={props.s} there={there()} busy={busy()} send={props.send} onInstall={(source, name, again) => void install({ source, name }, to(), again)} />
-        <Field label="装一个" error={error()} hint={done() ?? "daemon 那台电脑上的一个目录。会复制一份，那个目录后来改了，这里不会跟着变"}>
+        <Field label="装一个" error={error()} hint={done() ?? `${onWhich()}的一个目录。会复制一份，那个目录后来改了，这里不会跟着变`}>
           <View class="flex-row items-center gap-2">
             <TextField grow placeholder="~/plugins/some-plugin" label="插件的目录" value={path()} onChange={(v) => (path.set(v), error.set(null))} onSubmit={() => void install({ path: path() }, to())} />
             <Button label={busy() === "" ? "正在装" : "装上"} onPress={() => void install({ path: path() }, to())} />
@@ -230,7 +249,7 @@ export function Approve(props: { t: TrustView; onRun: () => void; onLater: () =>
   );
   return (
     <View style={panel()}>
-      <Text style={{ ...type.body, color: token("foreground") }}>它要在 daemon 那台电脑上运行这个，用你的身份：你能读写的它都能</Text>
+      <Text style={{ ...type.body, color: token("foreground") }}>它要在装它的那台电脑上运行这个，用你的身份：你能读写的它都能</Text>
       <View selectable class="gap-2">
         {line("命令", [props.t.command, ...props.t.args].join(" "))}
         {line("在哪个目录", props.t.cwd)}

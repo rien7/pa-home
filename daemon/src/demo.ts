@@ -146,5 +146,5 @@ export function seedDemo(store: Store, home: string): void {
   store.setOwner({ id: "owner", name: "我" });
   const at = Date.now();
   for (const [i, a] of ([{ id: "work", name: "工作 PA", tone: "blue" }, { id: "life", name: "生活 PA", tone: "green" }] as const).entries())
-    store.add({ ...a, host: "", runtime: "demo", dir: join(home, "agents", a.id), paused: false, createdAt: at + i });
+    store.add({ ...a, runtime: "demo", dir: join(home, "agents", a.id), paused: false, createdAt: at + i });
 }

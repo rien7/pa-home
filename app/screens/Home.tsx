@@ -54,13 +54,14 @@ function callOf(a: AgentView, s: Snapshot) {
   return well(a) && c ? { tool: c.tool, title: c.title ?? c.tool, since: since(c.startedAt, s.now) } : undefined;
 }
 
-export function Presence(props: { s: Snapshot; agent: AgentView; onFix?: (runtime: string) => void }) {
+/** `on`: the computer it is on, where there are several; one out of reach says so already. */
+export function Presence(props: { s: Snapshot; agent: AgentView; on?: string; onFix?: (runtime: string) => void }) {
   return (
     <AgentCard
       name={props.agent.name}
       tone={props.agent.tone}
       mood={moodOf(props.agent, props.s)}
-      status={statusOf(props.agent, props.s)}
+      status={[awayOf(props.agent) ? undefined : props.on, statusOf(props.agent, props.s)].filter(Boolean).join(" · ")}
       waiting={openAsks(props.s, props.agent.id).length}
       call={callOf(props.agent, props.s)}
       fix={fixOf(props.agent, props.onFix)}
@@ -223,7 +224,7 @@ export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: stri
 }
 const staleIn = (s: Snapshot, scope: Scope) => s.projects.filter((p) => untouched(p) && (scope === "all" || p.agents.includes(scope))).sort((a, b) => untouched(b)! - untouched(a)!);
 
-export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void }) {
+export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alerts?: Alerts; ask?: AskRef; extended?: Extended; onSection?: (id: Section) => void; onUsage?: () => void; onContacts?: () => void; onFix?: (runtime: string) => void; onEdit?: (agent: string) => void; onRemove?: (agent: string, name: string) => void; onTask?: (agent: string, id: string) => void; onProject?: (id: string) => void; /** Where there are several computers: the heading of an agent's, and its name. */ groupOf?: (agent: string) => string | undefined; nameOn?: (agent: string) => string | undefined }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agents = () => s().agents.filter((a) => inScope(props.scope, a.id));
   const failed = signal<string | null>(null);
@@ -262,7 +263,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
             <Each of={agents()} key={(a) => a.id}>
               {(a) => (
                 <View style={col(1)}>
-                  <Presence s={s()} agent={a()} onFix={props.onFix} />
+                  <Presence s={s()} agent={a()} on={props.nameOn?.(a().id)} onFix={props.onFix} />
                 </View>
               )}
             </Each>
@@ -271,7 +272,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
       >
         <AgentRoster
           now={hm(s().now)}
-          agents={agents().map((a) => ({ id: a.id, name: a.name, host: a.host, tone: a.tone, mood: moodOf(a, s()), status: [statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, group: props.groupOf?.(a.id), tone: a.tone, mood: moodOf(a, s()), status: [props.groupOf?.(a.id) && awayOf(a) ? undefined : statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id) }))}
         />
       </If>
       <View style={cols()}>

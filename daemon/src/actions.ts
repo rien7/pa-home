@@ -101,7 +101,7 @@ export interface Before {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const FIELDS: AgentField[] = ["name", "tone", "host", "runtime", "model", "effort", "serviceTier", "cwd", "maxWorkers", "approvals"];
+const FIELDS: AgentField[] = ["name", "tone", "runtime", "model", "effort", "serviceTier", "cwd", "maxWorkers", "approvals"];
 const pick = <T extends object>(from: T, keys: (keyof T)[]): Partial<T> => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])) as Partial<T>;
 
 /** Which project it was in, and the agent whose own it is. */
@@ -221,12 +221,15 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return [{ topic: "judge", did: { kind: c.kind, ...(c.judge ? { provider: c.judge.provider } : {}) } }];
     case "rule_remove":
       return made.rule?.back ? [{ agent: c.agent, topic: `rule:${c.agent}:${c.rule}`, did: { kind: c.kind, title: made.rule.title }, undo: { kind: "rule_back", agent: c.agent, rule: made.rule.back } }] : [];
+    // A copy of what was set on another computer: it is in the log there.
     case "owner_update": {
+      if (c.at !== undefined) return [];
       const { name } = was.owner;
       if (name === after.owner.name) return [];
       return [{ topic: "owner", did: { kind: c.kind, ...(name ? { was: name } : {}), name: after.owner.name ?? "" }, ...(name ? { undo: { kind: "owner_update", name } } : {}) }];
     }
     case "settings_update":
+      if (c.at !== undefined) return [];
       return (Object.keys(c.settings) as (keyof Settings)[])
         .filter((k) => !same(was.settings[k], after.settings[k]))
         .map((k) => ({ topic: `settings:${k}`, did: { kind: c.kind, setting: k, was: pick(was.settings, [k]), now: pick(after.settings, [k]) }, undo: { kind: c.kind, settings: { [k]: was.settings[k] ?? null } } }));

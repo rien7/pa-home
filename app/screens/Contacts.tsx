@@ -259,7 +259,7 @@ function TelegramForm(props: { desk: Desk; agent: AgentView; onClose: () => void
   return (
     <View style={panel()}>
       <Text style={{ ...type.body, color: token("foreground") }}>{`给「${props.agent.name}」建一个机器人：在 Telegram 里找 @BotFather，发 /newbot，照它说的起好名字，它会给你一串口令。`}</Text>
-      <Field label="口令" error={error()} hint={`只存在这台电脑上，加了密`}>
+      <Field label="口令" error={error()} hint="只存在它所在的电脑上，加了密">
         <View class="flex-row items-center gap-2">
           <TextField grow secret placeholder="粘贴口令" label="机器人的口令" value={draft()} onChange={(v) => (draft.set(v), error.set(null))} onSubmit={() => void go()} />
           <Button kind="primary" label={busy() ? "正在接" : "接上"} onPress={() => void go()} />
@@ -310,7 +310,7 @@ function LarkForm(props: { desk: Desk; agent: AgentView; region?: LarkRegion | u
       <Field label="App ID" error={at("app")}>
         <TextField grow placeholder="cli_…" label="App ID" value={id()} onChange={(v) => set(() => id.set(v))} />
       </Field>
-      <Field label="App Secret" error={at("secret")} hint="只存在这台电脑上，加了密">
+      <Field label="App Secret" error={at("secret")} hint="只存在它所在的电脑上，加了密">
         <View class="flex-row items-center gap-2">
           <TextField grow secret placeholder="粘贴 App Secret" label="App Secret" value={secret()} onChange={(v) => set(() => secret.set(v))} onSubmit={() => void go()} />
           <Button kind="primary" label={busy() ? "正在接" : "接上"} onPress={() => void go()} />

@@ -36,7 +36,7 @@ export function makePlace(): Place {
   return {
     dir,
     store,
-    add: (a) => store.add({ tone: "blue", host: "here", runtime: "demo", ...a, dir: join(dir, "agents", a.id), paused: false, createdAt: ++n }),
+    add: (a) => store.add({ tone: "blue", runtime: "demo", ...a, dir: join(dir, "agents", a.id), paused: false, createdAt: ++n }),
     host: (o = {}) => createHost({ store, home: dir, tail: () => String(++ids), ...(process.env.PA_TEST_LOG ? { log: console.log } : {}), runtime: (_id, agent) => ({ runtime: demoRuntime(agent, 30), extra: demoTools() }), ...o }),
     gone() {
       store.close();

@@ -24,7 +24,7 @@ const start = (o: Parameters<Place["host"]>[0] = {}) => {
 const view = async (id: string): Promise<AgentView | undefined> => (await desk.snapshot()).agents.find((a) => a.id === id);
 const inState = (id: string, state: AgentView["state"]) => until(async () => ((await view(id))?.state === state ? view(id) : null), `${id} is ${state}`);
 const send = (c: Command) => desk.command(c);
-const spec = (over: Partial<AgentSpec> = {}): AgentSpec => ({ name: "Work", tone: "blue", host: "", runtime: "demo", ...over });
+const spec = (over: Partial<AgentSpec> = {}): AgentSpec => ({ name: "Work", tone: "blue", runtime: "demo", ...over });
 
 beforeEach(() => {
   place = makePlace();
@@ -42,7 +42,8 @@ describe("making and changing an agent", () => {
     const first = host.agents()[0]!.hosted;
     const made = await send({ kind: "agent_create", spec: spec({ name: "  Work PA " }) });
     expect(made).toEqual({ ok: true, agent: "work-pa-2" });
-    expect(await inState("work-pa-2", "running")).toMatchObject({ name: "Work PA", version: 1, runtime: "demo", host: "" });
+    expect(await inState("work-pa-2", "running")).toMatchObject({ name: "Work PA", version: 1, runtime: "demo" });
+    expect(await view("work-pa-2")).not.toHaveProperty("host");
     // The one that was there was not touched.
     expect(host.agents()[0]!.hosted).toBe(first);
     expect(await send({ kind: "text", agent: "work-pa-2", text: "周六去吗？" })).toEqual({ ok: true });
@@ -125,12 +126,12 @@ describe("making and changing an agent", () => {
     expect(r.ok ? null : [r.code, r.field]).toEqual(["invalid", "serviceTier"]);
   });
 
-  test("a new face or host name is only shown: no restart", async () => {
+  test("a new face is only shown: no restart", async () => {
     place.add({ id: "work", name: "Work" });
     start();
     await inState("work", "running");
     const was = host.agents()[0]!.hosted;
-    await send({ kind: "agent_update", agent: "work", version: 1, spec: spec({ tone: "violet", host: "Mac mini" }) });
+    await send({ kind: "agent_update", agent: "work", version: 1, spec: spec({ tone: "violet" }) });
     await until(async () => (await view("work"))?.tone === "violet", "the new tone shows");
     expect(host.agents()[0]!.hosted).toBe(was);
   });

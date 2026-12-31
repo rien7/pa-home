@@ -15,7 +15,7 @@ import { floatShadow, narrow, num, type, type Mood, type Tone } from "../theme";
 export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
 export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean; /** The group it is in, said above its first; sections of one group come together. Left out: the first group, which has no heading. */ group?: string; /** Setup: small, at the sidebar's foot. */ foot?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
-type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
+type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; /** The footer opens where the link is settled: the computers. */ onFooter?: () => void; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean };
 
 /** All agents in one mark, their faces side by side: none yet, an empty outline; one large; two, three or four small in a square; past four, three and how many more. */
 function AllMark(props: { agents: ShellAgent[] }) {
@@ -170,9 +170,20 @@ function Sidebar(props: Props) {
         <View class="gap-0.5" style={{ borderTopWidth: props.sections.some((x) => x.foot) ? 1 : 0, borderColor: token("sidebar-border"), paddingTop: 8 }}>
           <Each of={props.sections.filter((x) => x.foot)}>{(s) => <SectionRow {...props} s={s()} quiet />}</Each>
           <If when={props.footer}>
-            <View class="flex-row flex-wrap gap-2 px-2" style={{ paddingTop: 6 }}>
+            <View
+              role={props.onFooter ? "button" : undefined}
+              onPress={props.onFooter}
+              accessibilityLabel={props.onFooter ? `${props.footer}，看电脑` : undefined}
+              class="flex-row items-center gap-2 px-2"
+              style={{ marginTop: 6, minHeight: token("height-control-sm"), borderRadius: token("radius-row") }}
+              hoverStyle={props.onFooter ? { backgroundColor: token("sidebar-accent") } : undefined}
+              focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
+            >
               <Icon name="bridges" size={14} color={token("muted-foreground")} />
-              <Text style={{ ...type.micro, color: token("muted-foreground") }}>{props.footer}</Text>
+              <Text class="flex-1" style={{ ...type.micro, color: token("muted-foreground") }}>{props.footer}</Text>
+              <If when={props.onFooter}>
+                <Icon name="chevron" size={12} color={token("muted-foreground")} />
+              </If>
             </View>
           </If>
         </View>

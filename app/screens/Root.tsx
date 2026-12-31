@@ -54,8 +54,8 @@ type Shown = { page: Nav; own?: boolean } | { item: Item };
 /** Pages whose things are some agent's: there one picks whose. */
 const OF_AGENTS: Section[] = ["now", "streams", "tasks", "reminders", "more", "projects", "memory", "contacts", "grants", "journal", "usage", "plugins"];
 
-/** The pages of 设置, about one computer at a time. */
-const OF_ONE = ["settings", "diagnostics", "backups"];
+/** The pages about one computer at a time: with several, which is picked at the top. 设置 is the owner's and the app's first, and then one computer's (`SettingsPage`). */
+const OF_ONE = ["diagnostics", "backups", "runtimes"];
 
 /** Where the pages go, and back: the desktop's one page changes; a phone's opens a screen over this one, or goes to its tab. */
 type Way = { go: (n: Partial<Nav>) => void; /** Out of a page that was led to: to `to`, where nothing is under it. */ back: (to?: Partial<Nav>) => void };
@@ -69,7 +69,14 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     go: (n) => nav.set({ ...nav(), task: undefined, ask: undefined, runtime: undefined, turn: undefined, stream: undefined, project: undefined, given: undefined, edit: undefined, back: undefined, ...n }),
     back: (to) => desktop.go(to ?? {}),
   };
-  const { go, back } = screens?.way ?? desktop;
+  const { go: way, back } = screens?.way ?? desktop;
+  /** Whose settings, runtimes, backups are open, by the host's key. */
+  const setting = signal("");
+  /** A runtime is on one computer: its page opens there. */
+  const go = (n: Partial<Nav>) => {
+    if (n.runtime) setting.set(hostOf(n.runtime)[0]);
+    way(n);
+  };
   const extension = (section: Section) => props.extended?.sections().find((x) => ofExtension(x.id) === section);
   /** An extension's page that is gone, or not there yet, leaves 现在. */
   const section = (): Section => (nav().section.startsWith("x:") && !extension(nav().section) ? "now" : nav().section);
@@ -100,8 +107,6 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
   };
   const toRuntime = (runtime?: string) => go({ section: "runtimes", runtime, back: true });
   const several = () => (props.hosts?.all().length ?? 1) > 1;
-  /** Whose settings are open, by the host's key. */
-  const setting = signal("");
   const picked = () => props.hosts?.all().find((h) => h.key === setting()) ?? props.hosts?.all()[0];
   /** One computer's own desk, when there are several; else the one there is. */
   const one = () => (several() ? picked()!.desk : props.desk);
@@ -111,8 +116,14 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
     const h = props.hosts!.all().find((x) => x.key === hostOf(id)[0]);
     return h && `${h.name}${h.desk.link() === "live" || h.desk.link() === "connecting" ? "" : " · 连不上"}`;
   };
+  /** The computer an agent is on, by its name, where there are several. */
+  const nameOn = (id: string) => (several() ? props.hosts!.all().find((x) => x.key === hostOf(id)[0])?.name : undefined);
   /** What the heading above it says already is not said again. */
-  const subOf = (a: AgentView, snap: Snapshot) => (several() && (awayOf(a) || a.host === props.hosts!.all().find((x) => x.key === hostOf(a.id)[0])?.name) ? undefined : agentSub(a, snap));
+  const subOf = (a: AgentView, snap: Snapshot) => (several() && awayOf(a) ? undefined : agentSub(a, snap));
+  /** The page of the computers, where there is one. */
+  const toHosts = () => (props.hosts ? go({ section: "hosts" }) : undefined);
+  /** What a time zone left to each computer says it follows. */
+  const ownZone = () => (several() ? "各台电脑自己的" : nowhere() ? `跟着「${props.hosts!.all()[0]?.name ?? ""}」` : "跟着这台电脑");
   const away = () => (props.hosts?.all() ?? []).filter((h) => h.desk.link() !== "live").length;
   const footer = () => (several() ? (away() ? `${props.hosts!.all().length} 台电脑，${away()} 台连不上` : `连着 ${props.hosts!.all().length} 台电脑`) : linkSaid(props.desk).title);
   /** Nothing of an agent that is not here any more stays open. */
@@ -212,7 +223,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                 }}
                 onRuntime={toRuntime}
                 onLike={like}
-                hosts={props.hosts}
+                hosts={several() ? props.hosts : undefined}
                 onMove={move}
               />
             </If>
@@ -220,7 +231,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         </Page>
       </If>
       <If when={section() === "now" && snap().agents.length > 0}>
-        <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => go({ section: "tasks", task: { agent, id } })} onProject={(project) => go({ section: "projects", project })} />
+        <Home desk={props.desk} updates={props.updates} alerts={props.alerts} extended={props.extended} onSection={(id) => go({ section: id })} ask={nav().ask} scope={nav().scope} onEdit={edit} onRemove={remove} onUsage={() => go({ section: "usage" })} onContacts={() => go({ section: "contacts" })} onFix={(runtime) => go({ section: "runtimes", runtime })} onTask={(agent, id) => go({ section: "tasks", task: { agent, id } })} onProject={(project) => go({ section: "projects", project })} groupOf={groupOf} nameOn={nameOn} />
       </If>
       <If when={section() === "tasks"}>
         <If when={nav().task} else={<TasksPage desk={props.desk} scope={nav().scope} onOpen={(agent, id) => go({ section: "tasks", task: { agent, id } })} />}>
@@ -268,15 +279,31 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
       </If>
       <If when={several() && OF_ONE.includes(section())}>
         <View style={{ paddingHorizontal: padX(), paddingTop: phone() ? 12 : 24, paddingBottom: phone() ? 8 : 0 }}>
-          <Choices label="哪台电脑" items={props.hosts!.all().map((h) => ({ id: h.key || HERE, label: h.name }))} value={picked()!.key || HERE} onChange={(id) => setting.set(id === HERE ? "" : id)} />
+          <ComputerPick hosts={props.hosts!} on={picked()!.key} onPick={(key) => setting.set(key)} />
         </View>
+      </If>
+      <If when={section() === "settings"}>
+        <SettingsPage
+          desk={props.desk}
+          one={one()}
+          which={setting()}
+          zone={ownZone()}
+          pick={several() ? <ComputerPick hosts={props.hosts!} on={picked()!.key} onPick={(key) => setting.set(key)} /> : undefined}
+          away={several() && !one().snapshot() ? <Waiting updates={props.updates} desk={one()} far={picked()!.key ? picked()!.name : undefined} /> : undefined}
+          alerts={props.alerts}
+          updates={props.updates}
+          onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))}
+          onDiagnostics={() => go({ section: "diagnostics" })}
+          onBackups={() => go({ section: "backups" })}
+          onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined}
+        />
       </If>
       {/* A page each: what is typed and read for one is not the other's. */}
       <Each of={OF_ONE.includes(section()) ? [setting()] : []} key={(k) => k}>
         {() => (
           <If when={one().snapshot()} else={<Waiting updates={props.updates} desk={one()} far={several() && picked()!.key ? picked()!.name : undefined} />}>
-            <If when={section() === "settings"}>
-              <SettingsPage desk={one()} alerts={props.alerts} updates={props.updates} onEdit={(id) => edit(mark(several() ? picked()!.key : "", id))} onDiagnostics={() => go({ section: "diagnostics" })} onBackups={() => go({ section: "backups" })} onHosts={props.hosts ? () => go({ section: "hosts" }) : undefined} />
+            <If when={section() === "runtimes"}>
+              <RuntimesPage desk={one()} first={nav().runtime && hostOf(nav().runtime!)[1]} back={nav().back && !screens ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
             </If>
             <If when={section() === "backups"}>
               <BackupsPage desk={one()} onBack={up} />
@@ -288,9 +315,6 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         )}
       </Each>
       <If when={section() === "hosts" ? props.hosts : undefined}>{(h) => <HostsPage hosts={h()} onBack={up} />}</If>
-      <If when={section() === "runtimes"}>
-        <RuntimesPage desk={props.desk} first={nav().runtime} back={nav().back && !screens ? { label: draft()?.agent ? "接着改设置" : "接着建 agent", press: () => (snap().agents.length ? go({ section: "agent", edit: draft()?.agent }) : go({ section: "now" })) } : undefined} />
-      </If>
     </>
   );
   /** On a phone, the computer it follows first; else the daemon of this one. */
@@ -303,13 +327,14 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
             when={screens}
             else={
               <View class="flex-1">
-                <LinkBar desk={props.desk} />
+                <LinkBar desk={props.desk} hosts={several() || nowhere() ? props.hosts : undefined} onHosts={toHosts} />
                 <AppShell
                   agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
                   sections={sections(snap())}
                   scope={nav().scope}
                   section={["diagnostics", "backups", "hosts"].includes(section()) ? "settings" : section()}
                   footer={footer()}
+                  onFooter={props.hosts ? toHosts : undefined}
                   onAdd={add}
                   adding={section() === "agent" && !draft()?.agent}
                   onScope={(id) => go({ scope: id, ...(section() === "agent" ? { section: "now" as const } : {}) })}
@@ -331,8 +356,8 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
                   onTab={(id) => at().open(id as TabId)}
                   deep={at().stack().routes().length > 1}
                   top={
-                    <Top shown={props.desk.link() !== "live" || !!held.pending() || !!held.note() || !!moving()}>
-                      <LinkBar desk={props.desk} />
+                    <Top shown={(several() || nowhere() ? props.hosts!.all().some((h) => h.desk.link() !== "live" && h.desk.link() !== "connecting") : props.desk.link() !== "live") || !!held.pending() || !!held.note() || !!moving()}>
+                      <LinkBar desk={props.desk} hosts={several() || nowhere() ? props.hosts : undefined} onHosts={toHosts} />
                       {told()}
                     </Top>
                   }
@@ -500,6 +525,11 @@ export function Moving(props: { name: string; to: string; share: number }) {
 
 /** This machine, among the choices. */
 const HERE = "here";
+
+/** Which computer a page is about, at its top, where there are several. */
+export function ComputerPick(props: { hosts: Hosts; on: string; onPick: (key: string) => void }) {
+  return <Choices label="哪台电脑" items={props.hosts.all().map((h) => ({ id: h.key || HERE, label: h.name, ...(h.desk.link() === "live" || h.desk.link() === "connecting" ? {} : { note: "连不上" }) }))} value={props.on || HERE} onChange={(id) => props.onPick(id === HERE ? "" : id)} />;
+}
 
 /** Before the first snapshot: what is being reached, and what to do when it cannot be. `far`: another computer, by name. */
 function Waiting(props: { desk: Desk; updates?: Updates; far?: string; /** A phone's: the computers it follows, while none answers. */ onHosts?: () => void }) {

@@ -39,7 +39,7 @@ export function cleaner(s: Snapshot, more: { userHome?: string; user?: string } 
     // One letter would be found in every word.
     if (name && name.trim().length > 1 && !names.has(name)) names.set(name, as);
   };
-  s.agents.forEach((a, i) => (put(a.id, `agent-${i + 1}`), put(a.name, `agent-${i + 1}`), put(a.host, "a-computer"), put(a.cwd, "a-directory")));
+  s.agents.forEach((a, i) => (put(a.id, `agent-${i + 1}`), put(a.name, `agent-${i + 1}`), put(a.cwd, "a-directory")));
   s.removed.forEach((a) => (put(a.id, "removed-agent"), put(a.name, "removed-agent")));
   s.templates.forEach((t) => put(t.name, "a-template"));
   // The one about the owner and the agents' own have names put above and below.

@@ -51,7 +51,7 @@ test("a place that is taken is said; a file from elsewhere is looked into first"
   await app.waitFor("text:没恢复成：这里另有一个 agent 占着它的位置，先移除那个");
   await app.type("备份文件的路径", "/nowhere.tar");
   await app.press("看看里面");
-  await app.waitFor("text:那里没有备份，或者不是这里做的。要写 daemon 那台电脑上的完整路径");
+  await app.waitFor("text:那里没有备份，或者不是这里做的。要写 agent 所在的电脑上的完整路径");
   await app.clear("备份文件的路径");
   await app.type("备份文件的路径", "/home/owner/.pa-home/exports/life-20261221-120000.tar.gz");
   await app.press("看看里面");

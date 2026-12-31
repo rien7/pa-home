@@ -92,7 +92,7 @@ export function Screen(props: { desk: Desk; at: Where; go: (w: Partial<Where>) =
         <RuntimesPage desk={props.desk} />
       </If>
       <If when={props.at.section === "settings"}>
-        <SettingsPage desk={props.desk} onEdit={() => {}} onDiagnostics={() => {}} onBackups={() => {}} />
+        <SettingsPage desk={props.desk} zone="跟着这台电脑" onEdit={() => {}} onDiagnostics={() => {}} onBackups={() => {}} />
       </If>
     </View>
   );

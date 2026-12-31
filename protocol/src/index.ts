@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 38;
+export const PROTOCOL = 39;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -137,8 +137,6 @@ export type ApprovalMode = "ask" | "allow" | "deny";
 export interface AgentSpec {
   name: string;
   tone: Tone;
-  /** Where it runs, in the owner's words; may be empty. */
-  host: string;
   /** An oar runtime id (`claude`, `codex`, …). */
   runtime: string;
   /** Absent: the runtime's own default. */
@@ -1219,6 +1217,15 @@ export interface TemplateView {
   plugins: string[];
 }
 
+/**
+ * The settings that are the owner's own, not one computer's: the same on every
+ * daemon they follow. Each daemon keeps when it was last set (`Snapshot.setAt`);
+ * an app that follows several brings the others up to the newest
+ * (`settings_update` with `at`). The owner's name is one of them too.
+ */
+export type OwnSetting = "timeZone" | "language" | "notify" | "quiet";
+export const OWN_SETTINGS: readonly OwnSetting[] = ["timeZone", "language", "notify", "quiet"];
+
 /** What the owner sets for all agents. */
 export interface Settings {
   /** An IANA name; absent: the daemon's machine's. */
@@ -1457,6 +1464,8 @@ export interface Snapshot {
   now: number;
   owner: { id: string; name?: string };
   settings: Settings;
+  /** When the owner's name and each `OwnSetting` were last set here, or a copy of them came; absent: never, at its default. Absent in all from a daemon before protocol 39. */
+  setAt?: Partial<Record<"name" | OwnSetting, number>>;
   /** It is within the owner's quiet hours; they end then. */
   quietUntil?: number;
   host: HostView;
@@ -1542,10 +1551,15 @@ export type Command =
   | { kind: "attention_set"; agent: string; on?: boolean; level?: AttentionLevel; concerns?: { id?: string; label: string; about?: string }[]; sources?: AttentionSource[] }
   /** What judges for every agent; null: nothing does. `key` absent: the one kept stays, refused (`invalid`) when none is, or it was another provider's. */
   | { kind: "judge_set"; judge: { provider: JudgeProvider; model?: string; url?: string; key?: string } | null }
-  /** What the agents call the owner. */
-  | { kind: "owner_update"; name: string }
-  /** Change these; null takes one back to its default. Refused (`invalid`) with the one that is not. */
-  | { kind: "settings_update"; settings: { [K in keyof Settings]?: Settings[K] | null } }
+  /** What the agents call the owner. `at`: as on `settings_update`. */
+  | { kind: "owner_update"; name: string; at?: number }
+  /**
+   * Change these; null takes one back to its default. Refused (`invalid`) with the one that is not.
+   * `at`: a copy of what the owner set on another computer then, only of `OwnSetting`s: each is
+   * taken where it was set before (`Snapshot.setAt`, or at the same time to a value whose JSON
+   * sorts before it), and none goes in the owner's log.
+   */
+  | { kind: "settings_update"; settings: { [K in keyof Settings]?: Settings[K] | null }; at?: number }
   /** Start the daemon at login, or no longer. The one that runs goes on either way. */
   | { kind: "service_set"; on: boolean }
   /**

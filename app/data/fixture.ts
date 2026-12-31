@@ -114,13 +114,13 @@ export const usual: Snapshot = {
   now: NOW,
   owner: { id: "owner", name: "我" },
   settings: { notify: true, approvals: "ask", keepRemoved: 7 },
+  setAt: {},
   pushTargets: [],
   host: { versions: { daemon: "1.0.0", kit: "0.8.3", oar: "0.159.1" }, startedAt: at(8, 2), home: "/home/owner/.pa-home", timeZone: "Asia/Shanghai", service: { kind: "systemd", on: true } },
   agents: [
     {
       id: "work",
       name: "工作 PA",
-      host: "公司笔记本",
       tone: "blue",
       runtime: "claude",
       model: "opus",
@@ -141,7 +141,6 @@ export const usual: Snapshot = {
     {
       id: "life",
       name: "生活 PA",
-      host: "家里的 Mac mini",
       tone: "green",
       runtime: "claude",
       version: 1,
@@ -804,8 +803,8 @@ export const firstAgent: Snapshot = { ...fresh0(), runtimes: usual.runtimes };
 export const templated: Snapshot = {
   ...usual,
   templates: [
-    { id: "1", name: "查资料的", at: at(9, 30, 0, 12), spec: { tone: "violet", host: "", runtime: "claude", model: "sonnet", maxWorkers: 4 }, lines: 6, plugins: ["notes"] },
-    { id: "2", name: "空手的", at: at(18, 5, 0, 20), spec: { tone: "green", host: "", runtime: "codex", approvals: "allow" }, lines: 0, plugins: [] },
+    { id: "1", name: "查资料的", at: at(9, 30, 0, 12), spec: { tone: "violet", runtime: "claude", model: "sonnet", maxWorkers: 4 }, lines: 6, plugins: ["notes"] },
+    { id: "2", name: "空手的", at: at(18, 5, 0, 20), spec: { tone: "green", runtime: "codex", approvals: "allow" }, lines: 0, plugins: [] },
   ],
 };
 /** One agent was removed two days ago. */
@@ -1073,7 +1072,7 @@ export const mini: Snapshot = {
   ...fresh,
   settings: { ...usual.settings, approvals: "allow" },
   host: { ...usual.host, home: "/Users/owner/.pa-home", service: { kind: "launchd", on: true } },
-  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", host: "", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [], projects: [] }],
+  agents: [{ ...usual.agents[1]!, id: "work", name: "家务 PA", tone: "violet", runtime: "claude", turn: null, calls: [], next: null, held: [], background: null, workers: 0, apart: [], projects: [] }],
   projects: [{ ...fresh.projects[0]!, agents: ["work"] }, home("work", "家务 PA"), { id: "p-tank", kind: "project", name: "鱼缸换水", agents: ["work"], open: false, mounts: [{ plugin: "memory", private: false, notes: 1, lines: 1, updatedAt: at(9, 0), findings: 0 }, todos(todo("t-filter", "周末换滤芯", "owner", at(9, 0), { from: "work" }))], status: { text: "滤芯到了，等周末", at: at(9, 0) } }],
   runtimes: usual.runtimes.filter((r) => r.id === "claude"),
   asks: [{ agent: "work", stream: "chat", seq: 4, id: "m1", kind: "agent", title: "滤芯到了，今天换吗？", options: [{ id: "a", label: "今天换" }, { id: "b", label: "周末再说" }], at: at(13, 20), decision: { state: "open" } }],

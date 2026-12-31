@@ -11,7 +11,7 @@ import type { AvailableInstallation, Runtime } from "@botiverse/oar";
 import type { HostTool, ServedMcpTools } from "@botiverse/oar/mcp";
 import { sqlQueue } from "@rien7/agent/index";
 import type { Activity, AgentPlugin } from "@rien7/agent/kit";
-import { type AgentProblem, type AgentSpec, type AgentState, type Command, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
+import { type AgentProblem, type AgentSpec, type AgentState, type Command, OWN_SETTINGS, type OwnSetting, type RemovedAgent, RESTART_KEEP_MS, type Settings } from "../../protocol/src/index.ts";
 import { type ActionLog, attentionAct, mountAct, proposedActs } from "./actions.ts";
 import { createJudges, type JudgeGiven, type Judges } from "./judge.ts";
 import type { Judge } from "@rien7/agent/judge";
@@ -33,12 +33,18 @@ import { todoPlugin } from "./todo-plugin.ts";
 import { createProjects, type Projects } from "./projects.ts";
 import { Refused } from "./refused.ts";
 import { checkRuntime, turnProblem } from "./runtimes.ts";
-import { changed as changedSettings, machineZone, ownerNote, quietUntil } from "./settings.ts";
+import { changed as changedSettings, later, machineZone, ownerNote, quietUntil } from "./settings.ts";
 import { cleanSpec, needsRestart } from "./spec.ts";
-import type { AgentRow, Owner, Store } from "./store.ts";
+import type { AgentRow, Owner, SetAt, Store } from "./store.ts";
 import type { TemplateStore } from "./templates.ts";
 
 type SettingsChange = Extract<Command, { kind: "settings_update" }>["settings"];
+
+/** When a copy says it was set; refused (`invalid`) when that is no time. */
+const timeOf = (at: unknown): number => (Number.isFinite(at) && (at as number) >= 0 ? (at as number) : refuseAt());
+const refuseAt = (): never => {
+  throw new Refused("invalid", "at: no time", "at");
+};
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -107,11 +113,14 @@ export interface Host {
   use<T>(id: string, f: (h: HostedAgent, a: DeskAgent) => Promise<T>): Promise<T> | null;
   /** Hears that something may have changed: an agent's state, or anything in it. */
   on(listener: () => void): () => void;
-  setOwnerName(name: string): Promise<void>;
+  /** `at`: a copy of the name set on another computer then (`later`). */
+  setOwnerName(name: string, at?: number): Promise<void>;
   settings(): Settings;
+  setAt(): SetAt;
   /** What the owner did. */
   actions: ActionLog;
-  setSettings(by: SettingsChange): void;
+  /** `at`: a copy of the owner's own settings, set on another computer then; each is taken where it is `later`. */
+  setSettings(by: SettingsChange, at?: number): void;
   /** What judges what comes in for every agent (`attention.ts`). */
   judges: Judges;
   /** What new agents can start from. */
@@ -408,10 +417,12 @@ export function createHost(o: HostOptions): Host {
       return () => listeners.delete(l);
     },
 
-    async setOwnerName(given) {
+    async setOwnerName(given, at) {
       const name = given.trim();
       if (!name || name.length > 40) throw new Refused("invalid", "name: empty or too long", "name");
+      if (at !== undefined && !later(timeOf(at), name, o.store.setAt().name, o.store.owner().name)) return;
       o.store.setOwner({ ...o.store.owner(), name });
+      o.store.markSet({ name: at ?? now() });
       await Promise.all([...entries.values()].map((e) => next(e, async () => e.hosted?.setOwnerName(name))));
       changed();
     },
@@ -457,8 +468,23 @@ export function createHost(o: HostOptions): Host {
       },
     },
     settings: () => o.store.settings(),
-    setSettings(by) {
-      o.store.setSettings(changedSettings(o.store.settings(), by ?? {}));
+    setAt: () => o.store.setAt(),
+    setSettings(by, at) {
+      const given = by ?? {};
+      const was = o.store.settings();
+      const keys = Object.keys(given) as (keyof Settings)[];
+      const own = (k: keyof Settings): k is OwnSetting => (OWN_SETTINGS as readonly string[]).includes(k);
+      let take: SettingsChange = given;
+      if (at !== undefined) {
+        const other = keys.find((k) => !own(k));
+        if (other) throw new Refused("invalid", `${other}: not the owner's own`, other);
+        const stamps = o.store.setAt();
+        take = Object.fromEntries(keys.filter((k) => own(k) && later(timeOf(at), given[k], stamps[k], was[k])).map((k) => [k, given[k]]));
+        if (!Object.keys(take).length) return;
+      }
+      o.store.setSettings(changedSettings(was, take));
+      const stamped = (Object.keys(take) as (keyof Settings)[]).filter(own);
+      if (stamped.length) o.store.markSet(Object.fromEntries(stamped.map((k) => [k, at ?? now()])));
       changed();
     },
 

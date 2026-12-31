@@ -3,7 +3,7 @@
 // projects with their notes. Each agent's own data (inbox, tasks, notes, journal) is in its directory, not here.
 
 import { Database } from "bun:sqlite";
-import type { AgentSpec, Settings, Tone } from "../../protocol/src/index.ts";
+import type { AgentSpec, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
 import { type DeviceStore, deviceStore } from "./devices.ts";
 import { type PushStore, pushStore } from "./push.ts";
@@ -11,6 +11,9 @@ import { type PackageStore, packageStore } from "./packages.ts";
 import { type ProjectStore, projectStore } from "./projects.ts";
 import { DEFAULTS } from "./settings.ts";
 import { type TemplateStore, templateStore } from "./templates.ts";
+
+/** When the owner's name and each of their own settings were last set, or a copy of them came. */
+export type SetAt = NonNullable<Snapshot["setAt"]>;
 
 export interface Owner {
   id: string;
@@ -204,6 +207,7 @@ type Raw = {
   id: string;
   name: string;
   tone: Tone;
+  /** No longer kept: where an agent runs is the computer its daemon is on, as the app names it. Written empty. */
   host: string;
   runtime: string;
   model: string | null;
@@ -226,7 +230,6 @@ const rowOf = (r: Raw): AgentRow => ({
   id: r.id,
   name: r.name,
   tone: r.tone,
-  host: r.host,
   runtime: r.runtime,
   ...(r.model ? { model: r.model } : {}),
   ...(r.effort ? { effort: r.effort } : {}),
@@ -248,6 +251,9 @@ export interface Store {
   setOwner(o: Owner): void;
   settings(): Settings;
   setSettings(s: Settings): void;
+  /** When the owner's name and each of their own settings were last set (`Snapshot.setAt`). */
+  setAt(): SetAt;
+  markSet(at: SetAt): void;
   /** Every agent, the removed ones too, oldest first. */
   agents(): AgentRow[];
   agent(id: string): AgentRow | null;
@@ -288,7 +294,7 @@ export function openStore(path: string): Store {
       db.run(`pragma user_version = ${v + 1}`);
     })();
 
-  const spec = (a: AgentSpec) => [a.name, a.tone, a.host, a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null, a.effort ?? null, a.serviceTier ?? null];
+  const spec = (a: AgentSpec) => [a.name, a.tone, "", a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null, a.effort ?? null, a.serviceTier ?? null];
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
   const actions = actionLog(db);
@@ -300,6 +306,8 @@ export function openStore(path: string): Store {
     setOwner: (o) => set("owner", JSON.stringify(o)),
     settings: () => ({ ...DEFAULTS, ...(JSON.parse(get("settings") ?? "{}") as Partial<Settings>) }),
     setSettings: (s) => set("settings", JSON.stringify(s)),
+    setAt: () => JSON.parse(get("set_at") ?? "{}") as SetAt,
+    markSet: (at) => set("set_at", JSON.stringify({ ...(JSON.parse(get("set_at") ?? "{}") as SetAt), ...at })),
     agents: () => (db.query("select * from agents order by created_at, rowid").all() as Raw[]).map(rowOf),
     agent: (id) => {
       const r = db.query("select * from agents where id = ?").get(id) as Raw | null;

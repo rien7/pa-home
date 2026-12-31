@@ -194,7 +194,7 @@ export function createDesk(o: DeskOptions): Desk {
         ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
-    return merge({ projects, owner: o.host.owner(), settings, ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev(), ...(judge ? { judge } : {}) }, parts, o.host.projects.opened);
+    return merge({ projects, owner: o.host.owner(), settings, setAt: o.host.setAt(), ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev(), ...(judge ? { judge } : {}) }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -536,9 +536,9 @@ export function createDesk(o: DeskOptions): Desk {
       case "package_untrust":
         return live(c.agent, (h) => h.packages.untrust(c.package, c));
       case "owner_update":
-        return o.host.setOwnerName(String(c.name ?? ""));
+        return o.host.setOwnerName(String(c.name ?? ""), c.at);
       case "settings_update":
-        return o.host.setSettings(c.settings);
+        return o.host.setSettings(c.settings, c.at);
       case "service_set":
         return machine.atLogin(c.on === true);
       case "restart_prepare": {

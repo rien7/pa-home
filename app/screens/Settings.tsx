@@ -1,11 +1,14 @@
-// 设置: what holds for all agents. You (what they call you, your zone, your
-// language), when this app notifies and which phones ring, what agents may do unasked, how the
-// daemon starts, what judges what comes in before an agent is woken for it
-// (its key typed once, never shown), where everything is kept, and what versions run. What is
+// 设置: what holds for all agents. First what is the owner's own, the same on
+// every computer (what they call you, your zone, your language, when you are
+// told: changed on one, copied to the others, `mine.ts`) and this app's update;
+// then what is one computer's, picked at the top of it where there are several:
+// which phones ring, what agents may do unasked, how the daemon starts, what
+// judges what comes in before an agent is woken for it (its key typed once,
+// never shown), where everything is kept, and what versions run. What is
 // picked holds at once; only a field that is typed in has a 存下.
 import { appInfo, Clipboard, signal, Text, token, View } from "nsh";
 
-import { Meta, Switch, Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, type Status, TextField, Action, type } from "../components";
+import { Actions, Meta, Switch, Button, Card, CardHead, Choices, Face, Field, Fitted, Glyph, Group, num, Page, PageHead, phone, Row, type Status, TextField, Action, type } from "../components";
 import type { ApprovalMode, Command, JudgeProvider, Settings, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -18,36 +21,44 @@ import { UpdateCard } from "./Update";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
-export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Updates; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void; onHosts?: () => void }) {
+/**
+ * `desk`: all computers, whose owner's settings go to each; `one`: the computer whose own are shown, `pick` the way to another,
+ * where there are several, and `away` what is said while it has not answered. `zone`: what a zone left to the computer is said to follow.
+ */
+export function SettingsPage(props: { desk: Desk; one?: Desk; /** Which one: what is held for one goes to it when another is picked. */ which?: string; pick?: any; away?: any; zone: string; alerts?: Alerts; updates?: Updates; onEdit: (agent: string) => void; onDiagnostics: () => void; onBackups: () => void; onHosts?: () => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
+  const one = () => props.one ?? props.desk;
   const wrong = signal<keyof Settings | "name" | null>(null);
   const failed = signal<string | null>(null);
   /** Sends one; what was not taken is said at its field, else on top. */
-  const send = async (c: Command, field?: keyof Settings | "name"): Promise<boolean> => {
+  const send = async (c: Command, field?: keyof Settings | "name", to: Desk = props.desk): Promise<boolean> => {
     wrong.set(null);
     failed.set(null);
-    const r = await props.desk.command(c);
+    const r = await to.command(c);
     if (r.ok) return true;
     if (field && r.code === "invalid") wrong.set(field);
     else failed.set(`没改成：${refusalWord(r)}`);
     return false;
   };
   const change = (settings: Change) => send({ kind: "settings_update", settings }, Object.keys(settings)[0] as keyof Settings);
+  const there = () => one().snapshot();
   const said = (f: keyof Settings) => (wrong() === f ? (settingWord[f] ?? "这个不行，换一个") : null);
   return (
     <Page>
-      <PageHead title="设置" sub="对所有 agent 都管用，选了就生效">
+      <PageHead title="设置" sub={props.pick ? "对所有 agent 都管用，选了就生效。「你」和「通知」每台电脑都是这一份" : "对所有 agent 都管用，选了就生效"}>
         <If when={!phone()}>
           <If when={props.onHosts}>
             <Button label="电脑" onPress={() => props.onHosts!()} />
           </If>
-          <Button label="备份" onPress={props.onBackups} />
-          <Button label="诊断" onPress={props.onDiagnostics} />
+          <If when={!props.pick}>
+            <Button label="备份" onPress={props.onBackups} />
+            <Button label="诊断" onPress={props.onDiagnostics} />
+          </If>
         </If>
       </PageHead>
       <If when={phone()}>
         <Group>
-          <Each of={[{ label: "电脑", open: props.onHosts }, { label: "备份", open: props.onBackups }, { label: "诊断", open: props.onDiagnostics }].filter((x) => x.open)} key={(x) => x.label}>
+          <Each of={[{ label: "电脑", open: props.onHosts }, ...(props.pick ? [] : [{ label: "备份", open: props.onBackups }, { label: "诊断", open: props.onDiagnostics }])].filter((x) => x.open)} key={(x) => x.label}>
             {(x, i) => (
               <Row first={i() === 0} onPress={() => x().open?.()}>
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>{x().label}</Text>
@@ -58,14 +69,50 @@ export function SettingsPage(props: { desk: Desk; alerts?: Alerts; updates?: Upd
       </If>
       <Failed text={failed()} />
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
-        <You s={s()} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
+        <You s={s()} zone={props.zone} change={change} said={said} nameWrong={wrong() === "name"} onName={(name) => send({ kind: "owner_update", name }, "name")} />
         <Notices s={s()} alerts={props.alerts} change={change} said={said} />
-        <Phones desk={props.desk} s={s()} onHosts={props.onHosts} />
-        <Leave desk={props.desk} s={s()} onEdit={props.onEdit} onFailed={(t) => failed.set(t)} />
-        <Judging s={s()} send={(c) => send(c)} />
-        <Data s={s()} />
-        <If when={props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
-        <About desk={props.desk} s={s()} onService={(on) => void send({ kind: "service_set", on })} />
+        <If when={props.pick ? props.updates : undefined}>{(u) => <UpdateCard updates={u()} />}</If>
+        <If when={props.pick}>
+          <View class="gap-3" style={{ paddingTop: 16 }}>
+            <View class="flex-row flex-wrap items-center gap-3">
+              <Text class="flex-1" style={{ ...type.title, color: token("foreground") }}>每台电脑自己的</Text>
+              <If when={!phone()}>
+                <Actions buttons>
+                  <Button small label="备份" onPress={props.onBackups} />
+                  <Button small label="诊断" onPress={props.onDiagnostics} />
+                </Actions>
+              </If>
+            </View>
+            {props.pick}
+            <If when={phone()}>
+              <Group>
+                <Each of={[{ label: "备份", open: props.onBackups }, { label: "诊断", open: props.onDiagnostics }]} key={(x) => x.label}>
+                  {(x, i) => (
+                    <Row first={i() === 0} onPress={() => x().open()}>
+                      <Text class="flex-1" style={{ ...type.body, color: token("foreground") }}>{x().label}</Text>
+                    </Row>
+                  )}
+                </Each>
+              </Group>
+            </If>
+          </View>
+        </If>
+        <Each of={[props.which ?? ""]} key={(k) => k}>
+          {() => (
+            <If when={there()} else={props.away}>
+              {(t) => (
+                <>
+                  <Phones desk={one()} s={t()} onHosts={props.onHosts} />
+                  <Leave desk={one()} s={t()} onEdit={props.onEdit} onFailed={(x) => failed.set(x)} />
+                  <Judging s={t()} send={(c) => send(c, undefined, one())} />
+                  <Data s={t()} />
+                  <If when={props.pick ? undefined : props.updates}>{(u) => <UpdateCard updates={u()} />}</If>
+                  <About desk={one()} s={t()} onService={(on) => void send({ kind: "service_set", on }, undefined, one())} />
+                </>
+              )}
+            </If>
+          )}
+        </Each>
       </View>
     </Page>
   );
@@ -90,7 +137,7 @@ function Kept(props: { label: string; placeholder: string; width: number; value:
 
 const OTHER = "other";
 
-function You(props: { s: Snapshot; change: (c: Change) => Promise<boolean>; said: (f: keyof Settings) => string | null; nameWrong: boolean; onName: (name: string) => Promise<boolean> }) {
+function You(props: { s: Snapshot; zone: string; change: (c: Change) => Promise<boolean>; said: (f: keyof Settings) => string | null; nameWrong: boolean; onName: (name: string) => Promise<boolean> }) {
   const set = () => props.s.settings;
   const typing = signal(false);
   const listed = () => !set().timeZone || zones.some((z) => z.id === set().timeZone);
@@ -109,9 +156,9 @@ function You(props: { s: Snapshot; change: (c: Change) => Promise<boolean>; said
       <Field label="agent 怎么叫你" error={props.nameWrong ? "起个名字，最多 40 个字" : null}>
         <Kept label="agent 怎么叫你" placeholder="你的名字" width={280} value={props.s.owner.name ?? ""} onSave={props.onName} />
       </Field>
-      <Field label="你在哪个时区" hint="你说「明早九点」，agent 按它算；安静时段也按它。应用里的时间跟着你正在用的这台电脑" error={props.said("timeZone")}>
+      <Field label="你在哪个时区" hint="你说「明早九点」，agent 按它算；安静时段也按它。应用里的时间跟着你正在用的这台设备" error={props.said("timeZone")}>
         <View class="gap-2">
-          <Choices label="你在哪个时区" items={[{ id: "", label: "跟着 daemon 那台", note: props.s.host.timeZone }, ...zones, { id: OTHER, label: "别的" }]} value={zone()} onChange={pick} />
+          <Choices label="你在哪个时区" items={[{ id: "", label: props.zone, ...(props.zone.startsWith("跟着") ? { note: props.s.host.timeZone } : {}) }, ...zones, { id: OTHER, label: "别的" }]} value={zone()} onChange={pick} />
           <If when={zone() === OTHER}>
             <Kept
               label="时区的名字"
@@ -284,7 +331,7 @@ function Data(props: { s: Snapshot }) {
   const used = () => [...new Set(props.s.agents.map((a) => a.runtime))].map((id) => runtimeName(props.s, id)).join("、");
   const copy = () => void Clipboard.writeText(props.s.host.home).then((w) => copied.set(w !== "failed"), () => undefined);
   const facts = () => [
-    { title: "留在 daemon 那台电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台、插件和判断用的密钥封好了才存" },
+    { title: "留在 agent 所在的电脑上的", body: "对话、记忆、任务、日志和用量，都在下面这个目录里，只有你的账号能读。消息平台、插件和判断用的密钥封好了才存" },
     { title: "会送出去的", body: `agent 读到的和说的，会给它用的运行时${used() ? `（${used()}）` : ""}，还有你接上的消息平台和插件${props.s.judge ? `。「关注」里列出的地方来的东西，先给 ${providerWord[props.s.judge.provider]} 判断` : ""}${props.s.pushTargets.length ? "。有几件事在等你，会经 pa-hub 发给手机提醒用的 ntfy 服务器" : ""}` },
     { title: "移除一个 agent", body: `先导出一份再停，数据 ${props.s.settings.keepRemoved} 天后删掉。导出的那份和备份都在「备份」那一页` },
   ];
