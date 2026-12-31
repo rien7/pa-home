@@ -29,6 +29,7 @@ const HELD: Record<string, string> = {
   screening: "在筛",
   parked: "停在这里",
   loop_guard: "像在兜圈子，先停下",
+  refused: "运行时不肯这样开会话，等新消息再试",
   restart: "daemon 换好以后再看",
 };
 

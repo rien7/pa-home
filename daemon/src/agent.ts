@@ -62,6 +62,8 @@ export interface HostedAgentOptions {
   /** One database for what outlives the process; absent: memory. */
   db?: SqlDatabase;
   serve?: (o: { name: string; tools: HostTool[] }) => Promise<ServedMcpTools>;
+  /** How to start this program as the served tools' stdio bridge, for a runtime that takes no MCP server with a credential (`mcp-bridge`). */
+  bridge?: { command: string; args?: string[] };
   maxWorkers?: number;
   /** What every session is told of the owner; read again at each turn. */
   about?: () => string;
@@ -392,7 +394,6 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     runtime: oarAdapter({
       runtime: o.runtime,
       installation: o.installation,
-      declaration: o.runtime.sessionCapabilities?.(o.installation) ?? {},
       sessionOptions: (conversation, meta) => {
         const given = o.sessionOptions(conversation, (meta?.task as { mount?: string } | undefined)?.mount);
         // The app as it is when the session begins: `lark-cli` is that app.
@@ -401,6 +402,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
       },
       serverName: SERVER,
       ...(o.serve ? { serve: serveOwn(o.serve) } : {}),
+      ...(o.bridge ? { bridge: o.bridge } : {}),
     }),
     secrets,
     bridges: channels.bridges,

@@ -195,6 +195,8 @@ export function problemWord(a: AgentView, s: Snapshot): string {
       return nameThen(rt, "没登录");
     case "quota":
       return nameThen(rt, "的额度用完了");
+    case "runtime_refused":
+      return nameThen(rt, "不肯这样开会话");
     default:
       return "没能启动";
   }
@@ -256,7 +258,7 @@ export function moodOf(a: AgentView, s: Snapshot): Mood {
 /** The agent's status line. */
 export function statusOf(a: AgentView, s: Snapshot): string {
   if (awayOf(a)) return problemWord(a, s);
-  if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : problemWord(a, s);
+  if (a.state === "error") return a.problem?.kind === "failed" && a.problem.detail ? `没能启动：${a.problem.detail}` : a.problem?.kind === "runtime_refused" && a.problem.detail ? `${problemWord(a, s)}：${a.problem.detail}` : problemWord(a, s);
   if (!well(a)) return stateWord[a.state];
   if (a.turn) return `正在回复：${streamName(s, a.id, a.turn.focus[0] ?? "chat")} · ${since(a.turn.startedAt, s.now)}`;
   const to = a.apart.filter((x) => x.busy).map(apartName);

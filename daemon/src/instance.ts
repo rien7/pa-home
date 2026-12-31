@@ -52,6 +52,12 @@ export function selfCommand(execPath = process.execPath, main = Bun.main): strin
   return compiled ? [execPath] : [execPath, resolve(main)];
 }
 
+/** This program as the served tools' stdio bridge (`mcp-bridge`): what a runtime that takes no MCP server with a credential starts for them. */
+export function bridgeCommand(command = selfCommand()): { command: string; args: string[] } {
+  const [first = process.execPath, ...rest] = command;
+  return { command: first, args: [...rest, "mcp-bridge"] };
+}
+
 /** Lets the app start a daemon run from its source again: which script bun is to run. */
 export function writeLaunch(home: string, command = selfCommand()): void {
   if (command[1]) writeFileSync(join(home, "launch.json"), JSON.stringify({ script: command[1] }), { mode: 0o600 });

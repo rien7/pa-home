@@ -49,6 +49,7 @@ export async function checkRuntime(id: string, runtime: Runtime | undefined): Pr
 export function turnProblem(failure: string | undefined): AgentProblem["kind"] | null {
   if (failure === "auth") return "not_logged_in";
   if (failure === "quota" || failure === "billing") return "quota";
+  if (failure === "refused") return "runtime_refused";
   return null;
 }
 
