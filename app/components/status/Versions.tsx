@@ -4,6 +4,7 @@ import { Text, token, View } from "nsh";
 
 import { type } from "../theme";
 import { Rail } from "./Rail";
+import { Meta } from "../base/Words";
 
 export type Version = { text: string; by: string; at: string };
 
@@ -16,7 +17,7 @@ export function Versions(props: { items: Version[] }) {
             <Rail node={i() === 0 ? "current" : "past"} top={i() > 0} bottom={i() < props.items.length - 1} lead={4} />
             <View class="flex-1 gap-1" style={{ minWidth: 0, paddingBottom: 14 }}>
               <Text style={{ ...type.body, color: i() === 0 ? token("foreground") : token("muted-foreground"), textDecorationLine: i() === 0 ? "none" : "line-through" }}>{v().text}</Text>
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${v().by} · ${v().at}`}</Text>
+              <Meta>{`${v().by} · ${v().at}`}</Meta>
             </View>
           </View>
         )}

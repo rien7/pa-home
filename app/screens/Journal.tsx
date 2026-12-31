@@ -6,7 +6,7 @@
 // is the owner's own log (Actions.tsx).
 import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 
-import { ActRow, Back, Card, CardHead, DayStrip, Face, Fitted, Glyph, ListRow, Meter, narrow, num, Page, PageHead, phone, Segmented, TextLink, type } from "../components";
+import { Meta, Views, ActRow, Back, Card, CardHead, DayStrip, Face, Fitted, Glyph, ListRow, Meter, narrow, num, Page, PageHead, phone, Action, type } from "../components";
 import type { Snapshot, TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayMarks, dayShort, hm, money, reasonWord, repeated, seconds, streamName, turnResult, turnStatus } from "../data/words";
@@ -26,7 +26,7 @@ type OnStream = (agent: string, id: string, seq: number) => void;
 
 export function JournalPage(props: { desk: Desk; scope: Scope; mine?: boolean; open?: { agent: string; id: string }; /** On a phone: opens a turn as a screen, and `open` is then all this page shows. */ onOpen?: (agent: string, id: string) => void; onStream?: OnStream }) {
   const mine = signal(!!props.mine);
-  const which = () => <Segmented items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
+  const which = () => <Views label="谁做的" items={["agent 做的", "你做的"]} on={mine() ? 1 : 0} onChange={(i) => mine.set(i === 1)} />;
   const opened = () => props.open && (props.desk.snapshot() as Snapshot).turns.find((t) => keyOf(t) === keyOf(props.open!));
   if (props.onOpen && props.open)
     return (
@@ -93,7 +93,7 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
                       </View>
                       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                         <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{r().turns[0]!.failure ?? r().shape}</Text>
-                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Text>
+                        <Meta>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Meta>
                       </View>
                       <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} mood="idle" size={16} />}</Each>
                     </ActRow>
@@ -159,7 +159,7 @@ function TurnRow(props: { s: Snapshot; t: TurnView; wide: boolean; /** Of the lo
         {face(16)}
         <View class="flex-1" style={{ minWidth: 0 }}>
           {result()}
-          <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${about()}`}</Text>
+          <Meta one>{`${hm(t().startedAt)} · ${reasonWord[t().reason]} · ${about()}`}</Meta>
         </View>
         <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), width: 36, textAlign: "right" }}>{`${t().steps.length} 步`}</Text>
         <If when={!t().abandoned} else={<View style={{ width: 64 }} />}>
@@ -190,9 +190,9 @@ function Exchange(props: { s: Snapshot; t: TurnView; title: string; lines: { str
             <View class="gap-1">
               <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 3 }}>{l().text}</Text>
               <View class="flex-row items-center gap-2">
-                <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${l().ask ? "问你 · " : ""}${streamName(props.s, props.t.agent, l().stream)}`}</Text>
+                <Meta one>{`${l().ask ? "问你 · " : ""}${streamName(props.s, props.t.agent, l().stream)}`}</Meta>
                 <If when={props.onStream && known(props.s, props.t.agent, l().stream)}>
-                  <TextLink inline label="看对话" onPress={() => props.onStream?.(props.t.agent, l().stream, l().seq)} />
+                  <Action go label="看对话" onPress={() => props.onStream?.(props.t.agent, l().stream, l().seq)} />
                 </If>
               </View>
             </View>

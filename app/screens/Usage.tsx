@@ -2,7 +2,7 @@
 // tokens each agent used by day, and what they cost where the runtime says it.
 import { signal, Text, token, View } from "nsh";
 
-import { Card, CardHead, DayBars, Face, Fitted, Meter, narrow, Notice, num, Page, PageHead, Row, TextLink, type } from "../components";
+import { Meta, Card, CardHead, DayBars, Face, Fitted, Meter, narrow, Notice, num, Page, PageHead, Row, Action, type } from "../components";
 import type { AgentView, QuotaView, QuotaWindow, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { type DayUse, fresh, lastDays, paceOf, quotaWarnings, short } from "../data/usage";
@@ -36,7 +36,7 @@ export function UsagePage(props: { desk: Desk; scope: Scope }) {
                   <CardHead icon="runtimes" title="额度" />
                 </View>
                 <If when={runtimes().length}>
-                  <TextLink label={reading() ? "正在读" : "再读一次"} onPress={() => void read()} />
+                  <Action label={reading() ? "正在读" : "再读一次"} onPress={() => void read()} />
                 </If>
               </View>
               <If when={!runtimes().length}>
@@ -65,7 +65,7 @@ function Account(props: { s: Snapshot; r: RuntimeView; wide: boolean; first: boo
       <View class="flex-1 gap-3" style={{ minWidth: 0 }}>
         <View class="flex-row flex-wrap items-baseline gap-2">
           <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{props.r.name}</Text>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{quotaTitle(props.r, props.s.now)}</Text>
+          <Meta>{quotaTitle(props.r, props.s.now)}</Meta>
         </View>
         <Each of={q()?.windows ?? []} key={(w) => w.id ?? w.label}>
           {(w) => <Limit wide={props.wide} w={w()} quota={q()} now={props.s.now} />}

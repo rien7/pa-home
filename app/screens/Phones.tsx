@@ -4,7 +4,7 @@
 // for as long as it is there: a new phone has to come to it too.
 import { Clipboard, signal, Text, token, View } from "nsh";
 
-import { ActRow, Button, Card, CardHead, Field, num, phone, QrCode, Segmented, TextField, type } from "../components";
+import { Meta, Views, ActRow, Button, Card, CardHead, Field, num, phone, QrCode, TextField, type } from "../components";
 import type { PushTargetView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { newTopic, NTFY, type Phone, serverOf, subscribeLink, topicOf } from "../data/phone";
@@ -72,7 +72,7 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
                 >
                   <View class="flex-1" style={{ minWidth: 0 }}>
                     <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{phoneWord(t())}</Text>
-                    <Text style={{ ...type.caption, color: token("muted-foreground") }}>{from(t())}</Text>
+                    <Meta>{from(t())}</Meta>
                   </View>
                 </ActRow>
                 <If when={shown() === t().address}>
@@ -104,7 +104,7 @@ export function Phones(props: { desk: Desk; s: Snapshot; onHosts?: () => void; /
             <Failed text={wrong() && !wrong()!.field ? wrong()!.text : null} />
             <View class="flex-row items-center gap-3">
               <Button kind="primary" label="加上" onPress={() => void add()} />
-              <Button kind="quiet" label="取消" onPress={() => editing.set(false)} />
+              <Button kind="secondary" label="取消" onPress={() => editing.set(false)} />
             </View>
           </View>
         </If>
@@ -125,9 +125,7 @@ function Subscribe(props: { address: string; phone?: Phone }) {
       : `先在手机上装好 ntfy。iPhone 上的 ntfy 不能扫码订阅，要填主题名：用相机扫开这个主题的网页，从网址末尾拷贝它，再到 ntfy 里添加订阅${of().server === NTFY ? "" : `，服务器填 ${of().server}`}`;
   return (
     <View class="gap-3" style={{ paddingTop: 4, paddingBottom: 20 }}>
-      <View class="flex-row">
-        <Segmented items={["Android", "iPhone"]} on={PHONES.indexOf(phone())} onChange={(i) => phone.set(PHONES[i]!)} />
-      </View>
+      <Views label="哪种手机" items={["Android", "iPhone"]} on={PHONES.indexOf(phone())} onChange={(i) => phone.set(PHONES[i]!)} />
       <Text style={{ ...type.body, color: token("foreground") }} accessibilityLiveRegion="polite">{steps()}</Text>
       <QrCode text={subscribeLink(props.address, phone())} label="订阅这个主题的二维码" />
       <View selectable>

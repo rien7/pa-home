@@ -73,7 +73,7 @@ export function StreamsPage(props: { pane?: "list" | "detail"; at?: "latest" | "
               <Text style={{ ...type.title, color: token("foreground") }}>飞书 · Ann</Text>
               <Text style={{ ...type.caption, color: token("muted-foreground") }}>工作 PA 回复 · 今天 3 轮</Text>
             </View>
-            <Button label="暂停这个对话" kind="quiet" />
+            <Button label="暂停这个对话" kind="secondary" />
           </View>
           <View class="flex-1 flex-row">
             <View class="flex-1">

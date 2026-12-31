@@ -52,7 +52,7 @@ test("narrow: a turn opens as its own screen, and back returns to the list", asy
   await app.press("停在半路，没做完");
   expect(app.texts()).toContain("每一步");
   expect(has(app, "所以没有结果")).toBe(true);
-  await app.press("‹");
+  await app.press("回到日志");
   expect(app.texts()).not.toContain("每一步");
 });
 

@@ -5,7 +5,7 @@
 // stopped it, a note, stop.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, col, cols, Face, Fitted, Glyph, Group, Lanes, num, Page, PageHead, phone, Row, Steps, Tag, TextField, TextLink, type } from "../components";
+import { Meta, Button, Card, CardHead, col, cols, Face, Fitted, Glyph, Group, Lanes, num, Page, PageHead, phone, Row, Steps, Tag, TextField, Action, type } from "../components";
 import type { Snapshot, TaskView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, brief, forProject, hm, originOf, refusalWord, since, stepsOf, taskLine, taskStatus, taskWord, underWay, workerNo } from "../data/words";
@@ -81,7 +81,7 @@ function TaskRow(props: { s: Snapshot; t: TaskView; wide: boolean; first: boolea
   const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
   const stop = () => (
     <If when={canStop(t())}>
-      <TextLink tone="danger" label="停止" name={`停止「${t().title}」`} onPress={props.onStop} />
+      <Action tone="danger" label="停止" name={`停止「${t().title}」`} onPress={props.onStop} />
     </If>
   );
   const line = () => <Text style={{ ...type.caption, color: t().status === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 2 }}>{taskLine(t())}</Text>;
@@ -269,7 +269,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
         <Page gap={16} foot={canStop(task()) ? [{ label: "停止任务", tone: "danger", onPress: stop }] : []}>
           <View class="gap-2">
             <If when={!phone()}>
-              <TextLink label="‹ 任务" onPress={props.onBack} />
+              <View class="flex-row"><Action lead="back" edge="start" label="任务" name="回到任务" onPress={props.onBack} /></View>
             </If>
             <View class="flex-row items-center gap-3">
               <Text class="flex-1" style={{ ...type.title, color: token("foreground") }}>{task().title}</Text>
@@ -330,7 +330,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
                         </Each>
                         <If when={task().actions.length > 8}>
                           <View style={{ paddingTop: 8 }}>
-                            <TextLink label={`更早的 ${task().actions.length - 8} 步`} />
+                            <Meta>{`更早的 ${task().actions.length - 8} 步`}</Meta>
                           </View>
                         </If>
                       </View>
@@ -349,7 +349,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
                       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                         <View class="flex-row items-center gap-2">
                           <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{who(e().by)}</Text>
-                          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{lineWord[e().kind] ?? e().kind}</Text>
+                          <Meta>{lineWord[e().kind] ?? e().kind}</Meta>
                           <View class="flex-1" />
                           <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{hm(e().at)}</Text>
                         </View>

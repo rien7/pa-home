@@ -3,7 +3,7 @@
 // it is that agent's page: its card on top, the same blocks below.
 import { signal, Text, token, View } from "nsh";
 
-import { AgentCard, AgentRoster, type AgentTag, Button, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, Page, phone, type Status, Steps, TextLink, type } from "../components";
+import { AgentCard, AgentRoster, type AgentTag, Button, CallLine, Card, CardHead, col, cols, Entry, Glyph, type IconName, num, Page, phone, type Status, Steps, Action, Actions, type } from "../components";
 import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -212,8 +212,8 @@ export function Glance(props: { s: Snapshot; scope: Scope; onProject?: (id: stri
           {/* On a phone the project's own screen has both. */}
           <If when={!phone()}>
             <View class="flex-row items-center gap-4" style={{ paddingTop: 2 }}>
-              <TextLink label="还是这样" name={`「${projectName(p())}」的现状还是这样`} onPress={() => props.onStill(p())} />
-              <TextLink label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
+              <Action label="还是这样" name={`「${projectName(p())}」的现状还是这样`} onPress={() => props.onStill(p())} />
+              <Action go label="去看看" name={`去看看「${projectName(p())}」`} onPress={() => props.onProject?.(p().id)} />
             </View>
           </If>
         </Entry>
@@ -243,11 +243,11 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
         <View class="flex-1" />
         <If when={phone() ? undefined : own()}>
           {(a) => (
-            <View class="flex-row items-center gap-4">
-              <TextLink label="它的设置" onPress={() => props.onEdit?.(a().id)} />
-              <TextLink label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
-              <TextLink label="移除" tone="danger" onPress={() => props.onRemove?.(a().id, a().name)} />
-            </View>
+            <Actions buttons>
+              <Button small kind="ghost" go label="它的设置" onPress={() => props.onEdit?.(a().id)} />
+              <Button small label={a().state === "paused" ? "继续" : "暂停"} onPress={() => void hold(a())} />
+              <Button small kind="danger" label="移除" onPress={() => props.onRemove?.(a().id, a().name)} />
+            </Actions>
           )}
         </If>
       </View>

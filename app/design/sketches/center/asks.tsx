@@ -5,7 +5,7 @@
 // still open. The 刚答完 scene shows the same list frozen a moment after.
 import { Text, token, View } from "nsh";
 
-import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, TextLink } from "../../../components";
+import { AskCard, type AskAnswer, type AskOption, Card, CardHead, heldAnswer, Action } from "../../../components";
 
 import { type Ask, answeredScene, clock, toneOf } from "./state";
 
@@ -87,7 +87,7 @@ export function AskList(props: { items: Ask[]; compact?: boolean; limit?: number
       </Each>
       <If when={props.limit && props.items.length > props.limit}>
         <View style={{ paddingTop: 4 }}>
-          <TextLink label={`还有 ${props.items.length - props.limit!} 件`} />
+          <Action label={`还有 ${props.items.length - props.limit!} 件`} />
         </View>
       </If>
     </Card>

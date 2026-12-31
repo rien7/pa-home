@@ -49,6 +49,9 @@ export const num = {
   fontVariant: ["tabular-nums"] as any,
 };
 
+/** The keyboard's ring: drawn outside the control, so its fill stays as it is. */
+export const ring = () => ({ outlineWidth: 2, outlineStyle: "solid" as const, outlineColor: token("ring"), outlineOffset: 2 });
+
 /** The one elevation, for cards; floating layers add their own. nsh keeps no shadow token. */
 export const cardShadow = "0 1px 2px rgba(0,0,0,0.05)";
 export const floatShadow = "0 2px 8px rgba(0,0,0,0.08)";

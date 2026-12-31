@@ -4,7 +4,7 @@
 // updater from here. An agent that cannot run opens this page at its runtime.
 import { Clipboard, effect, openUrl, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Face, Glyph, ItemRow, itemScreens, Meter, num, Page, PageHead, Row, Segmented, TextField, TextLink, type } from "../components";
+import { Meta, Views, Button, Card, CardHead, Face, Glyph, ItemRow, itemScreens, Meter, num, Page, PageHead, Row, TextField, Action, type } from "../components";
 import type { Command, InstallPlanView, RuntimeView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { fixWord, jobWord, planWord, ready, refusalWord, runtimeLine, runtimeStatus, usable } from "../data/words";
@@ -151,7 +151,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
           </View>
           <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{r().name}</Text>
-            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{said() ? runtimeLine(r()) : "还没装"}</Text>
+            <Meta one>{said() ? runtimeLine(r()) : "还没装"}</Meta>
           </View>
           <Each of={props.users} key={(a) => a.id}>
             {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
@@ -168,7 +168,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
             <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
               <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{r().name}</Text>
               <If when={said()}>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{runtimeLine(r())}</Text>
+                <Meta>{runtimeLine(r())}</Meta>
               </If>
             </View>
             <If when={props.users.length}>
@@ -179,7 +179,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
               </View>
             </If>
             <If when={!screens && r().can.logout && !busy()}>
-              <TextLink label="退出登录" onPress={props.onLogout} />
+              <Action label="退出登录" onPress={props.onLogout} />
             </If>
             <If when={!screens && newer()}>
               <Button small label={newer()!} onPress={upgrade} />
@@ -221,8 +221,8 @@ function Plan(props: { desk: Desk; r: RuntimeView; send: Send; onClose: () => vo
     <View style={panel()}>
       <If when={lines().length > 1}>
         <View class="gap-1" style={{ alignItems: "flex-start" }}>
-          <Segmented items={lines().map((l) => l.line)} on={on()} onChange={(i) => on.set(i)} />
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>{lines()[on()]!.description}</Text>
+          <Views label="怎么装" items={lines().map((l) => l.line)} on={on()} onChange={(i) => on.set(i)} />
+          <Meta>{lines()[on()]!.description}</Meta>
         </View>
       </If>
       <If when={plan()} else={<Text style={{ ...type.caption, color: token("foreground-secondary") }}>{plan() === null ? "问不到怎么装，等 daemon 连上再试" : "正在看怎么装"}</Text>}>
@@ -240,9 +240,9 @@ function Plan(props: { desk: Desk; r: RuntimeView; send: Send; onClose: () => vo
           <Button small kind="primary" label="开始安装" onPress={start} />
         </If>
         <If when={plan()?.source}>
-          <TextLink label="官方说明" onPress={() => void openUrl(plan()!.source!).catch(() => undefined)} />
+          <Action go label="官方说明" onPress={() => void openUrl(plan()!.source!).catch(() => undefined)} />
         </If>
-        <TextLink label="先不装" onPress={props.onClose} />
+        <Action label="先不装" onPress={props.onClose} />
       </View>
     </View>
   );
@@ -294,12 +294,12 @@ function Job(props: { r: RuntimeView; send: Send }) {
             <View selectable>
               <Text style={{ ...type.title, fontFamily: num.fontFamily, color: token("foreground") }}>{j().code}</Text>
             </View>
-            <TextLink label={copied() ? "复制了" : "复制"} onPress={copy} />
+            <Action label={copied() ? "复制了" : "复制"} onPress={copy} />
           </View>
         </If>
         <If when={(running() && j().info) || j().detail}>
           <View selectable>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>{j().detail ?? j().info}</Text>
+            <Meta>{j().detail ?? j().info}</Meta>
           </View>
         </If>
         <If when={j().ask}>
@@ -326,7 +326,7 @@ function Job(props: { r: RuntimeView; send: Send }) {
         </If>
         <If when={unopened() && j().url}>
           <View selectable class="gap-1">
-            <Text style={{ ...type.caption, color: token("destructive") }}>打不开浏览器，把这个地址粘贴过去：</Text>
+            <Meta wrong>打不开浏览器，把这个地址粘贴过去：</Meta>
             <Text style={{ ...type.caption, fontFamily: num.fontFamily, color: token("foreground") }}>{j().url}</Text>
           </View>
         </If>
@@ -335,7 +335,7 @@ function Job(props: { r: RuntimeView; send: Send }) {
             <If when={j().url}>
               <Button small kind="primary" label="打开登录页" onPress={open} />
             </If>
-            <TextLink label="停下" onPress={() => void props.send({ kind: "runtime_cancel", runtime: props.r.id }, "没停下")} />
+            <Action label="停下" onPress={() => void props.send({ kind: "runtime_cancel", runtime: props.r.id }, "没停下")} />
           </View>
         </If>
       </View>

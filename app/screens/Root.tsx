@@ -5,7 +5,7 @@
 import { safeArea, type ScrollRef, signal, Text, token, View } from "nsh";
 import { createNavStack, NavStack, type NavStackState } from "nsh/base";
 
-import { AppShell, Button, Choices, Foot, Glyph, type Item, Meter, num, padX, Page, phone, PhoneScreen, PhoneShell, type PhoneTab, Screens, type ShellSection, type, type Who } from "../components";
+import { Meta, AppShell, Button, Choices, Foot, Glyph, type Item, Meter, num, padX, Page, phone, PhoneScreen, PhoneShell, type PhoneTab, Screens, type ShellSection, type, type Who } from "../components";
 import type { AgentView, Snapshot } from "../../protocol/src/index.ts";
 import type { Alerts, AskRef } from "../data/alerts";
 import type { Desk } from "../data/desk";
@@ -529,7 +529,7 @@ function Waiting(props: { desk: Desk; updates?: Updates; far?: string; /** A pho
             </View>
           )}
         </If>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{props.desk.url()}</Text>
+        <Meta>{props.desk.url()}</Meta>
       </View>
       <If when={props.onHosts}>{(open) => <Foot acts={[{ label: "看连着的电脑", onPress: () => open()() }]} />}</If>
     </View>

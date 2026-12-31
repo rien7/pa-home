@@ -13,16 +13,16 @@
 
 ## Scales
 
-- The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center).
+- The type steps 11 / 12 / 13 / 15 / 20 / 28 run from `micro` to `display`; body is 13, reading text is 15, and only `title` and `display` are semibold (round center); a button's words are 500, a large one's 600 (user, 2026-12-31).
 - Every card has one inset, 20; a row that tints on hover reaches past it by its own padding, so the text of every card starts at the same place (user, 2026-12-30).
-- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for every control, and nothing else (round center). A field of several lines is a panel: `radius-row` (agent facts, 2026-12-29). A message bubble takes `radius`, with the corner toward its author 4 on the last of a run (user, 2026-12-30).
+- The radii nest: `radius` for cards, `radius-row` for rows and panels inside them, `radius-pill` for buttons and picks, and nothing else (round center). Every field is `radius-row`, so it never reads as a button (user, 2026-12-31). A message bubble takes `radius`, with the corner toward its author 4 on the last of a run (user, 2026-12-30).
 - Shadows come only from `cardShadow` (in-flow cards) and `floatShadow` (things floating over content); there is no third (round center).
 - Dark mode keeps every hue and lifts the lightness, so each `*-face` still reads at 3:1 or better on its `agent-*` fill (round center).
 
 ## Never
 
 - No serif type anywhere (user, 2026-12-28).
-- No ornament without meaning: every mark is one of the shared glyphs, faces or a plugin's one micro-visualization, drawn on 1.5pt strokes (user, 2026-12-28).
+- No ornament without meaning: every mark is one of the shared glyphs, faces or a plugin's one micro-visualization, drawn on 1.5pt strokes (user, 2026-12-28). A chevron, a back arrow, a check and a plus are drawn `<Icon>`s too, never typed characters (user, 2026-12-31).
 - Colour is never the only identity: an agent is its face plus its name, a status is its glyph shape (round center).
 - No KPI tiles, dropdown selects or charts with axes on an overview (round center).
 
@@ -30,7 +30,7 @@
 
 - Overviews sort by tense, in this order: 进行中, 等你, 接下来, 刚才, 有空看看 (round center).
 - Every overview entry has the same shape, `<Entry>`: a lead (a glyph or face), the text, then the source plugin's `<Icon>`, plus the agent's `<Face>` when the scope is all agents (round center). A time is never a column of its own: it is said small at the end of the first line, after a message's author, or first in a row's second line (user, 2026-12-30).
-- One `primary` `<Button>` per block, and it only appears on the first open `<AskCard>`, moving down as asks are answered; quieter actions are `<TextLink>` (round center).
+- One `primary` `<Button>` per block, and it only appears on the first open `<AskCard>`, moving down as asks are answered; the rest are secondary or ghost (round center).
 - An answer is held 5 seconds before it is sent (`heldAnswer`), with 撤回; after that it is final, and only a lasting grant can be taken back, with 收回 (round center).
 - An answered `<AskCard>` collapses in place and stays until the page is next opened, so the list never jumps; the 等你 counts drop at once; next time it reads in 刚才 as an `<Entry>` with 你答：and what came of it (round center).
 - An answer in the person's own words is held and undone like any other, and an undo keeps the words in the field (round center).
@@ -43,7 +43,7 @@
 - An offline agent keeps its last known state with every live tone turned plain, so nothing reads as running (round center).
 - Each plugin has one micro-visualization, a `status/` component reused in the same form wherever that plugin appears: tasks `<Lanes>` and `<Steps>`, contacts `<Budget>` (in a list row, `<Meter>`), grants `<Expiry>`, memory `<Versions>`, the journal `<DayStrip>` with `<Meter>` lengths, an agent's day `<Rail>` (round center).
 - A turn's length `<Meter>` has a paler lead: the wait before its first output (agent facts, 2026-12-29).
-- A message shows how the agent's turn over it stands, once per turn at its first message, as a `<Glyph>` with a `<TextLink>` to that turn; a turn's detail leads back to its messages (agent facts, 2026-12-29).
+- A message shows how the agent's turn over it stands, once per turn at its first message, as a `<Glyph>` with an `<Action go>` to that turn; a turn's detail leads back to its messages (agent facts, 2026-12-29).
 - What is off above the overview is a `<Notice>` with one way to where it is settled: a limit running out, a messenger nothing comes through (agent facts, 2026-12-29).
 - A failure that came back is one row by its kind in 日志, never one per time (agent facts, 2026-12-29).
 - A new measure is a `<Meter>` in a status tone before it is a new drawing; a bar with a track is a share, without one a length to compare rows (round center).
@@ -53,10 +53,24 @@
 - 对话 is bubbles. The near side (right) is ours: you in your chat, your agent where it speaks for you; the far side is the others. The agent's bubbles are in its own tone fill, yours and other people's white or grey with a hairline. A run (one author, within five minutes) is 2pt apart with one tail and one face; one line under it says the time, the messenger (in your chat only), and the turn with the way to it. An ask is answered in its card under the message that asked. Only your chat has a field, with + beside it to give files: picked files wait above it as chips (how each is going, 移除) and go with the next message. The others say they are read here, with the way to your chat (user, 2026-12-30).
 - Who a conversation is with is drawn as them: your chat as the agent's face, a person as their mark, a group as its initial on a darker circle with people in the corner (user, 2026-12-30).
 - A list with columns is a table while it is given 720pt itself, and lines when it is given less, whatever the window's width (a detail pane beside it counts): `<Fitted>` measures it, and no page asks the window. As lines: the name and, small at the end of that line, when; then what it is doing; then who (a 14pt face), where and how far as one sentence. One thing at most ends the row (user, 2026-12-30).
-- In a desktop window below 720pt the sidebar becomes the top bar and columns stack, and a list and its detail take turns, joined by `<Back>` (round center).
+- In a desktop window below 720pt the sidebar becomes the top bar and columns stack, and a list and its detail take turns, joined by `<Back>` (round center). In the app's own title bar it starts past the window's buttons, and the agents to pick from sit at its right end (user, 2026-12-31).
 - On a phone the app is the system's: five tabs at the bottom (现在 对话 任务 提醒 更多, the rest of the sidebar behind 更多 in its groups), each a stack of screens with a big title, back by swiping, no tab bar over what was pushed (`<PhoneShell>`, `<PhoneScreen>`); whose things are shown is picked at the top right (user, 2026-12-30).
 - On a phone nothing small is pressed in a list: a row is at least 52pt, opens from edge to edge and says so with a chevron, and what is to be done with it is on its own screen, as whole-width buttons at the foot (`<ActRow>`, `<ItemRow>`, `<Page foot>`); no card is put in another (user, 2026-12-30).
 - Where the system draws a bar, the app does not; only a browser, which has none, gets them drawn (`DrawnBars`), without the look of glass (user, 2026-12-30).
+
+## Controls
+
+Each kind of control has its own look, so none is taken for another; no accent colour, the ink and greys stay (user, 2026-12-31).
+
+- A command is a `<Button>`, a pill on one ladder of fill: primary (ink) is the block's one commit; secondary (grey wash) an ordinary action; ghost (ink words, a wash on hover, a ring on focus) a quiet one; danger red words. Words that only look like a link are for addresses alone (user, 2026-12-31).
+- Small commands in a row or under a line are `<Action>`s, ghosts 24pt high; the ones for one thing stand in one `<Actions>` toolbar, its last words on the row's edge; a page head's are small `<Button>`s in `<Actions buttons>` (user, 2026-12-31).
+- What leads somewhere says so: an `<Action go>` or `<Button go>` ends in a chevron, a way back starts with one (`lead="back"`), and what makes a new thing starts with a plus (user, 2026-12-31).
+- A commit stands with 取消 beside it, a secondary button; never 算了, never words alone (user, 2026-12-31).
+- One of a few, all in view, is `<Choices>`: pills on the card, the picked one outlined in ink and bold. Several at once is `<Toggles>`, with a drawn check. Ways to look at one list are `<Views>`, tabs underlined. A setting that is on or off at once is a `<Switch>`; one that goes with a form a `<Checkbox>` (user, 2026-12-31).
+- A tag is a dot and small words, never a pill, so it is not pressed (user, 2026-12-31).
+- A row that opens something ends in a chevron everywhere, and on a desktop washes on hover past the card's text edge by its own padding (user, 2026-12-31).
+- Small words about a thing are `<Meta>`, a field's or a group's name `<Label>`; a screen does not pick a grey for itself (user, 2026-12-31).
+- Focus is a 2pt ring outside the control, the same on every one (user, 2026-12-31).
 
 ## Words
 

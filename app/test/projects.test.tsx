@@ -114,7 +114,7 @@ test("我: lines about the owner, whose they are, and that every agent reads and
   expect(app.texts()).toContain("你写的标着「固定」，agent 要改会先问你");
   expect(app.texts()).not.toContain("现状");
   expect(app.texts()).not.toContain("收起来");
-  await app.press("‹ 项目");
+  await app.press("回到项目");
   expect(app.texts()).toContain("在做的");
 });
 
@@ -146,7 +146,7 @@ test("it is given a directory for its workers, which is said on its page, and ta
   await app.type("目录", "~/nowhere");
   await app.press("存下");
   expect(app.texts()).toContain("要一个 daemon 那台电脑上已经有的目录，从 / 或 ~ 写起");
-  await app.press("算了");
+  await app.press("取消");
   await app.press("改名字、agent 和目录");
   await app.type("目录", "~/reno");
   await app.press("存下");
@@ -303,7 +303,7 @@ test("what hangs on a project, and its notes, is made private there after a hold
   await app.wait(5200);
   expect(app.texts()).toContain("把「供应商年审」的 tracker 改成了不再私密");
   expect(sent(app)).toBe("sent: mount_set p-bids memory private | mount_set p-bids server work/tracker open");
-  await app.press("‹ 项目");
+  await app.press("回到项目");
   await app.press("我");
   const open = "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它";
   expect(app.texts().filter((t) => t === "私密")).toHaveLength(2);
@@ -404,7 +404,7 @@ test("a task and a reminder say which project they are for; one of the agent's o
   expect(app.texts().filter((t) => t === "「供应商年审」")).toHaveLength(1);
   await app.press("整理三家供应商的报价对比 >> nth=1");
   expect(app.texts()).toContain("「供应商年审」");
-  expect(app.texts()).toContain("‹ 任务");
+  expect(app.shows("回到任务")).toBe(true);
 });
 
 test("what hangs on an agent's own project is with its notes, which stay", async () => {
@@ -572,7 +572,7 @@ test("what is held on a project's page is of that project, also when it goes as 
   const app = await open("./Untouched.app.tsx", desktop);
   await app.press("去看看「老房翻新」");
   await app.press("现状还是这样");
-  await app.press("‹ 项目");
+  await app.press("回到项目");
   await app.press("供应商年审");
   expect(sent(app)).toBe(`sent: project_status_confirm p-move ${at("p-move")}`);
 });

@@ -11,7 +11,7 @@ test("a new agent from a template has its settings, and brings its notes and plu
   await app.type("名字", "论文 PA");
   await app.press("查资料的");
   expect(has(app, "6 条，照现在的样子抄一份")).toBe(true);
-  await app.press("不带插件");
+  await app.press("带上插件");
   await app.press("建好它");
   expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","host":"","runtime":"claude","maxWorkers":4,"model":"sonnet"} from {"template":"1","memory":true,"plugins":false}');
 });

@@ -3,7 +3,7 @@
 // their fix, and what was filled in stays until you come back.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { ActRow, Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, phone, Segmented, TextField, TextLink, type Tone, type } from "../components";
+import { Meta, Checkbox, ActRow, Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, phone, TextField, Action, type Tone, type } from "../components";
 import type { AgentField, AgentSpec, ApprovalMode, ModelOption, ModelsView, ModelView, RemovedAgent, Snapshot, StartFrom, TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
@@ -216,16 +216,12 @@ export function AgentForm(props: Props) {
         </Field>
         <If when={brings().lines}>
           <Field label="记忆" hint={`${brings().lines} 条，照现在的样子抄一份`}>
-            <View class="flex-row">
-              <Segmented items={["带上记忆", "不带记忆"]} on={from()?.memory ? 0 : 1} onChange={(i) => bring({ memory: i === 0 })} />
-            </View>
+            <Checkbox label="带上记忆" on={!!from()?.memory} onChange={(memory) => bring({ memory })} />
           </Field>
         </If>
         <If when={brings().plugins.length}>
           <Field label="插件" hint={`${brings().plugins.join("、")}。给它们填过的值和登录不带，建好后在「插件」里补上`}>
-            <View class="flex-row">
-              <Segmented items={["带上插件", "不带插件"]} on={from()?.plugins ? 0 : 1} onChange={(i) => bring({ plugins: i === 0 })} />
-            </View>
+            <Checkbox label="带上插件" on={!!from()?.plugins} onChange={(plugins) => bring({ plugins })} />
           </Field>
         </If>
       </If>
@@ -246,13 +242,13 @@ export function AgentForm(props: Props) {
           <Each of={stuck()} key={(r) => r.id}>
             {(r) => (
               <View class="flex-row items-center gap-2">
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{nameThen(r().name, stuckWord(r()) ?? "")}</Text>
-                <TextLink inline label={r().auth?.state === "logged_out" ? "去登录" : "去看看"} onPress={() => props.onRuntime(r().id)} />
+                <Meta>{nameThen(r().name, stuckWord(r()) ?? "")}</Meta>
+                <Action go label={r().auth?.state === "logged_out" ? "去登录" : "去看看"} onPress={() => props.onRuntime(r().id)} />
               </View>
             )}
           </Each>
           <View class="flex-row">
-            <TextLink label="装别的运行时" onPress={() => props.onRuntime()} />
+            <Action go edge="start" label="装别的运行时" onPress={() => props.onRuntime()} />
           </View>
         </View>
       </Field>
@@ -287,9 +283,7 @@ export function AgentForm(props: Props) {
         <TextField width={280} placeholder="这台电脑" label="在哪台电脑" value={spec().host} onChange={(host) => set({ host })} />
       </Field>
       <Field label="最多几个 worker 同时做事">
-        <View class="flex-row">
-          <Segmented items={["默认", ...workers().map(String)]} on={spec().maxWorkers ? workers().indexOf(spec().maxWorkers!) + 1 : 0} onChange={(i) => set({ maxWorkers: i ? workers()[i - 1] : undefined })} />
-        </View>
+        <Choices label="最多几个 worker 同时做事" items={[{ id: "", label: "默认" }, ...workers().map((n) => ({ id: String(n), label: String(n) }))]} value={spec().maxWorkers ? String(spec().maxWorkers) : ""} onChange={(id) => set({ maxWorkers: id ? Number(id) : undefined })} />
       </Field>
       <Field label="它要跑命令、改文件时" hint={modeWord[spec().approvals ?? forAll()].body}>
         <Choices
@@ -303,11 +297,11 @@ export function AgentForm(props: Props) {
         <View class="flex-row items-center gap-3">
           <Button kind="primary" label={sending() ? (editing() ? "正在保存" : "正在建") : editing() ? "保存" : "建好它"} onPress={() => void save()} />
           <If when={props.onCancel}>
-            <Button kind="quiet" label="取消" onPress={props.onCancel} />
+            <Button kind="secondary" label="取消" onPress={props.onCancel} />
           </If>
         </View>
         <If when={editing()}>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>改名字、运行时、模型、思考强度、速度、目录或 worker 数，它会重新启动一下</Text>
+          <Meta>改名字、运行时、模型、思考强度、速度、目录或 worker 数，它会重新启动一下</Meta>
         </If>
         <Failed text={failed()} />
       </View>
@@ -334,7 +328,7 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
               <Face tone={a().tone} mood="offline" size={24} />
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${dayWord(a().removedAt, s().now)}${a().to ? `搬去了「${a().to}」，在那边运行 · 这边的旧数据` : "移除 · 数据"}留到 ${dayWord(a().purgeAt, s().now)}`}</Text>
+                <Meta>{`${dayWord(a().removedAt, s().now)}${a().to ? `搬去了「${a().to}」，在那边运行 · 这边的旧数据` : "移除 · 数据"}留到 ${dayWord(a().purgeAt, s().now)}`}</Meta>
               </View>
             </ActRow>
           )}
@@ -366,7 +360,7 @@ function Templates(props: { desk: Desk }) {
             <ActRow title={t().name} first={i() === 0} acts={[{ label: "删掉", tone: phone() ? "danger" : "plain", onPress: () => remove(t()) }]}>
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{t().name}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{[runtimeName(s(), t().spec.runtime), t().lines ? `${t().lines} 条记忆` : "", t().plugins.length ? `插件 ${t().plugins.join("、")}` : "", `${dayWord(t().at, s().now)}存的`].filter(Boolean).join(" · ")}</Text>
+                <Meta>{[runtimeName(s(), t().spec.runtime), t().lines ? `${t().lines} 条记忆` : "", t().plugins.length ? `插件 ${t().plugins.join("、")}` : "", `${dayWord(t().at, s().now)}存的`].filter(Boolean).join(" · ")}</Meta>
               </View>
             </ActRow>
           )}

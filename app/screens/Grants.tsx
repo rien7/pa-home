@@ -6,7 +6,7 @@
 // granted for good, so they never show here.
 import { Text, token, View } from "nsh";
 
-import { ActRow, Card, CardHead, col, cols, Expiry, Face, Glyph, num, Page, PageHead, phone, Row, type } from "../components";
+import { Meta, ActRow, Card, CardHead, col, cols, Expiry, Face, Glyph, num, Page, PageHead, phone, Row, type } from "../components";
 import type { GrantView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, dayWord, grantSource, grantWhat, grantWho, hm, mountThen, refusalLine, refusalWord, refusedAsks } from "../data/words";
@@ -72,7 +72,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                     </View>
                     <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                       <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g(), s())}</Text>
-                      <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${grantWho(g(), nameOf(g().agent), s())} · ${grantSource(g(), s())}`}</Text>
+                      <Meta>{`${grantWho(g(), nameOf(g().agent), s())} · ${grantSource(g(), s())}`}</Meta>
                     </View>
                   </ActRow>
                 )}

@@ -2,7 +2,7 @@
 // do when that does not come back.
 import { signal, Text, token, View } from "nsh";
 
-import { Button, Field, TextField, TextLink, type } from "../components";
+import { Meta, Button, Field, TextField, Action, type } from "../components";
 import type { SignInView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { beginSignIn, opens, type ServerAt } from "../data/signin";
@@ -53,7 +53,7 @@ export function SignIn(props: { at: ServerAt; unopened: string | null; onOpen: (
       <Text style={{ ...type.body, color: token("foreground") }}>在浏览器里登录，登好了这里会自己接上</Text>
       <If when={props.unopened}>
         <View selectable>
-          <Text style={{ ...type.caption, color: token("destructive") }}>{`打不开浏览器，把这个地址复制过去：${props.unopened}`}</Text>
+          <Meta wrong>{`打不开浏览器，把这个地址复制过去：${props.unopened}`}</Meta>
         </View>
       </If>
       <Field label="浏览器停在打不开的页面？" error={error()} hint="把地址栏里的整个地址贴到这里">
@@ -62,7 +62,7 @@ export function SignIn(props: { at: ServerAt; unopened: string | null; onOpen: (
           <Button small label="接上" onPress={() => void finish()} />
         </View>
       </Field>
-      <TextLink label="再打开一次登录页" onPress={props.onOpen} />
+      <View class="flex-row"><Action edge="start" label="再打开一次登录页" onPress={props.onOpen} /></View>
     </View>
   );
 }

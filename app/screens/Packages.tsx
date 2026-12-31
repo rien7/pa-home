@@ -4,7 +4,7 @@
 // sign-in, or a look at what it runs.
 import { effect, signal, Text, token, untracked, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, TextLink, Toggles, type } from "../components";
+import { Label, Meta, Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Row, Tag, TextField, Action, Toggles, type } from "../components";
 import type { AgentView, AskMode, Command, GivenPlugin, HungOn, PackageUse, PackageView, PartView, PluginSetting, ProjectView, SettingOption, Snapshot, SourceView, TrustView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
@@ -85,7 +85,7 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
                     </If>
                     <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{[packageHolds(p()), ...(p().private ? [PRIVATE_FIRST] : [])].join(" · ")}</Text>
                     <Each of={p().servers} key={(x) => x.name}>
-                      {(x) => <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`${x().name}：${x().at}`}</Text>}
+                      {(x) => <Meta one>{`${x().name}：${x().at}`}</Meta>}
                     </Each>
                     <Each of={p().problems} key={(x) => x.id}>
                       {(x) => <Text style={{ ...type.caption, color: x().state === "failed" ? token("destructive") : token("muted-foreground"), numberOfLines: 3 }}>{partProblem(x())}</Text>}
@@ -95,7 +95,7 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
                     <Code p={p()} now={props.s.now} send={props.send} open={props.code === p().id} />
                   </If>
                   <If when={agents().length}>
-                    <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>给谁用</Text>
+                    <Label>给谁用</Label>
                     <Toggles
                       label={`给谁用 ${p().name}`}
                       items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
@@ -104,10 +104,10 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
                     />
                   </If>
                   <View class="flex-row flex-wrap items-center gap-4">
-                    <Text style={{ ...type.caption, color: token("muted-foreground"), flexShrink: 1, numberOfLines: 1 }}>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Text>
+                    <Meta one>{`${dayWord(p().at, props.s.now)} ${hm(p().at)} 装的，来自 ${p().from}`}</Meta>
                     <If when={!screens}>
-                      <TextLink label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
-                      <TextLink label="移除" tone="danger" onPress={() => props.onRemove(p())} />
+                      <Action label={busy() === p().id ? "正在更新" : "从那里更新"} onPress={() => void install(fromOf(p(), props.s), key(), p().id)} />
+                      <Action label="移除" tone="danger" onPress={() => props.onRemove(p())} />
                     </If>
                   </View>
                 </View>
@@ -197,12 +197,12 @@ export function PackageRow(props: { u: PackageUse; s: Snapshot; agent: AgentView
           </If>
           <If when={!editing()}>
             <View class="flex-row flex-wrap items-center gap-4">
-              <Text style={{ ...type.caption, color: token("muted-foreground") }}>{askModeWord[u().ask]}</Text>
+              <Meta>{askModeWord[u().ask]}</Meta>
               <If when={!screens}>
-                <TextLink label="修改" onPress={() => editing.set(true)} />
+                <Action label="修改" onPress={() => editing.set(true)} />
               </If>
               <If when={!screens && u().on}>
-                <TextLink label="停用" onPress={() => turn(false)} />
+                <Action label="停用" onPress={() => turn(false)} />
               </If>
               <If when={p()?.servers.length}>
                 <PrivateLinks s={props.s} mounts={u().mounts} m={{ plugin: "package", agent: u().agent, name: u().package }} name={name()} desk={props.desk} held={props.held} />
@@ -222,14 +222,14 @@ export function PrivateLinks(props: { s: Snapshot; mounts: HungOn[]; m: GivenPlu
   const label = (p: ProjectView) => `${all().length > 1 ? `在${placeName(p)}${p.kind === "home" ? "那里" : "里"}` : ""}${privateWord(!there(p))}`;
   return (
     <Each of={all()} key={(p) => p.id}>
-      {(p) => <TextLink label={label(p())} name={nameThen(props.name, label(p()))} onPress={() => holdPrivate(props.desk, props.held, p(), props.m, !there(p()), props.name)} />}
+      {(p) => <Action label={label(p())} name={nameThen(props.name, label(p()))} onPress={() => holdPrivate(props.desk, props.held, p(), props.m, !there(p()), props.name)} />}
     </Each>
   );
 }
 
 /** What else there is to know of one, under how it stands. */
 export function Notes(props: { lines: (string | undefined)[] }) {
-  return <Each of={props.lines.filter((t): t is string => !!t)}>{(t) => <Text style={{ ...type.caption, color: token("muted-foreground") }}>{t()}</Text>}</Each>;
+  return <Each of={props.lines.filter((t): t is string => !!t)}>{(t) => <Meta>{t()}</Meta>}</Each>;
 }
 
 function Said(props: { text: string }) {
@@ -277,10 +277,10 @@ function ServerPart(props: { x: PartView; s: Snapshot; desk: Desk; send: Send })
         </View>
         <If when={act()}>{(a) => <Button small label={a().label} onPress={() => a().press()} />}</If>
         <If when={x().login === "done"}>
-          <TextLink label="退出登录" onPress={() => void props.send({ kind: "plugin_logout", ...at() }, "没退出")} />
+          <Action label="退出登录" onPress={() => void props.send({ kind: "plugin_logout", ...at() }, "没退出")} />
         </If>
         <If when={x().trustable && x().state !== "needs_approval"}>
-          <TextLink label="不让它运行了" onPress={() => void props.send({ kind: "package_untrust", ...at() }, "没改")} />
+          <Action label="不让它运行了" onPress={() => void props.send({ kind: "package_untrust", ...at() }, "没改")} />
         </If>
       </View>
       <If when={x().state === "failed" && x().detail ? x().detail : undefined}>{(d) => <Said text={d()} />}</If>
@@ -333,10 +333,10 @@ export function Approve(props: { t: TrustView; onRun: () => void; onLater: () =>
         <If when={props.t.files.length}>{line("用到插件里的", props.t.files.join("、"))}</If>
         <If when={props.t.env.length}>{line("拿到的环境变量", props.t.env.join("、"))}</If>
       </View>
-      <Text style={{ ...type.caption, color: token("muted-foreground") }}>这些有一样变了，会停下来再问你一次</Text>
+      <Meta>这些有一样变了，会停下来再问你一次</Meta>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" small label="让它运行" onPress={props.onRun} />
-        <TextLink label="先不" onPress={props.onLater} />
+        <Action label="先不" onPress={props.onLater} />
       </View>
     </View>
   );
@@ -406,7 +406,7 @@ function Terms(props: { u: PackageUse; p?: PackageView; desk: Desk; onDone: () =
         }}
       </Each>
       <If when={all.length}>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>只给这个 agent，加密存在 daemon 那台电脑上</Text>
+        <Meta>只给这个 agent，加密存在 daemon 那台电脑上</Meta>
       </If>
       <Field label="用它的工具之前">
         <Choices label="用它的工具之前" items={ASKS.map((id) => ({ id, label: askModeWord[id] }))} value={ask()} onChange={(id) => ask.set(id as AskMode)} />
@@ -418,7 +418,7 @@ function Terms(props: { u: PackageUse; p?: PackageView; desk: Desk; onDone: () =
       </If>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" label={busy() ? "正在存" : "存下"} onPress={() => void save()} />
-        <TextLink label="算了" onPress={props.onDone} />
+        <Button kind="secondary" label="取消" onPress={props.onDone} />
       </View>
     </View>
   );
@@ -467,10 +467,10 @@ function Choice(props: { x: PluginSetting; u: PackageUse; desk: Desk; hint?: str
           <Choices label={settingName(props.x)} items={items()} value={props.value} onChange={props.onChange} />
         </If>
         <If when={listed() && !listed()!.length}>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>没有可以选的</Text>
+          <Meta>没有可以选的</Meta>
         </If>
         <If when={!fixed}>
-          <TextLink label={looking() ? "正在列" : "重新列一次"} name={nameThen(settingName(props.x), "重新列一次")} onPress={() => void look()} />
+          <Action label={looking() ? "正在列" : "重新列一次"} name={nameThen(settingName(props.x), "重新列一次")} onPress={() => void look()} />
         </If>
       </View>
     </Field>
@@ -492,9 +492,9 @@ function Code(props: { p: PackageView; now: number; send: Send; open?: boolean }
       <Text accessibilityLiveRegion="polite" style={{ ...type.caption, color: c().trusted ? token("foreground-secondary") : token("destructive") }}>{codeLine(props.p, props.now)}</Text>
       <If when={open()} else={
         <View class="flex-row flex-wrap items-center gap-4">
-          <TextLink label={c().trusted ? "看看批准的代码" : "看看它的代码"} name={nameThen(props.p.name, c().trusted ? "看看批准的代码" : "看看它的代码")} onPress={() => open.set(true)} />
+          <Action label={c().trusted ? "看看批准的代码" : "看看它的代码"} name={nameThen(props.p.name, c().trusted ? "看看批准的代码" : "看看它的代码")} onPress={() => open.set(true)} />
           <If when={c().trusted}>
-            <TextLink label="收回批准" tone="danger" name={nameThen(props.p.name, "收回批准")} onPress={() => void props.send({ kind: "package_code_untrust", package: props.p.id }, "没收回")} />
+            <Action label="收回批准" tone="danger" name={nameThen(props.p.name, "收回批准")} onPress={() => void props.send({ kind: "package_code_untrust", package: props.p.id }, "没收回")} />
           </If>
         </View>
       }>
@@ -505,12 +505,12 @@ function Code(props: { p: PackageView; now: number; send: Send; open?: boolean }
             {line(`${c().files.length} 个文件`, c().files.join("、"))}
             {line("这些文件的指纹", c().hash)}
           </View>
-          <Text style={{ ...type.caption, color: token("muted-foreground") }}>批准的是这些文件现在的样子。有一个变了，更新也算，要你再批准一次</Text>
+          <Meta>批准的是这些文件现在的样子。有一个变了，更新也算，要你再批准一次</Meta>
           <View class="flex-row items-center gap-4">
             <If when={!c().trusted}>
               <Button kind="primary" small label="批准" onPress={() => void props.send({ kind: "package_code_trust", package: props.p.id, hash: c().hash }, "没批准").then((ok) => ok && open.set(false))} />
             </If>
-            <TextLink label={c().trusted ? "收起" : "先不"} onPress={() => open.set(false)} />
+            <Action label={c().trusted ? "收起" : "先不"} onPress={() => open.set(false)} />
           </View>
         </View>
       </If>
@@ -534,19 +534,19 @@ function Hub(props: { desk: Desk; s: Snapshot; there: PackageView[]; busy: strin
   const wrong = () => (read() ?? []).flatMap((v) => (v.problem ? [`${v.source}：${sourceWord(v.problem)}`] : []));
   return (
     <View class="gap-2">
-      <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>插件中心</Text>
+      <Label>插件中心</Label>
       <If when={!given().length}>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>还没有来源。来源是一个网址，那里的 index.json 列着有哪些插件；pa-home 自己的仓库里就有一个</Text>
+        <Meta>还没有来源。来源是一个网址，那里的 index.json 列着有哪些插件；pa-home 自己的仓库里就有一个</Meta>
         <View class="flex-row">
-          <TextLink label="加上 pa-home 的插件中心" onPress={() => void props.send({ kind: "settings_update", settings: { sources: [HUB] } }, "没加上")} />
+          <Action edge="start" lead="plus" label="加上 pa-home 的插件中心" onPress={() => void props.send({ kind: "settings_update", settings: { sources: [HUB] } }, "没加上")} />
         </View>
       </If>
       <If when={given().length && read() === null}>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>没读到，daemon 没回话</Text>
+        <Meta>没读到，daemon 没回话</Meta>
       </If>
-      <Each of={wrong()}>{(t) => <Text style={{ ...type.caption, color: token("destructive") }}>{t()}</Text>}</Each>
+      <Each of={wrong()}>{(t) => <Meta wrong>{t()}</Meta>}</Each>
       <If when={given().length && read() && !offers().length && !wrong().length}>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>来源里还没有插件</Text>
+        <Meta>来源里还没有插件</Meta>
       </If>
       <Each of={offers()} key={(x) => `${x.source} ${x.o.name}`}>
         {(x) => {
@@ -559,7 +559,7 @@ function Hub(props: { desk: Desk; s: Snapshot; there: PackageView[]; busy: strin
                 <If when={x().o.description}>
                   <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 3 }}>{x().o.description}</Text>
                 </If>
-                <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{`来自 ${x().source}`}</Text>
+                <Meta one>{`来自 ${x().source}`}</Meta>
               </View>
               <If when={has()} else={<Button small label={busy() ? "正在装" : "装上"} name={nameThen(x().o.name, "装上")} onPress={() => props.onInstall(x().source, x().o.name)} />}>
                 <If when={has()!.version !== x().o.version} else={<Tag text="装着" />}>

@@ -3,7 +3,7 @@
 // memory has its versions on a rail, grants a clock running down.
 import { Scroll, Text, token, View } from "nsh";
 
-import { Bracket, Button, Card, CardHead, col, cols, Expiry, Face, Glyph, ListRow, num, PageHead, Row, Segmented, Tag, TextField, type, Versions } from "../../../components";
+import { Bracket, Button, Card, CardHead, col, cols, Expiry, Face, Glyph, ListRow, num, PageHead, Row, Views, Tag, TextField, type, Versions } from "../../../components";
 
 import { Shell } from "./shell";
 import { agents, denied, lasting, memory, type Note, noteHistory, notes, onAnswer, toneOf } from "./state";
@@ -42,7 +42,7 @@ export function MemoryPage() {
                   <Row first={!i()}>
                     <NoteLine n={n()} />
                     <Button small label="还对" />
-                    <Button small label="改" kind="quiet" />
+                    <Button small label="改" kind="secondary" />
                     <Button small label="删掉" kind="danger" />
                   </Row>
                 )}
@@ -57,7 +57,7 @@ export function MemoryPage() {
                   actions={
                     <>
                       <Button small label="合并成一条" />
-                      <Button small label="不是重复" kind="quiet" />
+                      <Button small label="不是重复" kind="secondary" />
                     </>
                   }
                 >
@@ -70,7 +70,7 @@ export function MemoryPage() {
                 <Text class="flex-1" style={{ ...type.body, fontWeight: "600", color: token("foreground"), flexShrink: 0, minWidth: 28 }}>
                   全部
                 </Text>
-                <Segmented items={["全部", "你说的", "它记下的", "来自邮件"]} on={0} />
+                <Views items={["全部", "你说的", "它记下的", "来自邮件"]} on={0} />
               </View>
               <Each of={notes.filter((n) => !n.finding)}>
                 {(n, i) => (
@@ -145,7 +145,7 @@ export function GrantsPage() {
                 </View>
                 <Expiry left={x().left} until={x().expires} />
                 <Button small label="允许并执行" kind={i() === 0 ? "primary" : "secondary"} />
-                <Button small label="拒绝" kind="quiet" />
+                <Button small label="拒绝" kind="secondary" />
               </Row>
             )}
           </Each>
@@ -170,7 +170,7 @@ export function GrantsPage() {
                       <Text style={{ ...type.caption, ...num, color: token("foreground") }}>{`用过 ${g().used} 次`}</Text>
                       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`最近 ${g().last}`}</Text>
                     </View>
-                    <Button small label="收回" kind="quiet" />
+                    <Button small label="收回" kind="secondary" />
                   </Row>
                 )}
               </Each>

@@ -1,4 +1,5 @@
-// A pill text field (search, or a line to the agent). Fixed width, or grows to
+// A text field (search, or a line to the agent): a panel's corners and a
+// hairline, so it never reads as a button. Fixed width, or grows to
 // fill its row; small sits beside small buttons. Enter submits. With `lines` it
 // takes several, at least so many high, and grows with them; Enter is a new one.
 import { signal, token } from "nsh";
@@ -46,7 +47,7 @@ export function TextField(props: {
         minWidth: 0,
         paddingHorizontal: 12,
         paddingVertical: props.lines ? 8 : undefined,
-        borderRadius: props.lines ? token("radius-row") : token("radius-pill"),
+        borderRadius: token("radius-row"),
         borderWidth: 1,
         borderColor: token("input"),
         backgroundColor: token("card"),

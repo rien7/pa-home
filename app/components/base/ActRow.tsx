@@ -7,14 +7,14 @@ import { type Act, type Item, Screens } from "../shell/Stack";
 import { phone } from "../theme";
 import { Card } from "./Card";
 import { Row } from "./Row";
-import { TextLink } from "./TextLink";
+import { Action, Actions } from "./Button";
 
 type Acts = (Act | false | null | undefined)[];
 const some = (acts: Acts) => acts.filter((a): a is Act => !!a);
 /** Where an item opens as a screen; none on a desktop. */
 export const itemScreens = () => (phone() ? Screens() : null);
 
-/** Its actions end the row, as words. */
+/** Its actions end the row, as one toolbar of quiet buttons. */
 export function ActRow(props: { /** What the item's screen is called. */ title: string; acts: Acts; first?: boolean; top?: boolean; dense?: boolean; /** Between its words. */ gap?: number; /** What its screen shows, when that is not the row. */ detail?: () => any; children: any }) {
   const screens = itemScreens();
   const acts = () => some(props.acts);
@@ -36,11 +36,11 @@ export function ActRow(props: { /** What the item's screen is called. */ title: 
         <Row first={props.first} top={props.top} dense={props.dense}>
           {props.children}
           <If when={acts().length}>
-            <View class="flex-row items-center" style={{ gap: props.gap ?? 12 }}>
+            <Actions>
               <Each of={acts()} key={(a) => a.label}>
-                {(a) => <TextLink label={a().label} name={a().name} tone={a().tone} onPress={() => a().onPress()} />}
+                {(a) => <Action label={a().label} name={a().name} tone={a().tone} onPress={() => a().onPress()} />}
               </Each>
-            </View>
+            </Actions>
           </If>
         </Row>
       }

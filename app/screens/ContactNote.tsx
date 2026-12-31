@@ -3,7 +3,7 @@
 // like in 记忆: held five seconds, and what they wrote is fixed.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { ActRow, Button, Tag, TextField, type } from "../components";
+import { Meta, ActRow, Button, Tag, TextField, type } from "../components";
 import type { ContactView, MemoryEdit, MemoryLine, MemoryView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, authorIn, lineSource, nameThen, refusalWord, textLines } from "../data/words";
@@ -93,7 +93,7 @@ export function ContactNote(props: { c: ContactView; s: Snapshot; desk: Desk; he
                     >
                       <View class="flex-1 gap-1" style={{ minWidth: 0 }} selectable>
                         <Text style={{ ...type.body, color: token("foreground") }}>{bare(l().text)}</Text>
-                        <Text style={{ ...type.caption, color: token("muted-foreground") }}>{lineSource(l(), authorIn(props.s, agent()), props.s.now)}</Text>
+                        <Meta>{lineSource(l(), authorIn(props.s, agent()), props.s.now)}</Meta>
                       </View>
                       <If when={l().protected}>
                         <Tag text="固定" />
@@ -105,7 +105,7 @@ export function ContactNote(props: { c: ContactView; s: Snapshot; desk: Desk; he
                     <TextField grow label="改这一条" placeholder="这一条应该是…" value={draft()} onChange={(v) => draft.set(v)} onSubmit={() => save(l())} />
                     <View class="flex-row items-center gap-2">
                       <Button small kind="primary" label="保存" onPress={() => save(l())} />
-                      <Button small kind="quiet" label="取消" onPress={() => editing.set(null)} />
+                      <Button small kind="secondary" label="取消" onPress={() => editing.set(null)} />
                     </View>
                   </View>
                 </If>
@@ -117,7 +117,7 @@ export function ContactNote(props: { c: ContactView; s: Snapshot; desk: Desk; he
           <TextField small grow label={`写一条关于${/^[A-Za-z0-9]/.test(c().name) ? " " : ""}${c().name}`} placeholder="写一条" value={adding()} onChange={(v) => adding.set(v)} onSubmit={add} />
           <Button small label="写下" onPress={add} />
         </View>
-        <Text style={{ ...type.caption, color: token("muted-foreground") }}>你写的标着「固定」，agent 要改会先问你</Text>
+        <Meta>你写的标着「固定」，agent 要改会先问你</Meta>
       </If>
     </View>
   );

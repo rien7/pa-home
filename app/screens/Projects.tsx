@@ -6,7 +6,7 @@
 // hang on it. An agent's own project is under 记忆.
 import { type ScrollRef, signal, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, Page, PageHead, phone, Tag, TextField, TextLink, Toggles, type } from "../components";
+import { Button, Card, CardHead, Choices, Face, Field, Icon, ListRow, Page, PageHead, phone, Tag, TextField, Action, Actions, Toggles, type } from "../components";
 import type { AgentView, ProjectView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
@@ -153,16 +153,16 @@ function ProjectPage(props: { desk: Desk; hosts?: Hosts; p: ProjectView; held: H
   return (
     <Page onScroller={(r) => (page = r)}>
       <If when={!phone()}>
-        <TextLink label="‹ 项目" onPress={props.onBack} />
+        <View class="flex-row"><Action lead="back" edge="start" label="项目" name="回到项目" onPress={props.onBack} /></View>
       </If>
       <PageHead title={projectName(p())} sub={sub()}>
         <If when={!owner() && !phone()}>
-          <View class="flex-row items-center gap-4">
-            <If when={!p().archivedAt} else={<Button label="拿回来" onPress={back} />}>
-              <TextLink label="改名字、agent 和目录" onPress={change} />
-              <TextLink label="收起来" onPress={away} />
+          <Actions buttons>
+            <If when={!p().archivedAt} else={<Button small label="拿回来" onPress={back} />}>
+              <Button small label="改名字、agent 和目录" onPress={change} />
+              <Button small label="收起来" onPress={away} />
             </If>
-          </View>
+          </Actions>
         </If>
       </PageHead>
       <HeldBar held={props.held} />
@@ -239,7 +239,7 @@ function ProjectForm(props: { desk: Desk; hosts?: Hosts; form: Form; onForm: (f:
       </If>
       <View class="flex-row items-center gap-4">
         <Button kind="primary" label={f().project ? "存下" : "建好"} onPress={() => void save()} />
-        <TextLink label="算了" onPress={() => props.onForm(null)} />
+        <Button kind="secondary" label="取消" onPress={() => props.onForm(null)} />
       </View>
     </>
   );

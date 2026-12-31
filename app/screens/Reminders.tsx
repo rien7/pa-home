@@ -5,7 +5,7 @@
 // to undo after that. Last, what wakes each agent (`Attention.tsx`).
 import { Text, token, View } from "nsh";
 
-import { ActRow, Card, CardHead, Face, Page, PageHead, phone, Tag, type, Week, type WeekDay } from "../components";
+import { Meta, ActRow, Card, CardHead, Face, Page, PageHead, phone, Tag, type, Week, type WeekDay } from "../components";
 import type { RuleView, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, forProject, hm, refusalWord, ruleDo, ruleLine, ruleState, sameDay } from "../data/words";
@@ -95,7 +95,7 @@ export function RulesCard(props: { desk: Desk; scope: Scope }) {
                     </If>
                     <If when={ruleState(r())}>{(t) => <Tag text={t()} tone={r().missing && r().state === "on" ? "wait" : "plain"} />}</If>
                   </View>
-                  <Text style={{ ...type.caption, color: token("muted-foreground") }}>{ruleLine(r(), s())}</Text>
+                  <Meta>{ruleLine(r(), s())}</Meta>
                   <Text style={{ ...type.caption, color: token("foreground-secondary") }}>{r().do}</Text>
                 </View>
               </ActRow>

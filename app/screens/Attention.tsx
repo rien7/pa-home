@@ -5,7 +5,7 @@
 // phone each agent is a row that opens all of it, 停下 or 打开 at its foot.
 import { signal, Text, token, View } from "nsh";
 
-import { ActRow, Button, Card, CardHead, Face, phone, Row, Segmented, Tag, TextField, TextLink, type } from "../components";
+import { Label, Meta, Choices, ActRow, Button, Card, CardHead, Face, phone, Row, Tag, TextField, Action, type } from "../components";
 import type { AttentionLevel, AttentionSource, AttentionView, Command, Snapshot } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, hm, judgedWord, levelBody, levelWord, refusalWord, sourceLine, sourcesFor } from "../data/words";
@@ -48,7 +48,7 @@ export function AttentionCard(props: { desk: Desk; scope: Scope }) {
               <Face tone={agentOf(s(), v().agent)?.tone ?? "blue"} mood="idle" size={20} />
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: v().on ? token("foreground") : token("muted-foreground") }}>{nameOf(s(), v())}</Text>
-                <Text style={{ ...type.caption, color: token("muted-foreground") }}>{brief(v())}</Text>
+                <Meta>{brief(v())}</Meta>
               </View>
             </ActRow>
           </If>
@@ -85,17 +85,17 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
           </View>
         </If>
-        <Segmented items={LEVELS.map((l) => levelWord[l])} on={LEVELS.indexOf(v().level)} onChange={(i) => props.change(`把${name()}的关注调成「${levelWord[LEVELS[i]!]}」`, { level: LEVELS[i]! })} />
+        <Choices label={`${name()}的关注`} items={LEVELS.map((l) => ({ id: l, label: levelWord[l] }))} value={v().level} onChange={(id) => props.change(`把${name()}的关注调成「${levelWord[id as AttentionLevel]}」`, { level: id as AttentionLevel })} />
         <Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), minWidth: 120 }}>
           {v().on ? levelBody[v().level] : "停着：什么都不先判断，来了就照常叫醒它"}
         </Text>
         <If when={!props.footed}>
-          <TextLink label={v().on ? "停下" : "打开"} name={`${v().on ? "停下" : "打开"}${name()}的关注`} onPress={() => props.change(`${v().on ? "停下" : "打开"}${name()}的关注`, { on: !v().on })} />
+          <Action label={v().on ? "停下" : "打开"} name={`${v().on ? "停下" : "打开"}${name()}的关注`} onPress={() => props.change(`${v().on ? "停下" : "打开"}${name()}的关注`, { on: !v().on })} />
         </If>
       </View>
 
       <View>
-        <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>关注的事</Text>
+        <Label>关注的事</Label>
         <If when={v().concerns.length} else={<Quiet text="还没写。没写的时候，跟你有关、要人去做的才叫醒它" />}>
           <Each of={v().concerns} key={(c) => c.id}>
             {(c, i) => (
@@ -107,9 +107,9 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
                       <Tag text="它加的" />
                     </If>
                   </View>
-                  <If when={c().about}>{(about) => <Text style={{ ...type.caption, color: token("muted-foreground") }}>{about()}</Text>}</If>
+                  <If when={c().about}>{(about) => <Meta>{about()}</Meta>}</If>
                 </View>
-                <TextLink label="去掉" name={`不再关注「${c().label}」`} onPress={() => props.change(`不再关注「${c().label}」`, { concerns: v().concerns.filter((x) => x.id !== c().id).map(({ id, label, about }) => ({ id, label, ...(about ? { about } : {}) })) })} />
+                <Action label="去掉" name={`不再关注「${c().label}」`} onPress={() => props.change(`不再关注「${c().label}」`, { concerns: v().concerns.filter((x) => x.id !== c().id).map(({ id, label, about }) => ({ id, label, ...(about ? { about } : {}) })) })} />
               </Row>
             )}
           </Each>
@@ -123,7 +123,7 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
       </View>
 
       <View>
-        <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>先判断再叫醒</Text>
+        <Label>先判断再叫醒</Label>
         <If when={v().sources.length} else={<Quiet text="一个也没有：群里有人说话就叫醒它，联系人来了消息也是，插件说的只给规则看" />}>
           <Each of={v().sources} key={keyOf}>
             {(x, i) => (
@@ -134,16 +134,16 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
                     <Tag text="它加的" />
                   </If>
                 </View>
-                <TextLink label="移出" name={`${sourceLine(props.s, x(), v().agent)}不再先判断`} onPress={() => props.change(`${sourceLine(props.s, x(), v().agent)}不再先判断`, { sources: sources().filter((y) => !same(y, x())) })} />
+                <Action label="移出" name={`${sourceLine(props.s, x(), v().agent)}不再先判断`} onPress={() => props.change(`${sourceLine(props.s, x(), v().agent)}不再先判断`, { sources: sources().filter((y) => !same(y, x())) })} />
               </Row>
             )}
           </Each>
         </If>
         <If when={sourcesFor(props.s, v().agent).length}>
           <View class="flex-row flex-wrap items-center gap-3" style={{ paddingTop: 8 }}>
-            <Text style={{ ...type.caption, color: token("muted-foreground") }}>还可以加：</Text>
+            <Meta>还可以加：</Meta>
             <Each of={sourcesFor(props.s, v().agent)} key={keyOf}>
-              {(x) => <TextLink label={sourceLine(props.s, x(), v().agent)} name={`${sourceLine(props.s, x(), v().agent)}先判断再叫醒`} onPress={() => props.change(`${sourceLine(props.s, x(), v().agent)}先判断再叫醒`, { sources: [...sources(), x()] })} />}
+              {(x) => <Action label={sourceLine(props.s, x(), v().agent)} name={`${sourceLine(props.s, x(), v().agent)}先判断再叫醒`} onPress={() => props.change(`${sourceLine(props.s, x(), v().agent)}先判断再叫醒`, { sources: [...sources(), x()] })} />}
             </Each>
           </View>
         </If>
@@ -151,13 +151,13 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
 
       <If when={v().recent.length}>
         <View>
-          <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground-secondary") }}>刚才判断的</Text>
+          <Label>刚才判断的</Label>
           <Each of={v().recent.slice(0, 5)} key={(j) => `${j.at}/${keyOf(j.source)}`}>
             {(j, i) => (
               <Row first={i() === 0} dense>
                 <View class="flex-1 flex-row flex-wrap items-baseline gap-2" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, color: token("foreground") }}>{`${sourceLine(props.s, j().source, v().agent)}：${judgedWord(j(), v())}`}</Text>
-                  <Text style={{ ...type.caption, color: token("muted-foreground") }}>{hm(j().at)}</Text>
+                  <Meta>{hm(j().at)}</Meta>
                 </View>
               </Row>
             )}

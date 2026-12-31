@@ -6,11 +6,12 @@ import { Text, token, View } from "nsh";
 import { Card } from "../base/Card";
 import { Fitted } from "../base/Fitted";
 import { Tag } from "../base/Tag";
-import { TextLink } from "../base/TextLink";
+import { Action } from "../base/Button";
 import { DayStrip, type DayMark } from "../status/DayStrip";
 import { num, type, type Mood, type Tone } from "../theme";
 import type { AgentFix } from "./AgentCard";
 import { Face } from "./Face";
+import { Meta } from "../base/Words";
 
 export type RosterAgent = { id: string; name: string; host: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[] };
 
@@ -30,7 +31,7 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
                 <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
                 <View style={{ width: strips() ? 132 : undefined, flexShrink: 1, minWidth: 0, flexGrow: strips() ? 0 : 1 }}>
                   <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
-                  <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{strips() ? a().host : a().status}</Text>
+                  <Meta one>{strips() ? a().host : a().status}</Meta>
                 </View>
                 <If when={strips()}>
                   <Text class="flex-1" style={{ ...type.body, color: token("foreground-secondary"), numberOfLines: 1 }}>
@@ -39,7 +40,7 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
                 </If>
                 <View style={{ minWidth: 72, alignItems: "flex-end" }}>
                   <If when={a().fix} else={<If when={a().waiting}><Tag text={`${a().waiting} 件等你`} tone="wait" /></If>}>
-                    {(f) => <TextLink label={f().label} tone="strong" onPress={f().onPress} />}
+                    {(f) => <Action label={f().label} tone="strong" onPress={f().onPress} />}
                   </If>
                 </View>
                 <If when={strips()}>

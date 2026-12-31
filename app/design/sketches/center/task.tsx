@@ -4,7 +4,7 @@
 // (waiting on you, the ask inline) or at 14:45 (resumed and writing up).
 import { Scroll, signal, Text, token, View } from "nsh";
 
-import { Button, type ButtonKind, Card, CardHead, col, cols, Face, Glyph, ListRow, narrow, num, Row, Tag, TextField, TextLink, type } from "../../../components";
+import { Button, type ButtonKind, Card, CardHead, col, cols, Face, Glyph, ListRow, narrow, num, Row, Tag, TextField, Action, type } from "../../../components";
 
 import { AskList } from "./asks";
 import { Back, padX, Shell } from "./shell";
@@ -120,7 +120,7 @@ export function TaskDetail(props: { pane?: "list" | "detail"; scene?: Scene; tas
                   </Each>
                   <If when={book().actions.length > 6}>
                     <View style={{ paddingTop: 8 }}>
-                      <TextLink label={`更早的 ${book().actions.length - 6} 步`} />
+                      <Action label={`更早的 ${book().actions.length - 6} 步`} />
                     </View>
                   </If>
                 </View>

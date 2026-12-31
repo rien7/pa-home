@@ -4,13 +4,13 @@
 import { ErrorBoundary, Text, token, View } from "nsh";
 
 import type { Overview, Section, Ui } from "../../protocol/src/extension.ts";
-import { Button, Card, CardHead, Choices, Entry, Field, Glyph, Icon, ListRow, Meter, narrow, Notice, Page, PageHead, Row, Tag, TextField, TextLink, Toggles, type } from "../components";
+import { Button, Card, CardHead, Choices, Entry, Field, Glyph, Icon, ListRow, Meter, narrow, Notice, Page, PageHead, Row, Tag, TextField, Action, Toggles, type } from "../components";
 import type { Added, Extended } from "../data/extensions";
 import { HeldBar, heldChange } from "./hold";
 import { Quiet, type Scope } from "./parts";
 
 /** Checked against what extensions are written against: a component that no longer takes what is said there does not compile here. */
-export const ui: Ui = { Page: (p) => <Page>{p.children}</Page>, PageHead, Card: (p) => <Card pad={p.pad} gap={p.gap}>{p.children}</Card>, CardHead, Row: (p) => <Row first={p.first} top={p.top} onPress={p.onPress}>{p.children}</Row>, Entry, ListRow: (p) => <ListRow selected={p.selected} inCard={p.inCard} onPress={p.onPress}>{p.children}</ListRow>, Notice, Quiet, Tag, Glyph, Icon, Meter, Button, TextLink, Field, TextField, Choices, Toggles, HeldBar, heldChange: (hold) => heldChange(hold, false), type, narrow: () => narrow() };
+export const ui: Ui = { Page: (p) => <Page>{p.children}</Page>, PageHead, Card: (p) => <Card pad={p.pad} gap={p.gap}>{p.children}</Card>, CardHead, Row: (p) => <Row first={p.first} top={p.top} onPress={p.onPress}>{p.children}</Row>, Entry, ListRow: (p) => <ListRow selected={p.selected} inCard={p.inCard} onPress={p.onPress}>{p.children}</ListRow>, Notice, Quiet, Tag, Glyph, Icon, Meter, Button: (p) => <Button label={p.label} small={p.small} onPress={p.onPress} kind={p.kind === "quiet" ? "secondary" : p.kind} />, TextLink: Action, Field, TextField, Choices, Toggles, HeldBar, heldChange: (hold) => heldChange(hold, false), type, narrow: () => narrow() };
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 

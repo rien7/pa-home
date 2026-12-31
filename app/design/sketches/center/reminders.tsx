@@ -3,7 +3,7 @@
 // reminder carries the face of the agent that keeps it, never colour alone.
 import { Scroll, Text, token, View } from "nsh";
 
-import { Button, Card, CardHead, col, cols, Face, Glyph, num, PageHead, Row, Segmented, TextLink, type, Week, type WeekDay } from "../../../components";
+import { Button, Card, CardHead, col, cols, Face, Glyph, num, PageHead, Row, Views, Action, type, Week, type WeekDay } from "../../../components";
 
 import { padX, Shell } from "./shell";
 import { agents, missed, toneOf, wakeups, week } from "./state";
@@ -23,7 +23,7 @@ export function RemindersPage() {
     <Shell scope="all" section="reminders">
       <Scroll class="flex-1" contentClass="gap-6 pt-8 pb-10" contentStyle={{ paddingHorizontal: padX() }}>
         <PageHead title="提醒" sub={`这 7 天还有 ${total} 条 · 两个 agent 都会替你记`}>
-          <Segmented items={["7 天", "全部"]} on={0} />
+          <Views items={["7 天", "全部"]} on={0} />
           <Button label="加提醒" />
         </PageHead>
 
@@ -46,7 +46,7 @@ export function RemindersPage() {
                       <Text style={{ ...type.body, color: token("foreground") }}>{w().why}</Text>
                       <Text style={{ ...type.caption, color: token("muted-foreground") }}>{`${agents[w().agent].name} · ${w().from}`}</Text>
                     </View>
-                    <TextLink label="取消" />
+                    <Action label="取消" />
                   </Row>
                 )}
               </Each>

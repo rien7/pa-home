@@ -4,7 +4,8 @@ import { Stage } from "../sketches/stage";
 
 const params = defineParams({
   label: { type: "text", default: "允许一次" },
-  kind: { type: "select", default: "secondary", options: ["primary", "secondary", "quiet", "danger"] },
+  kind: { type: "select", default: "secondary", options: ["primary", "secondary", "outline", "ghost", "danger"] },
+  go: { type: "boolean", default: false },
   small: { type: "boolean", default: false },
   grow: { type: "boolean", default: false },
 });
@@ -12,22 +13,39 @@ const params = defineParams({
 export default definePage({
   title: "Button",
   frames: [
-    { id: "default", title: "Default", titleZh: "默认", category: "state", size: [360, 120], ...params.frame((p) => <Stage row><Button label={p.label} kind={p.kind as any} small={p.small} grow={p.grow} /></Stage>) },
+    { id: "default", title: "Default", titleZh: "默认", category: "state", size: [360, 120], ...params.frame((p) => <Stage row><Button label={p.label} kind={p.kind as any} small={p.small} grow={p.grow} go={p.go} /></Stage>) },
     {
       id: "kinds",
       title: "Kinds",
-      titleZh: "四种",
+      titleZh: "五种：一条填充的阶梯",
       category: "style",
-      size: [480, 120],
+      size: [560, 120],
       render: () => (
         <Stage row>
           <Button label="允许一次" kind="primary" />
           <Button label="拒绝" kind="secondary" />
-          <Button label="稍后" kind="quiet" />
+          <Button label="换一个" kind="outline" />
+          <Button label="稍后" kind="ghost" />
           <Button label="拒绝并停下" kind="danger" />
         </Stage>
       ),
     },
+    {
+      id: "marks",
+      title: "Go, back, new",
+      titleZh: "去别处、回去、新建",
+      category: "usage",
+      size: [480, 120],
+      render: () => (
+        <Stage row card>
+          <Button small kind="ghost" go label="它的设置" />
+          <Button small kind="ghost" lead="back" label="项目" />
+          <Button small lead="plus" label="接 MCP 服务器" />
+        </Stage>
+      ),
+    },
+    { id: "row", title: "Row size, at a line's end", titleZh: "行高：压在行尾", category: "usage", size: [360, 100], render: () => <Stage row card><Button row kind="ghost" label="修改" /><Button row kind="ghost" danger edge="end" label="移除" /></Stage> },
+    { id: "disabled", title: "Disabled", titleZh: "不能按", category: "state", size: [360, 120], render: () => <Stage row><Button disabled kind="primary" label="正在存" /><Button disabled label="取消" /></Stage> },
     {
       id: "small",
       title: "Small, in a card",
