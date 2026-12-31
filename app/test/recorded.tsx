@@ -8,7 +8,7 @@ import { actions, backups, diagnostics, memory, messages, models } from "../data
 import { Root } from "../screens/Root";
 
 const line = (c: Command) =>
-  c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${c.kind === "agent_update" ? `${c.agent} v${c.version} ` : ""}${JSON.stringify(c.spec)}${c.kind === "agent_create" && c.from ? ` from ${JSON.stringify(c.from)}` : ""}` :
+  c.kind === "agent_create" || c.kind === "agent_update" ? `${c.kind} ${c.kind === "agent_update" ? `${c.agent} v${c.version} ` : ""}${JSON.stringify(c.spec)}${c.kind === "agent_create" && c.from ? ` from ${JSON.stringify(c.from)}` : ""}${c.kind === "agent_create" && c.self ? ` self ${JSON.stringify(c.self)}` : ""}` :
   c.kind === "settings_update" ? `settings_update ${JSON.stringify(c.settings)}` :
   c.kind === "attention_set" ? `attention_set ${c.agent} ${JSON.stringify({ ...c, kind: undefined, agent: undefined })}` :
   c.kind === "judge_set" ? `judge_set ${JSON.stringify(c.judge)}` :

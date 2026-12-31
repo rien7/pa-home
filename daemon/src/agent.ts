@@ -16,7 +16,7 @@ import { type CrewPlugin, crew } from "@rien7/agent/kit/crew";
 import { type JournalPlugin, journal } from "@rien7/agent/kit/journal";
 import { type MemoryPlugin, memory } from "@rien7/agent/kit/memory";
 import { mcpPool } from "@rien7/agent/kit/external";
-import { createSqliteStore as sqliteNotes, type NamedSpace, narrowSpace } from "@rien7/agent/memory";
+import { createMemoryStore as createNoteStore, createSqliteStore as sqliteNotes, type NamedSpace, narrowSpace, openMemory } from "@rien7/agent/memory";
 import { kvReminderStore, type ReminderStore, reminders } from "@rien7/agent/kit/reminders";
 import { oarAdapter } from "@rien7/agent/oar";
 import { type ApprovalMode, type GivenPlugin, PROJECT_FIELD } from "../../protocol/src/index.ts";
@@ -38,6 +38,7 @@ import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
 import { noteOfRun, sessions } from "./sessions.ts";
 import { TODO } from "./todo-plugin.ts";
 import { createRules, RULE_MEMBER, RULES, type Rules } from "./rules.ts";
+import { homeHealth, selfPlugin } from "./self-plugin.ts";
 import { machineZone } from "./settings.ts";
 
 export const CHAT = "chat";
@@ -343,7 +344,8 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   const team = crew({ ...(o.maxWorkers ? { max: o.maxWorkers } : {}), worker: { plugins: given } });
   const turns = journal();
   // The host tells of the spaces itself, with what they are (`project-plugin.ts`).
-  const notes: MemoryPlugin = memory({ ...(o.db ? { store: sqliteNotes({ db: o.db, space: o.id }) } : {}), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}),
+  // Who it is never goes stale (`self-plugin.ts`).
+  const notes: MemoryPlugin = memory({ space: openMemory({ store: o.db ? sqliteNotes({ db: o.db, space: o.id }) : createNoteStore(), policy: { health: homeHealth } }), ...(o.spaces ? { spaces: o.spaces, listSpaces: false } : {}),
     // In a conversation with others: the note about them, and what is not private to read. A note is private or not as it is now.
     forRun: (run) => {
       const mine = noteOfRun(run);
@@ -355,6 +357,9 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     ...servers.shapes().map(({ name }) => ({ plugin: "server" as const, agent: o.id, name })),
     ...packages.shapes().map(({ name }) => ({ plugin: "package" as const, agent: o.id, name })),
   ];
+  /** What the owner goes by now: they may go by another name while it runs. */
+  let ownerName = o.owner.name;
+  const self = selfPlugin({ name: o.name, owner: () => ownerName, home: () => notes.space() });
   const due = kvReminderStore(prefixKv(store, "desk/"), "reminders");
   const hosts = o.plugins?.(notes, all, calls.whose) ?? [];
   const peers = agentPeers({ text: peersText });
@@ -368,7 +373,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
           runOf: channels.runOf,
           audience: channels.audience,
           // `host`: what it is told of the owner's time zone. No workers, and nobody else to write to.
-          plugins: ["host", ...[notes, remind, choices, turns, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
+          plugins: ["host", ...[notes, self, remind, choices, turns, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)].filter((p) => p.runs).map((p) => p.name)],
           chat: CHAT,
           dir: o.apart,
           ready: () => o.projects.shownList(o.id),
@@ -404,7 +409,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     writesTo: ({ stream, to, known }) => stream.id === CHAT || to.every((chat) => known(chat) || channels.ours(stream, chat)),
     files: channels.files,
     // The host's before the servers': what it asks about a call comes first, and the answer to that is the answer to the servers' own ask.
-    plugins: [rest, notes, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)],
+    plugins: [rest, notes, self, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, attention.plugin, ...hosts, ...hanging.map((x) => x.plugin)],
     ...(apart ? { runs: apart.runs } : {}),
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
     ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
@@ -461,7 +466,10 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     wake: () => {
       for (const poke of pokes) poke();
     },
-    setOwnerName: async (name) => void (await nameChat(name)),
+    setOwnerName: async (name) => {
+      ownerName = name || undefined;
+      await nameChat(name);
+    },
     async text(text, stream = CHAT, files = []) {
       const attachments = files.length ? channels.keepGiven(files) : [];
       await inbox.append(stream, { author: o.owner.id, body: { text, ...(attachments.length ? { attachments } : {}) } }, { basis: null });

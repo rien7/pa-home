@@ -1,7 +1,7 @@
 // Synthetic snapshots for design frames and tests: the protocol's shapes,
 // invented content, a fixed clock (29 Dec, 14:20, local time). Nothing here
 // is anyone's real data.
-import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type MountView, type OwnValues, type TodoBy, type TodoView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
+import { type ActionView, type BackupView, type BridgeView, type DiagnosticsView, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type Message, type ModelsView, type MountView, type OwnValues, type TodoBy, type TodoView, type PackageView, type PartView, type PluginView, type ProjectView, PROTOCOL, type RuntimeView, SELF_NOTE, type UsageDay, type Snapshot, type TurnView } from "../../protocol/src/index.ts";
 
 const at = (h: number, m: number, s = 0, day = 29) => new Date(2026, 11, day, h, m, s).getTime();
 /** Days after the 29th, across the year end. */
@@ -902,6 +902,16 @@ const workNotes = [
     [
       ["turn", at(14, 7)],
       ["owner", at(10, 12, 0, 29)],
+    ],
+  ),
+  note(
+    SELF_NOTE,
+    "它是谁",
+    3,
+    [["- 说话简短，先给结论，不用感叹号", "owner", at(9, 30, 0, 20)], ["- 报价、合同这类正事，口气正式一点", "owner", at(9, 30, 0, 20)], ["- 他忙的时候只回一句，细节等他问", "turn", at(16, 2, 0, 25), { heard: [at(16, 0, 0, 25)] }]],
+    [
+      ["turn", at(16, 2, 0, 25)],
+      ["owner", at(9, 30, 0, 20)],
     ],
   ),
 ];

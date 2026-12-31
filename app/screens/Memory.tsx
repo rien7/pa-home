@@ -7,9 +7,9 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Label, Meta, Views, Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Tag, TextField, Action, type, Versions } from "../components";
-import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
+import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, SELF_NOTE, SELF_SINCE, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
+import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, SELF_WORD, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
 import { HeldBar, heldChange, stillSo } from "./hold";
 import { Quiet, type Scope } from "./parts";
 import { MountsCard, TodoCard } from "./Todos";
@@ -86,7 +86,7 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
       <HeldBar held={held} />
       <Each of={[home()?.id ?? ""]} key={(id) => id}>
         {(id) => (
-          <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" aside={<If when={home()}>{(p) => <MountsCard desk={props.desk} p={p()} held={held} />}</If>}>
+          <NotesView desk={props.desk} project={id()} summary={summary()} name={name()} title="记忆" self={s().protocol >= SELF_SINCE} aside={<If when={home()}>{(p) => <MountsCard desk={props.desk} p={p()} held={held} />}</If>}>
             <If when={home() && todoMount(home()!) ? home() : null}>{(p) => <TodoCard desk={props.desk} p={p()} held={held} at={p().agents[0]} />}</If>
           </NotesView>
         )}
@@ -99,9 +99,10 @@ function AgentMemory(props: { desk: Desk; agent: string }) {
  * The notes of one project, to read and change. `name`: who the agent is that
  * writes in them, where a line does not say. `shared`: not an agent's own notes, but the owner's or those
  * of a project of the owner's making: there the owner writes lines too, and
- * where a project stands is apart.
+ * where a project stands is apart. `self`: an agent's own, with who it is
+ * (`SELF_NOTE`) apart, first.
  */
-export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; /** What there is to say of where it stands. */ stands?: ProjectView["status"]; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
+export function NotesView(props: { desk: Desk; project: string; summary?: { lines: number; updatedAt: number | null; findings: number }; name: string; title: string; shared?: "owner" | "project"; self?: boolean; /** What there is to say of where it stands. */ stands?: ProjectView["status"]; /** Where it stands is being written, at first (a design frame). */ writing?: boolean; /** Before the notes, and beside them: what else hangs on the project. */ children?: any; aside?: any }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const name = () => props.name;
   const author = () => authorIn(s(), props.name);
@@ -148,18 +149,26 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
       },
     );
   };
+  /** A line of the owner's, at the end of a note. */
+  const write = (key: string, given: string) => {
+    const text = given.trim().replace(/^[-*]\s+/, "");
+    if (!text) return false;
+    hold(`写下「${text}」`, [{ key, index: 0, was: null, text: `- ${text}` }]);
+    return true;
+  };
   const add = () => {
-    const text = adding().trim().replace(/^[-*]\s+/, "");
-    if (!text) return;
-    adding.set("");
-    hold(`写下「${text}」`, [{ key: ENTRY, index: 0, was: null, text: `- ${text}` }]);
+    if (write(ENTRY, adding())) adding.set("");
   };
 
   const screens = phone() ? Screens() : null;
   const notes = () => (view()?.notes ?? []).filter((n) => !props.shared || n.key !== STATUS_NOTE);
+  /** Those in the list: who it is has a card of its own. */
+  const listed = () => notes().filter((n) => !props.self || n.key !== SELF_NOTE);
   const status = () => view()?.notes.find((n) => n.key === STATUS_NOTE);
+  const self = () => view()?.notes.find((n) => n.key === SELF_NOTE);
   const findings = () => (view()?.findings ?? []).filter((f) => !props.shared || (f.path !== STATUS_NOTE && !f.lines?.some((l) => l.path === STATUS_NOTE)));
-  const all = () => notes().flatMap((n) => textLines(n).map((l) => ({ note: n, line: l })));
+  /** In the order they are on the page: who it is first. */
+  const all = () => [...(props.self && self() ? [self()!] : []), ...listed()].flatMap((n) => textLines(n).map((l) => ({ note: n, line: l })));
   const flagged = () => new Set(findings().flatMap((f) => (f.lines ?? []).map((l) => l.id)));
   const selected = () => all().find((x) => lineKey(x.note.key, x.line) === picked()) ?? (screens ? null : (all()[0] ?? null));
   const shown = (n: MemoryNote) => textLines(n).filter((l) => FILTER_KIND[filter()] === null || l.via?.kind === FILTER_KIND[filter()]);
@@ -228,12 +237,15 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
       <HeldBar held={held} />
       <If when={view() !== undefined} else={<Without {...props} text="正在读…" />}>
         <If when={view()} else={<Without {...props} text={props.shared ? "笔记读不到，daemon 那边出了问题" : nameThen(name(), "的记忆读不到，daemon 那边出了问题")} />}>
-          <If when={all().length || props.shared} else={<Without {...props} text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
+          <If when={all().length || props.shared || props.self} else={<Without {...props} text={nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />}>
             <If when={narrow(960) && picked() && !screens} else={
               <View style={cols(960)}>
                 <View class="gap-4" style={col(1.3, 960)}>
                   <If when={props.shared === "project"}>
                     <StatusCard note={status()} stands={props.stands} author={author()} now={s().now} writing={props.writing} onSave={setStatus} onStill={(at) => stillSo(props.desk, held, { id: props.project, name: props.title }, at, load)} />
+                  </If>
+                  <If when={props.self}>
+                    <SelfCard note={self()} author={author()} now={s().now} picked={screens ? null : (selected()?.line ?? null)} onPick={(l) => open(lineKey(SELF_NOTE, l))} onAdd={(text) => write(SELF_NOTE, text)} />
                   </If>
                   {props.children}
                   <If when={findings().length}>
@@ -253,7 +265,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                         <Views label="哪些" items={[...FILTERS]} on={filter()} onChange={(i) => filter.set(i)} />
                       </If>
                     </View>
-                    <Each of={notes().filter((n) => shown(n).length)} key={(n) => n.key}>
+                    <Each of={listed().filter((n) => shown(n).length)} key={(n) => n.key}>
                       {(n) => (
                         <View>
                           <View class="flex-row items-center gap-2" style={{ paddingTop: 12, paddingBottom: 4 }}>
@@ -282,8 +294,8 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                         </View>
                       )}
                     </Each>
-                    <If when={!notes().some((n) => shown(n).length)}>
-                      <Quiet text={props.shared === "owner" ? "写下 agent 都该知道的事：怎么称呼你、作息、忌口" : props.shared ? "写下它的要求和背景：预算、截止时间、找谁" : "这一类还没有"} />
+                    <If when={!listed().some((n) => shown(n).length)}>
+                      <Quiet text={props.shared === "owner" ? "写下 agent 都该知道的事：怎么称呼你、作息、忌口" : props.shared ? "写下它的要求和背景：预算、截止时间、找谁" : listed().some((n) => textLines(n).length) ? "这一类还没有" : nameThen(name(), "还没有记下什么。它觉得值得记的事会写在这里，每一条都能看到从哪来")} />
                     </If>
                     <If when={props.shared}>
                       <View class="gap-2" style={{ paddingTop: 12 }}>
@@ -329,6 +341,46 @@ function Without(props: { text?: string; children?: any; aside?: any }) {
         <View class="gap-4" style={col(1, 960)}>{props.aside}</View>
       </View>
     </>
+  );
+}
+
+/**
+ * 「它是谁」: who the agent is, line by line. A line opens as any other does;
+ * the owner writes one more at the foot.
+ */
+function SelfCard(props: { note?: MemoryNote; author: Author; now: number; /** The line open beside the list. */ picked: MemoryLine | null; onPick: (l: MemoryLine) => void; /** False: there was nothing to write. */ onAdd: (text: string) => boolean }) {
+  const adding = signal("");
+  const lines = () => (props.note ? textLines(props.note) : []);
+  const add = () => {
+    if (props.onAdd(adding())) adding.set("");
+  };
+  return (
+    <Card gap={0}>
+      <CardHead title={SELF_WORD.title} count={lines().length || undefined} />
+      <Text style={{ ...type.caption, color: token("muted-foreground"), paddingTop: 4, paddingBottom: 4 }}>{SELF_WORD.about}</Text>
+      <If when={lines().length} else={<Quiet text={SELF_WORD.empty} />}>
+        <Each of={lines()} key={(l) => l.id ?? l.index}>
+          {(l) => (
+            <ListRow inCard selected={props.picked === l()} onPress={() => props.onPick(l())}>
+              <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
+                <Text style={{ ...type.body, color: token("foreground") }}>{l().text.replace(/^[-*]\s*/, "")}</Text>
+                <Meta one>{lineSource(l(), props.author, props.now)}</Meta>
+              </View>
+              <If when={l().was.length}>
+                <Tag text={`改过 ${l().was.length} 次`} />
+              </If>
+              <If when={l().protected}>
+                <Tag text="固定" />
+              </If>
+            </ListRow>
+          )}
+        </Each>
+      </If>
+      <View class="flex-row items-center gap-2" style={{ paddingTop: 12 }}>
+        <TextField grow label={`给「${SELF_WORD.title}」写一条`} placeholder="写一条" value={adding()} onChange={(v) => adding.set(v)} onSubmit={add} />
+        <Button label="写下" onPress={add} />
+      </View>
+    </Card>
   );
 }
 

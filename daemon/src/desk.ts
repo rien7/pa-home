@@ -16,7 +16,7 @@ import { type Backups, createBackups } from "./backups.ts";
 import type { Devices } from "./devices.ts";
 import { diagnose, saveReport } from "./diagnostics.ts";
 import type { Host } from "./host.ts";
-import { begin, cleanName, specOf, startOf } from "./templates.ts";
+import { begin, beginSelf, cleanName, cleanSelf, specOf, startOf } from "./templates.ts";
 import { contactNote } from "./contact-notes.ts";
 import { editMemory, type LineBack, mayPutNote, memoryView, type NoteBack, notesBrief, putBack, putNotes, putStatusBack, type StatusBack, takeNote, writeStatus } from "./memory.ts";
 import { type Machine, thisMachine } from "./machine.ts";
@@ -343,8 +343,11 @@ export function createDesk(o: DeskOptions): Desk {
     o.host.actions.undone(id, now());
   };
 
-  const create = async ({ spec, from }: Extract<Command, { kind: "agent_create" }>) => {
-    if (!from) return { agent: await o.host.create(spec) };
+  const create = async ({ spec, from, self }: Extract<Command, { kind: "agent_create" }>) => {
+    if (!from) {
+      const lines = cleanSelf(self);
+      return { agent: await o.host.create(spec, lines.length ? (h) => beginSelf(h, lines, now()) : undefined) };
+    }
     const t = from.template === undefined ? null : o.host.templates.get(String(from.template));
     const other = o.host.agents().find((a) => a.row.id === from.agent);
     const was = t?.name ?? other?.row.name;

@@ -1,5 +1,10 @@
 import { expect, open, test } from "nsh/test";
 
+import { SELF_WORD } from "../data/words";
+
+/** Who a new one is when it starts from nothing and nobody changed it. */
+const START = ` self ${JSON.stringify(SELF_WORD.start)}`;
+
 const page = () => open("./Templates.app.tsx", { clock: {}, width: 1280, height: 2200, platform: "macos" });
 type App = Awaited<ReturnType<typeof page>>;
 const last = (app: App) => (app.texts().find((t) => t.startsWith("sent:")) ?? "").slice(6).split(" | ").at(-1);
@@ -25,7 +30,7 @@ test("one that has nothing to bring asks nothing; back to a blank one, what was 
   expect(app.texts()).not.toContain("带上插件");
   await app.press("从头开始");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}');
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}' + START);
 });
 
 test("from an agent's settings: another like it, or a template of it", async () => {
@@ -70,4 +75,51 @@ test("a template goes after a while, unless taken back", async () => {
   await app.wait(5500);
   expect(last(app)).toBe("template_remove 1");
   expect(has(app, "删掉了模板「查资料的」")).toBe(true);
+});
+
+test("who a new one is: from nothing, what is written there goes with it; from another, it comes along", async () => {
+  const app = await page();
+  await app.press("新 agent");
+  await app.type("名字", "论文 PA");
+  expect(app.texts()).toContain(SELF_WORD.field);
+  expect(app.texts()).toContain(SELF_WORD.hint);
+  // From a template the field is not there: its own comes along.
+  await app.press("查资料的");
+  expect(app.texts()).not.toContain(SELF_WORD.field);
+  expect(has(app, SELF_WORD.carried)).toBe(true);
+  await app.press("从头开始");
+  await app.clear("它是谁");
+  await app.type("它是谁", "- 叫我老板，说话太长就分段");
+  await app.press("建好它");
+  expect(has(app, SELF_WORD.long)).toBe(true);
+  await app.clear("它是谁");
+  await app.type("它是谁", "- 叫我老板");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"} self "- 叫我老板"');
+});
+
+test("nothing written of who it is, nothing is sent of it", async () => {
+  const app = await page();
+  await app.press("新 agent");
+  await app.type("名字", "论文 PA");
+  await app.clear("它是谁");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}');
+});
+
+test("a daemon from before who an agent is was kept: no card of it among the notes, no field, nothing sent", async () => {
+  const app = await open("./OldDaemon.app.tsx", { clock: {}, width: 1280, height: 2200, platform: "macos" });
+  await app.press("工作 PA >> nth=0");
+  await app.press("记忆");
+  expect(app.texts()).toContain("说话简短，先给结论，不用感叹号");
+  expect(app.texts()).not.toContain(SELF_WORD.about);
+  await app.press("全部 >> nth=0");
+  await app.press("新 agent");
+  await app.type("名字", "论文 PA");
+  expect(app.texts()).not.toContain(SELF_WORD.field);
+  await app.press("查资料的");
+  expect(has(app, SELF_WORD.carried)).toBe(false);
+  await app.press("从头开始");
+  await app.press("建好它");
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}');
 });
