@@ -533,8 +533,8 @@ export const SELF_WORD = {
   long: `「它是谁」太长了，最多 ${SELF_MAX} 个字`,
 };
 
-/** What a finding is, in a few words, and the line under it. */
-export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: string; sub: string } {
+/** What a finding is, in a few words, and the line under it; null: a kind this app does not know (an older daemon's). */
+export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: string; sub: string } | null {
   const name = (path?: string) => {
     const n = notes.find((x) => x.key === path);
     return n ? noteName(n) : (path ?? "");
@@ -542,10 +542,6 @@ export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: str
   switch (f.kind) {
     case "stale":
       return { title: "可能过时", sub: `「${name(f.path)}」${f.days ?? 0} 天没变，也没人确认过` };
-    case "duplicate":
-      return { title: "可能重复", sub: f.exact ? "两处写的是同一句话" : "几条说的像是同一件事" };
-    case "duplicate_shared":
-      return { title: "和共享资料重复", sub: `「${name(f.path)}」里有一条别处已经有了` };
     case "unsourced":
       return { title: "说不清出处", sub: "整理时没找到这条是从哪来的" };
     case "entry_over_budget":
@@ -554,6 +550,8 @@ export function findingWord(f: MemoryFinding, notes: MemoryNote[]): { title: str
       return { title: "一份笔记太长", sub: `「${name(f.path)}」约 ${f.tokens ?? 0} token，上限 ${f.budget ?? 0}` };
     case "stray_file":
       return { title: "不是笔记的文件", sub: f.path ?? "" };
+    default:
+      return null;
   }
 }
 

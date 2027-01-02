@@ -252,25 +252,12 @@ test("memory: who it is comes first, a line opens as any other, and a line the o
   expect(sent(app)).toBe("sent: memory_edit home:work notes/self.md:0=- 回答控制在三句以内");
 });
 
-test("memory: keeping one of two duplicates removes the other; undo sends nothing", async () => {
-  const app = await open(entry, desktop);
-  await viaSettings(app, "工作 PA", "记忆");
-  await app.press("只留这条 >> nth=0");
-  await app.press("撤回");
-  await app.wait(5500);
-  expect(sent(app)).toBe("sent: none");
-  expect(app.texts().some((t) => t.startsWith("撤回了"))).toBe(true);
-  await app.press("只留这条 >> nth=0");
-  await app.wait(5200);
-  expect(sent(app)).toBe("sent: memory_edit home:work notes/suppliers.md:4=-");
-});
-
 test("memory across agents is a list to pick one", async () => {
   const app = await open(entry, desktop);
   await app.press("记忆");
-  expect(app.texts()).toContain("3 处要看一眼");
+  expect(app.texts()).toContain("2 处要看一眼");
   await app.press("text:生活 PA");
-  expect(app.texts()).toContain("可能重复");
+  expect(app.texts()).toContain("说不清出处");
   expect(app.texts()).toContain("对花生过敏");
 });
 

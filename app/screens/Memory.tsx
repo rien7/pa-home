@@ -6,7 +6,7 @@
 // page (`Projects.tsx`) has its notes in the same form, `NotesView`.
 import { effect, signal, Text, token, View } from "nsh";
 
-import { Label, Meta, Views, Bracket, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Tag, TextField, Action, type, Versions } from "../components";
+import { Label, Meta, Views, Button, Card, CardHead, col, cols, Face, Glyph, ListRow, Meter, narrow, Page, PageHead, phone, Row, Screens, Tag, TextField, Action, type, Versions } from "../components";
 import { type MemoryEdit, type MemoryFinding, type MemoryLine, type MemoryNote, type MemoryView, type MemoryWriter, type ProjectView, SELF_NOTE, SELF_SINCE, type Snapshot, STATUS_MAX, STATUS_NOTE } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, type Author, authorIn, dayWord, findingWord, hm, lineById, lineSource, nameThen, noteName, refusalWord, SELF_WORD, textLines, todoMount, untouchedWord, well, writerWord } from "../data/words";
@@ -166,7 +166,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   const listed = () => notes().filter((n) => !props.self || n.key !== SELF_NOTE);
   const status = () => view()?.notes.find((n) => n.key === STATUS_NOTE);
   const self = () => view()?.notes.find((n) => n.key === SELF_NOTE);
-  const findings = () => (view()?.findings ?? []).filter((f) => !props.shared || (f.path !== STATUS_NOTE && !f.lines?.some((l) => l.path === STATUS_NOTE)));
+  const findings = () => (view()?.findings ?? []).filter((f) => findingWord(f, notes()) !== null && (!props.shared || (f.path !== STATUS_NOTE && !f.lines?.some((l) => l.path === STATUS_NOTE))));
   /** In the order they are on the page: who it is first. */
   const all = () => [...(props.self && self() ? [self()!] : []), ...listed()].flatMap((n) => textLines(n).map((l) => ({ note: n, line: l })));
   const flagged = () => new Set(findings().flatMap((f) => (f.lines ?? []).map((l) => l.id)));
@@ -174,11 +174,6 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
   const shown = (n: MemoryNote) => textLines(n).filter((l) => FILTER_KIND[filter()] === null || l.via?.kind === FILTER_KIND[filter()]);
 
   const remove = (n: MemoryNote, l: MemoryLine) => hold(`删掉「${l.text.replace(/^[-*]\s*/, "")}」`, [{ key: n.key, index: l.index, was: l.text, text: null }]);
-  const keepOnly = (keep: { note: MemoryNote; line: MemoryLine }, others: { note: MemoryNote; line: MemoryLine }[]) =>
-    hold(
-      `只留「${keep.line.text.replace(/^[-*]\s*/, "")}」`,
-      others.map((o) => ({ key: o.note.key, index: o.line.index, was: o.line.text, text: null })),
-    );
 
   /** One line: beside the list, in its place, or on a phone a screen of its own. */
   const open = (key: string) => {
@@ -252,7 +247,7 @@ export function NotesView(props: { desk: Desk; project: string; summary?: { line
                     <Card gap={0}>
                       <CardHead title="要你看一眼" count={findings().length} />
                       <Each of={findings()} key={(f) => f.key}>
-                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} author={author()} now={s().now} onPick={open} onRemove={remove} onKeep={keepOnly} />}
+                        {(f, i) => <FindingBlock f={f()} first={i() === 0} notes={notes()} author={author()} now={s().now} onPick={open} onRemove={remove} />}
                       </Each>
                     </Card>
                   </If>
@@ -459,9 +454,8 @@ function FindingBlock(props: {
   now: number;
   onPick: (key: string) => void;
   onRemove: (n: MemoryNote, l: MemoryLine) => void;
-  onKeep: (keep: { note: MemoryNote; line: MemoryLine }, others: { note: MemoryNote; line: MemoryLine }[]) => void;
 }) {
-  const w = () => findingWord(props.f, props.notes);
+  const w = () => findingWord(props.f, props.notes)!;
   const lines = () => (props.f.lines ?? []).map((l) => lineById(props.notes, l.id, l.path)).filter((x): x is { note: MemoryNote; line: MemoryLine } => !!x);
   const stale = () => (props.f.kind === "stale" ? props.notes.find((n) => n.key === props.f.path) : undefined);
   return (
@@ -473,30 +467,7 @@ function FindingBlock(props: {
           {w().sub}
         </Text>
       </View>
-      <If when={props.f.kind === "duplicate" && lines().length > 1}>
-        <Bracket>
-          <Each of={lines()} key={(x) => `${x.note.key}#${x.line.index}`}>
-            {(x) => (
-              <View class="flex-row items-center gap-3">
-                <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
-                  <Text style={{ ...type.body, color: token("foreground") }}>{x().line.text.replace(/^[-*]\s*/, "")}</Text>
-                  <Meta one>{`${noteName(x().note)} · ${lineSource(x().line, props.author, props.now)}`}</Meta>
-                </View>
-                <Action
-                  label="只留这条"
-                  onPress={() =>
-                    props.onKeep(
-                      x(),
-                      lines().filter((o) => o.note.key !== x().note.key || o.line.index !== x().line.index),
-                    )
-                  }
-                />
-              </View>
-            )}
-          </Each>
-        </Bracket>
-      </If>
-      <If when={props.f.kind !== "duplicate" && lines().length}>
+      <If when={lines().length}>
         <Each of={lines()} key={(x) => `${x.note.key}#${x.line.index}`}>
           {(x, i) => (
             <Row first={i() === 0} onPress={() => props.onPick(`${x().note.key}#${x().line.index}`)}>

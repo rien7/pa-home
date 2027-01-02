@@ -19,9 +19,6 @@ export function findingView(f: Finding): MemoryFinding {
       return { ...base, path: f.path, tokens: f.tokens, budget: f.budget };
     case "stray_file":
       return { ...base, path: f.path };
-    case "duplicate":
-      return { ...base, lines: f.lines.map((l) => ({ id: l.lineId, path: l.path })), exact: f.exact };
-    case "duplicate_shared":
     case "unsourced":
       return { ...base, path: f.path, lines: [{ id: f.lineId, path: f.path }] };
     case "stale":

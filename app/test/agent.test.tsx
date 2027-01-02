@@ -14,10 +14,10 @@ test("a face at the top opens its agent's page: its day alone, and what is off i
   // Its asks only, not the other one's.
   expect(app.texts()).toContain("把第 52 周周报发到团队频道");
   expect(app.texts()).not.toContain("周六晚饭订哪家？");
-  for (const t of ["进行中", "即将", "最近", "配置问题", "记忆 3 处待处理", "1 条陌生来信"]) expect(app.texts()).toContain(t);
+  for (const t of ["进行中", "即将", "最近", "配置问题", "记忆 2 处待处理", "1 条陌生来信"]) expect(app.texts()).toContain(t);
   // No 全部 to pick, and the sidebar counts every agent's.
   expect(app.count("text:全部")).toBe(0);
-  await app.press("记忆 3 处待处理：查看");
+  await app.press("记忆 2 处待处理：查看");
   expect(app.texts()).toContain("要你看一眼");
   expect(app.texts()).not.toContain("5 条 · 1 份笔记 · 最近改动 今天 11:30");
   // A section of the sidebar is every agent's again.
@@ -29,7 +29,7 @@ test("its settings: each row how it stands, and the way to where it is changed, 
   const app = await start();
   await app.press("工作 PA · 设置");
   expect(app.texts()).toContain("工作 PA · 设置");
-  for (const t of ["Claude Code · opus · 很高 · 快速", "跟随全局：先问你", "Telegram 已连接 · 微信、飞书未连接", "1 条陌生来信", "2 条启用", "早上说今天的会、会前提醒", "3 处待处理", "4 项长期授权"]) expect(app.texts()).toContain(t);
+  for (const t of ["Claude Code · opus · 很高 · 快速", "跟随全局：先问你", "Telegram 已连接 · 微信、飞书未连接", "1 条陌生来信", "2 条启用", "早上说今天的会、会前提醒", "2 处待处理", "4 项长期授权"]) expect(app.texts()).toContain(t);
   await app.press("授权 >> nth=1");
   expect(has(app, "工作 PA不用问你就能做的 4 件事")).toBe(true);
   await app.press("工作 PA >> nth=0");
