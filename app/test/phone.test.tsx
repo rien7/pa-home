@@ -274,3 +274,14 @@ test("while the agent answers in your chat, the bar says so, as a messenger says
   await app.waitFor("label:停下");
   expect(app.texts()).toContain("正在回复…");
 });
+
+test("a phone's field: its first line is in the middle of send, as the words are in a messenger's capsule", async () => {
+  const app = await day();
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("label:发送");
+  const field = app.layout("label:消息")!;
+  const send = app.layout("label:发送")!;
+  // A line on a phone is 22pt (`leading-read`).
+  expect(Math.abs(field.y + 11 - (send.y + send.height / 2))).toBeLessThan(0.5);
+});

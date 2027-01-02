@@ -19,12 +19,13 @@
 // changes; scrolled to the top, the page before it. In a narrow window the list comes first and one opened takes its
 // place; on a phone it is a screen of its own, whole, with the tab bar out of
 // the way (`onOpen` leads to it, and `open` is then all this page shows).
-import { writeFile } from "fs/promises";
-import { Clipboard, createMotion, effect, Image, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, untracked, View, type ViewRef } from "nsh";
+import { readFile, stat, writeFile } from "fs/promises";
+import { fileURLToPath } from "url";
+import { Clipboard, createMotion, effect, Image, keyboardFrame, type PasteEvent, Picker, type PickedFile, platform, safeArea, Storage, Scroll, type ScrollRef, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { FileDialog, openPath } from "nsh/desktop";
 import { Input, Button as Press, ContextMenu, TextView } from "nsh/base";
 
-import { Action, Actions, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone, type Look } from "../components";
+import { Action, Actions, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, typed, type Tone, type Look } from "../components";
 import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, OPEN_SINCE, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, askKindWord, bridgeName, dayWord, fixWord, handledWord, hm, joined, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
@@ -124,7 +125,7 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On 
     <View class="gap-1">
       <If when={searchable()}>
         <View style={{ paddingBottom: 4 }}>
-          <Input value={query()} placeholder="搜对话和消息" accessibilityLabel="搜对话和消息" onChange={(e) => query.set(e.value)} style={{ ...type.body, height: 36, paddingHorizontal: 12, borderRadius: token("radius-row"), backgroundColor: token("muted"), borderWidth: 0, color: token("foreground") }} />
+          <Input value={query()} placeholder="搜对话和消息" accessibilityLabel="搜对话和消息" onChange={(e) => query.set(e.value)} style={{ ...typed(type.body), height: 36, paddingHorizontal: 12, borderRadius: token("radius-row"), backgroundColor: token("muted"), borderWidth: 0, color: token("foreground") }} />
         </View>
       </If>
       <Each of={shown()} key={(d) => d.day}>
@@ -236,8 +237,31 @@ const REACH = 10;
 /** How far a message's row reaches past the reading column on each side, for the highlight of the one led to. */
 const GUTTER = 8;
 
-/** What the owner began to say in a conversation and has not sent: it stays there while another is open. */
+/** What the owner began to say in a conversation and has not sent: it stays there while another is open, and while the app is closed. */
 const drafts = new Map<string, string>();
+/** A message from elsewhere the words of a conversation's field are about (`askAbout`), kept as the words are. */
+const quotes = new Map<string, Quote>();
+type Quote = { where: string; who: string; said: string };
+/** What goes before the words: where, who and what, so the agent knows which message they are about. */
+const quoted = (q: Quote) => joined("关于「", q.where, "」里", q.who, "说的「", q.said, "」：");
+const DRAFTS = "pa.drafts";
+/** The drafts kept from before, read once; a field opened before they are read takes its own when they come. */
+const kept = Storage.getItem(DRAFTS)
+  .then((v) => {
+    const k = v ? (JSON.parse(v) as { drafts?: Record<string, string>; quotes?: Record<string, Quote> }) : {};
+    for (const [key, text] of Object.entries(k.drafts ?? {})) if (!drafts.has(key)) drafts.set(key, text);
+    for (const [key, q] of Object.entries(k.quotes ?? {})) if (!quotes.has(key)) quotes.set(key, q);
+  })
+  .catch(() => {});
+let keeping: ReturnType<typeof setTimeout> | undefined;
+/** Kept a moment after the last change, not at every key. */
+const keep = () => {
+  clearTimeout(keeping);
+  keeping = setTimeout(() => {
+    const d = Object.fromEntries([...drafts].filter(([, t]) => t));
+    void Storage.setItem(DRAFTS, JSON.stringify({ drafts: d, quotes: Object.fromEntries(quotes) })).catch(() => {});
+  }, 400);
+};
 
 /** Said here: on its way, or it did not go and says why. */
 type Said = Message & { failed?: string };
@@ -255,9 +279,21 @@ function Thread(props: ThreadProps) {
   const all = (): Said[] => [...messages(), ...sending()];
   const draft = signal(drafts.get(keyOf(props.stream)) ?? "");
   const write = (v: string) => {
-    drafts.set(keyOf(props.stream), v);
+    if (v) drafts.set(keyOf(props.stream), v);
+    else drafts.delete(keyOf(props.stream));
     draft.set(v);
+    keep();
   };
+  const quote = signal<Quote | undefined>(quotes.get(keyOf(props.stream)));
+  const unquote = () => {
+    quotes.delete(keyOf(props.stream));
+    quote.set(undefined);
+    keep();
+  };
+  void kept.then(() => {
+    if (!draft()) draft.set(drafts.get(keyOf(props.stream)) ?? "");
+    if (!quote()) quote.set(quotes.get(keyOf(props.stream)));
+  });
   const failed = signal<string | null>(null);
   /** Asks the field for the keyboard: a conversation opened, words put back in it. */
   const focus = signal(0);
@@ -420,15 +456,30 @@ function Thread(props: ThreadProps) {
     was = key;
     untracked(() => {
       draft.set(drafts.get(key) ?? "");
+      quote.set(quotes.get(key));
       picked.set([]);
       failed.set(null);
       focus.set(focus() + 1);
     });
   });
-  const give = (files: { name: string; type?: string; size?: number; file: File | null; tooLarge?: boolean }[]) => {
+  /** A name not yet among those picked: 粘贴的图片.png, then 粘贴的图片 2.png. */
+  const unique = (name: string) => {
+    const taken = new Set(picked().map((p) => p.name));
+    if (!taken.has(name)) return name;
+    const dot = name.lastIndexOf(".");
+    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    let n = 2;
+    while (taken.has(`${stem} ${n}${ext}`)) n++;
+    return `${stem} ${n}${ext}`;
+  };
+  const give = (files: { name: string; type?: string; size?: number; file: File | null; tooLarge?: boolean; folder?: boolean; unread?: boolean }[]) => {
     const room = FILES_MAX - picked().length;
     if (files.length > room) failed.set(`一次最多 ${FILES_MAX} 个文件`);
     for (const f of files.slice(0, Math.max(room, 0))) {
+      if (f.folder || f.unread) {
+        failed.set(f.folder ? `「${f.name}」是文件夹` : `「${f.name}」读不出来`);
+        continue;
+      }
       if (f.tooLarge || !f.file || f.file.size > FILE_MAX) {
         failed.set(`「${f.name}」太大了，最多 ${FILE_MAX >> 20} MB`);
         continue;
@@ -438,11 +489,13 @@ function Thread(props: ThreadProps) {
         continue;
       }
       const key = ++keys;
-      const done = giveFile(props.desk, props.stream.agent, f.name, f.type ?? f.file.type, f.file).then((id) => {
+      const name = unique(f.name);
+      const stop = { stopped: false };
+      const done = giveFile(props.desk, props.stream.agent, name, f.type ?? f.file.type, f.file, stop).then((id) => {
         picked.set(picked().map((p) => (p.key === key ? { ...p, state: id ? "given" : "failed" } : p)));
         return id;
       });
-      picked.set([...picked(), { key, name: f.name, state: "giving", done }]);
+      picked.set([...picked(), { key, name, state: "giving", done, stop, ...(isImage(name) ? { image: URL.createObjectURL(f.file) } : {}) }]);
     }
   };
   const pick = async () => {
@@ -456,7 +509,24 @@ function Thread(props: ThreadProps) {
       return failed.set("这里选不了文件");
     }
     give(files.map((f) => ({ name: f.name, type: f.type, file: f.file ?? null, tooLarge: f.status === "tooLarge" })));
+    focus.set(focus() + 1);
   };
+  /** Files a file manager gave (dropped, or copied and pasted): read here, then given as picked ones are. */
+  const bring = async (uris: string[]) => {
+    failed.set(null);
+    give(await Promise.all(uris.slice(0, FILES_MAX + 1).map(local)));
+    focus.set(focus() + 1);
+  };
+  /** Pasted into the field: a file copied in a file manager, a picture's bytes (a screenshot), or one too large to read. */
+  const pasted = (e: PasteEvent) => {
+    failed.set(null);
+    if (e.uris.length) return void bring(e.uris);
+    for (const f of e.tooLarge) failed.set(`「${f.name}」太大了，最多 ${FILE_MAX >> 20} MB`);
+    give(e.files.map((f) => ({ name: f.name || "粘贴的图片.png", type: f.type, file: f })));
+  };
+  /** A file dragged over the thread, to be let go there. */
+  const over = signal(false);
+  const droppable = () => isChat() && !!agent()?.up;
   /** To the agent: shown at once, on its way; when it does not go it stays where it is and says why. `again`: one that did not go. */
   const deliver = async (text: string, going: Picked[], again?: number) => {
     const to = props.stream.agent;
@@ -479,6 +549,7 @@ function Thread(props: ThreadProps) {
     if (ids.some((id) => !id)) return fail("有文件没传上", false);
     const r = await props.desk.command({ kind: "text", agent: to, text, ...(ids.length ? { files: ids as string[] } : {}) });
     if (!r.ok) return fail(`没送到：${refusalWord(r)}`, true);
+    for (const p of going) if (p.image) URL.revokeObjectURL(p.image);
     if (key !== keyOf(props.stream)) return;
     void props.desk.history(to, props.stream.id, PAGE).then((m) => take(key, m));
   };
@@ -488,9 +559,11 @@ function Thread(props: ThreadProps) {
     if (!text && !going.length) return;
     failed.set(null);
     if (going.some((p) => p.state === "failed")) return failed.set("有文件没传上：移除它，或重新选");
+    const about = quote();
     write("");
+    unquote();
     picked.set([]);
-    void deliver(text, going);
+    void deliver(about ? `${quoted(about)}${text}` : text, going);
   };
   const retry = (m: Said) => {
     const u = unsent.get(m.seq);
@@ -528,10 +601,8 @@ function Thread(props: ThreadProps) {
   /** From a conversation the owner only reads: to the agent, with what was said there quoted in the field of its chat. */
   const askAbout = (m: Message) => {
     const said = m.text.replace(/\s+/g, " ").trim() || (m.files ?? []).join("、");
-    const quote = joined("关于「", streamLabel(props.stream), "」里", nameOf(m), "说的「", said.length > 60 ? `${said.slice(0, 59)}…` : said, "」：");
-    const key = `${props.stream.agent}/chat`;
-    const was = drafts.get(key) ?? "";
-    drafts.set(key, was ? `${was}\n${quote}` : quote);
+    quotes.set(`${props.stream.agent}/chat`, { where: streamLabel(props.stream), who: nameOf(m), said: said.length > 60 ? `${said.slice(0, 59)}…` : said });
+    keep();
     props.onChat?.();
   };
   /** How the opening of each file a message came with is going, by `seq/index`. */
@@ -601,7 +672,19 @@ function Thread(props: ThreadProps) {
           </If>
         </View>
       </If>
-      <View class="flex-1">
+      <View
+        class="flex-1"
+        onFileDragEnter={() => droppable() && over.set(true)}
+        onFileDragLeave={() => over.set(false)}
+        onFileDrop={(e) => {
+          over.set(false);
+          if (!droppable()) return;
+          if (e.uris.length) return void bring(e.uris);
+          failed.set(null);
+          give(e.files.map((f) => ({ name: f.name, type: f.type, file: f.file, tooLarge: f.status === "tooLarge" })));
+          focus.set(focus() + 1);
+        }}
+      >
         <Scroll
           ref={(r: ScrollRef) => log.set(r)}
           testID="thread"
@@ -733,6 +816,12 @@ function Thread(props: ThreadProps) {
         <If when={!phone() && !nativeGlass()}>
           <View style={{ pointerEvents: "none", position: "absolute", top: 0, left: 0, right: 0, height: 20, backgroundImage: `linear-gradient(to top, ${bg()}00 0px, ${bg()} 20px)` }} />
         </If>
+        {/* A file dragged over the thread: let go, it waits on the field for the next message. */}
+        <If when={over()}>
+          <View class="items-center justify-center" style={{ pointerEvents: "none", position: "absolute", top: 8, left: padX(), right: padX(), bottom: 8, borderRadius: token("radius"), borderWidth: 2, borderStyle: "dashed", borderColor: token("muted-foreground"), backgroundColor: `${token("background").slice(0, 7)}E6` }}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>加到下一条消息</Text>
+          </View>
+        </If>
         {/* The foot floats over the messages: the way down to the newest, then the field (or why there is none). */}
         <View
           onLayout={(e) => dock.set(e.bounds.size.height)}
@@ -769,15 +858,20 @@ function Thread(props: ThreadProps) {
                     focus={focus()}
                     onStop={busy() && can() ? () => void stop() : undefined}
                     stopping={stopping()}
-                    files={picked().map((p) => ({ key: p.key, name: p.name, note: p.state === "giving" ? "正在传" : p.state === "failed" ? "没传上" : undefined, failed: p.state === "failed" }))}
+                    files={picked().map((p) => ({ key: p.key, name: p.name, note: p.state === "giving" ? "正在传" : p.state === "failed" ? "没传上" : undefined, failed: p.state === "failed", image: p.image }))}
+                    quote={quote() && joined(quote()!.who, "：", quote()!.said)}
+                    onUnquote={unquote}
                     onChange={write}
                     onSend={send}
                     onPick={() => void pick()}
-                    onRemove={(key) => picked.set(picked().filter((x) => x.key !== key))}
-                    onPaste={(files) => {
-                      failed.set(null);
-                      give(files.map((f) => ({ name: f.name || "粘贴的图片.png", type: f.type, file: f })));
+                    onRemove={(key) => {
+                      const p = picked().find((x) => x.key === key);
+                      // What was still on its way stops there; a picture's address is let go.
+                      if (p) p.stop.stopped = true;
+                      if (p?.image) URL.revokeObjectURL(p.image);
+                      picked.set(picked().filter((x) => x.key !== key));
                     }}
+                    onPaste={pasted}
                   />
                 }
               >
@@ -1017,14 +1111,25 @@ function SystemLine(props: { m: Message; at?: number }) {
 }
 
 /** A file picked for the next message. */
-type Picked = { key: number; name: string; state: "giving" | "given" | "failed"; /** Its id at the daemon once whole; null: it did not get there. */ done: Promise<string | null> };
+type Picked = {
+  key: number;
+  name: string;
+  state: "giving" | "given" | "failed";
+  /** Its id at the daemon once whole; null: it did not get there. */
+  done: Promise<string | null>;
+  /** Taken out while on its way: no more pieces go. */
+  stop: { stopped: boolean };
+  /** A picture's own address, to show it small. */
+  image?: string;
+};
 let keys = 0;
 
 /** A file to the agent's daemon, in pieces; its id there once whole, null when it did not get there. */
-async function giveFile(desk: Desk, agent: string, name: string, type: string | undefined, file: File): Promise<string | null> {
+async function giveFile(desk: Desk, agent: string, name: string, type: string | undefined, file: File, stop: { stopped: boolean }): Promise<string | null> {
   const all = await file.arrayBuffer();
   let id: string | undefined;
   for (let from = 0; from < all.byteLength; ) {
+    if (stop.stopped) return null;
     const bytes = all.slice(from, from + FILE_PIECE);
     const r = await desk.file(agent, { ...(id ? { id } : { name, type }), from, size: all.byteLength, bytes });
     if (!r.ok) return null;
@@ -1032,6 +1137,25 @@ async function giveFile(desk: Desk, agent: string, name: string, type: string | 
     from += bytes.byteLength;
   }
   return id ?? null;
+}
+
+/** A local file a file manager named (`file:` URL): its bytes, or why it cannot go (a folder, too large). */
+async function local(uri: string): Promise<{ name: string; type?: string; file: File | null; tooLarge?: boolean; folder?: boolean; unread?: boolean }> {
+  let path = uri;
+  try {
+    path = fileURLToPath(uri);
+  } catch {}
+  const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  try {
+    const st = await stat(path);
+    if (st.isDirectory()) return { name, file: null, folder: true };
+    if (st.size > FILE_MAX) return { name, file: null, tooLarge: true };
+    const bytes = await readFile(path);
+    const type = isImage(name) ? mimeOf(name) : "";
+    return { name, type, file: new File([bytes], name, { type }) };
+  } catch {
+    return { name, file: null, unread: true };
+  }
 }
 
 /** Under a run: when (where it is a while before the next), that it is on its way or did not go (with 重发 and 编辑), the messenger it came through (in your chat only: elsewhere the conversation says it), and each turn over it with the way there, as small as the time. Nothing to say, no line. */

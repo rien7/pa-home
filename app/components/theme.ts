@@ -41,6 +41,18 @@ export const type = {
   },
 };
 
+/**
+ * A field's words (`<Input>`): the text style, on an iPhone with no family, so
+ * the system font itself. `font-sans` starts with it anyway, but nsh (0.11.1)
+ * gives an iPhone's text view the list as a copy of it with the others as its
+ * cascade, and what is typed there comes out in a serif.
+ */
+export const typed = <T extends { fontFamily?: string }>(s: T): Omit<T, "fontFamily"> | T => {
+  if (platform.os !== "ios") return s;
+  const { fontFamily: _, ...rest } = s;
+  return rest;
+};
+
 /** Numbers and tool names: mono with tabular figures. */
 export const num = {
   get fontFamily() {

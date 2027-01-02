@@ -5,7 +5,7 @@
 import { signal, token } from "nsh";
 import { Input } from "nsh/base";
 
-import { type } from "../theme";
+import { type, typed } from "../theme";
 
 export function TextField(props: {
   placeholder: string;
@@ -37,7 +37,7 @@ export function TextField(props: {
       onChange={(e) => props.onChange?.(e.value)}
       onSubmit={(e) => props.onSubmit?.(e.text)}
       style={{
-        ...(props.small ? type.caption : type.body),
+        ...typed(props.small ? type.caption : type.body),
         color: token("foreground"),
         height: props.lines ? Math.max(props.lines * type.body.lineHeight, tall()) + 18 : props.small ? token("height-control-sm") : token("height-control"),
         width: props.grow ? undefined : (props.width ?? 200),

@@ -4,15 +4,20 @@
 // on it above the words. On a desktop Return sends and Shift+Return breaks the
 // line; on a phone Return breaks the line and the round button sends. Wide, the
 // words take the whole width and +, send sit under them; on a phone + is a
-// round glass button of its own beside a capsule that ends in send.
-import { createMotion, effect, type InputRef, signal, token, View } from "nsh";
+// round glass button of its own beside a capsule that ends in send. What the
+// words are about (a message quoted from elsewhere) waits above them with the
+// files, and can be taken off.
+import { createMotion, effect, type InputRef, type PasteEvent, signal, Text, token, View } from "nsh";
 import { Button as Press, Input } from "nsh/base";
 
-import { glass, phone, ring, type } from "../theme";
+import { FILE_MAX } from "../../../protocol/src/index.ts";
+import { glass, phone, ring, type, typed } from "../theme";
+import { Action } from "../base/Button";
 import { Icon } from "../base/Icon";
 import { FileChip } from "./FileChip";
 
-export type ComposerFile = { key: number; name: string; note?: string; failed?: boolean };
+/** `image`: a picture's own address (an object URL), drawn small in its chip. */
+export type ComposerFile = { key: number; name: string; note?: string; failed?: boolean; image?: string };
 
 export function Composer(props: {
   placeholder: string;
@@ -22,8 +27,11 @@ export function Composer(props: {
   onSend: () => void;
   onPick: () => void;
   onRemove: (key: number) => void;
-  /** Files pasted into the field (a screenshot, a copied file). */
-  onPaste?: (files: File[]) => void;
+  /** Files pasted into the field: a screenshot's bytes, files copied in a file manager (`uris`), ones too large to read (`tooLarge`). Words pasted go in as words. */
+  onPaste?: (e: PasteEvent) => void;
+  /** A message from elsewhere the words are about: it waits above them, and goes before them. */
+  quote?: string;
+  onUnquote?: () => void;
   /** Changed, the words take the keyboard on a desktop (a conversation opened, words put back); on a phone that would raise the keyboard unasked. */
   focus?: number;
   /** The agent is answering: with nothing to send, send is a stop. `stopping`: asked, not yet over. */
@@ -47,6 +55,13 @@ export function Composer(props: {
   const send = () => {
     input?.commitComposition();
     props.onSend();
+    // The button took the pointer's press: the words keep the keyboard, to go on.
+    if (!phone()) input?.focus();
+  };
+  /** A file copied or a picture pasted is a file; words are words. */
+  const paste = (e: PasteEvent) => {
+    if (props.onPaste && (e.files.length || e.uris.length || e.tooLarge.length)) return props.onPaste(e);
+    if (e.text) input?.insertText(e.text);
   };
   const button = (size: number) => (
     <If when={props.onStop && !can()} else={<Send size={size} can={can()} onPress={send} />}>
@@ -66,17 +81,32 @@ export function Composer(props: {
       onChange={(e) => props.onChange(e.value)}
       onSubmit={() => can() && props.onSend()}
       onContentSizeChange={(e) => tall.set(e.size.height)}
-      onPaste={(e) => e.files.length && props.onPaste?.(e.files)}
-      style={{ ...type.body, color: token("foreground"), height: height() + 2, minWidth: 0, flexGrow: 1, flexShrink: 1, padding: 0, backgroundColor: "transparent", borderWidth: 0 }}
+      pasteBehavior="report"
+      pasteMaxSize={FILE_MAX}
+      onPaste={paste}
+      style={{ ...typed(type.body), color: token("foreground"), height: height() + 2, minWidth: 0, flexGrow: 1, flexShrink: 1, padding: 0, backgroundColor: "transparent", borderWidth: 0 }}
     />
   );
   const chips = () => (
     <View class="flex-row flex-wrap gap-2">
       <Each of={props.files} key={(f) => f.key}>
-        {(f) => <Arriving><FileChip name={f().name} note={f().note} failed={f().failed} onRemove={() => props.onRemove(f().key)} /></Arriving>}
+        {(f) => <Arriving><FileChip name={f().name} note={f().note} failed={f().failed} image={f().image} onRemove={() => props.onRemove(f().key)} /></Arriving>}
       </Each>
     </View>
   );
+  const quoted = () => (
+    <If when={props.quote}>
+      {(q) => (
+        <Arriving>
+          <View class="flex-row items-center gap-2" style={{ marginLeft: phone() ? 0 : 4, paddingLeft: 10, borderLeftWidth: 2, borderColor: token("muted-foreground") }}>
+            <Text class="flex-1" style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 2 }}>{q()}</Text>
+            <Action label="移除" name="移除引用" onPress={() => props.onUnquote?.()} />
+          </View>
+        </Arriving>
+      )}
+    </If>
+  );
+  const above = () => !!props.quote || props.files.length > 0;
   if (phone())
     return (
       <View class="flex-row items-end gap-2">
@@ -84,11 +114,15 @@ export function Composer(props: {
           <Icon name="plus" size={20} color={token("foreground")} />
         </Round>
         <View class="flex-1 gap-2" style={{ minHeight: 44, padding: 4, paddingLeft: 16, borderRadius: token("radius-composer"), ...glass() }}>
-          <If when={props.files.length}>
-            <View style={{ paddingTop: 4, paddingRight: 8 }}>{chips()}</View>
+          <If when={above()}>
+            <View class="gap-2" style={{ paddingTop: 4, paddingRight: 8 }}>
+              {quoted()}
+              <If when={props.files.length}>{chips()}</If>
+            </View>
           </If>
           <View class="flex-row items-end gap-2">
-            <View class="flex-1" style={{ paddingVertical: (36 - lh()) / 2 }}>{field()}</View>
+            {/* The field is 2pt taller than its line, the room below it: its first line sits in the middle of send's 36. */}
+            <View class="flex-1" style={{ paddingTop: (36 - lh()) / 2, paddingBottom: (36 - lh()) / 2 - 2 }}>{field()}</View>
             {button(36)}
           </View>
         </View>
@@ -96,8 +130,11 @@ export function Composer(props: {
     );
   return (
     <View class="gap-2" style={{ padding: 8, paddingTop: 12, borderRadius: token("radius-composer"), ...glass() }}>
-      <If when={props.files.length}>
-        <View style={{ paddingHorizontal: 4 }}>{chips()}</View>
+      <If when={above()}>
+        <View class="gap-2" style={{ paddingHorizontal: 4 }}>
+          {quoted()}
+          <If when={props.files.length}>{chips()}</If>
+        </View>
       </If>
       <View style={{ paddingHorizontal: 8 }}>{field()}</View>
       <View class="flex-row items-center justify-between">
