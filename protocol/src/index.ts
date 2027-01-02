@@ -14,6 +14,8 @@
 //   app ──GET /archive?path&from────▶ daemon   (→ a piece of one of its archives)
 //   app ──POST /archive?size&from&id▶ daemon   (a piece of one from another machine → ArchiveTaken)
 //   app ──POST /file?agent&name&size&from&id▶ daemon (a piece of a file for the owner's message → FileTaken)
+//   app ──GET /attachment?agent&stream&seq&index&from▶ daemon (a piece of a file a message came with, `x-size` all of it)
+//   app ──GET /search?agent&stream&q[&limit]▶ daemon (→ Message[]: its messages with those words, newest first)
 //   app ──GET /actions───────────────▶ daemon   (→ ActionView[])
 //   app ──GET /trust?agent&package&name[&project]▶ daemon (→ TrustView)
 //   app ──GET /options?agent&package&setting&values▶ daemon (→ SettingOptions)
@@ -42,9 +44,11 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 47;
+export const PROTOCOL = 48;
 /** The first protocol whose `/history` takes `before`: an app asks an older daemon for the newest alone. */
 export const HISTORY_BEFORE_SINCE = 47;
+/** The first protocol with `/attachment`, `/search` and `turn_stop`: an app offers them only to a daemon that has them. */
+export const OPEN_SINCE = 48;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -1376,6 +1380,8 @@ export type ArchiveTaken = { ok: true; id: string; path?: string } | { ok: false
 export const FILE_PIECE = 4 * 1024 * 1024;
 /** The largest file the owner can give, and how many go with one message. */
 export const FILE_MAX = 50 * 1024 * 1024;
+/** A file a message came with is read in pieces of at most this (`/attachment`). */
+export const ATTACHMENT_PIECE = 4 * 1024 * 1024;
 export const FILES_MAX = 10;
 /** After a piece: `id` names it, for the next pieces and, once it is whole, for the `text` command. */
 export type FileTaken = { ok: true; id: string } | { ok: false; error: string; code?: RefusalCode };
@@ -1607,6 +1613,8 @@ export type Command =
   | { kind: "text"; agent: string; text: string; stream?: string; files?: string[] }
   | { kind: "stop_task"; agent: string; task: string }
   | { kind: "note_task"; agent: string; task: string; text: string }
+  /** The agent stops the turn it is taking in this conversation; `not_found`: it is taking none there. */
+  | { kind: "turn_stop"; agent: string; stream: string }
   /** Take a lasting grant back: what it allowed is asked about again. */
   | { kind: "revoke_grant"; agent: string; principal: string; what: string }
   /** The owner changes lines of a project's notes, all or none. */

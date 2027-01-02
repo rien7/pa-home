@@ -294,7 +294,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
         <RemindersPage desk={props.desk} scope={nav().scope} />
       </If>
       <If when={section() === "streams"}>
-        <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onOpen={screens ? (agent, id) => go({ section: "streams", stream: { agent, id } }) : undefined} onTurn={(agent, id) => ofAgent(agent, { section: "record", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
+        <ChatPage desk={props.desk} scope={nav().scope} open={nav().stream} onOpen={screens ? (agent, id, seq) => go({ section: "streams", stream: { agent, id, ...(seq !== undefined ? { seq } : {}) } }) : undefined} onTurn={(agent, id) => ofAgent(agent, { section: "record", turn: { agent, id } })} onFix={(runtime) => go({ section: "runtimes", runtime })} />
       </If>
       <If when={section() === "contacts"}>
         <ContactsPage desk={props.desk} scope={nav().scope} open={props.nav?.contacts} />
@@ -495,8 +495,10 @@ function phoneScreens(first?: Nav) {
 function titleOf(snap: Snapshot, n: Nav, sections: ShellSection[], editing: boolean): string {
   if (n.stream) {
     const st = snap.streams.find((x) => x.agent === n.stream!.agent && x.id === n.stream!.id);
-    const name = agentOf(snap, n.stream.agent)?.name ?? "";
-    return !st || st.id === "chat" ? name : streamLabel(st);
+    const agent = agentOf(snap, n.stream.agent);
+    // As a messenger says someone is typing: in the bar, while the agent answers in your chat.
+    if (st?.id === "chat" && agent?.turn?.focus.includes("chat")) return "正在回复…";
+    return !st || st.id === "chat" ? (agent?.name ?? "") : streamLabel(st);
   }
   if (n.task) return "任务";
   if (n.turn) return "这一轮";

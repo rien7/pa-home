@@ -316,6 +316,17 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
       const [theirs, ours] = [desk?.snapshot()?.owner.id, base().snapshot()?.owner.id];
       return got.map((m) => (m.author === there ? { ...m, author: agent } : m.author === theirs && ours ? { ...m, author: ours } : m));
     },
+    search: async (agent, stream, q) => {
+      const [desk, there, key] = at(agent);
+      const got = (await desk?.search(there, stream, q)) ?? null;
+      if (!got || !key) return got;
+      const [theirs, ours] = [desk?.snapshot()?.owner.id, base().snapshot()?.owner.id];
+      return got.map((m) => (m.author === there ? { ...m, author: agent } : m.author === theirs && ours ? { ...m, author: ours } : m));
+    },
+    attachment: async (agent, stream, seq, index, from) => {
+      const [desk, there] = at(agent);
+      return (await desk?.attachment(there, stream, seq, index, from)) ?? null;
+    },
     memory: async (project) => {
       const [desk, there] = at(project);
       const got = (await desk?.memory(there)) ?? null;

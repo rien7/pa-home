@@ -157,7 +157,7 @@ test("a conversation takes the whole screen: the bars are the system's, the fiel
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(40);
   await app.back();
-  await app.waitFor("text:工作 PA · 和你的对话");
+  await app.waitFor("label:工作 PA · 和你的对话");
 });
 
 test("while the keyboard is up, a conversation's field rides on it and the messages above make room, and it goes back down with it", async () => {
@@ -264,4 +264,13 @@ test("a remembered line opens on a screen of its own, and is changed or taken aw
   expect(has(app, "撤回")).toBe(true);
   await app.wait(5500);
   await until(app, () => has(app, "memory_edit"), "the command");
+});
+
+test("while the agent answers in your chat, the bar says so, as a messenger says someone is typing", async () => {
+  const app = await open("./BusyChat.app.tsx", iphone);
+  await app.waitFor("id:tabs");
+  await tab(app, "对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.waitFor("label:停下");
+  expect(app.texts()).toContain("正在回复…");
 });

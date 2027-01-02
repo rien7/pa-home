@@ -11,6 +11,8 @@
 //   GET  /diagnostics                    → DiagnosticsView
 //   GET  /models?runtime=&cwd=           → ModelsView
 //   GET  /archive?path=&from=            → a piece of it, `x-size` all of it
+//   GET  /attachment?agent=&stream=&seq=&index=&from= → a piece of a file a message came with, `x-size` all of it
+//   GET  /search?agent=&stream=&q=&limit= → Message[] with those words, newest first
 //   POST /archive?size=&from=&id=        (a piece) → ArchiveTaken
 //   POST /file?agent=&size=&from=&id=&name=&type= (a piece) → FileTaken
 //   GET  /extensions                     → SourceView[]
@@ -161,6 +163,14 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
             case "/history": {
               const before = Number(q("before"));
               return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50))), Number.isInteger(before) && before > 0 ? before : undefined));
+            }
+            case "/search":
+              return json(await desk.search(q("agent"), q("stream"), q("q").slice(0, 200), Math.min(100, Math.max(1, Number(q("limit") || 30)))));
+            case "/attachment": {
+              const [seq, index, from] = [Number(q("seq")), Number(q("index")), Number(q("from") || 0)];
+              if (![seq, index, from].every((n) => Number.isSafeInteger(n) && n >= 0)) return json({ error: "bad piece" }, 400);
+              const { bytes, size } = await desk.attachment(q("agent"), q("stream"), seq, index, from);
+              return new Response(bytes, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "x-size": String(size) } });
             }
             case "/memory":
               return json(await desk.memory(q("project")));

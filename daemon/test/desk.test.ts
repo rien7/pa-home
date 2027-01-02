@@ -163,6 +163,11 @@ describe("a conversation's history", () => {
     // No number, or none that is a seq: the newest.
     expect((await page("limit=5&before=x")).at(-1)!.text).toBe("你允许的已经执行了");
     expect(await page("limit=5&before=1")).toEqual([]);
+    // Searched, newest first, every word in any case.
+    const found = async (q: string) => ((await (await api.get(`/search?agent=work&stream=chat&q=${encodeURIComponent(q)}&limit=5`)).json()) as { text: string }[]).map((m) => m.text);
+    expect(await found("第 11")).toEqual(["第 119", "第 118", "第 117", "第 116", "第 115"]);
+    expect(await found("执行")).toEqual(["你允许的已经执行了"]);
+    expect(await found("  ")).toEqual([]);
     // Older ones behind a page with no message in it are still found.
     const put = await inbox.append("chat", { author: owner, body: { text: "更早之后" } }, { basis: null });
     const first = "entry" in put ? put.entry.seq : 0;
@@ -190,6 +195,12 @@ describe("files the owner gives", () => {
     expect(await d.command({ kind: "text", agent: "work", text: "", files: [first.id] })).toEqual({ ok: true });
     const said = await until(async () => (await d.history("work", "chat")).find((m) => m.author === "owner"), "the owner's message");
     expect(said).toMatchObject({ text: "", files: ["报价单-C.pdf"] });
+    // Read back from the message, in pieces; one it did not come with is not there.
+    const back = await api.get(`/attachment?agent=work&stream=chat&seq=${said.seq}&index=0&from=0`);
+    expect([back.status, back.headers.get("x-size"), new TextDecoder().decode(await back.arrayBuffer())]).toEqual([200, String(bytes.length), "供应商 C 的报价"]);
+    expect(new TextDecoder().decode(await (await api.get(`/attachment?agent=work&stream=chat&seq=${said.seq}&index=0&from=6`)).arrayBuffer())).toBe("供应商 C 的报价".slice(2));
+    expect((await api.get(`/attachment?agent=work&stream=chat&seq=${said.seq}&index=1&from=0`)).status).toBe(404);
+    expect((await api.get(`/attachment?agent=work&stream=chat&seq=${said.seq}&index=-1&from=0`)).status).toBe(400);
     const kept = readdirSync(files).filter((f) => f.endsWith("-报价单-C.pdf"));
     expect(kept).toHaveLength(1);
     expect(readFileSync(join(files, kept[0]!), "utf8")).toBe("供应商 C 的报价");

@@ -8,11 +8,13 @@ import { token, View } from "nsh";
 import { phone } from "../theme";
 import { Chevron } from "./Chevron";
 
-export function ListRow(props: { children: any; selected?: boolean; inCard?: boolean; fixed?: boolean; onPress?: () => void }) {
+/** `label`: what a screen reader says of it, when its texts alone would say less. */
+export function ListRow(props: { children: any; label?: string; selected?: boolean; inCard?: boolean; fixed?: boolean; onPress?: () => void }) {
   const lifted = () => props.selected && !props.inCard;
   return (
     <View
       role="button"
+      accessibilityLabel={props.label}
       onPress={props.onPress}
       hitSlop={phone() ? { left: 8, right: 8 } : undefined}
       activeStyle={phone() ? { backgroundColor: token("muted") } : undefined}

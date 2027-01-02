@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, HISTORY_BEFORE_SINCE, type InstallPlanView, type MemoryView, type Message, type ModelsView, OLDEST_DAEMON, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, HISTORY_BEFORE_SINCE, type InstallPlanView, OPEN_SINCE, type MemoryView, type Message, type ModelsView, OLDEST_DAEMON, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 import { localWire, type Request, type Missing, type Wire } from "./wire";
@@ -36,6 +36,10 @@ export interface Desk {
   command(c: Command): Promise<CommandResult>;
   /** The newest `limit` messages, or those before seq `before` (none from a daemon that cannot say). */
   history(agent: string, stream: string, limit?: number, before?: number): Promise<Message[]>;
+  /** A conversation's messages with these words, newest first; null when the daemon cannot say. */
+  search(agent: string, stream: string, q: string): Promise<Message[] | null>;
+  /** A piece of the `index`th file message `seq` came with, and how long all of it is; null when it cannot be read. */
+  attachment(agent: string, stream: string, seq: number, index: number, from: number): Promise<{ bytes: ArrayBuffer; size: number } | null>;
   /** One project's notes in full (an agent's own among them); null when they cannot be read. */
   memory(project: string): Promise<MemoryView | null>;
   /** What installing a runtime would run; null when the daemon cannot be asked. */
@@ -305,6 +309,24 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return { error: e instanceof Error ? e.message : String(e), reason: "no_daemon" };
       }
     },
+    async search(agent, stream, q) {
+      if ((protocol() ?? 0) < OPEN_SINCE) return null;
+      try {
+        const res = await get(`/search?agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&q=${encodeURIComponent(q)}`);
+        return res.ok ? ((await res.json()) as Message[]) : null;
+      } catch {
+        return null;
+      }
+    },
+    async attachment(agent, stream, seq, index, from) {
+      if ((protocol() ?? 0) < OPEN_SINCE) return null;
+      try {
+        const res = await get(`/attachment?agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&seq=${seq}&index=${index}&from=${from}`);
+        return res.ok ? { bytes: await res.arrayBuffer(), size: Number(res.headers.get("x-size")) } : null;
+      } catch {
+        return null;
+      }
+    },
     async piece(path, from) {
       try {
         const res = await get(`/archive?path=${encodeURIComponent(path)}&from=${from}`);
@@ -397,6 +419,17 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
       const all = (messages[`${agent}/${stream}`] ?? []).filter((m) => before === undefined || m.seq < before);
       return all.slice(Math.max(0, all.length - limit));
     },
+    async search(agent, stream, q) {
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      return (messages[`${agent}/${stream}`] ?? []).filter((m) => words.length && words.every((w) => `${m.text}\n${(m.files ?? []).join("\n")}`.toLowerCase().includes(w))).reverse();
+    },
+    // A file is its own name, as bytes.
+    async attachment(agent, stream, seq, index, from) {
+      const name = (messages[`${agent}/${stream}`] ?? []).find((m) => m.seq === seq)?.files?.[index];
+      if (!name) return null;
+      const all = new TextEncoder().encode(name);
+      return { bytes: all.slice(from).buffer, size: all.length };
+    },
     async memory(project) {
       return memory[project] ?? null;
     },
@@ -481,6 +514,8 @@ export function noDesk(): Desk {
     replacing: () => null,
     command: async () => refused,
     history: async () => [],
+    search: none,
+    attachment: none,
     memory: none,
     installPlan: none,
     models: none,
