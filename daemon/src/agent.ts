@@ -35,6 +35,7 @@ import type { Projects } from "./projects.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
 import { byMode, passOwn, SERVER, serveOwn } from "./own-tools.ts";
+import { keptResults } from "./results.ts";
 import { noteOfRun, sessions } from "./sessions.ts";
 import { TODO } from "./todo-plugin.ts";
 import { createRules, RULE_MEMBER, RULES, type Rules } from "./rules.ts";
@@ -73,6 +74,8 @@ export interface HostedAgentOptions {
   key?: Uint8Array;
   /** Where files that came in are kept, and where it works. */
   files?: string;
+  /** Where a tool's result too long to read at once is kept whole for it to read (`results.ts`). Absent: it reads the start alone. */
+  results?: string;
   cwd?: string;
   /** The directories of its projects: the owner's conversation sends files from there too. */
   places?: () => string[];
@@ -424,7 +427,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
     plugins: [rest, notes, self, remind, rules.plugin, team, choices, turns, channels.contacts, peers, groups, attention.plugin, attention.watches, ...hosts, ...hanging.map((x) => x.plugin)],
     ...(apart ? { runs: apart.runs } : {}),
     mounts: { param: PROJECT_FIELD, about: ABOUT_FIELD, plugins: [...LABELLED, ...hanging.map((x) => x.kit)], points: (run) => (run === null ? points() : pointsApart()) },
-    ...(o.policies?.length ? { calls: { policies: o.policies } } : {}),
+    calls: { ...(o.policies?.length ? { policies: o.policies } : {}), ...(o.results ? { spill: keptResults({ dir: o.results }) } : {}) },
   });
 
   const usage = await countUsage({

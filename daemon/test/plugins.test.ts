@@ -189,6 +189,22 @@ describe("a server", () => {
     plain.close();
   });
 
+  test("a result too long to read at once: the start, and the whole of it in the agent's own directory to read from", async () => {
+    await add();
+    await is("notes", "idle");
+    const rows = Array.from({ length: 3000 }, (_, i) => `row ${i} synthetic`).join("\n");
+    mcp.state.gives = rows;
+    const r = await calling("tool_call", { name: "notes-look", input: { q: "all" } });
+    expect(r.was).toBe(true);
+    expect(r.text.length).toBeLessThanOrEqual(24_000);
+    expect(r.text.startsWith("row 0 synthetic\nrow 1 synthetic")).toBe(true);
+    const at = r.text.match(/The whole of it is in (\S+): read the rest/)?.[1] ?? "";
+    expect(at.startsWith(join(place.dir, "agents", "work", "results"))).toBe(true);
+    expect(readFileSync(at, "utf8")).toBe(rows);
+    // In the turn's record it is one step, the tool's own, and it did not fail.
+    expect(await steps("notes-look")).toEqual([["notes-look", "ok"]]);
+  });
+
   test("a tool is under the server it is of, also where its name begins as another's do", async () => {
     mcp.state.tools = [{ name: "x-peek", description: "Peek", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }];
     const other = fakeMcp();
