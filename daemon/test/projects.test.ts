@@ -756,7 +756,11 @@ test("a line the owner wrote is changed only once they agree, and then in their 
   const [line] = (await u.desk.memory(id)).notes[0]!.lines;
   expect(line).toMatchObject({ via: { kind: "owner" }, was: [{ text: "- 总预算二十万，超过要先问我", by: "owner" }] });
   await until(() => u.told("Changed, as the owner agreed.") === 1, "it is told");
-  expect((await u.desk.history("work", "chat")).some((m) => m.text.includes("你允许的 改笔记 已经执行了"))).toBe(true);
+  // The agent is told what the call came to; the owner reads what was done, and that apart.
+  const told = (await u.desk.history("work", "chat")).find((m) => m.text.startsWith("你允许的 改笔记 已经执行了"));
+  expect(told).toMatchObject({ text: "你允许的 改笔记 已经执行了" });
+  expect(told!.result).toContain("Changed, as the owner agreed.");
+  expect((await u.see()).streams.find((x) => x.id === "chat")?.latest?.text).not.toContain("Changed, as the owner agreed.");
 });
 
 test("refused, or changed before the answer, a line of the owner's stays", async () => {

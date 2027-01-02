@@ -15,6 +15,19 @@ import { isGiven } from "./mounts.ts";
 import type { From, OutsideHold } from "./outside.ts";
 import { agentOfHome, HOME, OWNER } from "./project-ids.ts";
 
+/** In the line told once a call the owner allowed was run: between what was done and what the call came to, which is for the agent. */
+const RESULT = "，结果：";
+
+/**
+ * An entry's text as people read it: of the line told once a call the owner
+ * allowed was run (the kit's `applied` in its data), what was done, and apart
+ * what the call came to. Any other is as it is.
+ */
+export function appliedParts(text: string, data: Record<string, unknown> | undefined): { text: string; result?: string } {
+  const at = data?.applied === undefined ? -1 : text.indexOf(RESULT);
+  return at < 0 ? { text } : { text: text.slice(0, at), result: text.slice(at + RESULT.length) };
+}
+
 /** A name followed by Chinese: a space after a Latin end. */
 const then = (name: string, rest: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ${rest}` : `${name}${rest}`);
 
@@ -203,7 +216,7 @@ export function approvalText(agentName: string, called: Called, withWhom: With =
     },
     applied: (tool, outcome) => {
       const why = notDone(outcome);
-      return why === undefined ? `你允许的 ${toolWords(tool)} 已经执行了，结果：${outcome}` : `你允许的 ${toolWords(tool)} 没有执行：${why}`;
+      return why === undefined ? `你允许的 ${toolWords(tool)} 已经执行了${RESULT}${outcome}` : `你允许的 ${toolWords(tool)} 没有执行：${why}`;
     },
     expired: (tool) => `等你允许的 ${toolWords(tool)} 过期了，没有执行；还需要的话会再问你`,
     withdrawn: (tool, began) => (began ? `${toolWords(tool)} 已经允许并在执行，这时那件事被停下了：它可能已经生效` : `${toolWords(tool)} 没有执行，也不会了：那件事被停下了`),

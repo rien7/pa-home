@@ -2,6 +2,7 @@ import type { ScriptedTurn } from "@botiverse/oar/testing";
 import { afterEach, expect, test } from "bun:test";
 import type { Trace } from "@rien7/agent/context/core";
 import { memoryKv, type PluginContext, type TurnScope } from "@rien7/agent/kit";
+import type { GivenPlugin } from "../../protocol/src/index.ts";
 import { heldCalls } from "../src/held-calls.ts";
 import { type OutsideHold, outsidePlugin } from "../src/outside.ts";
 import { fakeMcp } from "./mcp.ts";
@@ -472,12 +473,14 @@ test("a plugin is hung on a project once the owner agrees, and is what the agent
 });
 
 /** The rule by itself, told of turns as the kit tells it: many at once are hard to come by in a daemon. */
-const rule = async (u: Up) => {
+const rule = async (u: Up, given?: { whose(tool: string): GivenPlugin | undefined; /** Private where it is for the owner, hung there or not. */ private: true }) => {
+  const whose = given?.whose ?? (() => undefined);
+  const projects: typeof u.host.projects = given ? Object.assign(Object.create(u.host.projects), { isPrivate: (id: string, what: never) => id === "owner" || u.host.projects.isPrivate(id, what) }) : u.host.projects;
   const { inbox, owner } = u.host.agents().find((a) => a.row.id === "work")!.hosted!;
   let now = "";
   /** Whether the turn's record has its end. */
   const told = { ended: true, /** Something is missing in it. */ partial: false, /** The turn it is of, when not the one that began last. */ of: "", /** It cannot be read. */ fails: false, /** Its record takes a while to read; it is told as it was when it was asked for, as the kit does. */ slow: false, /** What the runtime called by itself. */ calls: [] as string[] };
-  const plugin = outsidePlugin({ projects: u.host.projects, held: heldCalls(u.host.projects, "work"), agent: "work", owner, chat: "chat", given: () => [], whose: () => undefined, home: () => { throw new Error("not asked for"); }, withWhom: async () => "" });
+  const plugin = outsidePlugin({ projects, held: heldCalls(u.host.projects, "work"), agent: "work", owner, chat: "chat", given: () => [], whose, home: () => { throw new Error("not asked for"); }, withWhom: async () => "" });
   const trace = async () => {
     if (told.fails) throw new Error("it cannot be read");
     const turn = { id: told.of || now, ...(told.partial ? { partial: true } : {}), calls: told.calls.map((tool) => ({ tool })), ...(told.ended ? { ended: true } : {}) };
@@ -512,6 +515,16 @@ const rule = async (u: Up) => {
       for (let i = 0; i < n; i++) observe!.tool!({ tool: "memory_read" } as never, scope(`${name}-${i}`));
     },
     call: (id: string) => observe!.tool!({ tool: "memory_read" } as never, scope(id)),
+    /** A call of a tool that is not the kit's, and what it brought. */
+    called: (id: string, tool: string) => guard!.after!({ id: "c", tool, input: {} } as never, { effect: "read" } as never, scope(id), { ok: true, value: null } as never),
+    /** What the plugins told of, as the rules give it. */
+    events: (id: string, from: string[]) => guard!.after!({ id: "c", tool: "rule_events", input: {} } as never, { effect: "read" } as never, scope(id), { ok: true, value: { from } } as never),
+    /** The same of a tool of what the agent was given, for what is about the owner. */
+    async write(id: string, tool: string) {
+      now = id;
+      const r = (await guard!.before!({ id: "c", tool, input: {} } as never, { effect: "write" } as never, { turn: id, mount: "owner" } as TurnScope)) as { hold?: { details: OutsideHold } };
+      return r.hold?.details.from ?? [];
+    },
     /** Whose words it is held for; empty: it is let through. */
     async add(id: string) {
       now = id;
@@ -529,6 +542,23 @@ test("what a server has to read is the server's, by its name, whatever project i
   r.begin("t1");
   await r.recalled("t1", "mcp:p_mcp_notes_ab12/notes_40home_3Awork/file_3A_2F_2F/a.md");
   expect(await r.add("t1")).toEqual([{ kind: "tool", name: "notes" }]);
+});
+
+test("what a plugin brought in, by its tools or its code, does not hold a call of its own; another's does", async () => {
+  const u = await up();
+  const center: GivenPlugin = { plugin: "package", agent: "work", name: "center" };
+  const other: GivenPlugin = { plugin: "package", agent: "work", name: "other" };
+  const r = await rule(u, { whose: (tool) => (tool.startsWith("center-") ? center : tool.startsWith("other-") ? other : undefined), private: true });
+  r.begin("t1");
+  await r.called("t1", "center-look");
+  await r.events("t1", ["center"]);
+  expect(await r.write("t1", "center-add")).toEqual([]);
+  expect(await r.write("t1", "other-add")).toEqual([
+    { kind: "tool", name: "center-look" },
+    { kind: "tool", name: "center" },
+  ]);
+  r.calls = ["WebFetch"];
+  expect(await r.write("t1", "center-add")).toEqual([{ kind: "tool", name: "WebFetch" }]);
 });
 
 test("a turn's calls that its record may lack are not taken for none", async () => {

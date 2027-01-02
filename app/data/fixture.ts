@@ -573,6 +573,7 @@ export const messages: Record<string, Message[]> = {
     { seq: 36, at: at(10, 20), author: "owner", person: true, text: "这份也归到供应商那边", via: "telegram", files: ["报价单-B.pdf"] },
     { seq: 37, at: at(10, 20, 40), author: "work", person: false, text: "收好了，和 A 的放在一起" },
     { seq: 38, at: at(10, 21, 10), author: "work", person: false, text: "顺手对了一下三家的报价：\n\n- **A**：12.4 万，含税\n- **B**：11.8 万，交期 6 周\n- **C**：还没回\n\n建议先跟 B 谈交期。" },
+    { seq: 39, at: at(10, 30), author: "approvals", person: false, text: "你允许的 用 Add a row 已经执行了", result: '{"ok":true,"row":{"id":"r_0001","title":"报价对比","cells":["A","B","C"]}}' },
     { seq: 40, at: at(13, 50, 30), author: "work", person: false, text: "第 52 周周报写好了，发到团队频道前要你点头" },
   ],
   "work/feishu-ann": [

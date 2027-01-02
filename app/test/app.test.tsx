@@ -95,6 +95,18 @@ test("an agent's markdown is drawn, not shown as marks; a message under the poin
   expect(app.texts()).toContain("已复制");
 });
 
+test("what a call the owner allowed came to is folded under the line that says it was done", async () => {
+  const app = await open(entry, desktop);
+  await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
+  expect(app.texts()).toContain("你允许的 用 Add a row 已经执行了");
+  expect(app.texts().some((t) => t.includes("r_0001"))).toBe(false);
+  await app.press("结果");
+  expect(app.texts().some((t) => t.includes("r_0001"))).toBe(true);
+  await app.press("收起结果");
+  expect(app.texts().some((t) => t.includes("r_0001"))).toBe(false);
+});
+
 test("scrolled up from the newest, a round button leads back down", async () => {
   const app = await open(entry, { ...desktop, height: 560 });
   await app.press("对话");

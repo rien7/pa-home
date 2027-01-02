@@ -36,6 +36,8 @@
 //   (that it does not reach outside) is not gone by. So do those of a plugin's
 //   code, and what that code tells the agent (`plugin-code.ts`) is from it:
 //   an entry by its member, in the turn's conversations or what it was given.
+//   None of that counts against a call of the same plugin: what it writes
+//   back into itself came from there.
 // - Tools the runtime has itself: read off its record of the turn. Known are
 //   those that only read and write here (`LOCAL`); every other one counts, so
 //   also the shell, which can fetch anything, and one nobody here knows. What
@@ -190,6 +192,12 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
   /** What is about the owner came through this rule, or is theirs. */
   const trusted = (project: string | undefined, what: OnProject) => project === OWNER && projects.isPrivate(OWNER, what);
   const add = (t: Seen, from: From) => void t.from.set(`${from.kind}/${from.name}`, from);
+  /** It came from `m` itself: a call of one of its tools, or what its code told. */
+  const ofIt = (f: From, m: GivenPlugin) => {
+    if (f.kind !== "tool" || !f.name) return false;
+    const w = whose(f.name);
+    return w ? w.plugin === m.plugin && w.agent === m.agent && w.name === m.name : m.plugin === "package" && f.name === m.name;
+  };
 
   const isOther = (m: Member) => m.id !== owner && m.id !== agent && m.kind !== "system";
   /** In a task's conversation it is the worker, by what the task is called. */
@@ -371,7 +379,9 @@ export function outsidePlugin({ projects, held, agent, owner, chat, given: plugi
             if (change.kind !== "call") held.keep(call.id, change.project);
             return { hold: { reason: "the owner is asked before anything is changed from a conversation with others", details: { from: [], change } satisfies OutsideHold, everyTime: true, apply: "on_answer" } };
           }
-          const from = await judge(ctx, scope);
+          // What a plugin brought in goes back into that plugin: nothing there is anyone else's. Another's words are still asked about.
+          const theirs = change !== null && typeof change !== "string" && change.kind === "call" ? whose(call.tool) : undefined;
+          const from = (await judge(ctx, scope)).filter((f) => !theirs || !ofIt(f, theirs));
           const always = typeof change !== "string" && change.kind === "mount" && change.on && change.project === OWNER;
           if (!from.length && !always) return allow;
           if (typeof change === "string") return { deny: change };
