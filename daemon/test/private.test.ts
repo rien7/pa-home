@@ -258,12 +258,15 @@ test("what the options of a limited ask are called, by what the tools call the p
 test("a server's tool that writes where it is private is asked about in a turn with others' words, whatever was allowed; once, and with why", async () => {
   const { u, mcp } = await withServer("never");
   await hang(u, "owner", SERVER);
+  // What it read of itself is no one else's: written back there, it is not asked about.
+  const own = await u.turn(async (call) => [await call("notes-look", { q: "a", project: "owner" }), await add(call, "owner", "它自己的")]);
+  expect(codes(own.did)).toEqual([true, true]);
   const { did } = await u.turn(async (call, t) => (await readOut(call, t), [await add(call, "home", "不问"), await call("notes-look", { q: "a", project: "owner" }), await add(call, "owner", "记一笔")]));
   expect(codes(did)).toEqual([true, true, "held"]);
   const ask = await answer(u, "allow");
-  expect(ask.title).toBe("Work 想在「我」里用 Add a line「记一笔」。这一轮它用了外部工具 notes-add、notes-look、WebFetch，所以先问你");
+  expect(ask.title).toBe("Work 想在「我」里用 Add a line「记一笔」。这一轮它用了外部工具 WebFetch，所以先问你");
   expect(ask.options.map((o) => o.label)).toEqual(["允许一次", "拒绝", "拒绝并停下"]);
-  await until(() => mcp.state.calls.length === 3, "it is run on the answer");
+  await until(() => mcp.state.calls.length === 5, "it is run on the answer");
   await settled(u);
   // The server's own ask is answered with it, and what is always allowed there does not answer this one.
   await u.send({ kind: "plugin_set", agent: "work", name: "notes", ask: "writes" });
@@ -275,6 +278,6 @@ test("a server's tool that writes where it is private is asked about in a turn w
   expect((await u.turn((call) => add(call, "owner", "再来"))).did.ok).toBe(true);
   expect((await u.turn(async (call, t) => (await readOut(call, t), add(call, "owner", "网上看的")))).did.code).toBe("held");
   expect((await answer(u, "allow")).title).toContain("「网上看的」。这一轮它用了外部工具 WebFetch，所以先问你");
-  await until(() => mcp.state.calls.length === 5, "it is run");
+  await until(() => mcp.state.calls.length === 7, "it is run");
   await settled(u);
 }, 30_000);

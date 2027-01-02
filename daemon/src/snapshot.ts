@@ -29,6 +29,7 @@ import type {
 } from "../../protocol/src/index.ts";
 import { PROTOCOL } from "../../protocol/src/index.ts";
 import { APP, type HostedAgent } from "./agent.ts";
+import { appliedParts } from "./approval-text.ts";
 import { pluginOfMember } from "./plugin-code.ts";
 import { RULE_MEMBER } from "./rules.ts";
 import { isKind } from "./channels.ts";
@@ -307,7 +308,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
   /** The last one there, but for what only the agent is told. */
   const latestOf = async (st: { id: string; seq: number }) => {
     const l = itemOf.get(st.id)?.latest;
-    if (!l || !agentOnly(l.author)) return l;
+    if (!l || !agentOnly(l.author)) return l && { ...l, text: appliedParts(l.text, l.data).text };
     let e: ViewEntry | undefined;
     // Further back while there is only the agent's own, and what it was told; not through all there is, for one line.
     for (let page = 0, end = st.seq + 1; !e && page < PAGES && end > 1; page++, end -= 50) {
@@ -315,7 +316,7 @@ export async function collectAgent(a: DeskAgent, h: HostedAgent, notes?: () => P
       if (!entries) return;
       e = entries.findLast((x) => !agentOnly(x.author) && x.author.id !== id);
     }
-    return e && { text: e.wiped ? "" : e.text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
+    return e && { text: e.wiped ? "" : appliedParts(e.text, e.data).text.replace(/\s+/g, " ").trim().slice(0, 80), at: e.at, author: e.author };
   };
   const streamViews: StreamView[] = await Promise.all(streams
     .filter((st) => !taskIds.has(st.id) && !st.parent)
@@ -386,5 +387,5 @@ export async function history(h: HostedAgent, stream: string, limit = 50): Promi
   const entries = await newest(h.inbox, stream, limit);
   return entries
     .filter((e) => e.kind === "message" && !e.wiped)
-    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", text: e.text, ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
+    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", ...appliedParts(e.text, e.data), ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
 }

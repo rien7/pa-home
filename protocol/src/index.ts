@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 42;
+export const PROTOCOL = 43;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -1008,6 +1008,8 @@ export interface Message {
   via?: string;
   /** What came or went with it, by name. */
   files?: string[];
+  /** It says a call the owner allowed was run: what that call came to, as the agent was told it (`text` is without it). */
+  result?: string;
 }
 
 /** What wrote to the notes: an agent's turn, an upkeep job, the owner, or the system. */

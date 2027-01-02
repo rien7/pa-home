@@ -561,6 +561,9 @@ function Bubble(props: { m: Message; mine: boolean; tail: boolean; fill: string;
       }}
     >
       <If when={props.m.text}>{words()}</If>
+      <If when={props.m.result}>
+        <Result text={props.m.result!} />
+      </If>
       <Each of={props.m.files ?? []} key={(f) => f}>
         {(f) => <FileChip name={f()} />}
       </Each>
@@ -571,6 +574,24 @@ function Bubble(props: { m: Message; mine: boolean; tail: boolean; fill: string;
     <If when={(platform.os === "ios" || platform.os === "android") && props.m.text} else={bubble()}>
       <ContextMenu trigger={bubble()} items={[{ id: "copy", label: "复制", icon: "doc.on.doc" }]} onSelect={() => void Clipboard.writeText(props.m.text)} />
     </If>
+  );
+}
+
+/** How much of a call's result is shown when it is opened: the rest is in the turn. */
+const RESULT_MAX = 2000;
+
+/** What a call the owner allowed came to, which the agent was told: closed, as it may be long and is not for reading. */
+function Result(props: { text: string }) {
+  const open = signal(false);
+  return (
+    <View class="gap-1" style={{ alignItems: "flex-start" }}>
+      <Action label={open() ? "收起结果" : "结果"} edge="start" onPress={() => open.set(!open())} />
+      <If when={open()}>
+        <Text style={{ ...type.caption, fontFamily: token("font-mono"), color: token("muted-foreground") }}>
+          {props.text.length > RESULT_MAX ? `${props.text.slice(0, RESULT_MAX - 1)}…` : props.text}
+        </Text>
+      </If>
+    </View>
   );
 }
 
