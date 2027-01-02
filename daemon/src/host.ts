@@ -284,6 +284,7 @@ export function createHost(o: HostOptions): Host {
       ...(row.maxWorkers ? { maxWorkers: row.maxWorkers } : {}),
       ...(o.key ? { key: o.key } : {}),
       files: join(row.dir, "files"),
+      results: join(row.dir, "results"),
       installed: packages,
       kept: join(row.dir, "packages"),
       cwd,

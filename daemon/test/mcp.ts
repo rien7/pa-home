@@ -12,7 +12,7 @@ const TOOLS = [
 ];
 
 export function fakeMcp() {
-  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], asked: [] as { path: string; method: string; key: string | null; cookie: string | null; signedIn: boolean; body: string }[], wantsLogin: false, registers: true, down: false, /** What it says of itself. */ about: undefined as string | undefined, tools: TOOLS as Json[], tokens: new Set<string>(), starts: 0 };
+  const state = { calls: [] as { tool: string; auth: string | null; key: string | null }[], asked: [] as { path: string; method: string; key: string | null; cookie: string | null; signedIn: boolean; body: string }[], wantsLogin: false, registers: true, down: false, /** What it says of itself. */ about: undefined as string | undefined, /** What a call gives, instead of `did <tool>`. */ gives: undefined as string | undefined, tools: TOOLS as Json[], tokens: new Set<string>(), starts: 0 };
   let n = 0;
   const server = Bun.serve({
     port: 0,
@@ -52,13 +52,13 @@ export function fakeMcp() {
       if (m.id === undefined) return new Response(null, { status: 202 });
       if (m.method === "initialize") state.starts++;
       if (m.method === "tools/call") state.calls.push({ tool: m.params.name, auth, key: req.headers.get("x-key") });
-      return Response.json(answer(m, state.about, state.tools));
+      return Response.json(answer(m, state.about, state.tools, state.gives));
     },
   });
   return { url: `http://localhost:${server.port}/mcp`, state, close: () => server.stop(true) };
 }
 
-const answer = (m: Json, about?: string, tools: Json[] = TOOLS): Json => ({
+const answer = (m: Json, about?: string, tools: Json[] = TOOLS, gives?: string): Json => ({
   jsonrpc: "2.0",
   id: m.id,
   ...(m.method === "initialize"
@@ -66,7 +66,7 @@ const answer = (m: Json, about?: string, tools: Json[] = TOOLS): Json => ({
     : m.method === "tools/list"
       ? { result: { tools } }
       : m.method === "tools/call"
-        ? { result: { content: [{ type: "text", text: `did ${m.params.name}` }] } }
+        ? { result: { content: [{ type: "text", text: gives ?? `did ${m.params.name}` }] } }
         : { error: { code: -32601, message: "no such method" } }),
 });
 

@@ -127,6 +127,12 @@ stays readable, and the others go on. Removing one exports it to
 `~/.pa-home/exports` first and deletes its data after a week, or as long as you set; until then it
 can be taken back. A work directory you chose is never copied or deleted.
 
+A tool's answer longer than an agent reads at once (24 000 characters) is not
+refused: it reads the start, and the whole answer is in `results/` in its
+directory for it to read the rest, for three days. Not in its conversations with
+others than you, which cannot read files: there it is told to ask for less.
+Exports and backups leave `results/` out.
+
 A new agent can start like another one: its settings, and if you want its notes
 and plugins as they are then. 存成模板, in an agent's settings, keeps the same
 under a name for later, also when that agent is gone. Neither takes along who it
