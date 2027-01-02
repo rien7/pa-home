@@ -18,7 +18,8 @@ const keyOf = (a: AskView) => `${a.agent}/${a.id}`;
 /** Shown where it was asked: open, or answered in this run of the app (it keeps its place). */
 export const keptHere = (a: AskView) => a.decision.state === "open" || !!answeredHere()[keyOf(a)];
 
-export function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact?: boolean }) {
+/** `here`: shown in the conversation it was asked in, which it need not name. */
+export function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; compact?: boolean; here?: boolean }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const flow = heldAnswer({
     refused: (o) => refuses((o as AskOption & { id?: string }).id ?? ""),
@@ -54,7 +55,7 @@ export function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; 
       tone={agent()?.tone ?? "blue"}
       look={agent()?.look}
       kind={askKindWord[props.ask().kind]}
-      where={askWhere(props.ask(), s())}
+      where={props.here ? "" : askWhere(props.ask(), s())}
       title={props.ask().title}
       options={cardOptions(props.ask())}
       free={props.ask().text}

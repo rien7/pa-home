@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 
 import type { BridgeView, MemoryLine, TurnView } from "../../protocol/src/index.ts";
 import { usual } from "../data/fixture";
-import { bridgeLine, bridgeStatus, deafBridges, handledWord, lineSource, money, refusalWord, repeated, routine, turnOf, turnResult, turnStatus } from "../data/words";
+import { bridgeLine, bridgeStatus, deafBridges, handledWord, joined, lineSource, money, refusalWord, repeated, routine, turnOf, turnResult, turnStatus } from "../data/words";
 
 const turn = (...steps: { tool: string; summary?: string; outcome?: string }[]): TurnView => ({
   agent: "work",
@@ -101,4 +101,13 @@ test("a messenger out of reach is told from one where nobody writes", () => {
 
 test("money is told only as small as it means something", () => {
   expect([0.004, 0.05, 12.345].map(money)).toEqual(["不到 $0.01", "$0.05", "$12.35"]);
+});
+
+test("a name is spaced from Chinese only where Latin letters or digits meet it", () => {
+  expect(joined("跟", "工作 PA", "说")).toBe("跟工作 PA 说");
+  expect(joined("跟", "Work", "说")).toBe("跟 Work 说");
+  expect(joined("跟", "小明", "说")).toBe("跟小明说");
+  expect(joined("工作 PA", "在这里替你说话")).toBe("工作 PA 在这里替你说话");
+  expect(joined("去跟", "工作 PA", "说")).toBe("去跟工作 PA 说");
+  expect(joined("", "说")).toBe("说");
 });

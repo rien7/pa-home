@@ -173,13 +173,13 @@ test("someone else's conversation is read, not written in, and leads to your cha
   await app.press("工作 PA · 和你的对话");
   await app.press("工作 PA · 飞书 · Ann");
   expect(app.texts()).toContain("报价表今天能给吗？");
-  expect(app.texts()).toContain("工作 PA在这里替你说话，你在这里只看");
+  expect(app.texts()).toContain("工作 PA 在这里替你说话，你在这里只看");
   expect(app.count("label:发送")).toBe(0);
   await app.press("工作 PA · 飞书 · 设计评审");
   expect(app.texts()).toContain("周予");
   expect(app.texts()).toContain("设计组助理");
   expect(app.texts()).toContain("评审纪要模板.docx");
-  await app.press("去跟工作 PA说");
+  await app.press("去跟工作 PA 说");
   expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
   expect(app.count("label:发送")).toBe(1);
 });
@@ -323,14 +323,22 @@ test("an agent that cannot run says why, and takes no message", async () => {
   expect(app.count("label:发送")).toBe(0);
 });
 
-test("a message that does not arrive says so and stays in the field", async () => {
+test("a message that does not arrive stays where it was said and says why; it is sent again, or put back in the field", async () => {
   const app = await open("./Refused.app.tsx", desktop);
   await app.press("对话");
   await app.press("工作 PA · 和你的对话");
   await app.type("消息", "周报先别发");
   await app.press("发送");
   expect(app.texts()).toContain("没送到：它现在没在运行");
-  // Still there to send again.
+  expect(app.texts().filter((t) => t === "周报先别发")).toHaveLength(1);
+  expect(app.texts()).not.toContain("正在送…");
+  await app.press("重发");
+  expect(app.texts()).toContain("没送到：它现在没在运行");
+  expect(app.texts().filter((t) => t === "周报先别发")).toHaveLength(1);
+  // Back in the field, off the thread, to change and send.
+  await app.press("编辑");
+  expect(app.texts()).not.toContain("没送到：它现在没在运行");
+  expect(app.texts()).not.toContain("周报先别发");
   await app.press("发送");
   expect(app.texts()).toContain("没送到：它现在没在运行");
 });

@@ -5,7 +5,7 @@
 //   GET  /snapshot                       → Snapshot
 //   GET  /events (WebSocket)             → ServerEvent, the current one first
 //   POST /command  (Command)             → CommandResult
-//   GET  /history?agent=&stream=&limit=  → Message[]
+//   GET  /history?agent=&stream=&limit=&before=  → Message[] (the newest, or those before seq `before`)
 //   GET  /memory?project=                → MemoryView
 //   GET  /install-plan?runtime=&line=    → InstallPlanView
 //   GET  /diagnostics                    → DiagnosticsView
@@ -158,8 +158,10 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
         const q = (name: string) => url.searchParams.get(name) ?? "";
         try {
           switch (url.pathname) {
-            case "/history":
-              return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50)))));
+            case "/history": {
+              const before = Number(q("before"));
+              return json(await desk.history(q("agent"), q("stream"), Math.min(200, Math.max(1, Number(q("limit") || 50))), Number.isInteger(before) && before > 0 ? before : undefined));
+            }
             case "/memory":
               return json(await desk.memory(q("project")));
             case "/backups":

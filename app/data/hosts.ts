@@ -308,9 +308,9 @@ export function mergedDesk(hosts: Pick<Hosts, "all">): Desk {
     replace: () => base().replace() ?? (all()[0]?.desk.replacing() ? all()[0]!.desk.replace() : null),
     replacing: () => all()[0]?.desk.replacing() ?? null,
     command,
-    history: async (agent, stream, limit) => {
+    history: async (agent, stream, limit, before) => {
       const [desk, there, key] = at(agent);
-      const got = (await desk?.history(there, stream, limit)) ?? [];
+      const got = (await desk?.history(there, stream, limit, before)) ?? [];
       if (!key) return got;
       // The owner is one person, whatever id each host knows them by.
       const [theirs, ours] = [desk?.snapshot()?.owner.id, base().snapshot()?.owner.id];

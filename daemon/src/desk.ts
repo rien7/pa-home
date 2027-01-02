@@ -69,7 +69,7 @@ export interface Desk {
   command(c: Command, device?: number | null): Promise<CommandResult>;
   /** The browser came back from a sign-in; what to show there. Null: from none begun here. */
   signedIn(url: string): Promise<{ ok: boolean; say: string } | null>;
-  history(agent: string, stream: string, limit?: number): Promise<Message[]>;
+  history(agent: string, stream: string, limit?: number, before?: number): Promise<Message[]>;
   /** One project's notes in full. */
   memory(project: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
@@ -717,7 +717,7 @@ export function createDesk(o: DeskOptions): Desk {
       soon();
       return { ok, say: ok ? of.say.done : of.say.failed };
     },
-    history: async (agent, stream, limit) => data(agent, (h) => history(h, stream, limit)),
+    history: async (agent, stream, limit, before) => data(agent, (h) => history(h, stream, limit, before)),
     async memory(project) {
       const agent = agentOfHome(project);
       return agent === null ? o.host.projects.view(project) : data(agent, (h) => memoryView(project, h.memory.space()));

@@ -2,9 +2,10 @@
 // side (right) is ours: you in your chat; your agent where it speaks for you.
 // The agent's bubbles are in its own colour, yours white, other people's grey.
 // A run (one author, within five minutes) reads as one: 2pt apart, one tail,
-// one face, and one line under it with the time, the messenger it came
-// through and how the agent's turn over it stands. An ask is answered under
-// the message that asked. You talk to an agent in its chat; the others are
+// one face, and one line under it with the time (where the next is a while
+// later; else under the pointer), the messenger it came through and how the
+// agent's turn over it stands. What the system wrote is a line in the middle.
+// An ask is answered under the message that asked. You talk to an agent in its chat; the others are
 // read here; you can give it files with what you say, sent to the daemon as
 // soon as they are picked and with the message once it goes.
 //
@@ -13,17 +14,18 @@
 // draws it); what you say shows at once, on its way, and what comes in rises
 // into place. At the newest the thread follows what comes; scrolled up, it
 // stays where it is and a round button leads back down, saying how many came.
+// What did not go stays where it was said, to send again or to edit.
 // History is fetched when one opens and again whenever its latest entry
-// changes. In a narrow window the list comes first and one opened takes its
+// changes; scrolled to the top, the page before it. In a narrow window the list comes first and one opened takes its
 // place; on a phone it is a screen of its own, whole, with the tab bar out of
 // the way (`onOpen` leads to it, and `open` is then all this page shows).
-import { Clipboard, createMotion, effect, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
+import { Clipboard, createMotion, effect, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Button as Press, ContextMenu, TextView } from "nsh/base";
 
-import { Action, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone, type Look } from "../components";
+import { Action, Actions, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone, type Look } from "../components";
 import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
+import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, joined, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
 import { keptHere, LiveAsk } from "./Asks";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
@@ -78,7 +80,7 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On 
                       <Text class="flex-1" style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>正在回复…</Text>
                     </If>
                     <If when={x().unread}>
-                      <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("wait") }}>
+                      <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("primary") }}>
                         <Text style={{ ...type.micro, ...num, fontWeight: "600", color: token("primary-foreground") }}>{x().unread}</Text>
                       </View>
                     </If>
@@ -153,63 +155,126 @@ const under = () => (phone() && keyboardFrame().height === 0 ? safeArea().bottom
 const HEAD = 64;
 /** A run: one author, no longer apart than this. */
 const RUN = 5 * 60_000;
+/** Further from the next than this, a run says its time under it; nearer, under the pointer (on a phone, over a held bubble's menu). */
+const APART = 15 * 60_000;
 /** Further from the newest than this, the thread no longer follows what comes. */
 const AWAY = 120;
+/** Nearer the top than this, the messages before are fetched. */
+const TOP = 240;
+/** Messages asked for at a time: the newest, then each page before. */
+const PAGE = 80;
+/** How many pages back a message led to is looked for. */
+const REACH = 10;
 /** How far a message's row reaches past the reading column on each side, for the highlight of the one led to. */
 const GUTTER = 8;
+
+/** What the owner began to say in a conversation and has not sent: it stays there while another is open. */
+const drafts = new Map<string, string>();
+
+/** Said here: on its way, or it did not go and says why. */
+type Said = Message & { failed?: string };
 
 type ThreadProps = { desk: Desk; stream: StreamView; /** The message to show first. */ at?: number; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void; onChat?: () => void };
 
 function Thread(props: ThreadProps) {
   const s = () => props.desk.snapshot() as Snapshot;
   const agent = () => agentOf(s(), props.stream.agent);
+  const name = () => agent()?.name ?? props.stream.agent;
   const tone = (): Tone => agent()?.tone ?? "blue";
   const messages = signal<Message[]>([]);
-  /** Said here and on its way: shown at once, until the history has it. */
-  const sending = signal<Message[]>([]);
-  const all = () => [...messages(), ...sending()];
-  const draft = signal("");
+  /** Said here and not in the history yet: on its way, or it did not go. */
+  const sending = signal<Said[]>([]);
+  const all = (): Said[] => [...messages(), ...sending()];
+  const draft = signal(drafts.get(keyOf(props.stream)) ?? "");
+  const write = (v: string) => {
+    drafts.set(keyOf(props.stream), v);
+    draft.set(v);
+  };
   const failed = signal<string | null>(null);
+  /** Asks the field for the keyboard: a conversation opened, words put back in it. */
+  const focus = signal(0);
   /** Scrolled up from the newest, and how many came since. */
   const away = signal(false);
   const fresh = signal(0);
+  /** There may be messages before the first shown; they are being fetched. */
+  const more = signal(true);
+  const fetching = signal(false);
   /** The height of what floats at the foot: the messages end above it. */
   const dock = signal(96);
   const log = signal<ScrollRef | undefined>(undefined);
+  let offset = 0;
+  let column: ViewRef | undefined;
   let target: ViewRef | undefined;
   /** The conversation shown, once its history came: until then nothing moves in. */
   let shown: string | null = null;
   let moving = false;
+  /** The newest message when it was shown: only what comes after rises into place, not what is fetched from before. */
+  let newestShown = Infinity;
   /** Messages that were on their way: they take their place without rising again. */
   const calm = new Set<number>();
+  /** What did not go, to send again or to put back in the field. */
+  const unsent = new Map<number, { text: string; files: Picked[]; again: boolean }>();
+  const older = async (keep: boolean) => {
+    const first = messages()[0];
+    if (!first || fetching() || !more()) return;
+    const key = keyOf(props.stream);
+    fetching.set(true);
+    const h0 = keep ? (await column?.measure())?.bounds.size.height : undefined;
+    const got = await props.desk.history(props.stream.agent, props.stream.id, PAGE, first.seq).catch(() => null);
+    fetching.set(false);
+    if (key !== keyOf(props.stream) || messages()[0] !== first || !got) return;
+    const before = got.filter((x) => x.seq < first.seq);
+    if (!before.length) return more.set(false);
+    messages.set([...before, ...messages()]);
+    // Where it was read stays in place as what came before is put above it.
+    const h1 = h0 === undefined ? undefined : (await column?.measure())?.bounds.size.height;
+    if (h0 !== undefined && h1 !== undefined) log()?.scrollTo({ y: offset + h1 - h0, animated: false });
+  };
+  /** The message led to, when it is further back than the newest: fetched to. */
+  const reach = async () => {
+    const at = props.at;
+    for (let i = 0; i < REACH && at !== undefined && more() && !messages().some((x) => x.seq === at) && (messages()[0]?.seq ?? 0) > at; i++) await older(false);
+  };
   const take = (key: string, m: Message[]) => {
     if (key !== keyOf(props.stream)) return;
     const first = shown !== key;
     if (first) {
       moving = false;
       sending.set([]);
+      unsent.clear();
       away.set(false);
       fresh.set(0);
+      more.set(true);
     }
-    const before = messages();
+    const before = first ? [] : messages();
     const newest = before.length ? before[before.length - 1]!.seq : -1;
-    // What was on its way is there now (or something newer is, so it never will be in these words).
-    const left: Message[] = [];
+    // What was on its way is there now (or something newer is, so it never will be in these words); what did not go stays.
+    const left: Said[] = [];
     for (const p of sending()) {
+      if (p.failed) {
+        left.push(p);
+        continue;
+      }
       const there = m.find((x) => x.author === p.author && x.text === p.text && x.seq > newest && !calm.has(x.seq));
       if (there) calm.add(there.seq);
       else if (!m.some((x) => x.at > p.at && x.seq > newest)) left.push(p);
     }
     sending.set(left);
     const came = first ? 0 : m.filter((x) => x.seq > newest && !calm.has(x.seq)).length;
-    messages.set(m);
-    setTimeout(() => {
+    // The newest again: what was fetched from before them stays.
+    messages.set([...before.filter((x) => !m.length || x.seq < m[0]!.seq), ...m]);
+    setTimeout(async () => {
       if (first) {
+        await reach();
+        if (key !== keyOf(props.stream)) return;
         // The message led here comes first, once; then the newest.
         if (props.at !== undefined && target) target.reveal({ vertical: "center", animated: false });
         else log()?.scrollTo({ y: 1e6, animated: false });
         shown = key;
+        newestShown = messages()[messages().length - 1]?.seq ?? -1;
         moving = true;
+        // A page not full may be all there is: asked once, the room kept above goes when nothing is before.
+        if (messages().length < PAGE) void older(true);
       } else if (!away()) log()?.scrollTo({ y: 1e6, animated: true });
       else if (came) fresh.set(fresh() + came);
     }, 0);
@@ -219,7 +284,7 @@ function Thread(props: ThreadProps) {
     const st = props.stream;
     void st.latest?.at;
     const key = keyOf(st);
-    void props.desk.history(st.agent, st.id, 80).then((m) => take(key, m));
+    void props.desk.history(st.agent, st.id, PAGE).then((m) => take(key, m));
   });
   const down = () => {
     fresh.set(0);
@@ -239,16 +304,24 @@ function Thread(props: ThreadProps) {
   const isChat = () => props.stream.id === "chat";
   /** Ours: you in your chat; elsewhere you, and the agent speaking for you. */
   const ours = (m: Message) => m.author === s().owner.id || (!isChat() && !m.person && m.author === props.stream.agent);
-  const theAgent = (m: Message) => !m.person && m.author === props.stream.agent;
+  const theAgent = (m: Message) => !m.person && !m.system && m.author === props.stream.agent;
+  const sameDay = (a: Message, b: Message) => dayWord(a.at, s().now) === dayWord(b.at, s().now);
   const runOf = (i: number) => {
     const ms = all();
-    return i > 0 && ms[i - 1]!.author === ms[i]!.author && ms[i]!.at - ms[i - 1]!.at < RUN && dayWord(ms[i - 1]!.at, s().now) === dayWord(ms[i]!.at, s().now);
+    const [a, b] = [ms[i - 1], ms[i]!];
+    return !!a && a.author === b.author && !a.system && !b.system && !a.failed && !b.failed && b.at - a.at < RUN && sameDay(a, b);
   };
   const lastOfRun = (i: number) => i === all().length - 1 || !runOf(i + 1);
   const runAt = (i: number) => {
     let j = i;
     while (runOf(j)) j--;
     return all().slice(j, i + 1);
+  };
+  /** Its time is said under it: the last, or the next is a while later. */
+  const stamped = (i: number) => {
+    const ms = all();
+    const next = ms[i + 1];
+    return !next || next.at - ms[i]!.at >= APART || !sameDay(ms[i]!, next);
   };
   /** The asks of this conversation, each under the last message before it. */
   const asks = () => s().asks.filter((a) => a.agent === props.stream.agent && a.stream === props.stream.id && keptHere(a));
@@ -260,6 +333,19 @@ function Thread(props: ThreadProps) {
   const leadAsk = () => asks().find((a) => a.decision.state === "open");
   /** Files picked for the next message: each on its way to the daemon from the moment it is picked. */
   const picked = signal<Picked[]>([]);
+  // Another conversation: its own words in the field, and nothing picked or failed for the one before (those files are at its agent's daemon).
+  let was = keyOf(props.stream);
+  effect(() => {
+    const key = keyOf(props.stream);
+    if (key === was) return;
+    was = key;
+    untracked(() => {
+      draft.set(drafts.get(key) ?? "");
+      picked.set([]);
+      failed.set(null);
+      focus.set(focus() + 1);
+    });
+  });
   const give = (files: { name: string; type?: string; size?: number; file: File | null; tooLarge?: boolean }[]) => {
     const room = FILES_MAX - picked().length;
     if (files.length > room) failed.set(`一次最多 ${FILES_MAX} 个文件`);
@@ -292,61 +378,81 @@ function Thread(props: ThreadProps) {
     }
     give(files.map((f) => ({ name: f.name, type: f.type, file: f.file ?? null, tooLarge: f.status === "tooLarge" })));
   };
-  const send = async () => {
+  /** To the agent: shown at once, on its way; when it does not go it stays where it is and says why. `again`: one that did not go. */
+  const deliver = async (text: string, going: Picked[], again?: number) => {
+    const to = props.stream.agent;
+    const key = keyOf(props.stream);
+    const seq = again ?? -++keys;
+    if (again === undefined) {
+      const said: Said = { seq, at: Math.max(s().now, messages()[messages().length - 1]?.at ?? 0), author: s().owner.id, person: true, text, ...(going.length ? { files: going.map((p) => p.name) } : {}) };
+      sending.set([...sending(), said]);
+    } else sending.set(sending().map((x) => (x.seq === seq ? { ...x, failed: undefined } : x)));
+    away.set(false);
+    fresh.set(0);
+    setTimeout(() => log()?.scrollTo({ y: 1e6, animated: true }), 0);
+    const fail = (why: string, again: boolean) => {
+      if (key !== keyOf(props.stream)) return;
+      unsent.set(seq, { text, files: going, again });
+      sending.set(sending().map((x) => (x.seq === seq ? { ...x, failed: why } : x)));
+    };
+    // What is still on its way is waited for.
+    const ids = await Promise.all(going.map((p) => p.done));
+    if (ids.some((id) => !id)) return fail("有文件没传上", false);
+    const r = await props.desk.command({ kind: "text", agent: to, text, ...(ids.length ? { files: ids as string[] } : {}) });
+    if (!r.ok) return fail(`没送到：${refusalWord(r)}`, true);
+    if (key !== keyOf(props.stream)) return;
+    void props.desk.history(to, props.stream.id, PAGE).then((m) => take(key, m));
+  };
+  const send = () => {
     const text = draft().trim();
     const going = picked();
     if (!text && !going.length) return;
     failed.set(null);
     if (going.some((p) => p.state === "failed")) return failed.set("有文件没传上：移除它，或重新选");
-    draft.set("");
+    write("");
     picked.set([]);
-    // Shown at once, on its way; the thread goes down to it.
-    const said: Message = { seq: -++keys, at: Math.max(s().now, messages()[messages().length - 1]?.at ?? 0), author: s().owner.id, person: true, text, ...(going.length ? { files: going.map((p) => p.name) } : {}) };
-    sending.set([...sending(), said]);
-    away.set(false);
-    fresh.set(0);
-    setTimeout(() => log()?.scrollTo({ y: 1e6, animated: true }), 0);
-    // What is still on its way is waited for; the words and the files stay when it does not go, to send again.
-    const back = (why: string) => {
-      sending.set(sending().filter((x) => x !== said));
-      draft.set(text);
-      picked.set([...going, ...picked()]);
-      failed.set(why);
-    };
-    const ids = await Promise.all(going.map((p) => p.done));
-    if (ids.some((id) => !id)) return back("有文件没传上：移除它，或重新选");
-    const r = await props.desk.command({ kind: "text", agent: props.stream.agent, text, ...(ids.length ? { files: ids as string[] } : {}) });
-    if (!r.ok) return back(`没送到：${refusalWord(r)}`);
-    const key = keyOf(props.stream);
-    void props.desk.history(props.stream.agent, props.stream.id, 80).then((m) => take(key, m));
+    void deliver(text, going);
+  };
+  const retry = (m: Said) => {
+    const u = unsent.get(m.seq);
+    if (!u?.again) return;
+    unsent.delete(m.seq);
+    void deliver(u.text, u.files, m.seq);
+  };
+  /** Back in the field, to change and send again: before what is being written there now. */
+  const edit = (m: Said) => {
+    const u = unsent.get(m.seq);
+    unsent.delete(m.seq);
+    sending.set(sending().filter((x) => x.seq !== m.seq));
+    if (!u) return;
+    write([u.text, draft()].filter(Boolean).join("\n"));
+    picked.set([...u.files.filter((f) => !picked().some((p) => p.key === f.key)), ...picked()]);
+    focus.set(focus() + 1);
   };
   // The agent is answering here only when its turn is about this conversation.
   const busy = () => !!agent()?.turn?.focus.includes(props.stream.id);
   const max = () => (narrow() ? "84%" : "76%");
-  const nameOf = (m: Message) => (m.author === s().owner.id ? "你" : m.person ? m.author : theAgent(m) ? (agent()?.name ?? m.author) : m.author);
+  const nameOf = (m: Message) => (m.author === s().owner.id ? "你" : m.person ? m.author : theAgent(m) ? name() : m.author);
   /** The face or mark beside a run: ours shows only where the agent speaks for you. */
   const who = (m: Message) => (
     <If when={theAgent(m)} else={<Mark name={m.author === s().owner.id ? (s().owner.name ?? "你") : m.author} agent={!m.person} size={28} />}>
       <Face tone={tone()} look={agent()?.look} mood="idle" size={28} />
     </If>
   );
-  /** Under the floating field the messages fade out; the system's glass on iOS has its own edge for that. */
-  const fade = () => {
-    if (nativeGlass()) return undefined;
-    const bg = token("background").slice(0, 7);
-    return `linear-gradient(to bottom, ${bg}00 0px, ${bg} 28px)`;
-  };
+  /** Under the floating field the messages fade out, and under the head on a desktop; the system's glass on iOS has its own edge for that. */
+  const bg = () => token("background").slice(0, 7);
+  const fade = () => (nativeGlass() ? undefined : `linear-gradient(to bottom, ${bg()}00 0px, ${bg()} 28px)`);
   return (
     // On a phone the field rides on the keyboard and the messages above make room, instead of the whole screen being pushed up.
     <View class="flex-1" style={phone() ? { paddingBottom: "env(keyboard-inset-height)" } : undefined}>
-      {/* On a phone the system's bar says whose it is. */}
+      {/* On a phone the system's bar says whose it is. Your chat is the agent; another is who it is with, and the agent in it. */}
       <If when={!phone()}>
         <View class="flex-row items-center gap-3" style={{ height: HEAD, paddingHorizontal: padX(), borderBottomWidth: 1, borderColor: token("border") }}>
           <Counterpart stream={props.stream} agent={agent()} size={32} />
           <View class="flex-1" style={{ minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{streamLabel(props.stream)}</Text>
-            <If when={busy()} else={<Meta one>{agent()?.name ?? props.stream.agent}</Meta>}>
-              <Text style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>{`${agent()?.name ?? props.stream.agent} · 正在回复`}</Text>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{isChat() ? name() : streamLabel(props.stream)}</Text>
+            <If when={busy()} else={<If when={!isChat()}><Meta one>{name()}</Meta></If>}>
+              <Text style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>{isChat() ? "正在回复" : `${name()} · 正在回复`}</Text>
             </If>
           </View>
         </View>
@@ -359,31 +465,43 @@ function Thread(props: ThreadProps) {
           keyboardDismissMode="interactive"
           scrollEventThrottle={50}
           onScroll={(e) => {
+            offset = e.offset.y;
             const off = e.contentSize.height - e.offset.y - e.size.height > AWAY;
             if (off !== away()) away.set(off);
             if (!off && fresh()) fresh.set(0);
+            if (moving && e.offset.y < TOP) void older(true);
           }}
           scrollbarInset={{ bottom: dock() }}
           contentStyle={{ paddingTop: 8, paddingBottom: dock() + 16, paddingHorizontal: padX() - GUTTER, alignItems: "center" }}
         >
           {/* A row's highlight reaches into the gutter, which is the column's own: what the thread holds is never wider than the screen, or it pans sideways on iOS. */}
-          <View style={{ width: "100%", maxWidth: token("width-thread") + 2 * GUTTER, paddingHorizontal: GUTTER }}>
+          <View ref={(r: ViewRef) => (column = r)} style={{ width: "100%", maxWidth: token("width-thread") + 2 * GUTTER, paddingHorizontal: GUTTER }}>
+            {/* Room kept above while there may be more, so what is read does not jump as the line comes and goes. */}
+            <If when={messages().length && more()}>
+              <View class="items-center justify-center" style={{ height: 28 }}>
+                <If when={fetching()}>
+                  <Text style={{ ...type.micro, color: token("muted-foreground") }}>正在取更早的…</Text>
+                </If>
+              </View>
+            </If>
             <If when={all().length} else={<Hello stream={props.stream} agent={agent()} />}>
               <Each of={all()} key={(m) => m.seq}>
                 {(m, i) => {
                   const mine = () => ours(m());
                   const first = () => !runOf(i());
                   const last = () => lastOfRun(i());
-                  const going = () => m().seq < 0;
+                  const going = () => m().seq < 0 && !m().failed;
                   // Faces stand on the far side always, on the near side only for the agent speaking for you.
                   const face = () => !mine() || !isChat();
                   const named = () => first() && props.stream.kind === "group" && !mine();
                   const hover = signal(false);
-                  const row = (
+                  const aside = () => (
+                    <If when={hover() && !phone() && m().seq > 0}>
+                      <Aside at={m().at} text={m().text} />
+                    </If>
+                  );
+                  const bubbleRow = () => (
                     <View>
-                      <If when={i() === 0 || dayWord(all()[i() - 1]!.at, s().now) !== dayWord(m().at, s().now)}>
-                        <DayPill text={dayWord(m().at, s().now)} />
-                      </If>
                       <View
                         ref={(r: ViewRef) => {
                           if (m().seq === props.at) target = r;
@@ -406,18 +524,14 @@ function Thread(props: ThreadProps) {
                             <If when={last()}>{who(m())}</If>
                           </View>
                         </If>
-                        <If when={mine() && hover() && m().text && !phone()}>
-                          <Copy text={m().text} />
-                        </If>
+                        <If when={mine()}>{aside()}</If>
                         <View class="gap-1" style={{ maxWidth: max(), flexShrink: 1, alignItems: mine() ? "flex-end" : "flex-start" }}>
                           <If when={named()}>
                             <Text style={{ ...type.caption, color: token("muted-foreground"), paddingHorizontal: 4 }}>{nameOf(m())}</Text>
                           </If>
-                          <Bubble m={m()} mine={mine()} tail={last()} going={going()} rich={!m().person} fill={theAgent(m()) ? toneFill(tone()) : mine() ? token("card") : token("muted")} line={!theAgent(m())} />
+                          <Bubble m={m()} when={`${dayWord(m().at, s().now)} ${hm(m().at)}`} mine={mine()} tail={last()} going={going() || !!m().failed} rich={!m().person} fill={theAgent(m()) ? toneFill(tone()) : mine() ? token("card") : token("muted")} line={!theAgent(m())} />
                         </View>
-                        <If when={!mine() && hover() && m().text && !phone()}>
-                          <Copy text={m().text} />
-                        </If>
+                        <If when={!mine()}>{aside()}</If>
                         <If when={mine() && face()}>
                           <View style={{ width: 28 }}>
                             <If when={last()}>{who(m())}</If>
@@ -426,28 +540,41 @@ function Thread(props: ThreadProps) {
                       </View>
                       <If when={last()}>
                         <RunLine
-                          at={m().at}
+                          at={stamped(i()) ? m().at : undefined}
                           going={going()}
+                          failed={m().failed}
                           via={isChat() ? m().via : undefined}
                           turns={runAt(i()).flatMap((x) => (turns().get(x.seq) ? [turns().get(x.seq)!] : []))}
                           mine={mine()}
                           inset={36}
                           onTurn={props.onTurn}
+                          onRetry={unsent.get(m().seq)?.again ? () => retry(m()) : undefined}
+                          onEdit={() => edit(m())}
                         />
+                      </If>
+                    </View>
+                  );
+                  const row = (
+                    <View>
+                      <If when={i() === 0 || dayWord(all()[i() - 1]!.at, s().now) !== dayWord(m().at, s().now)}>
+                        <DayPill text={dayWord(m().at, s().now)} />
+                      </If>
+                      <If when={m().system} else={bubbleRow()}>
+                        <SystemLine m={m()} at={stamped(i()) ? m().at : undefined} />
                       </If>
                       <Each of={asksAfter(i())} key={(a) => a.id}>
                         {(a) => (
                           <View style={{ paddingTop: 8, paddingLeft: 36, maxWidth: narrow() ? undefined : 560 }}>
                             <View style={{ paddingHorizontal: 16, borderRadius: token("radius"), backgroundColor: token("card"), borderWidth: 1, borderColor: a().decision.state === "open" ? token("wait-mark") : token("border") }}>
-                              <LiveAsk desk={props.desk} ask={() => s().asks.find((x) => x.agent === a().agent && x.id === a().id) ?? a()} lead={leadAsk()?.id === a().id} compact />
+                              <LiveAsk desk={props.desk} ask={() => s().asks.find((x) => x.agent === a().agent && x.id === a().id) ?? a()} lead={leadAsk()?.id === a().id} compact here />
                             </View>
                           </View>
                         )}
                       </Each>
                     </View>
                   );
-                  // What comes after the thread was shown rises into place; what was on its way is already there.
-                  return moving && !calm.has(m().seq) ? <Arriving from={mine() ? "end" : "start"}>{row}</Arriving> : row;
+                  // What comes after the thread was shown rises into place; what was on its way is already there, and what was fetched from before is simply put above.
+                  return moving && (m().seq < 0 || m().seq > newestShown) && !calm.has(m().seq) ? <Arriving from={mine() ? "end" : "start"}>{row}</Arriving> : row;
                 }}
               </Each>
             </If>
@@ -458,6 +585,10 @@ function Thread(props: ThreadProps) {
             </If>
           </View>
         </Scroll>
+        {/* Under the head on a desktop the messages fade in, as they fade out under the field. */}
+        <If when={!phone() && !nativeGlass()}>
+          <View style={{ pointerEvents: "none", position: "absolute", top: 0, left: 0, right: 0, height: 20, backgroundImage: `linear-gradient(to top, ${bg()}00 0px, ${bg()} 20px)` }} />
+        </If>
         {/* The foot floats over the messages: the way down to the newest, then the field (or why there is none). */}
         <View
           onLayout={(e) => dock.set(e.bounds.size.height)}
@@ -489,11 +620,12 @@ function Thread(props: ThreadProps) {
                 when={agent() && !agent()!.up}
                 else={
                   <Composer
-                    placeholder={`跟${agent()?.name ?? "它"}说…`}
+                    placeholder={joined("跟", name(), "说…")}
                     value={draft()}
+                    focus={focus()}
                     files={picked().map((p) => ({ key: p.key, name: p.name, note: p.state === "giving" ? "正在传" : p.state === "failed" ? "没传上" : undefined, failed: p.state === "failed" }))}
-                    onChange={(v) => draft.set(v)}
-                    onSend={() => void send()}
+                    onChange={write}
+                    onSend={send}
                     onPick={() => void pick()}
                     onRemove={(key) => picked.set(picked().filter((x) => x.key !== key))}
                     onPaste={(files) => {
@@ -521,8 +653,8 @@ function Thread(props: ThreadProps) {
 /** Markdown an agent wrote: a list, emphasis, code, a heading, a link. Plain words stay plain text. */
 const marked = (t: string) => /(^|\n)\s*([-*+] |\d+\. |#{1,6} |> |```)|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(t);
 
-/** One message: radius 12, the corner toward its author 4 on the last of a run. On its way, a little faded. An agent's markdown is drawn as such. Its words can be selected; on a phone a held finger offers 复制. */
-function Bubble(props: { m: Message; mine: boolean; tail: boolean; fill: string; line: boolean; going?: boolean; rich?: boolean }) {
+/** One message: radius 12, the corner toward its author 4 on the last of a run. On its way, a little faded. An agent's markdown is drawn as such. Its words can be selected; on a phone a held finger offers 复制, under when it was said. */
+function Bubble(props: { m: Message; when: string; mine: boolean; tail: boolean; fill: string; line: boolean; going?: boolean; rich?: boolean }) {
   const r = 12;
   const words = () => (
     <If when={props.rich && marked(props.m.text)} else={<Text style={{ ...type.body, color: token("foreground") }}>{props.m.text}</Text>}>
@@ -572,7 +704,7 @@ function Bubble(props: { m: Message; mine: boolean; tail: boolean; fill: string;
   // The system's own menu on a held bubble, where there is one.
   return (
     <If when={(platform.os === "ios" || platform.os === "android") && props.m.text} else={bubble()}>
-      <ContextMenu trigger={bubble()} items={[{ id: "copy", label: "复制", icon: "doc.on.doc" }]} onSelect={() => void Clipboard.writeText(props.m.text)} />
+      <ContextMenu trigger={bubble()} title={props.when} items={[{ id: "copy", label: "复制", icon: "doc.on.doc" }]} onSelect={() => void Clipboard.writeText(props.m.text)} />
     </If>
   );
 }
@@ -595,20 +727,48 @@ function Result(props: { text: string }) {
   );
 }
 
-/** Beside a bubble under the pointer: its words to the clipboard, then 已复制 for a moment. */
-function Copy(props: { text: string }) {
+/** Beside a bubble under the pointer: when it was said, and its words to the clipboard, then 已复制 for a moment. */
+function Aside(props: { at: number; text: string }) {
   const done = signal(false);
   return (
-    <View style={{ paddingBottom: 6 }}>
-      <Action
-        label={done() ? "已复制" : "复制"}
-        name="复制这条"
-        onPress={() => {
-          void Clipboard.writeText(props.text);
-          done.set(true);
-          setTimeout(() => done.set(false), 1500);
-        }}
-      />
+    <View class="flex-row items-center gap-1" style={{ paddingBottom: 6 }}>
+      <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(props.at)}</Text>
+      <If when={props.text}>
+        <Action
+          label={done() ? "已复制" : "复制"}
+          name="复制这条"
+          onPress={() => {
+            void Clipboard.writeText(props.text);
+            done.set(true);
+            setTimeout(() => done.set(false), 1500);
+          }}
+        />
+      </If>
+    </View>
+  );
+}
+
+/** What the system wrote into the conversation (a held call that ran): a line of its own in the middle, not anyone's bubble, with what the call came to behind 结果. */
+function SystemLine(props: { m: Message; at?: number }) {
+  const open = signal(false);
+  return (
+    <View class="items-center gap-1" style={{ paddingTop: 12, paddingHorizontal: 36 }}>
+      <View class="flex-row flex-wrap items-center justify-center gap-2">
+        <If when={props.at !== undefined}>
+          <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(props.at ?? 0)}</Text>
+        </If>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), textAlign: "center" }}>{props.m.text}</Text>
+        <If when={props.m.result}>
+          <Action label={open() ? "收起结果" : "结果"} onPress={() => open.set(!open())} />
+        </If>
+      </View>
+      <If when={open() && props.m.result}>
+        <View selectable={!phone()} style={{ alignSelf: "stretch", padding: 12, borderRadius: token("radius-row"), backgroundColor: token("muted") }}>
+          <Text style={{ ...type.caption, fontFamily: token("font-mono"), color: token("muted-foreground") }}>
+            {props.m.result!.length > RESULT_MAX ? `${props.m.result!.slice(0, RESULT_MAX - 1)}…` : props.m.result!}
+          </Text>
+        </View>
+      </If>
     </View>
   );
 }
@@ -631,35 +791,49 @@ async function giveFile(desk: Desk, agent: string, name: string, type: string | 
   return id ?? null;
 }
 
-/** Under a run: when (or that it is on its way), the messenger it came through (in your chat only: elsewhere the conversation says it), and each turn over it with the way there, as small as the time. */
-function RunLine(props: { at: number; going?: boolean; via?: string; turns: TurnView[]; mine: boolean; inset: number; onTurn?: (agent: string, id: string) => void }) {
+/** Under a run: when (where it is a while before the next), that it is on its way or did not go (with 重发 and 编辑), the messenger it came through (in your chat only: elsewhere the conversation says it), and each turn over it with the way there, as small as the time. Nothing to say, no line. */
+function RunLine(props: { at?: number; going?: boolean; failed?: string; via?: string; turns: TurnView[]; mine: boolean; inset: number; onTurn?: (agent: string, id: string) => void; onRetry?: () => void; onEdit?: () => void }) {
   return (
-    <View class="flex-row flex-wrap items-center gap-2" style={{ justifyContent: props.mine ? "flex-end" : "flex-start", paddingLeft: props.mine ? 0 : props.inset + 4, paddingRight: 4, paddingTop: 4 }}>
-      <If when={!props.going} else={<Text style={{ ...type.micro, color: token("muted-foreground") }}>正在送…</Text>}>
-        <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(props.at)}</Text>
-      </If>
-      <If when={props.via}>
-        <Text style={{ ...type.micro, color: token("muted-foreground") }}>{`从 ${bridgeName[props.via as BridgeKind] ?? props.via}`}</Text>
-      </If>
-      <Each of={props.turns} key={(t) => t.id}>
-        {(t) => (
-          <Press
-            accessibilityLabel={handledWord(t())}
-            onPress={() => props.onTurn?.(t().agent, t().id)}
-            hitSlop={phone() ? 12 : 4}
-            class="flex-row items-center gap-1"
-            style={{ height: 20, paddingHorizontal: 6, marginHorizontal: -2, borderRadius: token("radius-pill") }}
-            hoverStyle={{ backgroundColor: token("muted") }}
-            activeStyle={{ opacity: 0.7 }}
-            focusVisibleStyle={ring()}
-          >
-            <Glyph status={turnStatus(t())} size={10} />
-            <Text style={{ ...type.micro, fontWeight: "500", color: token("foreground-secondary") }}>{handledWord(t())}</Text>
-            <Icon name="chevron" size={10} color={token("muted-foreground")} />
-          </Press>
-        )}
-      </Each>
-    </View>
+    <If when={props.at !== undefined || props.going || props.failed || props.via || props.turns.length}>
+      <View class="flex-row flex-wrap items-center gap-2" style={{ justifyContent: props.mine ? "flex-end" : "flex-start", paddingLeft: props.mine ? 0 : props.inset + 4, paddingRight: 4, paddingTop: 4 }}>
+        <If when={props.failed}>
+          <Text style={{ ...type.micro, color: token("destructive") }} accessibilityLiveRegion="polite">{props.failed}</Text>
+          <Actions>
+            <If when={props.onRetry}>
+              <Action label="重发" onPress={props.onRetry} />
+            </If>
+            <Action label="编辑" onPress={props.onEdit} />
+          </Actions>
+        </If>
+        <If when={props.going}>
+          <Text style={{ ...type.micro, color: token("muted-foreground") }}>正在送…</Text>
+        </If>
+        <If when={!props.going && !props.failed && props.at !== undefined}>
+          <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(props.at ?? 0)}</Text>
+        </If>
+        <If when={props.via}>
+          <Text style={{ ...type.micro, color: token("muted-foreground") }}>{`从 ${bridgeName[props.via as BridgeKind] ?? props.via}`}</Text>
+        </If>
+        <Each of={props.turns} key={(t) => t.id}>
+          {(t) => (
+            <Press
+              accessibilityLabel={handledWord(t())}
+              onPress={() => props.onTurn?.(t().agent, t().id)}
+              hitSlop={phone() ? 12 : 4}
+              class="flex-row items-center gap-1"
+              style={{ height: 20, paddingHorizontal: 6, marginHorizontal: -2, borderRadius: token("radius-pill") }}
+              hoverStyle={{ backgroundColor: token("muted") }}
+              activeStyle={{ opacity: 0.7 }}
+              focusVisibleStyle={ring()}
+            >
+              <Glyph status={turnStatus(t())} size={10} />
+              <Text style={{ ...type.micro, fontWeight: "500", color: token("foreground-secondary") }}>{handledWord(t())}</Text>
+              <Icon name="chevron" size={10} color={token("muted-foreground")} />
+            </Press>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }
 
@@ -697,7 +871,7 @@ function Hello(props: { stream: StreamView; agent?: AgentView }) {
   return (
     <View class="items-center gap-3" style={{ paddingTop: 96 }}>
       <Counterpart stream={props.stream} agent={props.agent} size={56} />
-      <Text style={{ ...type.title, color: token("foreground") }}>{props.stream.id === "chat" ? `跟${props.agent?.name ?? "它"}说点什么` : "还没有消息"}</Text>
+      <Text style={{ ...type.title, color: token("foreground") }}>{props.stream.id === "chat" ? joined("跟", props.agent?.name ?? "它", "说点什么") : "还没有消息"}</Text>
       <If when={props.stream.id === "chat"}>
         <Meta>{phone() ? "可以带上文件" : "回车发送，Shift + 回车换行，可以粘贴或加文件"}</Meta>
       </If>
@@ -710,8 +884,8 @@ function ReadOnly(props: { stream: StreamView; agent?: AgentView; onChat?: () =>
   const name = () => props.agent?.name ?? props.stream.agent;
   return (
     <View class="flex-row flex-wrap items-center justify-center gap-2" style={{ minHeight: 52, alignContent: "center", paddingVertical: 8, paddingHorizontal: 16, borderRadius: token("radius-composer"), ...glass() }}>
-      <Meta>{props.stream.kind === "dm" || props.stream.kind === "group" ? `${name()}在这里替你说话，你在这里只看` : "你在这里只看"}</Meta>
-      <Action go label={`去跟${name()}说`} onPress={props.onChat} />
+      <Meta>{props.stream.kind === "dm" || props.stream.kind === "group" ? joined(name(), "在这里替你说话，你在这里只看") : "你在这里只看"}</Meta>
+      <Action go label={joined("去跟", name(), "说")} onPress={props.onChat} />
     </View>
   );
 }
