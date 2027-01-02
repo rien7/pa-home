@@ -242,10 +242,11 @@ test("what changed while it was not connected is told once it is, and what is to
 test("a hub that is ill holds nobody up; it is asked again until it has it all, with the same wake", async () => {
   await settled();
   ill = () => new Response("a proxy's page", { status: 502 });
-  const began = performance.now();
+  const none = wakes();
   add("two");
   say({ open: 2 });
-  expect(performance.now() - began).toBeLessThan(100);
+  // Both came back before the hub was asked anything: neither waits for it.
+  expect(wakes()).toEqual(none);
   await until(() => wakes().length > 2, "it tries again");
   const keys = () => new Set(asked.filter((a) => a.op === "push.wake.send" && a.input.count === 2).map((a) => a.once));
   expect(keys().size).toBe(1);
