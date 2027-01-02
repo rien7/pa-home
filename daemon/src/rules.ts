@@ -8,8 +8,7 @@
 // - as something that happened (the kit's `auto`: a few times an hour for
 //   all of the agent), or at once when it is a reminder of the owner's;
 // - by the time (`rules`, a system member), or by the plugin whose event it
-//   was (`plugin:<name>`), so what that tells counts as from outside
-//   (`outside.ts`).
+//   was (`plugin:<name>`).
 // A time that passed while the agent was down fires once when it is back;
 // `before` fires only while what it is before has not begun.
 //
@@ -569,7 +568,7 @@ export function createRules(o: RulesOptions): Rules {
                     lately.length ? "Lately:" : "Nothing told of lately.",
                     ...lately.map(eventLine),
                   ].join("\n");
-                  return ok({ kinds, from: [...new Set(lately.map((e) => e.plugin))] }, text);
+                  return ok({ kinds }, text);
                 }),
             }),
             defineTool({
@@ -589,11 +588,11 @@ export function createRules(o: RulesOptions): Rules {
                     const all = recent(w.plugin, w.event);
                     const hit = all.filter((e) => matches(m, e.record) && (w.kind === "event" || (e.at !== undefined && e.at > t)));
                     const head = `Of ${all.length} ${w.event} told of lately, it fires for ${hit.length}${w.kind === "before" ? " that are yet to begin" : ""}.`;
-                    return ok({ from: [...new Set(all.map((e) => e.plugin))], matched: hit.length, of: all.length }, [head, ...hit.slice(0, 10).map(eventLine)].join("\n"));
+                    return ok({ matched: hit.length, of: all.length }, [head, ...hit.slice(0, 10).map(eventLine)].join("\n"));
                   }
                   const times: number[] = [];
                   for (let at = nextTime(w, t, o.zone()); at !== undefined && times.length < 5; at = nextTime(w, at, o.zone())) times.push(at);
-                  return ok({ from: [], times }, times.length ? `Next: ${times.map(iso).join(", ")}` : "It would never fire.");
+                  return ok({ times }, times.length ? `Next: ${times.map(iso).join(", ")}` : "It would never fire.");
                 }),
             }),
             defineTool({

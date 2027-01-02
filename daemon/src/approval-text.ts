@@ -10,10 +10,10 @@ import { type ForwardedMessage, type MessengerText, messengerText } from "@rien7
 import { type ApprovalText, kitDefaults } from "@rien7/agent/kit";
 import type { AgentPeersText } from "@rien7/agent/kit/agent-peers";
 import { redact, summary, type Tool } from "@rien7/agent/tools";
-import { type OwnPlugin, PROJECT_FIELD, STATUS_NOTE, type TodoState } from "../../protocol/src/index.ts";
+import { type OwnPlugin, PROJECT_FIELD, type TodoState } from "../../protocol/src/index.ts";
 import { isGiven } from "./mounts.ts";
-import type { From, OutsideHold } from "./outside.ts";
-import { agentOfHome, HOME, OWNER } from "./project-ids.ts";
+import type { OutsideHold } from "./outside.ts";
+import { agentOfHome, OWNER } from "./project-ids.ts";
 
 /** In the line told once a call the owner allowed was run: between what was done and what the call came to, which is for the agent. */
 const RESULT = "，结果：";
@@ -91,46 +91,22 @@ export const OWNER_SAYS = "ask_owner";
 export const NOT_SAID = "不告诉对方";
 
 const quoted = (t: string, max = 200) => `「${clip(t.replace(/\s+/g, " ").trim(), max)}」`;
-/** Some of them, and how many there are when that is not all. */
-const some = (lines: string[], most = 6) => `${lines.slice(0, most).map((l) => quoted(lineBody(l))).join("")}${lines.length > most ? `等 ${lines.length} 条` : ""}`;
 const doneBy = (t: Pick<TodoState, "by" | "agent">) => (t.by === "owner" ? "你来做" : then(t.agent ?? "agent", "来做"));
-
-/** Whose words, or which tool, a turn had in it; empty: nothing of others. */
-function fromWords(from: readonly From[]): string {
-  const names = (kinds: From["kind"][]) => from.filter((f) => kinds.includes(f.kind)).map((f) => f.name);
-  const [people, workers, tools] = [names(["person", "agent"]), names(["worker"]), names(["tool"])];
-  const all = [
-    people.length ? `读了${people.slice(0, 3).map((n) => (n ? quoted(n, 40) : "一个已经不在的 agent ")).join("")}${people.length > 3 ? `等 ${people.length} 个人或 agent ` : ""}写的话` : "",
-    workers.length ? "读了它派出去的 worker 写的话" : "",
-    names(["unknown"]).length ? "读了查不到是谁写的笔记" : "",
-    tools.some(Boolean) ? `用了外部工具 ${tools.filter(Boolean).slice(0, 3).map((n) => clip(n, 60)).join("、")}${tools.length > 3 ? ` 等 ${tools.length} 个` : ""}` : "",
-    tools.includes("") ? "有几次工具调用没记下来" : "",
-    names(["background"]).length ? "接着后台跑完的事" : "",
-  ].filter(Boolean);
-  return all.length ? `。这一轮它${all.join("，")}，所以先问你` : "";
-}
 
 const PLUGIN: Record<OwnPlugin, string> = { todo: "待办" };
 
-/** An agent would write into what is about the owner, or change what hangs on a project, in a turn that has others' words in it (`outside.ts`): what exactly, and where those are from. */
-function outsideAsk({ from, change: c }: OutsideHold, call: () => string): { what: string; options?: { once: string; deny: string; stop: string } } {
+/** What an agent would change that the owner is asked about every time (`outside.ts`): in a conversation with others, or what hangs on a project. */
+function outsideAsk({ change: c }: OutsideHold, call: () => string): { what: string; options?: { once: string; deny: string; stop: string } } {
   const write = { once: "写进去", deny: "不写", stop: "不写，并停下" };
   const change = { once: "改", deny: "不改", stop: "不改，并停下" };
   const remove = { once: "删掉", deny: "不删", stop: "不删，并停下" };
-  const ask = (what: string, options: typeof write) => ({ what: `${what}${fromWords(from)}`, options });
+  const ask = (what: string, options: typeof write) => ({ what, options });
   // What it does is said as for any other call of the tool.
-  if (c.kind === "call") return { what: `${call()}${fromWords(from)}` };
+  if (c.kind === "call") return { what: call() };
   const own = agentOfHome(c.project) !== null;
   const where = c.project === OWNER ? "「我」" : own ? "自己" : `「${c.name}」`;
   const its = `${where}的`;
   switch (c.kind) {
-    case "note": {
-      const [a, r] = [c.added, c.removed];
-      const notes = `${its}${c.key === STATUS_NOTE && c.project !== OWNER && agentOfHome(c.project) === null ? "现状" : "笔记"}`;
-      if (a.length && r.length) return ask(`想改${notes}，去掉${some(r)}，写上${some(a)}`, change);
-      if (a.length) return ask(`想在${notes}里写上${some(a)}`, write);
-      return r.length ? ask(`想从${notes}里删掉${some(r)}`, remove) : ask(`想调整${notes}的顺序和排版`, change);
-    }
     case "todo_add":
       return ask(`想在${its}待办里加一条${quoted(c.text, 300)}（${doneBy(c)}）`, write);
     case "todo_remove":
@@ -146,7 +122,7 @@ function outsideAsk({ from, change: c }: OutsideHold, call: () => string): { wha
     }
   }
 }
-const isOutside = (d: unknown): d is OutsideHold => !!d && typeof d === "object" && "change" in d && "from" in d;
+const isOutside = (d: unknown): d is OutsideHold => !!d && typeof d === "object" && "change" in d;
 
 /** What a line of the notes says, without its list marker. */
 export const lineBody = (line: string) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "");
@@ -165,8 +141,6 @@ export const NOT_DONE = {
   gone: (project: string) => `项目「${project}」已经不在了`,
   archived: (project: string) => `「${project}」已经收起来了`,
   left: (project: string) => `agent 已经不参与「${project}」了`,
-  renamed: (was: string, now: string) => `「${was}」现在是另一个项目的名字，原来那个改叫「${now}」了`,
-  written: (project: string) => `「${project}」的现状在问主人之后又改过，先打开看看现在写的是什么`,
 };
 /** The kit does not say why a tool is not to be had for the project it was allowed for, or at all. */
 const NOT_THERE = "它要用在的那个项目收起来了，或者 agent 不再参与，或者那里用不了这个工具了";
@@ -227,8 +201,6 @@ export function approvalText(agentName: string, called: Called, withWhom: With =
     replied: (l) => `已回答：${l}`,
     stopped: (t) => `拒绝了，并停下：${t}`,
     options: { once: "允许一次", always: "以后都允许", deny: "拒绝", stop: "拒绝并停下" },
-    // Of a tool where it is private: there and nowhere else. The name is what the agent's tools call the project.
-    alwaysFor: (name) => `以后在${name === OWNER ? "「我」里" : name === HOME ? "它自己那里" : `「${name}」里`}都允许`,
   };
 }
 
@@ -245,8 +217,7 @@ export const peersText: Pick<AgentPeersText, "notice" | "parked"> = {
  * (`Host.handed`), which wakes it: where, and which one. For the agent alone,
  * the app and the messengers do not show it. Not what the item says: that may
  * be in the words of another agent, and this is taken for the owner's doing.
- * It reads them with its tools, where they count as whose they are
- * (`outside.ts`). `name`: the project as the agent's tools take it.
+ * It reads them with its tools. `name`: the project as the agent's tools take it.
  */
 export function handedText(project: string, name: string, todo: string): string {
   return `${whereFor(project, name)}的待办里有一件交给你做：${todo}`;

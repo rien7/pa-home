@@ -229,7 +229,6 @@ describe("when a plugin tells of something", () => {
     const events = await w.use("rule_events", {});
     expect(events.ok && events.text).toContain("cal meeting: A meeting on the owner's calendar.");
     expect(events.ok && events.text).toContain('record: {"from":"shop@x","total":120}');
-    expect(events.ok && events.value).toMatchObject({ from: ["cal"] });
     const tried = await w.use("rule_test", { when: { kind: "event", plugin: "cal", event: "mail" }, match: [{ path: "total", op: "gt", value: 100 }] });
     expect(tried.ok && tried.text).toContain("Of 2 mail told of lately, it fires for 1");
     const times = await w.use("rule_test", { when: { kind: "daily", time: "10:00", weekdays: [1, 2] } });

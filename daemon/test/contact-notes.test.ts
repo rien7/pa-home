@@ -134,17 +134,3 @@ test("when it is undone that a contact was added, what was kept of them since is
   expect(await lines(u, HOME)).toEqual([`${key} # 小林`, `${key} - 周三不在`]);
 });
 
-test("what is kept of a contact or a group is not asked about with others' words, also when the agent's own notes are private", async () => {
-  const u = await up();
-  await u.send({ kind: "mount_set", project: HOME, plugin: "memory", private: true });
-  const id = await u.make("老房翻新");
-  await u.send({ kind: "mount_set", project: id, plugin: "memory", private: true });
-  const { did } = await u.turn(async (call, t) => {
-    await call("project_open", { project: "老房翻新" });
-    await call("message_post", { text: "好的" });
-    await t.tool("WebFetch", "{}");
-    const write = (key: string, more: object = {}) => call("memory_write", { key, content: "- 周三不在\n", ...more });
-    return [await write("notes/c-小林.md"), await write("notes/g-contact:telegram:1.md"), await call("memory_edit", { key: "notes/c-小林.md", old: "周三", new: "周四" }), await write("notes/other.md"), await write("notes/c-小林.md", { space: "老房翻新" })];
-  });
-  expect(did.map((r) => r.code ?? r.ok)).toEqual([true, true, true, "held", "held"]);
-});

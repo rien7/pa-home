@@ -484,7 +484,7 @@ function Use(props: { desk: Desk; s: Snapshot; one: One; held: Held; send: Send 
       </Field>
       <If when={o().server}>
         {(p) => (
-          <Field label="挂到新的项目上时" hint="私密的话，agent 读过外来的内容以后要用它往里写，会先问你；跟别人聊的时候也用不到它">
+          <Field label="挂到新的项目上时" hint="私密的话，agent 跟别人聊的时候用不到它">
             <Choices label="挂到新的项目上时" items={[{ id: "open", label: "平常" }, { id: "private", label: "默认私密" }]} value={p().private ? "private" : "open"} onChange={(id) => void props.send({ kind: "plugin_update", agent: p().agent, plugin: specOf(p(), { private: id === "private" ? true : undefined }) }, "没改")} />
           </Field>
         )}
@@ -500,7 +500,7 @@ function Use(props: { desk: Desk; s: Snapshot; one: One; held: Held; send: Send 
                   <Row first={i() === 0}>
                     <View class="flex-1" style={{ minWidth: 0 }}>
                       <Text style={{ ...type.body, color: token("foreground") }}>{p().kind === "home" ? "它自己" : placeName(p())}</Text>
-                      <Meta>{priv() ? "私密：读过外来的内容以后，要往里写会先问你" : "平常"}</Meta>
+                      <Meta>{priv() ? "私密：跟别人聊的时候用不到" : "平常"}</Meta>
                     </View>
                     <Actions>
                       <Action label={privateWord(!priv())} name={nameThen(o().name, label(p(), priv()))} onPress={() => holdPrivate(props.desk, props.held, p(), o().m, !priv(), o().name)} />

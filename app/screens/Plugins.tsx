@@ -190,7 +190,7 @@ function ServerForm(props: { desk: Desk; form: PluginForm; onForm: (f: PluginFor
       <Field label="用它之前">
         <Choices label="用它之前" items={ASKS.map((id) => ({ id, label: askModeWord[id] }))} value={f().ask} onChange={(id) => set({ ask: id as AskMode })} />
       </Field>
-      <Field label="挂到项目上时" hint="私密的话，agent 读过外来的内容以后要用它往里写，会先问你；跟别人聊的时候也用不到它。挂上以后每个项目还能单独改">
+      <Field label="挂到项目上时" hint="私密的话，agent 跟别人聊的时候用不到它。挂上以后每个项目还能单独改">
         <Choices label="挂到项目上时" items={[{ id: "open", label: "平常" }, { id: "private", label: "默认私密" }]} value={f().private ? "private" : "open"} onChange={(id) => set({ private: id === "private" })} />
       </Field>
       <If when={wrong("all")}>

@@ -14,10 +14,9 @@
 //
 // A project's notes are no plugin: a project is its notes, with what hangs on it.
 //
-// Each mount, and a project's notes, may be private. An agent that had others'
-// words in its turn asks before it writes there (`outside.ts`), and what the
-// owner always allows of a server there is for there alone (`private-calls.ts`).
-// What is about the owner is private unless they say otherwise, and so is a
+// Each mount, and a project's notes, may be private: then an agent's
+// conversations with others than the owner do not have it (`agent.ts`). That
+// is all it is. What is about the owner is private unless they say otherwise, and so is a
 // plugin that says it is (`private` in its `plugin.json`), or that the owner said
 // it of when they added it.
 

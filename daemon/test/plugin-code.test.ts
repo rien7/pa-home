@@ -1,6 +1,6 @@
 // A plugin with code of its own: it runs only once the owner approved its files,
 // as they are; its tools are the agent's, asked about as the owner set; what it
-// tells the agent later wakes it, and counts as from outside; and its settings
+// tells the agent later wakes it; and its settings
 // are listed, by the code where it says so.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -37,7 +37,7 @@ const start = () => {
           inputs.push(t.input);
           const job = t.input.includes("go on") ? jobs.shift() : undefined;
           if (job) await job(async (tool, input) => (await agent()!.kit.call(tool, input)).result);
-          // Told by the plugin: it writes about the owner, which a turn with words from outside asks first.
+          // Told by the plugin: it writes about the owner.
           if (t.input.includes("later:")) {
             const r = (await agent()!.kit.call("todo_add", { project: "owner", text: "pay the room", by: "owner" })).result;
             wrote.push(r.ok ? "written" : r.error.code);
@@ -232,7 +232,7 @@ describe("in the agent", () => {
     expect(await call("tally-later", { text: "a" })).toMatchObject({ ok: false, error: { code: "held" } });
   });
 
-  test("what it tells later wakes the agent, is not said to anyone, and counts as from outside", async () => {
+  test("what it tells later wakes the agent, is not said to anyone, and is no reason to ask before it writes", async () => {
     await install();
     await give({ ask: "never" });
     await approve();
@@ -240,9 +240,7 @@ describe("in the agent", () => {
     expect(await call("tally-later", { text: "the room is ready" })).toMatchObject({ ok: true, text: "started" });
     await until(() => inputs.some((i) => i.includes("later: the room is ready")), "it is told");
     await until(() => wrote.length, "it tried to write");
-    expect(wrote).toEqual(["held"]);
-    const ask = await see((s) => s.asks.find((a) => a.decision.state === "open"), "the owner is asked");
-    expect(ask.title).toContain("tally");
+    expect(wrote).toEqual(["written"]);
     // An event, not a message: the chat shows no line by the plugin.
     expect((await desk.history("work", "chat")).some((m) => m.author.startsWith("plugin:"))).toBe(false);
   });

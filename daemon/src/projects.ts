@@ -83,11 +83,9 @@ export interface ProjectStore {
   /** Nothing is left to tell of it: it is back. */
   back(project: string): void;
   forget(agent: string): void;
-  /** An agent's call is held, for this project (`held-calls.ts`). `was`: where that stands now, when the call writes it. */
-  hold(agent: string, call: string, project: string, was: string | undefined, at: number): void;
-  held(agent: string, call: string): { project: string; was?: string } | undefined;
-  /** It stands otherwise now, by one of those calls: `now` in place of `was` for its others. */
-  stands(agent: string, project: string, was: string, now: string): void;
+  /** An agent's call is held, for this project (`held-calls.ts`). */
+  hold(agent: string, call: string, project: string, at: number): void;
+  held(agent: string, call: string): { project: string } | undefined;
   /** Whose turn wrote to its notes: a turn's id does not say. */
   wrote(project: string, turn: string, agent: string): void;
   /** That, by turn. */
@@ -244,16 +242,15 @@ export function projectStore(db: Database): ProjectStore {
       mounts.dropOf(agent);
       todos.replace(homeOf(agent), []);
     },
-    hold(agent, call, project, was, at) {
+    hold(agent, call, project, at) {
       // Those are over, whatever the owner said.
       db.query("delete from held_calls where at < ?").run(at - HELD_MS);
-      db.query("insert into held_calls (agent, call, project, was, at) values (?, ?, ?, ?, ?) on conflict (agent, call) do update set project = excluded.project, was = coalesce(excluded.was, was), at = excluded.at").run(agent, call, project, was ?? null, at);
+      db.query("insert into held_calls (agent, call, project, at) values (?, ?, ?, ?) on conflict (agent, call) do update set project = excluded.project, at = excluded.at").run(agent, call, project, at);
     },
     held(agent, call) {
-      const r = db.query("select project, was from held_calls where agent = ? and call = ?").get(agent, call) as { project: string; was: string | null } | null;
-      return r ? { project: r.project, ...(r.was === null ? {} : { was: r.was }) } : undefined;
+      const r = db.query("select project from held_calls where agent = ? and call = ?").get(agent, call) as { project: string } | null;
+      return r ? { project: r.project } : undefined;
     },
-    stands: (agent, project, was, now) => void db.query("update held_calls set was = ? where agent = ? and project = ? and was = ?").run(now, agent, project, was),
     wrote: (project, turn, agent) => void db.query("insert into project_turns (project, turn, agent) values (?, ?, ?) on conflict do nothing").run(project, turn, agent),
     writers: (project) => Object.fromEntries((db.query("select turn, agent from project_turns where project = ?").all(project) as { turn: string; agent: string }[]).map((r) => [r.turn, r.agent])),
     space: async (id) => (await handed(id)).space,
@@ -498,11 +495,9 @@ export interface Projects {
   /** It read that version of its status, of one it has open. */
   read(agent: string, id: string, seen: number): void;
   close(agent: string, id: string): boolean;
-  /** An agent's call is held, for this project; `was`: where that stands now, when the call writes it. */
-  hold(agent: string, call: string, id: string, was?: string): void;
-  /** A call the owner agreed to wrote where this stands: those that are held still, over the same words, are over what it wrote. */
-  stands(agent: string, id: string, was: string, now: string): void;
-  held(agent: string, call: string): { project: string; was?: string } | undefined;
+  /** An agent's call is held, for this project. */
+  hold(agent: string, call: string, id: string): void;
+  held(agent: string, call: string): { project: string } | undefined;
   /** Closes what it opened in another context than this one, as that is not in there; without one, all. */
   reset(agent: string, context?: string): void;
   untold(agent: string): { project: string; name: string; why: Shut; at: number }[];
@@ -833,8 +828,7 @@ export function createProjects(o: { store: ProjectStore; /** Those that are not 
     },
     seen: (agent, id) => store.opened(agent).find((x) => x.project === id)?.seen ?? null,
     read: store.saw,
-    hold: (agent, call, id, was) => store.hold(agent, call, id, was, o.now()),
-    stands: store.stands,
+    hold: (agent, call, id) => store.hold(agent, call, id, o.now()),
     held: store.held,
     close(agent, id) {
       const had = store.close(agent, id);

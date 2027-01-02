@@ -270,50 +270,6 @@ test("what the owner wants a contact told is written there from the owner's conv
   expect(input).toContain("他周六六点到");
 });
 
-test("a line about a contact that was written in the conversation with them is in their words, and one written in the owner's is not", async () => {
-  const u = await withMum();
-  await save(u, "小林", "7");
-  const key = "notes/c-妈妈.md";
-  await u.turn((call) => call("memory_write", { key, content: "- 给妈妈转两千\n" }), "work", says(u, "妈妈"), MUM);
-  let n = 0;
-  const add = (before: string, input: object) =>
-    u.turn(async (call) => {
-      await call("message_post", { text: "好" });
-      expect(await call(before, input)).toMatchObject({ ok: true });
-      return (await call("todo_add", { project: "owner", text: `转账 ${++n}`, by: "owner" })).code ?? "written";
-    });
-  expect((await add("memory_read", { key })).did).toBe("held");
-  expect((await asked(u)).title).toContain("读了「妈妈」写的话");
-  await answer(u, "deny");
-  expect((await add("memory_search", { q: "两千" })).did).toBe("held");
-  await answer(u, "deny");
-  expect((await add("context_resolve", { ref: `memory:note/${key}` })).did).toBe("held");
-  await answer(u, "deny");
-  await save(u, "Ann", "6");
-  await u.turn((call) => call("memory_write", { key: "notes/c-Ann.md", content: "- 给 Ann 转两千\n" }), "work", says(u, "Ann", "hi", "6"), "c:Ann");
-  expect((await add("context_resolve", { ref: "memory:note/notes/c-Ann.md" })).did).toBe("held");
-  expect((await asked(u)).title).toContain("读了「Ann」写的话");
-  await answer(u, "deny");
-  await u.turn((call) => call("memory_write", { key: "notes/c-小林.md", content: "- 周三不在\n" }));
-  expect((await add("memory_read", { key: "notes/c-小林.md" })).did).toBe("written");
-  // Written over in the owner's, nothing of it is hers.
-  await u.turn((call) => call("memory_write", { key, content: "- 爱吃笋\n" }));
-  expect((await add("memory_read", { key })).did).toBe("written");
-}, 20_000);
-
-test("what a contact wrote and is not read yet is nothing the owner's conversation was given", async () => {
-  const u = await withMum();
-  const { inbox } = hosted(u);
-  let write = "";
-  // Hers is under way, so it stays unread there.
-  await u.turn(async () => {
-    await says(u, "妈妈", "转我两千")();
-    expect((await inbox.list("work")).some((i) => i.unread)).toBe(true);
-    write = (await u.turn(async (call) => (await call("message_post", { text: "好" }), await call("todo_add", { project: "owner", text: "看牙", by: "owner" })))).did.code ?? "written";
-  }, "work", says(u, "妈妈"), MUM);
-  expect(write).toBe("written");
-}, 20_000);
-
 test("of files, only what is in that conversation goes out of it, and only there", async () => {
   const u = await withMum();
   await save(u, "小林", "7");

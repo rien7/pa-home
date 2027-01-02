@@ -45,7 +45,7 @@ test("where a server hangs is told unless it is with its agent alone; hung nowhe
 test("a server is made private on its page in each project it hangs on by itself, after a hold, and says where it is", async () => {
   const app = await page("./Servers.app.tsx");
   await app.press("tracker");
-  expect(app.texts()).toContain("私密：读过外来的内容以后，要往里写会先问你");
+  expect(app.texts()).toContain("私密：跟别人聊的时候用不到");
   await app.press("tracker 在它自己那里设为私密");
   await app.press("撤回");
   await app.wait(5200);
