@@ -136,12 +136,14 @@ test("narrow: the sections are tabs under the top bar", async () => {
 test("narrow: 对话 lists the conversations first; one opens as its own screen, and back returns to the list", async () => {
   const app = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
   await app.press("对话 >> nth=0");
-  expect(app.texts()).toContain("工作 PA · 飞书 · Ann");
-  expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
+  // Who each is with, the messenger beside; whose it is, by the agent's face and in what a screen reader says.
+  expect(app.texts()).toContain("Ann");
+  expect(app.texts()).toContain("房东的助手");
+  expect(app.count("label:生活 PA · Telegram · 房东的助手")).toBe(1);
   await app.press("工作 PA · 和你的对话");
   expect(app.texts()).toContain("设计评审的纪要整理一下发给 Ann");
   await app.press("回到对话");
-  expect(app.texts()).toContain("生活 PA · Telegram · 房东的助手");
+  expect(app.texts()).toContain("房东的助手");
   expect(app.texts()).not.toContain("设计评审的纪要整理一下发给 Ann");
 });
 

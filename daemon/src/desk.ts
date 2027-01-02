@@ -36,7 +36,7 @@ import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
 import { quietUntil } from "./settings.ts";
 import type { SelfUpdate } from "./self-update.ts";
-import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
+import { attachment, collectAgent, history, merge, type Part, search, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
   host: Host;
@@ -70,6 +70,10 @@ export interface Desk {
   /** The browser came back from a sign-in; what to show there. Null: from none begun here. */
   signedIn(url: string): Promise<{ ok: boolean; say: string } | null>;
   history(agent: string, stream: string, limit?: number, before?: number): Promise<Message[]>;
+  /** A conversation's messages with these words, newest first. */
+  search(agent: string, stream: string, q: string, limit?: number): Promise<Message[]>;
+  /** A piece of a file a message came with, and how long all of it is. */
+  attachment(agent: string, stream: string, seq: number, index: number, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number; name: string }>;
   /** One project's notes in full. */
   memory(project: string): Promise<MemoryView>;
   /** The log's end, and the report made of the state now. */
@@ -386,6 +390,12 @@ export function createDesk(o: DeskOptions): Desk {
       case "stop_task":
         return live(c.agent, async (h) => {
           if (!(await h.crew.crew().stop(c.task, undefined, { by: owner() }))) throw new Error("not running");
+        });
+      case "turn_stop":
+        return live(c.agent, async (h) => {
+          const r = h.kit.runs().find((x) => x.run.current() && x.run.focus().includes(c.stream));
+          if (!r) throw new Refused("not_found", "no turn here");
+          await r.run.stop();
         });
       case "note_task":
         if (!c.text.trim()) throw new Error("empty");
@@ -718,6 +728,8 @@ export function createDesk(o: DeskOptions): Desk {
       return { ok, say: ok ? of.say.done : of.say.failed };
     },
     history: async (agent, stream, limit, before) => data(agent, (h) => history(h, stream, limit, before)),
+    search: async (agent, stream, q, limit) => data(agent, (h) => search(h, stream, q, limit)),
+    attachment: async (agent, stream, seq, index, from) => data(agent, (h) => attachment(h, stream, seq, index, from)),
     async memory(project) {
       const agent = agentOfHome(project);
       return agent === null ? o.host.projects.view(project) : data(agent, (h) => memoryView(project, h.memory.space()));

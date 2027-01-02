@@ -19,13 +19,15 @@
 // changes; scrolled to the top, the page before it. In a narrow window the list comes first and one opened takes its
 // place; on a phone it is a screen of its own, whole, with the tab bar out of
 // the way (`onOpen` leads to it, and `open` is then all this page shows).
-import { Clipboard, createMotion, effect, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, untracked, View, type ViewRef } from "nsh";
-import { Button as Press, ContextMenu, TextView } from "nsh/base";
+import { writeFile } from "fs/promises";
+import { Clipboard, createMotion, effect, Image, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, untracked, View, type ViewRef } from "nsh";
+import { FileDialog, openPath } from "nsh/desktop";
+import { Input, Button as Press, ContextMenu, TextView } from "nsh/base";
 
 import { Action, Actions, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone, type Look } from "../components";
-import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
+import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, OPEN_SINCE, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
-import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, joined, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
+import { agentOf, askKindWord, bridgeName, dayWord, fixWord, handledWord, hm, joined, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
 import { keptHere, LiveAsk } from "./Asks";
 import { Failed, inScope, Quiet, type Scope } from "./parts";
 
@@ -33,10 +35,12 @@ const keyOf = (st: StreamView) => `${st.agent}/${st.id}`;
 
 type Open = { agent: string; id: string; /** The message led here. */ seq?: number };
 
-export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On a phone: opens one as a screen. */ onOpen?: (agent: string, id: string) => void; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
+export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On a phone: opens one as a screen, at a message when `seq`. */ onOpen?: (agent: string, id: string, seq?: number) => void; onTurn?: (agent: string, id: string) => void; onFix?: (runtime: string) => void }) {
   const s = () => props.desk.snapshot() as Snapshot;
   const streams = () => s().streams.filter((x) => inScope(props.scope, x.agent)).sort((a, b) => (b.latest?.at ?? 0) - (a.latest?.at ?? 0));
   const picked = signal<string | null>(props.open ? `${props.open.agent}/${props.open.id}` : null);
+  /** A message a search found, to be shown in its conversation. */
+  const at = signal<{ key: string; seq: number } | null>(null);
   const open = () => streams().find((x) => keyOf(x) === picked()) ?? streams().find((x) => x.id === "chat") ?? streams()[0] ?? null;
   const pick = (x: StreamView) => (props.onOpen ? props.onOpen(x.agent, x.id) : picked.set(keyOf(x)));
   /** By the day of their latest message, newest first; those with none last, under no day. */
@@ -52,46 +56,110 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On 
   };
   /** Its agent is answering in it now. */
   const answering = (x: StreamView) => !!agentOf(s(), x.agent)?.turn?.focus.includes(x.id);
-  const rows = () => (
-    <Each of={days()} key={(d) => d.day}>
-      {(d) => (
-        <View class="gap-1">
-          <If when={d().day && days().length > 1}>
-            <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 8 }}>{d().day}</Text>
-          </If>
-          <Each of={d().of} key={keyOf}>
-            {(x) => (
-              <ListRow selected={!narrow() && !phone() && open() === x()} onPress={() => pick(x())}>
-                <Counterpart stream={x()} agent={agentOf(s(), x().agent)} size={36} />
-                <View class="flex-1" style={{ minWidth: 0 }}>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="flex-1" style={{ ...type.body, color: token("foreground"), fontWeight: "600", numberOfLines: 1 }}>
-                      {props.scope === "all" ? `${agentOf(s(), x().agent)?.name ?? x().agent} · ${streamLabel(x())}` : streamLabel(x())}
-                    </Text>
-                    <If when={x().latest}>
-                      <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(x().latest!.at)}</Text>
-                    </If>
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <If
-                      when={answering(x())}
-                      else={<Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{x().latest?.text ?? "还没有消息"}</Text>}
-                    >
-                      <Text class="flex-1" style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>正在回复…</Text>
-                    </If>
-                    <If when={x().unread}>
-                      <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("primary") }}>
-                        <Text style={{ ...type.micro, ...num, fontWeight: "600", color: token("primary-foreground") }}>{x().unread}</Text>
-                      </View>
-                    </If>
-                  </View>
+  /** What in it waits on the owner: the first open ask. */
+  const waiting = (x: StreamView) => s().asks.find((a) => a.agent === x.agent && a.stream === x.id && a.decision.state === "open");
+  const all = () => props.scope === "all";
+  /** Typed into the list's search: conversations by who they are with and what was said last, then messages in them. */
+  const query = signal("");
+  const q = () => query().trim().toLowerCase();
+  const shown = () => (q() ? days().map((d) => ({ ...d, of: d.of.filter((x) => `${withWhom(x, agentOf(s(), x.agent)).name} ${withWhom(x, agentOf(s(), x.agent)).via} ${agentOf(s(), x.agent)?.name ?? ""} ${x.latest?.text ?? ""}`.toLowerCase().includes(q())) })).filter((d) => d.of.length) : days());
+  /** Messages with the words, from the daemon, newest first across the conversations shown. */
+  const hits = signal<{ st: StreamView; m: Message }[] | null>(null);
+  let asked = 0;
+  effect(() => {
+    const words = q();
+    const n = ++asked;
+    if (words.length < 2) return hits.set(null);
+    setTimeout(async () => {
+      if (n !== asked) return;
+      const got = await Promise.all(untracked(streams).map(async (st) => ((await props.desk.search(st.agent, st.id, words)) ?? []).map((m) => ({ st, m }))));
+      if (n === asked) hits.set(got.flat().sort((a, b) => b.m.at - a.m.at).slice(0, 30));
+    }, 250);
+  });
+  const searchable = () => streams().length > 3 && (props.desk.protocol() ?? 0) >= OPEN_SINCE;
+  const row = (x: StreamView) => {
+    const a = () => agentOf(s(), x.agent);
+    const w = () => withWhom(x, a());
+    return (
+      <ListRow label={all() ? `${a()?.name ?? x.agent} · ${streamLabel(x)}` : streamLabel(x)} selected={!narrow() && !phone() && open() === x && !q()} onPress={() => pick(x)}>
+        <Counterpart stream={x} agent={a()} size={36} badge={all() && x.id !== "chat"} />
+        <View class="flex-1" style={{ minWidth: 0 }}>
+          <View class="flex-row items-center gap-2">
+            <Text style={{ ...type.body, color: token("foreground"), fontWeight: "600", numberOfLines: 1, flexShrink: 1 }}>{w().name}</Text>
+            <If when={w().via}>
+              <Text style={{ ...type.micro, color: token("muted-foreground"), numberOfLines: 1 }}>{w().via}</Text>
+            </If>
+            <View class="flex-1" />
+            <If when={x.latest}>
+              <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(x.latest!.at)}</Text>
+            </If>
+          </View>
+          <View class="flex-row items-center gap-2">
+            <If
+              when={waiting(x)}
+              else={
+                <If when={answering(x)} else={<Text class="flex-1" style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>{x.latest?.text ?? "还没有消息"}</Text>}>
+                  <Text class="flex-1" style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>正在回复…</Text>
+                </If>
+              }
+            >
+              {(ask) => (
+                <View class="flex-1 flex-row items-center gap-1" style={{ minWidth: 0 }}>
+                  <Glyph status="waiting" size={10} />
+                  <Text class="flex-1" style={{ ...type.caption, color: token("wait"), numberOfLines: 1 }}>{`${askKindWord[ask().kind]}：${ask().title}`}</Text>
                 </View>
-              </ListRow>
-            )}
-          </Each>
+              )}
+            </If>
+            <If when={x.unread}>
+              <View class="items-center justify-center" style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: token("radius-pill"), backgroundColor: token("primary") }}>
+                <Text style={{ ...type.micro, ...num, fontWeight: "600", color: token("primary-foreground") }}>{x.unread}</Text>
+              </View>
+            </If>
+          </View>
         </View>
-      )}
-    </Each>
+      </ListRow>
+    );
+  };
+  const rows = () => (
+    <View class="gap-1">
+      <If when={searchable()}>
+        <View style={{ paddingBottom: 4 }}>
+          <Input value={query()} placeholder="搜对话和消息" accessibilityLabel="搜对话和消息" onChange={(e) => query.set(e.value)} style={{ ...type.body, height: 36, paddingHorizontal: 12, borderRadius: token("radius-row"), backgroundColor: token("muted"), borderWidth: 0, color: token("foreground") }} />
+        </View>
+      </If>
+      <Each of={shown()} key={(d) => d.day}>
+        {(d) => (
+          <View class="gap-1">
+            <If when={d().day && days().length > 1}>
+              <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 8 }}>{d().day}</Text>
+            </If>
+            <Each of={d().of} key={keyOf}>
+              {(x) => row(x())}
+            </Each>
+          </View>
+        )}
+      </Each>
+      <If when={q() && !shown().length && !hits()?.length}>
+        <Text style={{ ...type.caption, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 8 }}>没有找到</Text>
+      </If>
+      <If when={hits()?.length}>
+        <Text style={{ ...type.micro, color: token("muted-foreground"), paddingHorizontal: 8, paddingTop: 12 }}>消息</Text>
+        <Each of={hits() ?? []} key={(h) => `${keyOf(h.st)}/${h.m.seq}`}>
+          {(h) => (
+            <ListRow label={`${withWhom(h().st, agentOf(s(), h().st.agent)).name}：${flat(h().m.text)}`} onPress={() => (props.onOpen ? props.onOpen(h().st.agent, h().st.id, h().m.seq) : (at.set({ key: keyOf(h().st), seq: h().m.seq }), picked.set(keyOf(h().st))))}>
+              <Counterpart stream={h().st} agent={agentOf(s(), h().st.agent)} size={28} badge={all() && h().st.id !== "chat"} />
+              <View class="flex-1" style={{ minWidth: 0 }}>
+                <View class="flex-row items-center gap-2">
+                  <Text class="flex-1" style={{ ...type.caption, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{withWhom(h().st, agentOf(s(), h().st.agent)).name}</Text>
+                  <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{`${dayWord(h().m.at, s().now)} ${hm(h().m.at)}`}</Text>
+                </View>
+                <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 2 }}>{flat(h().m.text) || (h().m.files ?? []).join("、")}</Text>
+              </View>
+            </ListRow>
+          )}
+        </Each>
+      </If>
+    </View>
   );
   // Built where each layout puts them, so a node is never in two places.
   const list = () => (
@@ -101,16 +169,16 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On 
           <Text style={{ ...type.title, color: token("foreground") }}>对话</Text>
         </View>
       </If>
-      <View class="gap-1" style={{ padding: 12 }}>
+      <Scroll class="flex-1" contentStyle={{ padding: 12 }}>
         {rows()}
-      </View>
+      </Scroll>
     </View>
   );
   const toChat = (agent: string) => (props.onOpen ? props.onOpen(agent, "chat") : picked.set(`${agent}/chat`));
   const nothing = () => <View style={{ padding: padX() }}><Quiet text={agentOf(s(), props.scope)?.state === "starting" ? "正在启动，马上就能说话" : "还没有对话"} /></View>;
   const thread = () => (
     <If when={open()} else={nothing()}>
-      {(st) => <Thread desk={props.desk} stream={st()} at={props.open && keyOf(st()) === `${props.open.agent}/${props.open.id}` ? props.open.seq : undefined} onTurn={props.onTurn} onFix={props.onFix} onChat={() => toChat(st().agent)} />}
+      {(st) => <Thread desk={props.desk} stream={st()} at={at()?.key === keyOf(st()) ? at()!.seq : props.open && keyOf(st()) === `${props.open.agent}/${props.open.id}` ? props.open.seq : undefined} onTurn={props.onTurn} onFix={props.onFix} onChat={() => toChat(st().agent)} />}
     </If>
   );
   if (phone())
@@ -139,7 +207,7 @@ export function ChatPage(props: { desk: Desk; scope: Scope; open?: Open; /** On 
         </View>
       }
     >
-      <If when={picked() && open()} else={<Scroll class="flex-1">{list()}</Scroll>}>
+      <If when={picked() && open()} else={list()}>
         <View class="flex-1">
           <Back label="对话" onPress={() => picked.set(null)} />
           {thread()}
@@ -204,7 +272,8 @@ function Thread(props: ThreadProps) {
   const log = signal<ScrollRef | undefined>(undefined);
   let offset = 0;
   let column: ViewRef | undefined;
-  let target: ViewRef | undefined;
+  /** Each message's row, to show one a search or a link led to. */
+  const rows = new Map<number, ViewRef>();
   /** The conversation shown, once its history came: until then nothing moves in. */
   let shown: string | null = null;
   let moving = false;
@@ -268,7 +337,7 @@ function Thread(props: ThreadProps) {
         await reach();
         if (key !== keyOf(props.stream)) return;
         // The message led here comes first, once; then the newest.
-        if (props.at !== undefined && target) target.reveal({ vertical: "center", animated: false });
+        if (props.at !== undefined && rows.get(props.at)) rows.get(props.at)!.reveal({ vertical: "center", animated: false });
         else log()?.scrollTo({ y: 1e6, animated: false });
         shown = key;
         newestShown = messages()[messages().length - 1]?.seq ?? -1;
@@ -285,6 +354,16 @@ function Thread(props: ThreadProps) {
     void st.latest?.at;
     const key = keyOf(st);
     void props.desk.history(st.agent, st.id, PAGE).then((m) => take(key, m));
+  });
+  // Led to another message of the one shown (a search found it): fetched to, then shown.
+  effect(() => {
+    const seq = props.at;
+    const key = keyOf(props.stream);
+    if (seq === undefined) return;
+    untracked(() => {
+      if (shown !== key) return;
+      void reach().then(() => setTimeout(() => rows.get(seq)?.reveal({ vertical: "center", animated: true }), 0));
+    });
   });
   const down = () => {
     fresh.set(0);
@@ -431,6 +510,68 @@ function Thread(props: ThreadProps) {
   };
   // The agent is answering here only when its turn is about this conversation.
   const busy = () => !!agent()?.turn?.focus.includes(props.stream.id);
+  /** A daemon that has them: stopping a turn, opening what a message came with. */
+  const can = () => (props.desk.protocol() ?? 0) >= OPEN_SINCE;
+  /** Asked to stop, and it has not yet. */
+  const stopping = signal(false);
+  effect(() => {
+    if (!busy()) untracked(() => stopping.set(false));
+  });
+  const stop = async () => {
+    stopping.set(true);
+    const r = await props.desk.command({ kind: "turn_stop", agent: props.stream.agent, stream: props.stream.id });
+    if (!r.ok) {
+      stopping.set(false);
+      failed.set(`没停下：${refusalWord(r)}`);
+    }
+  };
+  /** From a conversation the owner only reads: to the agent, with what was said there quoted in the field of its chat. */
+  const askAbout = (m: Message) => {
+    const said = m.text.replace(/\s+/g, " ").trim() || (m.files ?? []).join("、");
+    const quote = joined("关于「", streamLabel(props.stream), "」里", nameOf(m), "说的「", said.length > 60 ? `${said.slice(0, 59)}…` : said, "」：");
+    const key = `${props.stream.agent}/chat`;
+    const was = drafts.get(key) ?? "";
+    drafts.set(key, was ? `${was}\n${quote}` : quote);
+    props.onChat?.();
+  };
+  /** How the opening of each file a message came with is going, by `seq/index`. */
+  const opening = signal<Record<string, string>>({});
+  const note = (key: string, text?: string) => {
+    const { [key]: _, ...rest } = opening();
+    opening.set(text ? { ...rest, [key]: text } : rest);
+  };
+  /** An image opened over the thread. */
+  const viewing = signal<{ name: string; url: string } | null>(null);
+  const openFile = async (m: Message, index: number) => {
+    const name = m.files?.[index] ?? "";
+    const key = `${m.seq}/${index}`;
+    if (!phone() && !isImage(name)) {
+      let path: string | null;
+      try {
+        path = await FileDialog.saveFile({ fileName: name });
+      } catch {
+        return note(key, "打不开");
+      }
+      if (!path) return;
+      note(key, "正在取");
+      const bytes = await fetched(props.desk, props.stream.agent, props.stream.id, m.seq, index);
+      if (!bytes) return note(key, "没取到");
+      try {
+        await writeFile(path, bytes);
+        await openPath(path);
+        note(key);
+      } catch {
+        note(key, "存好了，打不开");
+      }
+      return;
+    }
+    if (!isImage(name)) return note(key, "在电脑上打开");
+    note(key, "正在取");
+    const bytes = await fetched(props.desk, props.stream.agent, props.stream.id, m.seq, index);
+    if (!bytes) return note(key, "没取到");
+    note(key);
+    viewing.set({ name, url: URL.createObjectURL(new Blob([bytes], { type: mimeOf(name) })) });
+  };
   const max = () => (narrow() ? "84%" : "76%");
   const nameOf = (m: Message) => (m.author === s().owner.id ? "你" : m.person ? m.author : theAgent(m) ? name() : m.author);
   /** The face or mark beside a run: ours shows only where the agent speaks for you. */
@@ -450,11 +591,14 @@ function Thread(props: ThreadProps) {
         <View class="flex-row items-center gap-3" style={{ height: HEAD, paddingHorizontal: padX(), borderBottomWidth: 1, borderColor: token("border") }}>
           <Counterpart stream={props.stream} agent={agent()} size={32} />
           <View class="flex-1" style={{ minWidth: 0 }}>
-            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{isChat() ? name() : streamLabel(props.stream)}</Text>
-            <If when={busy()} else={<If when={!isChat()}><Meta one>{name()}</Meta></If>}>
+            <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{withWhom(props.stream, agent()).name}</Text>
+            <If when={busy()} else={<If when={!isChat()}><Meta one>{joined(withWhom(props.stream, agent()).via, withWhom(props.stream, agent()).via ? " · " : "", name())}</Meta></If>}>
               <Text style={{ ...type.caption, color: token("live"), numberOfLines: 1 }}>{isChat() ? "正在回复" : `${name()} · 正在回复`}</Text>
             </If>
           </View>
+          <If when={busy() && can() && !isChat()}>
+            <Button small label={stopping() ? "正在停下" : "停下"} onPress={() => void stop()} />
+          </If>
         </View>
       </If>
       <View class="flex-1">
@@ -497,14 +641,14 @@ function Thread(props: ThreadProps) {
                   const hover = signal(false);
                   const aside = () => (
                     <If when={hover() && !phone() && m().seq > 0}>
-                      <Aside at={m().at} text={m().text} />
+                      <Aside at={m().at} text={m().text} ask={!isChat() && !ours(m()) ? joined("问", name()) : undefined} onAsk={() => askAbout(m())} />
                     </If>
                   );
                   const bubbleRow = () => (
                     <View>
                       <View
                         ref={(r: ViewRef) => {
-                          if (m().seq === props.at) target = r;
+                          if (m().seq > 0) rows.set(m().seq, r);
                         }}
                         class="flex-row items-end gap-2"
                         onMouseEnter={() => hover.set(true)}
@@ -529,7 +673,7 @@ function Thread(props: ThreadProps) {
                           <If when={named()}>
                             <Text style={{ ...type.caption, color: token("muted-foreground"), paddingHorizontal: 4 }}>{nameOf(m())}</Text>
                           </If>
-                          <Bubble m={m()} when={`${dayWord(m().at, s().now)} ${hm(m().at)}`} mine={mine()} tail={last()} going={going() || !!m().failed} rich={!m().person} fill={theAgent(m()) ? toneFill(tone()) : mine() ? token("card") : token("muted")} line={!theAgent(m())} />
+                          <Bubble m={m()} when={`${dayWord(m().at, s().now)} ${hm(m().at)}`} ask={!isChat() && !ours(m()) ? joined("问", name()) : undefined} onAsk={() => askAbout(m())} files={can() && m().seq > 0 ? (i) => ({ note: opening()[`${m().seq}/${i}`], open: () => void openFile(m(), i), desk: props.desk, agent: props.stream.agent, stream: props.stream.id }) : undefined} mine={mine()} tail={last()} going={going() || !!m().failed} rich={!m().person} fill={theAgent(m()) ? toneFill(tone()) : mine() ? token("card") : token("muted")} line={!theAgent(m())} />
                         </View>
                         <If when={!mine()}>{aside()}</If>
                         <If when={mine() && face()}>
@@ -615,7 +759,7 @@ function Thread(props: ThreadProps) {
             </View>
           </If>
           <View class="gap-2" style={{ width: "100%", maxWidth: token("width-thread") }}>
-            <If when={isChat()} else={<ReadOnly stream={props.stream} agent={agent()} onChat={props.onChat} />}>
+            <If when={isChat()} else={<ReadOnly stream={props.stream} agent={agent()} onChat={props.onChat} onStop={phone() && busy() && can() ? () => void stop() : undefined} stopping={stopping()} />}>
               <If
                 when={agent() && !agent()!.up}
                 else={
@@ -623,6 +767,8 @@ function Thread(props: ThreadProps) {
                     placeholder={joined("跟", name(), "说…")}
                     value={draft()}
                     focus={focus()}
+                    onStop={busy() && can() ? () => void stop() : undefined}
+                    stopping={stopping()}
                     files={picked().map((p) => ({ key: p.key, name: p.name, note: p.state === "giving" ? "正在传" : p.state === "failed" ? "没传上" : undefined, failed: p.state === "failed" }))}
                     onChange={write}
                     onSend={send}
@@ -645,16 +791,34 @@ function Thread(props: ThreadProps) {
             <Failed text={failed()} />
           </View>
         </View>
+        <If when={viewing()}>
+          {(v) => (
+            <Viewer
+              name={v().name}
+              url={v().url}
+              onClose={() => {
+                URL.revokeObjectURL(v().url);
+                viewing.set(null);
+              }}
+            />
+          )}
+        </If>
       </View>
     </View>
   );
 }
 
+/** Words on one line, without markdown's marks: for a line that quotes a message. */
+const flat = (t: string) => t.replace(/```[\s\S]*?```/g, " ").replace(/(^|\n)\s*([-*+] |\d+\. |#{1,6} |> )/g, "$1").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+
 /** Markdown an agent wrote: a list, emphasis, code, a heading, a link. Plain words stay plain text. */
 const marked = (t: string) => /(^|\n)\s*([-*+] |\d+\. |#{1,6} |> |```)|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(t);
 
 /** One message: radius 12, the corner toward its author 4 on the last of a run. On its way, a little faded. An agent's markdown is drawn as such. Its words can be selected; on a phone a held finger offers 复制, under when it was said. */
-function Bubble(props: { m: Message; when: string; mine: boolean; tail: boolean; fill: string; line: boolean; going?: boolean; rich?: boolean }) {
+/** How a file a message came with is opened, by its index: how it is going, and the way to. */
+type Opened = (index: number) => { note?: string; open: () => void; desk: Desk; agent: string; stream: string };
+
+function Bubble(props: { m: Message; when: string; mine: boolean; tail: boolean; fill: string; line: boolean; going?: boolean; rich?: boolean; /** In a conversation the owner only reads: the way to ask the agent about it. */ ask?: string; onAsk?: () => void; files?: Opened }) {
   const r = 12;
   const words = () => (
     <If when={props.rich && marked(props.m.text)} else={<Text style={{ ...type.body, color: token("foreground") }}>{props.m.text}</Text>}>
@@ -697,15 +861,80 @@ function Bubble(props: { m: Message; when: string; mine: boolean; tail: boolean;
         <Result text={props.m.result!} />
       </If>
       <Each of={props.m.files ?? []} key={(f) => f}>
-        {(f) => <FileChip name={f()} />}
+        {(f, i) => (
+          <If when={props.files} else={<FileChip name={f()} />}>
+            {(o) => <Attached name={f()} seq={props.m.seq} index={i()} of={o()(i())} />}
+          </If>
+        )}
       </Each>
     </View>
   );
   // The system's own menu on a held bubble, where there is one.
   return (
-    <If when={(platform.os === "ios" || platform.os === "android") && props.m.text} else={bubble()}>
-      <ContextMenu trigger={bubble()} title={props.when} items={[{ id: "copy", label: "复制", icon: "doc.on.doc" }]} onSelect={() => void Clipboard.writeText(props.m.text)} />
+    <If when={(platform.os === "ios" || platform.os === "android") && (props.m.text || props.ask)} else={bubble()}>
+      <ContextMenu
+        trigger={bubble()}
+        title={props.when}
+        items={[...(props.m.text ? [{ id: "copy", label: "复制", icon: "doc.on.doc" }] : []), ...(props.ask ? [{ id: "ask", label: props.ask, icon: "bubble.left" }] : [])]}
+        onSelect={(e: { id: string }) => (e.id === "ask" ? props.onAsk?.() : void Clipboard.writeText(props.m.text))}
+      />
     </If>
+  );
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp|heic)$/i;
+const isImage = (name: string) => IMAGE.test(name);
+const mimeOf = (name: string) => {
+  const ext = name.split(".").pop()?.toLowerCase();
+  return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "heic" ? "image/heic" : ext ? `image/${ext}` : "application/octet-stream";
+};
+/** An image larger than this is not fetched to be shown in the thread: it is a file to open. */
+const THUMB_MAX = 8 * 1024 * 1024;
+
+/** The whole of a file a message came with, in pieces; null when it could not be read, or `most` is passed. */
+async function fetched(desk: Desk, agent: string, stream: string, seq: number, index: number, most = Infinity): Promise<Uint8Array | null> {
+  const parts: Uint8Array[] = [];
+  let from = 0;
+  let size = Infinity;
+  while (from < size) {
+    const p = await desk.attachment(agent, stream, seq, index, from);
+    if (!p || (!p.bytes.byteLength && p.size > from) || p.size > most) return null;
+    size = p.size;
+    if (!p.bytes.byteLength) break;
+    parts.push(new Uint8Array(p.bytes));
+    from += p.bytes.byteLength;
+  }
+  const all = new Uint8Array(from);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return all;
+}
+
+/** A file a message came with, to open: an image shown small in the bubble when it can be fetched, else its chip. */
+function Attached(props: { name: string; seq: number; index: number; of: ReturnType<Opened> }) {
+  const url = signal<string | null>(null);
+  if (isImage(props.name))
+    void fetched(props.of.desk, props.of.agent, props.of.stream, props.seq, props.index, THUMB_MAX).then((b) => b && url.set(URL.createObjectURL(new Blob([b], { type: mimeOf(props.name) }))));
+  return (
+    <If when={url()} else={<FileChip name={props.name} note={props.of.note} onOpen={props.of.open} />}>
+      {(u) => (
+        <Press accessibilityLabel={`打开${props.name}`} onPress={props.of.open} focusVisibleStyle={ring()} style={{ borderRadius: token("radius-row") }} activeStyle={{ opacity: 0.8 }}>
+          <Image src={u()} accessibilityLabel={props.name} onError={() => url.set(null)} style={{ width: 240, maxWidth: "100%", height: 180, borderRadius: token("radius-row"), objectFit: "cover", backgroundColor: token("muted") }} />
+        </Press>
+      )}
+    </If>
+  );
+}
+
+/** An image of a message, whole, over the thread: a press anywhere closes it. */
+function Viewer(props: { name: string; url: string; onClose: () => void }) {
+  return (
+    <Press accessibilityLabel={`关闭${props.name}`} onPress={props.onClose} class="items-center justify-center" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, padding: 24, backgroundColor: "rgba(0,0,0,0.85)" }}>
+      <Image src={props.url} accessibilityLabel={props.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+    </Press>
   );
 }
 
@@ -728,11 +957,14 @@ function Result(props: { text: string }) {
 }
 
 /** Beside a bubble under the pointer: when it was said, and its words to the clipboard, then 已复制 for a moment. */
-function Aside(props: { at: number; text: string }) {
+function Aside(props: { at: number; text: string; /** In a conversation the owner only reads: the way to ask the agent about it. */ ask?: string; onAsk?: () => void }) {
   const done = signal(false);
   return (
     <View class="flex-row items-center gap-1" style={{ paddingBottom: 6 }}>
       <Text style={{ ...type.micro, ...num, color: token("muted-foreground") }}>{hm(props.at)}</Text>
+      <If when={props.ask}>
+        <Action label={props.ask!} onPress={props.onAsk} />
+      </If>
       <If when={props.text}>
         <Action
           label={done() ? "已复制" : "复制"}
@@ -759,7 +991,18 @@ function SystemLine(props: { m: Message; at?: number }) {
         </If>
         <Text style={{ ...type.caption, color: token("muted-foreground"), textAlign: "center" }}>{props.m.text}</Text>
         <If when={props.m.result}>
-          <Action label={open() ? "收起结果" : "结果"} onPress={() => open.set(!open())} />
+          <Press
+            accessibilityLabel={open() ? "收起结果" : "结果"}
+            onPress={() => open.set(!open())}
+            hitSlop={phone() ? 12 : 4}
+            class="justify-center"
+            style={{ height: 20, paddingHorizontal: 6, borderRadius: token("radius-pill") }}
+            hoverStyle={{ backgroundColor: token("muted") }}
+            activeStyle={{ opacity: 0.7 }}
+            focusVisibleStyle={ring()}
+          >
+            <Text style={{ ...type.caption, fontWeight: "500", color: token("foreground-secondary") }}>{open() ? "收起结果" : "结果"}</Text>
+          </Press>
         </If>
       </View>
       <If when={open() && props.m.result}>
@@ -880,32 +1123,53 @@ function Hello(props: { stream: StreamView; agent?: AgentView }) {
 }
 
 /** Not your chat: you read it here, and the way to the chat where you can talk. */
-function ReadOnly(props: { stream: StreamView; agent?: AgentView; onChat?: () => void }) {
+function ReadOnly(props: { stream: StreamView; agent?: AgentView; onChat?: () => void; /** On a phone, where the head has no room: it is answering here, and can be stopped. */ onStop?: () => void; stopping?: boolean }) {
   const name = () => props.agent?.name ?? props.stream.agent;
   return (
     <View class="flex-row flex-wrap items-center justify-center gap-2" style={{ minHeight: 52, alignContent: "center", paddingVertical: 8, paddingHorizontal: 16, borderRadius: token("radius-composer"), ...glass() }}>
       <Meta>{props.stream.kind === "dm" || props.stream.kind === "group" ? joined(name(), "在这里替你说话，你在这里只看") : "你在这里只看"}</Meta>
       <Action go label={joined("去跟", name(), "说")} onPress={props.onChat} />
+      <If when={props.onStop}>
+        <Action label={props.stopping ? "正在停下" : "停下"} onPress={props.onStop} />
+      </If>
     </View>
   );
 }
 
+/** Who a conversation is with, and the messenger it is on: 飞书 · Ann is Ann, on 飞书; your chat is the agent. */
+function withWhom(st: StreamView, agent?: AgentView): { name: string; via: string } {
+  if (st.id === "chat") return { name: agent?.name ?? st.agent, via: "" };
+  if (st.id.startsWith("memory:")) return { name: streamLabel(st), via: "" };
+  const parts = (st.title ?? st.id).split(" · ");
+  const name = st.contact ?? parts.pop()!;
+  const via = parts.join(" · ") || (st.bridges?.[0] ? bridgeName[st.bridges[0]] : "");
+  return { name, via };
+}
+
 /** Who a conversation is with, drawn as them: the agent's face for your chat, a person's mark, a group as its initial on a darker circle with people in a corner. */
-function Counterpart(props: { stream: StreamView; agent?: AgentView; size: number }) {
+function Counterpart(props: { stream: StreamView; agent?: AgentView; size: number; /** Whose conversation it is, as the agent's small face in the corner (when every agent's are listed); a group's people give it that corner. */ badge?: boolean }) {
   const z = () => props.size;
   const title = () => (props.stream.contact ?? props.stream.title ?? props.stream.id).split(" · ").pop()!;
+  const corner = { position: "absolute" as const, right: -3, bottom: -3, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: token("background") };
   return (
-    <If when={props.stream.kind !== "chat" && !props.stream.id.startsWith("memory:")} else={<Face tone={props.agent?.tone ?? "blue"} look={props.agent?.look} mood="idle" size={z()} />}>
-      <If when={props.stream.kind === "group"} else={<Mark name={title()} size={z()} />}>
-        <View style={{ width: z(), height: z() }}>
+    <View style={{ width: z(), height: z() }}>
+      <If when={props.stream.kind !== "chat" && !props.stream.id.startsWith("memory:")} else={<Face tone={props.agent?.tone ?? "blue"} look={props.agent?.look} mood="idle" size={z()} />}>
+        <If when={props.stream.kind === "group"} else={<Mark name={title()} size={z()} />}>
           <View class="items-center justify-center" style={{ width: z(), height: z(), borderRadius: z(), backgroundColor: token("accent") }}>
             <Text style={{ fontFamily: token("font-sans"), fontSize: z() * 0.42, lineHeight: z() * 0.5, fontWeight: "600", color: token("foreground-secondary") }}>{title().slice(0, 1)}</Text>
           </View>
-          <View class="items-center justify-center" style={{ position: "absolute", right: -3, bottom: -3, width: 16, height: 16, borderRadius: 8, backgroundColor: token("card"), borderWidth: 1.5, borderColor: token("background") }}>
-            <Icon name="contacts" size={9} color={token("foreground-secondary")} />
-          </View>
+          <If when={!props.badge}>
+            <View class="items-center justify-center" style={{ ...corner, backgroundColor: token("card") }}>
+              <Icon name="contacts" size={9} color={token("foreground-secondary")} />
+            </View>
+          </If>
+        </If>
+      </If>
+      <If when={props.badge}>
+        <View class="items-center justify-center" style={{ position: "absolute", right: -6, bottom: -6, padding: 1.5, borderRadius: 6, backgroundColor: token("background") }}>
+          <Face tone={props.agent?.tone ?? "blue"} look={props.agent?.look} mood="idle" size={16} />
         </View>
       </If>
-    </If>
+    </View>
   );
 }

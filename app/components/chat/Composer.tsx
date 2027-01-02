@@ -26,6 +26,9 @@ export function Composer(props: {
   onPaste?: (files: File[]) => void;
   /** Changed, the words take the keyboard on a desktop (a conversation opened, words put back); on a phone that would raise the keyboard unasked. */
   focus?: number;
+  /** The agent is answering: with nothing to send, send is a stop. `stopping`: asked, not yet over. */
+  onStop?: () => void;
+  stopping?: boolean;
 }) {
   const tall = signal(0);
   let input: InputRef | undefined;
@@ -40,6 +43,16 @@ export function Composer(props: {
   /** Past `most` lines the words scroll inside, and only then is there a bar to show. */
   const over = () => tall() > lh() * most() + 1;
   const can = () => !!props.value.trim() || props.files.length > 0;
+  /** What an input method is still composing goes into the words first, so it is neither lost nor left behind once they are sent. */
+  const send = () => {
+    input?.commitComposition();
+    props.onSend();
+  };
+  const button = (size: number) => (
+    <If when={props.onStop && !can()} else={<Send size={size} can={can()} onPress={send} />}>
+      <Stop size={size} stopping={!!props.stopping} onPress={() => props.onStop?.()} />
+    </If>
+  );
   const field = () => (
     <Input
       ref={(r: InputRef) => (input = r)}
@@ -76,7 +89,7 @@ export function Composer(props: {
           </If>
           <View class="flex-row items-end gap-2">
             <View class="flex-1" style={{ paddingVertical: (36 - lh()) / 2 }}>{field()}</View>
-            <Send size={36} can={can()} onPress={props.onSend} />
+            {button(36)}
           </View>
         </View>
       </View>
@@ -91,7 +104,7 @@ export function Composer(props: {
         <Round name="加文件" size={32} onPress={props.onPick}>
           <Icon name="plus" size={18} color={token("foreground-secondary")} />
         </Round>
-        <Send size={32} can={can()} onPress={props.onSend} />
+        {button(32)}
       </View>
     </View>
   );
@@ -112,6 +125,15 @@ function Send(props: { size: number; can: boolean; onPress: () => void }) {
         <Icon name="up" size={props.size * 0.5} color={props.can ? token("primary-foreground") : token("muted-foreground")} />
       </Round>
     </View>
+  );
+}
+
+/** While the agent answers and nothing is typed: an ink circle with a square, which stops it; grey and still once asked. */
+function Stop(props: { size: number; stopping: boolean; onPress: () => void }) {
+  return (
+    <Round name={props.stopping ? "正在停下" : "停下"} size={props.size} fill={props.stopping ? token("accent") : token("primary")} disabled={props.stopping} onPress={props.onPress}>
+      <View style={{ width: props.size * 0.3, height: props.size * 0.3, borderRadius: 2, backgroundColor: props.stopping ? token("muted-foreground") : token("primary-foreground") }} />
+    </Round>
   );
 }
 

@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const entry = "./Desk.app.tsx";
 const desktop = { clock: {}, width: 1280, height: 900, platform: "macos" as const };
+const sent = (app: { texts(): string[] }) => app.texts().find((t) => t.startsWith("sent:")) ?? "";
 
 test("what is written in one agent's chat stays there: another's opens with its own field, and nothing picked for the first goes with it", async () => {
   const app = await open(entry, desktop);
@@ -74,4 +75,72 @@ test("led to a message further back than the newest, the thread fetches back to 
   const app = await open("./LongChatAt.app.tsx", desktop);
   await app.waitFor("text:第 20 条");
   expect(app.texts()).toContain("第 200 条");
+});
+
+test("the list says which conversation waits on the owner, and what for", async () => {
+  const app = await open(entry, desktop);
+  await app.press("对话");
+  expect(app.texts()).toContain("请你批准：把第 52 周周报发到团队频道");
+  expect(app.texts()).toContain("请你选：周六晚饭订哪家？");
+});
+
+test("the list is searched: conversations by who and what was said last, then the messages with the words, each leading to itself", async () => {
+  const app = await open(entry, desktop);
+  await app.press("对话");
+  await app.type("搜对话和消息", "热水器");
+  expect(app.texts()).toContain("房东的助手");
+  expect(app.texts()).not.toContain("设计评审");
+  await app.clear("搜对话和消息");
+  await app.type("搜对话和消息", "三家的报价");
+  await app.wait(400);
+  expect(app.texts()).toContain("消息");
+  expect(app.texts()).not.toContain("没有找到");
+  await app.press("label:工作 PA：顺手对了一下三家的报价： A：12.4 万，含税 B：11.8 万，交期 6 周 C：还没回 建议先跟 B 谈交期。");
+  expect(app.texts()).toContain("建议先跟 B 谈交期。");
+});
+
+test("in a conversation the owner only reads, a message is asked about in the agent's chat, quoted in its field", async () => {
+  const app = await open(entry, desktop);
+  await app.press("对话");
+  await app.press("工作 PA · 飞书 · Ann");
+  await app.hover("text:报价表今天能给吗？");
+  await app.press("问工作 PA");
+  expect(app.value("消息")).toBe("关于「飞书 · Ann」里 Ann 说的「报价表今天能给吗？」：");
+});
+
+test("the agent answering is stopped: from the head of a conversation it speaks in, and from send in your chat while nothing is typed", async () => {
+  const there = await open(entry, desktop);
+  await there.press("对话");
+  await there.press("工作 PA · 飞书 · Ann");
+  await there.press("停下");
+  expect(sent(there)).toBe("sent: turn_stop work feishu-ann");
+  expect(there.texts()).toContain("正在停下");
+
+  const chat = await open("./BusyChat.app.tsx", desktop);
+  await chat.press("对话");
+  await chat.press("工作 PA · 和你的对话");
+  expect(chat.count("label:发送")).toBe(0);
+  await chat.press("label:停下");
+  expect(sent(chat)).toBe("sent: turn_stop work chat");
+  expect(chat.count("label:正在停下")).toBe(1);
+  // Something typed goes as ever: it is told to the agent as it answers.
+  await chat.type("消息", "先别发周报");
+  await chat.press("发送");
+  expect(sent(chat)).toBe("sent: turn_stop work chat | text work 先别发周报");
+});
+
+test("a file a message came with opens: on a desktop it is kept where the owner says and opened there; on a phone one that is no image is for a computer", async () => {
+  const saved: string[] = [];
+  const opened: string[] = [];
+  const app = await open(entry, { ...desktop, modules: { "nsh/desktop": { "FileDialog.saveFile": () => "/home/owner/报价单-B.pdf", openPath: (p: string) => void opened.push(p) }, "fs/promises": { writeFile: (p: string) => void saved.push(p) } } });
+  await app.press("对话");
+  await app.press("工作 PA · 和你的对话");
+  await app.press("打开报价单-B.pdf");
+  await app.waitUntil(() => opened.length > 0);
+  expect([saved, opened]).toEqual([["/home/owner/报价单-B.pdf"], ["/home/owner/报价单-B.pdf"]]);
+
+  const phone = await open(entry, { clock: {}, width: 390, height: 844, platform: "macos" as const });
+  await phone.press("对话 >> nth=0");
+  await phone.press("工作 PA · 和你的对话");
+  expect(phone.count("label:打开报价单-B.pdf")).toBe(1);
 });

@@ -27,7 +27,9 @@ import type {
   TurnStep,
   TurnView,
 } from "../../protocol/src/index.ts";
-import { PROTOCOL } from "../../protocol/src/index.ts";
+import { ATTACHMENT_PIECE, PROTOCOL } from "../../protocol/src/index.ts";
+import { fileURLToPath } from "node:url";
+import { Refused } from "./refused.ts";
 import { APP, type HostedAgent } from "./agent.ts";
 import { appliedParts } from "./approval-text.ts";
 import { pluginOfMember } from "./plugin-code.ts";
@@ -232,6 +234,45 @@ export async function newest(inbox: Inbox, stream: string, limit: number, before
   return inbox.history(stream, { before: end, limit });
 }
 
+/** How many entries back a search of one conversation looks. */
+const SEARCHED = 5000;
+
+/** A conversation's messages with all of these words (any case), newest first, at most `limit`. */
+export async function search(h: HostedAgent, stream: string, q: string, limit = 30): Promise<Message[]> {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const st = await h.inbox.stream(stream);
+  if (!st) return [];
+  const people = new Set(st.members.filter((m) => m.kind === "person").map((m) => m.id));
+  const out: Message[] = [];
+  let end = st.seq + 1;
+  for (let read = 0; read < SEARCHED && end > 1 && out.length < limit; read += SPAN) {
+    const page = await h.inbox.history(stream, { before: end, limit: SPAN });
+    if (!page.length) break;
+    end = page[0]!.seq;
+    for (const e of [...page].reverse()) {
+      if (e.kind !== "message" || e.wiped || out.length >= limit) continue;
+      const m = messageOf(e, people);
+      const hay = `${m.text}\n${(m.files ?? []).join("\n")}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) out.push(m);
+    }
+  }
+  return out;
+}
+
+/** A piece of the `index`th file a message came with, and how long all of it is. Only a file on this machine; `not_found` else. */
+export async function attachment(h: HostedAgent, stream: string, seq: number, index: number, from: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; size: number; name: string }> {
+  const e = (await entriesAt(h.inbox, stream, [seq])).get(seq);
+  const f = e && e.kind === "message" && !e.wiped ? e.attachments?.[index] : undefined;
+  let path: string | null = null;
+  try {
+    path = f?.uri.startsWith("file:") ? fileURLToPath(f.uri) : null;
+  } catch {}
+  const file = path ? Bun.file(path) : null;
+  if (!f || !file || !(await file.exists())) throw new Refused("not_found", "no such file");
+  return { bytes: new Uint8Array(await file.slice(from, from + ATTACHMENT_PIECE).arrayBuffer()), size: file.size, name: f.name };
+}
+
 /** How far one read goes. */
 const SPAN = 200;
 /** Those entries of a conversation, by seq, however long ago they are: near ones are read together. One that cannot be read is not there. */
@@ -398,5 +439,8 @@ export async function history(h: HostedAgent, stream: string, limit = 50, before
   for (let page = 1; before !== undefined && page < BACK && entries.length && !entries.some(said); page++) entries = await newest(h.inbox, stream, limit, entries[0]!.seq);
   return entries
     .filter(said)
-    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", ...(e.author.kind === "system" ? { system: true as const } : {}), ...appliedParts(e.text, e.data), ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
+    .map((e) => messageOf(e, people));
 }
+
+/** An entry as a message the app shows; `people`: the conversation's members who are persons. */
+const messageOf = (e: ViewEntry, people: Set<string>): Message => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", ...(e.author.kind === "system" ? { system: true as const } : {}), ...appliedParts(e.text, e.data), ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) });
