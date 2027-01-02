@@ -321,6 +321,7 @@ export default definePage({
     { id: "contacts-linking", title: "Contacts · connecting", titleZh: "联系人 · 正在接", size: [1280, 1700], category: "state", ...screen({ section: "contacts", scope: "all" }, "linking") },
     { id: "contacts-wrong", title: "Contacts · problems", titleZh: "联系人 · 出了问题", size: [1280, 1500], category: "state", ...screen({ section: "contacts", scope: "all" }, "broken") },
     { id: "contacts-edit", title: "Contacts · adding one", titleZh: "联系人 · 加一个人", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { form: { agent: "work", from: "telegram:100200302", name: "周予", description: "", kind: "person", telegram: "100200302", rest: [] } } }) },
+    { id: "contacts-edit-agent", title: "Contacts · adding another agent's bot", titleZh: "联系人 · 加一个别人的 agent", size: [1280, 1100], category: "usage", ...screen({ section: "contacts", scope: "work", contacts: { form: { agent: "work", name: "设计组", description: "设计组的 agent，约评审时间", kind: "agent", telegram: "@design_team_bot", rest: [] } } }) },
     { id: "contacts-narrow", title: "Contacts · on a phone", titleZh: "联系人 · 手机上", size: [390, 1300], category: "usage", ...screen({ section: "contacts", scope: "work" }, "linking") },
     { id: "plugins", title: "Plugins", titleZh: "插件", size: [1280, 900], category: "usage", ...screen({ section: "plugins", scope: "all" }) },
     { id: "plugins-wrong", title: "Plugins · problems", titleZh: "插件 · 出了问题", size: [1280, 2550], category: "state", ...screen({ section: "plugins", scope: "all" }, "servers") },

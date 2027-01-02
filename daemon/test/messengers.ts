@@ -39,6 +39,11 @@ export function fakeTelegram() {
           return ok({ message_id: ids++ });
         case "getFile":
           return ok({ file_path: String(p.file_id), file_size: 12 });
+        case "getChat": {
+          // Bots find each other by @username.
+          const it = [...bots.values()].find((b) => `@${b.username}`.toLowerCase() === String(p.chat_id).toLowerCase() || String(b.id) === String(p.chat_id));
+          return it ? ok({ id: it.id, type: "private", username: it.username, first_name: "Bot" }) : Response.json({ ok: false, error_code: 400, description: "Bad Request: chat not found" }, { status: 400 });
+        }
         default:
           return ok(true);
       }
@@ -54,13 +59,13 @@ export function fakeTelegram() {
     },
     revoke: (token: string) => void bots.delete(token),
     sent: (token: string) => bots.get(token)?.sent ?? [],
-    /** Someone writes to a bot, in private unless `chat` says where. */
-    say(token: string, from: { id: number; name: string }, what: string | Json, chat?: { id: number; type: string }) {
+    /** Someone writes to a bot, in private unless `chat` says where; `bot`: another bot does. */
+    say(token: string, from: { id: number; name: string; bot?: boolean }, what: string | Json, chat?: { id: number; type: string }) {
       const bot = bots.get(token)!;
       const id = ids++;
       bot.updates.push({
         update_id: id,
-        message: { message_id: id, date: Math.floor(Date.now() / 1000), from: { id: from.id, is_bot: false, first_name: from.name }, chat: chat ?? { id: from.id, type: "private" }, ...(typeof what === "string" ? { text: what } : what) },
+        message: { message_id: id, date: Math.floor(Date.now() / 1000), from: { id: from.id, is_bot: from.bot ?? false, first_name: from.name }, chat: chat ?? { id: from.id, type: "private" }, ...(typeof what === "string" ? { text: what } : what) },
       });
       bot.wake();
     },

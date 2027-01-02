@@ -23,7 +23,7 @@ import { type Attachment, type Binding, type Deliver, defaultAwaits, type Entry,
 import type { Bridge } from "@rien7/agent/inbox/bridges";
 import { type Fetch, fetchPublicFile, type InboundFile, MessengerError, type MessengerErrorCode, type MessengerFiles, type SessionState } from "@rien7/agent/bridges/messenger";
 import { type LarkAccount, type LarkBridge, larkBot, larkBridge, larkSetupUrl } from "@rien7/agent/bridges/lark";
-import { type TelegramBridge, telegramBot, telegramBridge } from "@rien7/agent/bridges/telegram";
+import { type TelegramBridge, telegramBot, telegramBridge, telegramPeer } from "@rien7/agent/bridges/telegram";
 import { type WechatAccount, type WechatBridge, wechatBridge, type WechatLogin, wechatLogin } from "@rien7/agent/bridges/wechat";
 import type { Agent, KeyValue, SecretStore } from "@rien7/agent/kit";
 import { type Contact, type Contacts, contacts } from "@rien7/agent/kit/contacts";
@@ -416,6 +416,20 @@ export function createChannels(o: ChannelsOptions): Channels {
   /** Telegram gives a group an id below zero, Lark one of its own (`oc_…`); WeChat has private chats alone. */
   const isGroup = (b: { bridge: string; chat: string }) => (b.bridge === "telegram" && b.chat.startsWith("-")) || (b.bridge === "lark" && b.chat.startsWith("oc_"));
   /** By their name, or as the stranger they were when they first wrote there. */
+  /** Another bot's id, by its @username, asked of Telegram with the agent's own bot. */
+  async function botId(username: string): Promise<string> {
+    if (!telegram) throw new Refused("unsupported", "connect a Telegram bot first", "bot");
+    try {
+      const { id } = await telegramPeer(telegram.token, username, servers.telegram);
+      if (id === telegram.bot.id) throw new Refused("invalid", "that is this agent's own bot", "bot");
+      return id;
+    } catch (e) {
+      if (!(e instanceof MessengerError)) throw e;
+      if (e.code === "window_closed") throw new Refused("not_found", `Telegram knows no ${username}`, "bot");
+      if (e.code === "refused") throw new Refused("invalid", text(e), "bot");
+      throw new Refused("unreachable", text(e), "bot");
+    }
+  }
   const isContact = (m: { id: string }) => book.list().some((c) => c.name === m.id || c.identities.some((i) => i.id === m.id));
   /** The owner, or what is no person there. */
   const isOurs = (m: Stream["members"][number]) => m.id === o.owner || m.id === o.agent || m.kind === "system";
@@ -825,8 +839,14 @@ export function createChannels(o: ChannelsOptions): Channels {
       if (!name || name.length > 40) refuse("a name of 1 to 40 characters");
       if (name === o.owner || name === o.agent) refuse("that name is taken");
       if (spec.kind !== "person" && spec.kind !== "agent") refuse("kind");
-      const identities = (spec.identities ?? []).map(({ bridge, id }) => {
-        const bare = String(id ?? "").trim().replace(new RegExp(`^${bridge}:`), "");
+      const given = await Promise.all(
+        (spec.identities ?? []).map(async ({ bridge, id }) => {
+          const bare = String(id ?? "").trim().replace(new RegExp(`^${bridge}:`), "");
+          // Another bot is found by its @username: who it is, is its id (Bot-to-Bot Communication Mode, Bot API 10.0).
+          return { bridge, bare: spec.kind === "agent" && bridge === "telegram" && /^@?[A-Za-z]\w{3,31}$/.test(bare) ? await botId(bare) : bare };
+        }),
+      );
+      const identities = given.map(({ bridge, bare }) => {
         if (!isKind(bridge) || !bare || /\s/.test(bare) || (bridge === "telegram" && !/^\d+$/.test(bare)) || (bridge === "lark" && !/^ou_\w+$/.test(bare))) refuse(`${bridge} id`);
         if (owners[bridge]?.id === `${bridge}:${bare}`) refuse("that is the owner");
         return { bridge, id: `${bridge}:${bare}`, bare };

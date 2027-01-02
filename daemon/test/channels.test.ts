@@ -135,6 +135,30 @@ describe("Telegram", () => {
     expect(await send({ kind: "peer_continue", agent: "work", name: "Ann" })).toMatchObject({ ok: false, code: "not_found" });
   });
 
+  test("another agent's bot is a contact by its @username, and what it says is its conversation's, counted", async () => {
+    const save = async (id: string, kind: "person" | "agent" = "agent") => {
+      const r = await send({ kind: "contact_save", agent: "work", contact: { name: "Life PA", description: "", kind, identities: [{ bridge: "telegram", id }] } });
+      return r.ok ? "saved" : [r.code, r.field];
+    };
+    // Found by the agent's own bot: there is none yet.
+    expect(await save("@life_bot")).toEqual(["unsupported", "bot"]);
+    const token = await linked();
+    tg.bot(5151, "life_bot");
+    expect(await save("@nobody_bot")).toEqual(["not_found", "bot"]);
+    expect(await save("@work_bot")).toEqual(["invalid", "bot"]);
+    // A person is not looked up: a bot cannot find one.
+    expect(await save("@life_bot", "person")).toEqual(["invalid", "contact"]);
+    expect(await save("@Life_Bot")).toBe("saved");
+    expect((await see((s) => s.contacts[0], "a contact")).identities).toEqual([{ bridge: "telegram", id: "telegram:5151" }]);
+
+    tg.say(token, { id: 5151, name: "Life", bot: true }, "周三开会，记一下");
+    const st = await see((s) => s.streams.find((x) => x.contact === "Life PA" && x.latest), "its conversation");
+    expect(await chat("work", st.id)).toContain("周三开会，记一下");
+    expect(await chat()).not.toContain("周三开会，记一下");
+    expect((await see((s) => (s.contacts[0]?.budget?.turns ? s.contacts[0].budget : null), "a turn is counted")).parked).toBe(false);
+    expect((await desk.snapshot()).strangers).toEqual([]);
+  });
+
   test("a contact cannot be the owner, the agent, or someone twice", async () => {
     await linked();
     const save = async (name: string, id: string) => {
