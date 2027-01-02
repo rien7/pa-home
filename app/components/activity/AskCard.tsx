@@ -84,7 +84,9 @@ function Answered(props: Props & { answer: AskAnswer }) {
         <Face tone={props.tone} look={props.look} mood="idle" size={18} />
         <Glyph status={glyphOf(a())} size={10} />
         <Text style={{ ...type.caption, color: headColor(), fontWeight: "600", maxWidth: "55%", numberOfLines: 1 }}>{headOf(a())}</Text>
-        <Meta one>{props.where}</Meta>
+        <If when={props.where}>
+          <Meta one>{props.where}</Meta>
+        </If>
         <View class="flex-1" />
         <If when={a().at && a().state !== "sending"}>
           <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), numberOfLines: 1 }}>{a().at}</Text>
@@ -131,7 +133,9 @@ function Open(props: Props & { draft: Signal<string> }) {
         <Face tone={props.tone} look={props.look} mood="idle" size={18} />
         <Glyph status="waiting" size={10} />
         <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600", maxWidth: "40%", numberOfLines: 1 }}>{props.kind}</Text>
-        <Meta one>{props.where}</Meta>
+        <If when={props.where}>
+          <Meta one>{props.where}</Meta>
+        </If>
         <View class="flex-1" />
         <If when={props.expires}>
           <Text style={{ ...type.caption, ...num, color: token("muted-foreground"), maxWidth: "40%", numberOfLines: 1 }}>{`${props.expires} 过期`}</Text>

@@ -4,7 +4,7 @@
 // (design frames, tests) holds a snapshot and records commands.
 import { signal } from "nsh";
 
-import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, type InstallPlanView, type MemoryView, type Message, type ModelsView, OLDEST_DAEMON, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
+import { type ActionView, type ArchiveTaken, type BackupView, type Command, type CommandResult, type DiagnosticsView, type FetchAsk, type FileTaken, type FetchRefused, type Hello, HISTORY_BEFORE_SINCE, type InstallPlanView, type MemoryView, type Message, type ModelsView, OLDEST_DAEMON, type PackageRefused, PROTOCOL, type ServerEvent, type SettingOptions, type Snapshot, type SourceView, type TrustView } from "../../protocol/src/index.ts";
 import { logHere, type Where } from "./home";
 import type { NotStarted, Started } from "./launch";
 import { localWire, type Request, type Missing, type Wire } from "./wire";
@@ -34,7 +34,8 @@ export interface Desk {
   /** That is under way, or why the last try did not work. One older than the app is replaced by itself, once. */
   replacing: () => "now" | NotStarted | null;
   command(c: Command): Promise<CommandResult>;
-  history(agent: string, stream: string, limit?: number): Promise<Message[]>;
+  /** The newest `limit` messages, or those before seq `before` (none from a daemon that cannot say). */
+  history(agent: string, stream: string, limit?: number, before?: number): Promise<Message[]>;
   /** One project's notes in full (an agent's own among them); null when they cannot be read. */
   memory(project: string): Promise<MemoryView | null>;
   /** What installing a runtime would run; null when the daemon cannot be asked. */
@@ -228,8 +229,10 @@ export function liveDesk(where: () => Promise<Where & { wire?: Wire }>, launch?:
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
     },
-    async history(agent, stream, limit = 50) {
-      const res = await get(`/history?agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&limit=${limit}`);
+    async history(agent, stream, limit = 50, before) {
+      // An older daemon would give the newest again.
+      if (before !== undefined && (protocol() ?? 0) < HISTORY_BEFORE_SINCE) return [];
+      const res = await get(`/history?agent=${encodeURIComponent(agent)}&stream=${encodeURIComponent(stream)}&limit=${limit}${before !== undefined ? `&before=${before}` : ""}`);
       if (!res.ok) return [];
       return (await res.json()) as Message[];
     },
@@ -390,8 +393,9 @@ export function fixedDesk(s: Snapshot, messages: Record<string, Message[]> = {},
       sent.push(c);
       return { ok: true };
     },
-    async history(agent, stream) {
-      return messages[`${agent}/${stream}`] ?? [];
+    async history(agent, stream, limit = 50, before) {
+      const all = (messages[`${agent}/${stream}`] ?? []).filter((m) => before === undefined || m.seq < before);
+      return all.slice(Math.max(0, all.length - limit));
     },
     async memory(project) {
       return memory[project] ?? null;

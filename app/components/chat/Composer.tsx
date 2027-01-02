@@ -5,7 +5,7 @@
 // line; on a phone Return breaks the line and the round button sends. Wide, the
 // words take the whole width and +, send sit under them; on a phone + is a
 // round glass button of its own beside a capsule that ends in send.
-import { createMotion, effect, signal, token, View } from "nsh";
+import { createMotion, effect, type InputRef, signal, token, View } from "nsh";
 import { Button as Press, Input } from "nsh/base";
 
 import { glass, phone, ring, type } from "../theme";
@@ -24,8 +24,15 @@ export function Composer(props: {
   onRemove: (key: number) => void;
   /** Files pasted into the field (a screenshot, a copied file). */
   onPaste?: (files: File[]) => void;
+  /** Changed, the words take the keyboard on a desktop (a conversation opened, words put back); on a phone that would raise the keyboard unasked. */
+  focus?: number;
 }) {
   const tall = signal(0);
+  let input: InputRef | undefined;
+  effect(() => {
+    void props.focus;
+    if (props.focus !== undefined && !phone()) setTimeout(() => input?.focus(), 0);
+  });
   const lh = () => type.body.lineHeight;
   /** The words' height: a line at least, `most` lines at most, then it scrolls inside. */
   const most = () => (phone() ? 5 : 8);
@@ -35,6 +42,7 @@ export function Composer(props: {
   const can = () => !!props.value.trim() || props.files.length > 0;
   const field = () => (
     <Input
+      ref={(r: InputRef) => (input = r)}
       value={props.value}
       placeholder={props.placeholder}
       accessibilityLabel="消息"

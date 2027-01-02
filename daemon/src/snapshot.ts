@@ -382,11 +382,21 @@ export function merge(whole: Whole, parts: Part[], opened: (agent: string) => st
   });
 }
 
-export async function history(h: HostedAgent, stream: string, limit = 50): Promise<Message[]> {
+/** How many pages back a read for older messages goes while it finds none. */
+const BACK = 20;
+
+/**
+ * The messages of the newest `limit` entries, or of those before seq
+ * `before`; then, while those hold none, of the ones further back, so none
+ * means there is nothing before.
+ */
+export async function history(h: HostedAgent, stream: string, limit = 50, before?: number): Promise<Message[]> {
   const st = await h.inbox.stream(stream);
   const people = new Set((st?.members ?? []).filter((m) => m.kind === "person").map((m) => m.id));
-  const entries = await newest(h.inbox, stream, limit);
+  const said = (e: ViewEntry) => e.kind === "message" && !e.wiped;
+  let entries = await newest(h.inbox, stream, limit, before);
+  for (let page = 1; before !== undefined && page < BACK && entries.length && !entries.some(said); page++) entries = await newest(h.inbox, stream, limit, entries[0]!.seq);
   return entries
-    .filter((e) => e.kind === "message" && !e.wiped)
-    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", ...appliedParts(e.text, e.data), ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
+    .filter(said)
+    .map((e) => ({ seq: e.seq, at: ms(e.at), author: e.author.id, person: people.has(e.author.id) || e.author.kind === "person", ...(e.author.kind === "system" ? { system: true as const } : {}), ...appliedParts(e.text, e.data), ...(e.via ? { via: e.via } : {}), ...(e.attachments?.length ? { files: e.attachments.map((f) => f.name) } : {}) }));
 }

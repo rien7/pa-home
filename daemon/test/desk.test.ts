@@ -141,6 +141,37 @@ describe("desk over the demo runtime", () => {
   });
 });
 
+describe("a conversation's history", () => {
+  test("the newest come first; `before` a seq gives those before it, so a long one is read back in pages; the system's lines say so", async () => {
+    const d = await demoDesk();
+    const api = serve(d);
+    const inbox = host.agents()[0]!.hosted!.inbox;
+    const owner = place!.store.owner().id;
+    const st = (await inbox.stream("chat"))!;
+    await inbox.saveStream({ ...st, members: [...st.members, { id: "approvals", kind: "system", name: "approvals" }] });
+    for (let i = 1; i <= 120; i++) await inbox.append("chat", { author: owner, body: { text: `第 ${i}` } }, { basis: null });
+    await inbox.append("chat", { author: "approvals", body: { text: "你允许的已经执行了" } }, { basis: null });
+    const page = async (q: string) => (await (await api.get(`/history?agent=work&stream=chat&${q}`)).json()) as { seq: number; text: string; system?: true }[];
+    const last = await page("limit=50");
+    expect(last).toHaveLength(50);
+    expect(last.at(-1)).toMatchObject({ text: "你允许的已经执行了", system: true });
+    expect(last.at(-2)).not.toHaveProperty("system");
+    const before = await page(`limit=50&before=${last[0]!.seq}`);
+    expect(before).toHaveLength(50);
+    expect(before.at(-1)!.seq).toBeLessThan(last[0]!.seq);
+    expect(before.map((m) => m.text)).toContain("第 71");
+    // No number, or none that is a seq: the newest.
+    expect((await page("limit=5&before=x")).at(-1)!.text).toBe("你允许的已经执行了");
+    expect(await page("limit=5&before=1")).toEqual([]);
+    // Older ones behind a page with no message in it are still found.
+    const put = await inbox.append("chat", { author: owner, body: { text: "更早之后" } }, { basis: null });
+    const first = "entry" in put ? put.entry.seq : 0;
+    for (let i = 0; i < 12; i++) await inbox.append("chat", { author: owner, kind: "event", body: { text: "x" } } as never, { basis: null });
+    const behind = await page(`limit=5&before=${first + 13}`);
+    expect(behind.at(-1)?.text).toBe("更早之后");
+  });
+});
+
 describe("files the owner gives", () => {
   test("a file goes in pieces, waits apart, and comes with the owner's message as one the agent may open", async () => {
     const d = await demoDesk();

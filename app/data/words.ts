@@ -168,6 +168,15 @@ export function streamName(s: Snapshot, agent: string, id: string): string {
   return st?.title ?? id;
 }
 
+const HAN = /[\u3400-\u9fff]/;
+const LATIN = /[A-Za-z0-9]/;
+/** Words put together, with a space where Latin letters or digits meet Chinese: 跟 + Work PA + 说 reads 跟 Work PA 说. */
+export const joined = (...parts: string[]) =>
+  parts.reduce((a, b) => {
+    const [end, start] = [a.slice(-1), b.slice(0, 1)];
+    return a && b && ((LATIN.test(end) && HAN.test(start)) || (HAN.test(end) && LATIN.test(start))) ? `${a} ${b}` : a + b;
+  }, "");
+
 export const streamLabel = (st: StreamView) => (st.id === "chat" ? "和你的对话" : st.id.startsWith("memory:") ? "记忆整理" : (st.title ?? st.id));
 
 export function openAsks(s: Snapshot, agent?: string): AskView[] {
