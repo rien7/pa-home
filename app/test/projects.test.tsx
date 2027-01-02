@@ -303,7 +303,7 @@ test("what hangs on a project, and its notes, is made private there after a hold
   expect(sent(app)).toBe("sent: mount_set p-bids memory private | mount_set p-bids server work/tracker open");
   await app.press("回到项目");
   await app.press("我");
-  const open = "读过外来内容的 agent 也能直接写进来，而每个 agent 每次开始都会读它";
+  const open = "一直都在；跟别人聊的时候也读得到";
   expect(app.texts().filter((t) => t === "私密")).toHaveLength(2);
   expect(app.texts()).not.toContain(open);
   await app.press("笔记不再私密");

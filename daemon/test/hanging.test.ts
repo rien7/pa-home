@@ -7,7 +7,7 @@ import { approvalText } from "../src/approval-text.ts";
 import { calledBy } from "../src/project-ids.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
-import { allDown, answer, asked, type Call, down, type Up, up } from "./up.ts";
+import { allDown, answer, type Call, down, type Up, up } from "./up.ts";
 
 let servers: ReturnType<typeof fakeMcp>[] = [];
 afterEach(async () => {
@@ -30,6 +30,13 @@ const on = (s: Snapshot, id: string) => s.projects.find((p) => p.id === id)!.mou
 const where = (x: { mounts: HungOn[] } | undefined) => x?.mounts.map((m) => m.project);
 const one = (s: Snapshot, name = "notes") => s.plugins.find((p) => p.name === name)!;
 const codes = (all: { ok: boolean; code?: string }[]) => all.map((r) => r.code ?? r.ok);
+/** An agent hangs a plugin on a project, or takes it off: the owner is asked, and agrees. */
+const agreed = async (u: Up, tool: "plugin_mount" | "plugin_unmount", project: string, plugin = "notes") => {
+  expect((await u.turn((call) => call(tool, { project, plugin }))).did).toMatchObject({ code: "held" });
+  const a = await answer(u, "allow");
+  await u.shows((s) => s.asks.every((x) => x.decision.state !== "open"), "it is settled");
+  return a;
+};
 const last = async (u: Up) => (await u.desk.actions())[0]!;
 
 /** A daemon with an agent that has a server, on projects of its own. */
@@ -133,18 +140,15 @@ test("one hangs only where its agent takes part, and only when the agent has it"
   expect((await u.desk.actions()).length).toBe(n);
 });
 
-test("an agent hangs its own server on a project and takes it off; the owner sees it, and undoes it", async () => {
+test("an agent hangs its own server on a project and takes it off once the owner agrees; the owner sees it, and undoes it", async () => {
   const { u, id } = await withServer();
-  const { did } = await u.turn(async (call) => [
-    await call("plugin_mount", { project: "老房翻新", plugin: "notes" }),
-    await call("plugin_mount", { project: "老房翻新", plugin: "notes" }),
-    await call("plugin_unmount", { project: "home", plugin: "notes" }),
-    await call("plugin_mount", { project: "老房翻新", plugin: "calendar" }),
-  ]);
-  expect(codes(did)).toEqual([true, true, true, "not_found"]);
-  expect(did[3]!.text).toContain("There are: todo, notes");
+  await agreed(u, "plugin_mount", "老房翻新");
+  await agreed(u, "plugin_unmount", "home");
+  const { did } = await u.turn(async (call) => [await call("plugin_mount", { project: "老房翻新", plugin: "notes" }), await call("plugin_mount", { project: "老房翻新", plugin: "calendar" })]);
+  expect(codes(did)).toEqual([true, "not_found"]);
+  expect(did[1]!.text).toContain("There are: todo, notes");
   await u.shows((s) => Bun.deepEquals(where(one(s)), [id]), "it is shown");
-  const [b, a] = await u.desk.actions();
+  const [b, a] = (await u.desk.actions()).filter((x) => x.did.kind === "plugin_mount");
   expect([a, b].map((x) => [x!.agent?.id, x!.did])).toEqual([
     ["work", { kind: "plugin_mount", plugin: "server", name: "notes", on: true, self: true, project: "老房翻新" }],
     ["work", { kind: "plugin_mount", plugin: "server", name: "notes", on: false, self: true }],
@@ -159,7 +163,8 @@ test("the same thing done by the owner and by an agent is one: only what was don
   for (const [name, m] of [["notes", NOTES], ["todo", TODOS]] as const) {
     const undoable = async () => (await u.desk.actions()).filter((a) => a.did.kind === "plugin_mount" && ("name" in a.did ? a.did.name : a.did.plugin) === name).map((a) => [a.did.kind === "plugin_mount" && !!a.did.self, a.undo === true]);
     await u.send({ kind: "plugin_mount", project: id, on: true, ...m });
-    expect((await u.turn((call) => call("plugin_unmount", { project: "老房翻新", plugin: name }))).did).toMatchObject({ ok: true });
+    await agreed(u, "plugin_unmount", "老房翻新", name);
+    await until(async () => (await undoable()).length === 2, "it is noted");
     expect(await undoable()).toEqual([[true, true], [false, false]]);
     // The other way round.
     await u.send({ kind: "plugin_mount", project: id, on: true, ...m });
@@ -173,7 +178,7 @@ test("a call that was given nothing is asked about too", () => {
   expect(tool({ project: "老房翻新", day: "周四" })).toBe("Work 想在「老房翻新」里用 notes-sync「周四」");
 });
 
-test("the owner is asked before an agent hangs anything on what is about them, whatever the turn had in it", async () => {
+test("the owner is asked before an agent hangs anything on a project or takes it off, whatever the turn had in it", async () => {
   const { u } = await withServer();
   const { did } = await u.turn(async (call) => [await call("plugin_mount", { project: "owner", plugin: "notes" }), await call("plugin_mount", { project: "owner", plugin: "todo" })]);
   // The second is as it is already.
@@ -181,12 +186,8 @@ test("the owner is asked before an agent hangs anything on what is about them, w
   const a = await answer(u, "allow");
   expect([a.title, ...a.options.map((o) => o.label)]).toEqual(["Work 想给「我」挂上 notes", "改", "不改", "不改，并停下"]);
   await u.shows((s) => where(one(s))!.includes("owner"), "it hangs there");
-  // Off it needs no asking.
-  expect((await u.turn((call) => call("plugin_unmount", { project: "owner", plugin: "notes" }))).did).toMatchObject({ ok: true });
-  // What a server said is from outside: it is asked wherever it is.
-  const after = await u.turn(async (call) => (await look(call), call("plugin_mount", { project: "老房翻新", plugin: "notes" })));
-  expect(after.did).toMatchObject({ code: "held" });
-  expect((await asked(u)).title).toBe("Work 想给「老房翻新」挂上 notes。这一轮它用了外部工具 notes-look，所以先问你");
+  expect((await agreed(u, "plugin_unmount", "owner")).title).toBe("Work 想从「我」卸下 notes");
+  await u.shows((s) => !where(one(s))!.includes("owner"), "it is off");
 });
 
 test("an ask says which project the call is for, in the owner's words; for the agent's own it says nothing more", async () => {

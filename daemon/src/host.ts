@@ -296,11 +296,11 @@ export function createHost(o: HostOptions): Host {
       ...(o.tryMs ? { tryMs: o.tryMs } : {}),
       resting: () => ending !== null,
       ...use.extra,
-      spaces: held.spaces,
+      spaces: () => projects.spaces(row.id),
       projects,
       // They go by the notes themselves: a call may be run while the agent is not here yet, or not any more.
       plugins: (memory, given, whose) => [
-        projectPlugin({ projects, held, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
+        projectPlugin({ projects, agent: row.id, given, ledger: async () => (e.hosted ? e.hosted.kit.engine.ledger(e.hosted.kit.conversation) : null), memory }),
         ownerLinePlugin({ projects, held, agent: row.id, home: () => memory.space(), now }),
         proposePlugin({
           projects,
@@ -320,7 +320,7 @@ export function createHost(o: HostOptions): Host {
             changed();
           },
         }),
-        outsidePlugin({ projects, held, agent: row.id, owner: o.store.owner().id, chat: CHAT, given, whose, home: () => memory.space(), withWhom: async (run) => (await e.hosted?.channels.audience(run))?.name ?? "" }),
+        outsidePlugin({ projects, held, agent: row.id, given, whose }),
         sessionPlugin({ projects, agent: row.id, by: APP, has: async (run) => !!(await e.hosted?.channels.audience(run)), now, asks: () => ownerAsks(memory.space()) }),
         ...(use.extra?.plugins ?? []),
       ],

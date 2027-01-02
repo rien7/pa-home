@@ -3,7 +3,7 @@ import { TODO_MAX, type MountView, type TodoView } from "../../protocol/src/inde
 import { MOST_TODOS } from "../src/todos.ts";
 import { fakeMcp } from "./mcp.ts";
 import { makePlace, until } from "./place.ts";
-import { allDown, type Call, down, lines, type Up, up, write } from "./up.ts";
+import { allDown, answer, type Call, down, lines, type Up, up, write } from "./up.ts";
 
 afterEach(allDown);
 
@@ -24,6 +24,12 @@ const add = async (u: Up, project: string, text: string, agent?: string) => {
   return (await todos(u, project)).find((t) => t.text === text)!;
 };
 const codes = (all: { ok: boolean; code?: string }[]) => all.map((r) => r.code ?? r.ok);
+/** An agent hangs a plugin on a project, or takes it off: the owner is asked, and agrees. */
+const agreed = async (u: Up, tool: "plugin_mount" | "plugin_unmount", project: string, plugin = "todo") => {
+  expect((await u.turn((call) => call(tool, { project, plugin }))).did).toMatchObject({ code: "held" });
+  await answer(u, "allow");
+  await u.shows((s) => s.asks.every((a) => a.decision.state !== "open"), "it is settled");
+};
 const listed = async (call: Call, project?: string) => (await call("todo_list", project === undefined ? {} : { project })).text;
 
 test("a new project has its notes; there are todos about the owner; what else an agent has hangs on its own", async () => {
@@ -82,30 +88,33 @@ test("a project always has its notes: neither the owner nor an agent takes them 
   expect((await u.desk.actions()).some((a) => a.did.kind === "plugin_mount")).toBe(false);
 });
 
-test("an agent hangs a plugin on a project itself: the owner sees it, and undoes it", async () => {
+test("an agent hangs a plugin on a project itself once the owner agrees: the owner sees it, and undoes it", async () => {
   const u = await up();
   const id = await u.make("老房翻新");
   await u.make("别人的", ["life"]);
+  const before = (await u.turn((call) => call("todo_add", { project: "home", text: "周五交报表", by: "agent" }))).did;
+  expect(before).toMatchObject({ code: "denied" });
+  expect(before.text).toContain("plugin_mount");
+  await agreed(u, "plugin_mount", "home");
+  await until(() => u.host.projects.mounted("home:work", { plugin: "todo" }), "it hangs there");
+  // It need not be open for that.
+  await agreed(u, "plugin_mount", "老房翻新");
+  await soon(() => names(u, id), ["memory", "todo"]);
+  // As it is already, or what it cannot: nothing is asked.
   const { did } = await u.turn(async (call) => [
     await call("todo_add", { project: "home", text: "周五交报表", by: "agent" }),
-    await call("plugin_mount", { project: "home", plugin: "todo" }),
-    await call("todo_add", { project: "home", text: "周五交报表", by: "agent" }),
-    // It need not be open for that.
-    await call("plugin_mount", { project: "老房翻新", plugin: "todo" }),
     await call("plugin_mount", { project: "老房翻新", plugin: "todo" }),
     await call("plugin_mount", { project: "别人的", plugin: "todo" }),
     await call("plugin_mount", { project: "老房翻新", plugin: "notes" }),
   ]);
-  expect(codes(did)).toEqual(["denied", true, true, true, true, "not_found", "not_found"]);
-  expect(did[0]!.text).toContain("plugin_mount");
-  await soon(() => names(u, id), ["memory", "todo"]);
-  const [b, a, ...rest] = await u.desk.actions();
-  expect([a, b].map((x) => [x!.agent?.id, x!.did, x!.undo])).toEqual([
+  expect(codes(did)).toEqual([true, true, "not_found", "not_found"]);
+  expect((await u.see()).asks.filter((a) => a.decision.state === "open")).toEqual([]);
+  const hung = (await u.desk.actions()).filter((x) => x.did.kind === "plugin_mount");
+  expect(hung.reverse().map((x) => [x.agent?.id, x.did, x.undo])).toEqual([
     ["work", { kind: "plugin_mount", plugin: "todo", on: true, self: true }, true],
     ["work", { kind: "plugin_mount", plugin: "todo", on: true, self: true, project: "老房翻新" }, true],
   ]);
-  expect(rest.filter((x) => x.did.kind === "plugin_mount")).toEqual([]);
-  expect(await undo(u)).toEqual({ ok: true });
+  expect(await u.send({ kind: "action_undo", id: hung[1]!.id })).toEqual({ ok: true });
   await soon(() => names(u, id), ["memory"]);
 });
 
@@ -122,7 +131,8 @@ test("an agent takes a plugin off again, but not what holds something of the own
   expect(await off()).toMatchObject({ code: "denied" });
   const theirs = await until(async () => (await todos(u, id)).find((t) => t.text === "你来定颜色"), "it is shown");
   await u.send({ kind: "todo_remove", project: id, todo: theirs.id, version: theirs.version });
-  expect(await off()).toMatchObject({ ok: true });
+  await agreed(u, "plugin_unmount", "老房翻新");
+  await until(async () => !u.host.projects.mounted(id, { plugin: "todo" }), "it is off");
   expect(await last(u)).toMatchObject({ did: { kind: "plugin_mount", on: false, self: true } });
 });
 

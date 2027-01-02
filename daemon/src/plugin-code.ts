@@ -10,9 +10,8 @@
 // - its tools are the plugin's, `<plugin>-<tool>`, hung on projects as its
 //   servers are; the owner's ask for the plugin holds for them;
 // - what it tells the agent is written by a member of its own, `plugin:<name>`,
-//   and counts as from outside where that is judged (`outside.ts`); it wakes
-//   the agent at once, or as something that happened (the kit's `auto`: a few
-//   times an hour), or not;
+//   and wakes the agent at once, or as something that happened (the kit's
+//   `auto`: a few times an hour), or not;
 // - what it tells of (`emit`) goes to the agent's rules (`rules.ts`), which
 //   fire as they say;
 // - one that fails to load, or is slow, leaves the agent without it, never

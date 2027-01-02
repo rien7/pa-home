@@ -30,7 +30,7 @@ import { type AgentPackages, createAgentPackages, wouldClash } from "./agent-pac
 import { createPlugins, pluginOf, type Plugins } from "./plugins.ts";
 import { pluginOfMember } from "./plugin-code.ts";
 import type { Packages } from "./packages.ts";
-import { type PrivateCalls, privateCalls } from "./private-calls.ts";
+import { type ToolOwners, toolOwners } from "./tool-owners.ts";
 import type { Projects } from "./projects.ts";
 import { createSignIns } from "./sign-ins.ts";
 import { countUsage, type Usage } from "./usage.ts";
@@ -103,9 +103,9 @@ export interface HostedAgentOptions {
   /** It changed what it pays attention to itself: what that was before. */
   onAttention?: (was: AttentionSetup, did: AttentionDid) => void;
   /** What it works in, and what of its plugins hangs on each. */
-  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "isPrivate" | "hangsOn" | "unhang" | "own" | "ownOf" | "loseOwn" | "declare" | "shown" | "shownSpaces" | "shownList">;
+  projects: Pick<Projects, "reach" | "all" | "called" | "mounted" | "hangsOn" | "unhang" | "own" | "ownOf" | "loseOwn" | "declare" | "shown" | "shownSpaces" | "shownList">;
   /** More plugins (tools of the host's own), given the agent's notes, which are there once it is set up, what it was given that can hang on projects, and whose of these a tool is; and policies over every kit call. */
-  plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[], whose: PrivateCalls["whose"]) => AgentPlugin[];
+  plugins?: (memory: MemoryPlugin, given: () => GivenPlugin[], whose: ToolOwners["whose"]) => AgentPlugin[];
   policies?: ToolPolicy<TurnScope>[];
 }
 
@@ -324,7 +324,7 @@ export async function hostAgent(o: HostedAgentOptions): Promise<HostedAgent> {
   };
   const given = [rest, ...mcp.map((s) => s.plugin), ...more.workers];
   /** What of these hangs on projects, by the kit's names for them. The workers' do not: a worker's call is for none. */
-  const calls = privateCalls(o.projects.isPrivate);
+  const calls = toolOwners();
   const hanging = [
     ...mcp.map((s) => ({ kit: pluginOf(s.name), m: { plugin: "server" as const, agent: o.id, name: s.name }, plugin: s.plugin })),
     ...more.own.map((p) => ({ kit: p.name, m: { plugin: "package" as const, agent: o.id, name: p.name }, plugin: p })),
