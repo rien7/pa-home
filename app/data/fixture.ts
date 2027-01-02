@@ -560,7 +560,7 @@ export const usual: Snapshot = {
     { agent: "life", principal: "life", what: "runtime:Bash", runtime: "Bash" },
   ],
   memory: [
-    { agent: "work", notes: 4, lines: 13, updatedAt: at(14, 7), findings: 3 },
+    { agent: "work", notes: 4, lines: 13, updatedAt: at(14, 7), findings: 2 },
     { agent: "life", notes: 1, lines: 5, updatedAt: at(11, 30), findings: 1 },
   ],
 };
@@ -988,7 +988,6 @@ export const memory: Record<string, MemoryView> = {
     project: "home:work",
     notes: workNotes,
     findings: [
-      { kind: "duplicate", key: "dup-b", lines: [{ id: workLine(1, 2), path: "notes/suppliers.md" }, { id: workLine(1, 4), path: "notes/suppliers.md" }], exact: false },
       { kind: "unsourced", key: "src-c", path: "MEMORY.md", lines: [{ id: workLine(0, 4), path: "MEMORY.md" }] },
       { kind: "stale", key: "old-billing", path: "notes/billing-2025.md", days: 118 },
     ],
@@ -996,7 +995,7 @@ export const memory: Record<string, MemoryView> = {
   "home:life": {
     project: "home:life",
     notes: lifeNotes,
-    findings: [{ kind: "duplicate", key: "dup-window", lines: [{ id: lifeNotes[0]!.lines[4]!.id!, path: "MEMORY.md" }, { id: lifeNotes[0]!.lines[5]!.id!, path: "MEMORY.md" }], exact: false }],
+    findings: [{ kind: "unsourced", key: "src-cleaner", path: "MEMORY.md", lines: [{ id: lifeNotes[0]!.lines[3]!.id!, path: "MEMORY.md" }] }],
   },
 };
 

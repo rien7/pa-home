@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 43;
+export const PROTOCOL = 44;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -1072,13 +1072,12 @@ export interface MemoryNote {
 
 /** A health finding, as the memory gives it. */
 export interface MemoryFinding {
-  kind: "entry_over_budget" | "note_too_large" | "stray_file" | "duplicate" | "duplicate_shared" | "unsourced" | "stale";
+  kind: "entry_over_budget" | "note_too_large" | "stray_file" | "unsourced" | "stale";
   key: string;
   /** The note it is about. */
   path?: string;
-  /** The lines it is about (duplicates: every copy). */
+  /** The lines it is about. */
   lines?: { id: string; path: string }[];
-  exact?: boolean;
   days?: number;
   tokens?: number;
   budget?: number;
