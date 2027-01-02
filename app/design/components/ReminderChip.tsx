@@ -5,7 +5,7 @@ import { Stage } from "../sketches/stage";
 const params = defineParams({
   at: { type: "text", default: "18:30" },
   title: { type: "text", default: "取干洗的衣服" },
-  tone: { type: "select", default: "green", options: ["green", "blue", "violet"] },
+  tone: { type: "select", default: "green", options: ["green", "blue", "violet", "teal", "rose"] },
   done: { type: "boolean", default: false },
   repeat: { type: "text", default: "" },
   project: { type: "text", default: "" },

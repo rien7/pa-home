@@ -115,7 +115,7 @@ export function Packages(props: { desk: Desk; s: Snapshot; agents: AgentView[]; 
                       <Label>给谁用</Label>
                       <Toggles
                         label={`给谁用 ${p().name}`}
-                        items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood={a.up ? "idle" : "offline"} size={20} /> }))}
+                        items={agents().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} look={a.look} mood={a.up ? "idle" : "offline"} size={20} /> }))}
                         on={props.s.uses.filter((u) => u.package === p().id && u.on).map((u) => u.agent)}
                         onChange={(agent, on) => void props.send({ kind: "package_set", agent, package: p().id, on }, on ? "没给它" : "没停用")}
                       />

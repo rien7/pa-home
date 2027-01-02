@@ -1,42 +1,73 @@
-// The agent's face: the one decoration, and it always means something. Its
-// expression is the agent's activity — eyes when idle, three dots while it
-// thinks, eyes turned aside while a tool runs, closed when its host is offline,
-// half shut when parked — a badge when something waits on you, and a numbered
-// chip on a worker it runs. A new state is a new part, never a new picture.
-import { Text, token, View } from "nsh";
+// The agent's face: the one decoration, and it always means something. Who it
+// is: its tone and its look (`Look`: an outline, parts on top, at the sides or
+// under it, something on its fill, the shape and place of its eyes), kept
+// whatever it is doing and grey when its host is offline, and a move of its own
+// played once when the pointer comes over it (still when less motion is asked
+// for). What it is doing: eyes when idle or thinking (that it is answering is
+// said by the typing dots in the chat, not on the face), turned aside while a
+// tool runs, closed when its host is offline, half shut when parked; a badge
+// when something waits on you, and a numbered chip on a worker it runs. A new
+// state is a new part, never a new picture.
+//
+// It takes the room of its size alone: its parts reach out of it, over what is
+// around, and take no touches there.
+import { Canvas, reduceMotion, signal, Text, token, View } from "nsh";
 
-import { toneFace, toneFill, type Mood, type Tone } from "../theme";
+import { toneFace, toneFill, type Look, type Mood, type Tone } from "../theme";
+import { drawFace, MOVE_MS, REACH } from "./face-draw";
 
 export function moodLabel(m: Mood) {
   return { idle: "空闲", thinking: "在想", working: "在用工具", offline: "离线", parked: "已暂停" }[m];
 }
 
-export function Face(props: { tone: Tone; mood: Mood; size?: number; badge?: boolean; worker?: number }) {
+export function Face(props: {
+  tone: Tone;
+  look?: Look;
+  mood: Mood;
+  size?: number;
+  badge?: boolean;
+  worker?: number;
+  /** For previews: drawn this far into its move, in milliseconds, and still. */
+  at?: number;
+}) {
   const s = () => props.size ?? 32;
-  const fill = () => toneFill(props.mood === "offline" ? "off" : props.tone);
-  const eye = () => toneFace(props.mood === "offline" ? "off" : props.tone);
-  const eyeW = () => Math.max(2, Math.round(s() * 0.12));
-  const eyeH = () => (props.mood === "offline" ? Math.max(1.5, s() * 0.05) : props.mood === "parked" ? s() * 0.1 : s() * 0.22);
-  const shift = () => (props.mood === "working" ? s() * 0.08 : 0);
+  const off = () => props.mood === "offline";
+  const started = signal<number | null>(null);
+  const now = signal(0);
+  let frame: number | undefined;
+  const tick = () => {
+    const t = Date.now();
+    now.set(t);
+    const st = started();
+    if (st !== null && t - st < MOVE_MS) frame = requestAnimationFrame(tick);
+    else {
+      frame = undefined;
+      started.set(null);
+    }
+  };
+  const enter = () => {
+    if (reduceMotion() || !props.look?.move || frame !== undefined) return;
+    started.set(Date.now());
+    tick();
+  };
+  const phase = () => {
+    if (props.at !== undefined) return Math.min(1, props.at / MOVE_MS);
+    const st = started();
+    return st === null ? null : Math.min(1, (now() - st) / MOVE_MS);
+  };
   return (
-    <View accessibilityLabel={moodLabel(props.mood)} style={{ width: s(), height: s() }}>
-      <View class="items-center justify-center" style={{ width: s(), height: s(), borderRadius: s() * 0.34, backgroundColor: fill() }}>
-        <If
-          when={props.mood === "thinking"}
-          else={
-            <View class="flex-row items-center" style={{ gap: s() * 0.12, transform: [{ translateX: shift() }], marginTop: props.mood === "offline" ? s() * 0.06 : 0 }}>
-              <View style={{ width: eyeW(), height: eyeH(), borderRadius: eyeW(), backgroundColor: eye() }} />
-              <View style={{ width: eyeW(), height: eyeH(), borderRadius: eyeW(), backgroundColor: eye() }} />
-            </View>
-          }
-        >
-          <View class="flex-row items-center" style={{ gap: s() * 0.07 }}>
-            <Each of={[0, 1, 2]}>
-              {(i) => <View class="animate-pulse" style={{ width: s() * 0.1, height: s() * 0.1, borderRadius: s(), backgroundColor: eye(), opacity: 0.5 + i() * 0.25 }} />}
-            </Each>
-          </View>
-        </If>
-      </View>
+    <View accessibilityLabel={moodLabel(props.mood)} onMouseEnter={enter} style={{ width: s(), height: s() }}>
+      <Canvas
+        accessible={false}
+        style={{ position: "absolute", left: -s() * REACH.x, top: -s() * REACH.top, width: s() * (1 + 2 * REACH.x), height: s() * (1 + REACH.top + REACH.bottom), pointerEvents: "none" }}
+        draw={(cx) => {
+          cx.save();
+          cx.translate(s() * REACH.x, s() * REACH.top);
+          cx.scale(s(), s());
+          drawFace(cx, props.look ?? {}, props.mood, toneFill(off() ? "off" : props.tone), toneFace(off() ? "off" : props.tone), s(), phase());
+          cx.restore();
+        }}
+      />
       <If when={props.worker}>
         <View
           class="items-center justify-center"

@@ -20,7 +20,7 @@
 import { Clipboard, createMotion, effect, keyboardFrame, Picker, type PickedFile, platform, safeArea, Scroll, type ScrollRef, signal, Text, token, View, type ViewRef } from "nsh";
 import { Button as Press, ContextMenu, TextView } from "nsh/base";
 
-import { Action, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone } from "../components";
+import { Action, Arriving, Back, Button, Composer, Face, FileChip, glass, Glyph, Icon, ListRow, Mark, Meta, narrow, nativeGlass, num, padX, Page, phone, ring, toneFill, type, type Tone, type Look } from "../components";
 import { type AgentView, type BridgeKind, FILE_MAX, FILE_PIECE, FILES_MAX, type Message, type Snapshot, type StreamView, type TurnView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeName, dayWord, fixWord, handledWord, hm, refusalWord, statusOf, streamLabel, turnOf, turnStatus } from "../data/words";
@@ -327,7 +327,7 @@ function Thread(props: ThreadProps) {
   /** The face or mark beside a run: ours shows only where the agent speaks for you. */
   const who = (m: Message) => (
     <If when={theAgent(m)} else={<Mark name={m.author === s().owner.id ? (s().owner.name ?? "你") : m.author} agent={!m.person} size={28} />}>
-      <Face tone={tone()} mood="idle" size={28} />
+      <Face tone={tone()} look={agent()?.look} mood="idle" size={28} />
     </If>
   );
   /** Under the floating field the messages fade out; the system's glass on iOS has its own edge for that. */
@@ -453,7 +453,7 @@ function Thread(props: ThreadProps) {
             </If>
             <If when={busy()}>
               <Arriving from="start">
-                <Typing tone={tone()} />
+                <Typing tone={tone()} look={agent()?.look} />
               </Arriving>
             </If>
           </View>
@@ -663,8 +663,8 @@ function RunLine(props: { at: number; going?: boolean; via?: string; turns: Turn
   );
 }
 
-/** Its turn is about this conversation: three dots, one after another, beside its thinking face. */
-function Typing(props: { tone: Tone }) {
+/** Its turn is about this conversation: three dots, one after another, beside its face. */
+function Typing(props: { tone: Tone; look?: Look }) {
   const dot = (i: number) => {
     const m = createMotion();
     void m.play({ keyframes: { translateY: [0, -3, 0, 0], opacity: [0.5, 1, 0.5, 0.5] }, duration: 1200, iterations: "infinite" }, { delay: i * 160 });
@@ -672,7 +672,7 @@ function Typing(props: { tone: Tone }) {
   };
   return (
     <View class="flex-row items-end gap-2" style={{ paddingTop: 12 }} accessibilityLabel="正在想怎么回">
-      <Face tone={props.tone} mood="thinking" size={28} />
+      <Face tone={props.tone} look={props.look} mood="thinking" size={28} />
       <View class="flex-row items-center gap-1" style={{ height: 36, paddingHorizontal: 14, borderRadius: 12, borderBottomLeftRadius: 4, backgroundColor: toneFill(props.tone) }}>
         {dot(0)}
         {dot(1)}
@@ -721,7 +721,7 @@ function Counterpart(props: { stream: StreamView; agent?: AgentView; size: numbe
   const z = () => props.size;
   const title = () => (props.stream.contact ?? props.stream.title ?? props.stream.id).split(" · ").pop()!;
   return (
-    <If when={props.stream.kind !== "chat" && !props.stream.id.startsWith("memory:")} else={<Face tone={props.agent?.tone ?? "blue"} mood="idle" size={z()} />}>
+    <If when={props.stream.kind !== "chat" && !props.stream.id.startsWith("memory:")} else={<Face tone={props.agent?.tone ?? "blue"} look={props.agent?.look} mood="idle" size={z()} />}>
       <If when={props.stream.kind === "group"} else={<Mark name={title()} size={z()} />}>
         <View style={{ width: z(), height: z() }}>
           <View class="items-center justify-center" style={{ width: z(), height: z(), borderRadius: z(), backgroundColor: token("accent") }}>

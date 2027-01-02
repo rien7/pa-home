@@ -4,12 +4,13 @@
 import { effect, signal, Text, token, View } from "nsh";
 
 import { Meta, Checkbox, ActRow, Button, Card, CardHead, type Choice, Choices, Face, Field, Glyph, PageHead, phone, TextField, Action, type Tone, type } from "../components";
-import { type AgentField, type AgentSpec, type ApprovalMode, type ModelOption, type ModelsView, type ModelView, type RemovedAgent, SELF_MAX, SELF_SINCE, type Snapshot, type StartFrom, type TemplateView } from "../../protocol/src/index.ts";
+import { type AgentField, type AgentSpec, type ApprovalMode, LOOK, LOOK_SINCE, type Look, type LookPart, TONES, type ModelOption, type ModelsView, type ModelView, type RemovedAgent, SELF_MAX, SELF_SINCE, type Snapshot, type StartFrom, type TemplateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Hosts, HostState } from "../data/hosts";
 import { awayOf, hostOf } from "../data/ids";
 import { roomFor } from "../data/move";
-import { agentOf, dayWord, effortWord, fieldWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, SELF_WORD, stuckWord, tierWord, usable } from "../data/words";
+import { agentOf, dayWord, effortWord, fieldWord, lookPartWord, lookWord, modelNote, modeWord, nameThen, packageName, ready, refusalWord, runtimeName, SELF_WORD, stuckWord, tierWord, usable } from "../data/words";
+import { toneWord } from "../data/actions";
 import { HeldBar, heldChange } from "./hold";
 import { Failed, Quiet } from "./parts";
 
@@ -17,11 +18,15 @@ import { Failed, Quiet } from "./parts";
 /** `on`: of a new one, the computer it is to be made on, by the host's key, where there are several. */
 export type Draft = { agent?: string; version?: number; spec: AgentSpec; from?: StartFrom; on?: string; self?: string };
 
-const TONES: { id: Tone; label: string }[] = [
-  { id: "blue", label: "蓝" },
-  { id: "green", label: "绿" },
-  { id: "violet", label: "紫" },
-];
+/** The tones an older daemon takes. */
+const FIRST_TONES = 3;
+/** A look with one part changed; a part at its first is left out, and no parts is none. */
+export function lookWith(look: Look | undefined, part: LookPart, value: string): Look | undefined {
+  const next: Record<string, string> = { ...look, [part]: value };
+  if (value === LOOK[part][0]) delete next[part];
+  return Object.keys(next).length ? (next as Look) : undefined;
+}
+const tonesOf = (protocol: number): readonly Tone[] => (protocol >= LOOK_SINCE ? TONES : TONES.slice(0, FIRST_TONES));
 const WORKERS = [1, 2, 3, 4, 6, 8];
 const MODES: ApprovalMode[] = ["ask", "allow", "deny"];
 /** More models than this get a field to find one in. */
@@ -66,18 +71,19 @@ export function withModel(spec: AgentSpec, models: ModelsView | null | undefined
   return next;
 }
 
-/** An empty one, with the face fewest have. */
+/** An empty one, with the tone fewest have and, where the daemon has looks, the part on top fewest have. */
 export function blankDraft(s: Snapshot): Draft {
-  const n = (t: Tone) => s.agents.filter((a) => a.tone === t).length;
-  const tone = TONES.map((t) => t.id).sort((a, b) => n(a) - n(b))[0]!;
-  return { spec: { name: "", tone, runtime: "" }, self: SELF_WORD.start };
+  const fewest = <T,>(all: readonly T[], of: (a: Snapshot["agents"][number]) => T) => [...all].sort((a, b) => s.agents.filter((x) => of(x) === a).length - s.agents.filter((x) => of(x) === b).length)[0]!;
+  const tone = fewest(tonesOf(s.protocol), (a) => a.tone);
+  const look: Look | undefined = s.protocol >= LOOK_SINCE ? { top: fewest(LOOK.top.slice(1), (a) => a.look?.top) } : undefined;
+  return { spec: { name: "", tone, ...(look ? { look } : {}), runtime: "" }, self: SELF_WORD.start };
 }
 
 export function draftOf(s: Snapshot, id: string): Draft | null {
   const a = agentOf(s, id);
   if (!a) return null;
-  const { name, tone, runtime, model, effort, serviceTier, cwd, maxWorkers, approvals } = a;
-  return { agent: id, version: a.version, spec: { name, tone, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
+  const { name, tone, look, runtime, model, effort, serviceTier, cwd, maxWorkers, approvals } = a;
+  return { agent: id, version: a.version, spec: { name, tone, ...(look ? { look } : {}), runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) } };
 }
 
 /** What there is to start from, by its key: an agent, or a template. */
@@ -87,8 +93,8 @@ const BLANK = "blank";
 /** A new one that starts like another: its settings, less what is its own (name, face, directory); with its notes and plugins. */
 export function likeDraft(s: Snapshot, d: Draft, from: Pick<StartFrom, "agent" | "template"> | undefined): Draft {
   const like = from?.agent ? agentOf(s, from.agent) : s.templates.find((t) => t.id === from?.template)?.spec;
-  const { name, tone, cwd } = d.spec;
-  const own = { name, tone, ...(cwd ? { cwd } : {}) };
+  const { name, tone, look, cwd } = d.spec;
+  const own = { name, tone, ...(look ? { look } : {}), ...(cwd ? { cwd } : {}) };
   const on = d.on === undefined ? {} : { on: d.on };
   // What was written of who it is stays, for when it starts from nothing again.
   const self = d.self === undefined ? {} : { self: d.self };
@@ -140,7 +146,7 @@ export function AgentForm(props: Props) {
   const sources = (): Choice[] => [
     { id: BLANK, label: "从头开始" },
     ...s().templates.filter((t) => ofWhere(t.id)).map((t) => ({ id: keyOf({ template: t.id }), label: t.name, note: "模板" })),
-    ...s().agents.filter((a) => ofWhere(a.id) && !awayOf(a)).map((a) => ({ id: keyOf({ agent: a.id }), label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> })),
+    ...s().agents.filter((a) => ofWhere(a.id) && !awayOf(a)).map((a) => ({ id: keyOf({ agent: a.id }), label: a.name, lead: <Face tone={a.tone} look={a.look} mood="idle" size={20} /> })),
   ];
   /** Another computer: what it would start from and run on are of this one. */
   const moveTo = (key: string) => props.onDraft({ ...props.draft, on: key, from: undefined, spec: { ...spec(), runtime: "", model: undefined, effort: undefined, serviceTier: undefined } });
@@ -158,6 +164,8 @@ export function AgentForm(props: Props) {
   /** What holds for all agents where this one is to be. */
   const forAll = () => (props.desk.of?.(runtime()).snapshot() ?? s()).settings.approvals;
   /** The daemon it is to be made on keeps who it is. */
+  /** The protocol of the daemon it is, or is to be, on. */
+  const protocol = () => (props.desk.of?.(runtime()).snapshot() ?? s()).protocol;
   const knowsSelf = () => (props.desk.of?.(runtime()).snapshot() ?? s()).protocol >= SELF_SINCE;
   const pickable = (): Choice[] =>
     near()
@@ -249,13 +257,32 @@ export function AgentForm(props: Props) {
       </If>
       <Field label="名字" error={wrong() === "name" ? fieldWord("name") : null}>
         <View class="flex-row items-center gap-3">
-          <Face tone={spec().tone} mood="idle" size={32} />
+          <Face tone={spec().tone} look={spec().look} mood="idle" size={32} />
           <TextField width={280} placeholder="比如：工作 PA" label="名字" value={spec().name} onChange={(name) => set({ name })} />
         </View>
       </Field>
-      <Field label="样子">
-        <Choices label="样子" items={TONES.map((t) => ({ ...t, lead: <Face tone={t.id} mood="idle" size={20} /> }))} value={spec().tone} onChange={(id) => set({ tone: id as Tone })} />
+      <Field label="颜色">
+        <Choices label="颜色" items={tonesOf(protocol()).map((t) => ({ id: t, label: toneWord[t], lead: <Face tone={t} look={spec().look} mood="idle" size={18} /> }))} value={spec().tone} onChange={(id) => set({ tone: id as Tone })} />
       </Field>
+      <If when={protocol() >= LOOK_SINCE}>
+        <Field label="样子">
+          <View class="gap-3">
+            <Each of={Object.keys(LOOK) as LookPart[]}>
+              {(part) => (
+                <View class="gap-1">
+                  <Meta>{lookPartWord[part()]}</Meta>
+                  <Choices
+                    label={lookPartWord[part()]}
+                    items={(LOOK[part()] as readonly string[]).map((v) => ({ id: v, label: (lookWord[part()] as Record<string, string>)[v] ?? v, ...(part() === "move" ? {} : { lead: <Face tone={spec().tone} look={{ ...spec().look, [part()]: v }} mood="idle" size={18} /> }) }))}
+                    value={spec().look?.[part()] ?? LOOK[part()][0]}
+                    onChange={(v) => set({ look: lookWith(spec().look, part(), v) })}
+                  />
+                </View>
+              )}
+            </Each>
+          </View>
+        </Field>
+      </If>
       <If when={!editing() && !from() && knowsSelf()}>
         <Field label={SELF_WORD.field} hint={SELF_WORD.hint}>
           <TextField grow lines={5} max={SELF_MAX} label={SELF_WORD.title} placeholder={SELF_WORD.empty} value={props.draft.self ?? ""} onChange={(self) => props.onDraft({ ...props.draft, self })} />
@@ -349,7 +376,7 @@ export function RemovedList(props: { desk: Desk; onBack: (agent: string) => void
         <Each of={s().removed} key={(a) => a.id}>
           {(a, i) => (
             <ActRow title={a().name} first={i() === 0} acts={[{ label: "拿回来", tone: "strong", onPress: () => void back(a()) }]}>
-              <Face tone={a().tone} mood="offline" size={24} />
+              <Face tone={a().tone} look={a().look} mood="offline" size={24} />
               <View class="flex-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
                 <Meta>{`${dayWord(a().removedAt, s().now)}${a().to ? `搬去了「${a().to}」，在那边运行 · 这边的旧数据` : "移除 · 数据"}留到 ${dayWord(a().purgeAt, s().now)}`}</Meta>

@@ -88,9 +88,14 @@ export const padX = () => (narrow() ? 16 : 32);
 export type Mood = "idle" | "thinking" | "working" | "offline" | "parked";
 /** The one status vocabulary: plans, tasks, turns, reminders. */
 export type Status = "live" | "waiting" | "planned" | "done" | "failed" | "held";
-/** An agent's colour. The host gives each agent one. */
-export type Tone = "green" | "blue" | "violet";
+/** An agent's colour, as the owner picked it, and the rest of its face. */
+export type { Look, Tone } from "../../protocol/src/index.ts";
+import type { Tone } from "../../protocol/src/index.ts";
+
+// Literal names, as above. A tone this app does not know yet (a newer daemon's) is drawn grey.
+const fills = { green: () => token("agent-green"), blue: () => token("agent-blue"), violet: () => token("agent-violet"), teal: () => token("agent-teal"), rose: () => token("agent-rose"), off: () => token("agent-off") };
+const faces = { green: () => token("agent-green-face"), blue: () => token("agent-blue-face"), violet: () => token("agent-violet-face"), teal: () => token("agent-teal-face"), rose: () => token("agent-rose-face"), off: () => token("agent-off-face") };
 
 /** An agent's tone: the face fill and the features drawn on it. Offline is grey whatever the tone. */
-export const toneFill = (t: Tone | "off") => ({ green: token("agent-green"), blue: token("agent-blue"), violet: token("agent-violet"), off: token("agent-off") })[t];
-export const toneFace = (t: Tone | "off") => ({ green: token("agent-green-face"), blue: token("agent-blue-face"), violet: token("agent-violet-face"), off: token("agent-off-face") })[t];
+export const toneFill = (t: Tone | "off") => (fills[t] ?? fills.off)();
+export const toneFace = (t: Tone | "off") => (faces[t] ?? faces.off)();

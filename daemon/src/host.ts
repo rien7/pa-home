@@ -407,7 +407,7 @@ export function createHost(o: HostOptions): Host {
       o.store
         .agents()
         .filter((r) => r.removed)
-        .map((r) => ({ id: r.id, name: r.name, tone: r.tone, removedAt: r.removed!.at, purgeAt: r.removed!.purgeAt, export: r.removed!.export, ...(r.removed!.to ? { to: r.removed!.to } : {}) })),
+        .map((r) => ({ id: r.id, name: r.name, tone: r.tone, ...(r.look ? { look: r.look } : {}), removedAt: r.removed!.at, purgeAt: r.removed!.purgeAt, export: r.removed!.export, ...(r.removed!.to ? { to: r.removed!.to } : {}) })),
     use(id, f) {
       const e = entry(id);
       if (!e.hosted) return null;

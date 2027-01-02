@@ -1,7 +1,7 @@
 {
   "name": "pa-home",
   "id": "com.rien7.pahome",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "build": 1,
   "extensions": {
     "api": "1.0",
@@ -147,6 +147,10 @@
         "agent-blue-face": "#244A80",
         "agent-violet": "#ECE7F6",
         "agent-violet-face": "#4B3A80",
+        "agent-teal": "#DCEFEC",
+        "agent-teal-face": "#1E5A55",
+        "agent-rose": "#F6E3EA",
+        "agent-rose-face": "#7A2D4A",
         "agent-off": "#E8E8E5",
         "agent-off-face": "#8A8A90"
       },
@@ -185,6 +189,10 @@
         "agent-blue-face": "#B3CDF3",
         "agent-violet": "#29233D",
         "agent-violet-face": "#CABDF0",
+        "agent-teal": "#1B3331",
+        "agent-teal-face": "#9FDCD4",
+        "agent-rose": "#3A2129",
+        "agent-rose-face": "#F0B6C9",
         "agent-off": "#26262A",
         "agent-off-face": "#6F6F76"
       }

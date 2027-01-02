@@ -33,7 +33,7 @@ export function DiagnosticsPage(props: { desk: Desk; scope: Scope; onBack?: () =
           <CardHead title="不对的地方" count={wrong().length || ""} />
           <If when={wrong().length} else={<Quiet text={props.desk.link() === "live" ? "没有。agent、插件和消息平台都好好的" : "断开前没有"} />}>
             <Each of={wrong()} key={(x) => `${x.agent.id}/${x.t.id}`}>
-              {(x, i) => <Wrong first={i() === 0} t={x().t} now={s().now} face={props.scope === "all" ? <Face tone={x().agent.tone} mood="idle" size={16} /> : null} />}
+              {(x, i) => <Wrong first={i() === 0} t={x().t} now={s().now} face={props.scope === "all" ? <Face tone={x().agent.tone} look={x().agent.look} mood="idle" size={16} /> : null} />}
             </Each>
           </If>
         </Card>

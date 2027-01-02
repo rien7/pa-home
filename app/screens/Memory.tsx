@@ -43,7 +43,7 @@ function AllAgents(props: { desk: Desk; onScope: (id: string) => void }) {
             const m = () => s().memory.find((x) => x.agent === a().id);
             return (
               <ListRow inCard onPress={() => props.onScope(a().id)}>
-                <Face tone={a().tone} mood={well(a()) ? "idle" : "offline"} size={28} />
+                <Face tone={a().tone} look={a().look} mood={well(a()) ? "idle" : "offline"} size={28} />
                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                   <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{a().name}</Text>
                   <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 1 }}>

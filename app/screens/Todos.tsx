@@ -123,7 +123,7 @@ function WhoDoes(props: { s: Snapshot; agents: string[]; /** The one meant at fi
     <View class="gap-2">
       <Choices label="谁来做" items={by()} value={props.value.by} onChange={(x) => props.onChange(x === "owner" ? { by: "owner" } : { by: "agent", agent: props.value.agent ?? props.usual ?? all()[0] })} />
       <If when={props.value.by === "agent" && all().length > 1}>
-        <Choices label="哪个 agent" items={all().map((id) => ({ id, label: name(id), lead: <Face tone={agentOf(props.s, id)?.tone ?? "blue"} mood="idle" size={20} /> }))} value={props.value.agent ?? null} onChange={(agent) => props.onChange({ by: "agent", agent })} />
+        <Choices label="哪个 agent" items={all().map((id) => ({ id, label: name(id), lead: <Face tone={agentOf(props.s, id)?.tone ?? "blue"} look={agentOf(props.s, id)?.look} mood="idle" size={20} /> }))} value={props.value.agent ?? null} onChange={(agent) => props.onChange({ by: "agent", agent })} />
       </If>
     </View>
   );

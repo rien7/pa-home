@@ -67,7 +67,7 @@ function List(props: { desk: Desk; hosts?: Hosts; scope: Scope; held: Held; form
       <If when={p().kind === "project"}>
         <View class="flex-row gap-1" accessibilityLabel={membersOf(s(), p()).map((a) => a.name).join("、")}>
           <Each of={membersOf(s(), p())} key={(a) => a.id}>
-            {(a) => <Face tone={a().tone} mood="idle" size={20} />}
+            {(a) => <Face tone={a().tone} look={a().look} mood="idle" size={20} />}
           </Each>
         </View>
       </If>
@@ -227,7 +227,7 @@ function ProjectForm(props: { desk: Desk; hosts?: Hosts; form: Form; onForm: (f:
         <TextField grow placeholder="比如 老房翻新" label="名字" value={f().name} onChange={(v) => set({ name: v })} onSubmit={() => void save()} />
       </Field>
       <Field label="谁参与" error={at("agents")} hint={f().project ? "去掉的 agent 就看不到它了，笔记不动" : "只有它们看得到这个项目"}>
-        <Toggles label="谁参与" items={there().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} mood="idle" size={20} /> }))} on={f().agents} onChange={(id, on) => set({ agents: on ? [...f().agents, id] : f().agents.filter((x) => x !== id) })} />
+        <Toggles label="谁参与" items={there().map((a) => ({ id: a.id, label: a.name, lead: <Face tone={a.tone} look={a.look} mood="idle" size={20} /> }))} on={f().agents} onChange={(id, on) => set({ agents: on ? [...f().agents, id] : f().agents.filter((x) => x !== id) })} />
       </Field>
       <Field label="目录（可不填）" error={at("cwd")} hint="为它派出去的 worker 在这里读写文件。留空就在各个 agent 自己的目录里">
         <TextField grow placeholder="~/work" label="目录" value={f().cwd} onChange={(cwd) => set({ cwd })} onSubmit={() => void save()} />

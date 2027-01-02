@@ -62,6 +62,9 @@ describe("making and changing an agent", () => {
     expect(await refused({ cwd: "work" })).toEqual(["invalid", "cwd"]);
     expect(await refused({ cwd: join(place.dir, "nowhere") })).toEqual(["invalid", "cwd"]);
     expect(await refused({ maxWorkers: 0 })).toEqual(["invalid", "maxWorkers"]);
+    expect(await refused({ look: { hat: "tall" } })).toEqual(["invalid", "look"]);
+    expect(await refused({ look: { top: "crown" } })).toEqual(["invalid", "look"]);
+    expect(await refused({ look: "ears" })).toEqual(["invalid", "look"]);
     expect((await desk.snapshot()).agents).toEqual([]);
   });
 
@@ -134,6 +137,20 @@ describe("making and changing an agent", () => {
     await send({ kind: "agent_update", agent: "work", version: 1, spec: spec({ tone: "violet" }) });
     await until(async () => (await view("work"))?.tone === "violet", "the new tone shows");
     expect(host.agents()[0]!.hosted).toBe(was);
+  });
+
+  test("the parts of a face are kept, those at their first left out, and shown without a restart", async () => {
+    place.add({ id: "work", name: "Work" });
+    start();
+    await inState("work", "running");
+    const was = host.agents()[0]!.hosted;
+    await send({ kind: "agent_update", agent: "work", version: 1, spec: spec({ tone: "teal", look: { top: "ears", side: "none", shape: "ghost", eyes: "bar", move: "own" } }) });
+    await until(async () => (await view("work"))?.tone === "teal", "the new face shows");
+    expect((await view("work"))?.look).toEqual({ top: "ears", shape: "ghost", move: "own" });
+    expect(place.store.agent("work")?.look).toEqual({ top: "ears", shape: "ghost", move: "own" });
+    expect(host.agents()[0]!.hosted).toBe(was);
+    await send({ kind: "agent_update", agent: "work", version: 2, spec: spec({ tone: "teal", look: { top: "none" } }) });
+    await until(async () => (await view("work"))?.look === undefined, "no parts is none");
   });
 
   test("the owner's name reaches the chats", async () => {

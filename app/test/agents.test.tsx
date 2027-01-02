@@ -1,7 +1,10 @@
 import { expect, open, test } from "nsh/test";
 import { viaSettings } from "./ways";
 
+import { LOOK_SINCE } from "../../protocol/src/index.ts";
+import { usual } from "../data/fixture";
 import { SELF_WORD } from "../data/words";
+import { blankDraft, lookWith } from "../screens/AgentForm";
 
 /** Who a new one is when it starts from nothing and nobody changed it. */
 const START = ` self ${JSON.stringify(SELF_WORD.start)}`;
@@ -45,7 +48,7 @@ test("the first run: what to call you, a runtime, the first agent, then its chat
   await app.clear("工作目录");
   await app.type("工作目录", "~/work");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"sonnet","cwd":"~/work"}' + START);
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","look":{"top":"antenna"},"runtime":"claude","model":"sonnet","cwd":"~/work"}' + START);
   // Its chat is open, to say the first thing.
   await app.type("消息", "你好");
   await app.press("发送");
@@ -61,8 +64,31 @@ test("settings: what is there is filled in; changed elsewhere meanwhile, a secon
   await app.press("保存");
   expect(app.texts()).toContain("它的设置刚在别处改过。再按一次保存，就按这里填的来");
   await app.press("保存");
-  expect(last(app)).toBe('agent_update new v2 {"name":"办公 PA","tone":"blue","runtime":"claude"}');
+  expect(last(app)).toBe('agent_update new v2 {"name":"办公 PA","tone":"blue","look":{"top":"antenna"},"runtime":"claude"}');
   expect(app.texts()).toContain("办公 PA");
+});
+
+test("its face: a tone and parts, each part one at a time; back at its first, a part is none", async () => {
+  const app = await first();
+  await viaSettings(app, "工作 PA", "运行时与模型");
+  await app.press("青");
+  await app.press("幽灵");
+  await app.press("耳朵");
+  await app.press("跳一下");
+  await app.press("竖条");
+  await app.press("保存");
+  await app.press("保存");
+  expect(last(app)).toBe('agent_update new v2 {"name":"工作 PA","tone":"teal","look":{"top":"ears","shape":"ghost","move":"hop"},"runtime":"claude"}');
+});
+
+test("a new one has the tone and the part on top that fewest have; an older daemon is offered neither parts nor the later tones", () => {
+  const all = [{ ...usual.agents[0]!, tone: "blue" as const, look: { top: "antenna" as const } }, { ...usual.agents[1]!, tone: "green" as const }];
+  expect(blankDraft({ ...usual, agents: all }).spec).toMatchObject({ tone: "violet", look: { top: "ears" } });
+  const old = blankDraft({ ...usual, protocol: LOOK_SINCE - 1, agents: [...all, { ...usual.agents[1]!, id: "x", tone: "violet" as const }] }).spec;
+  expect(old.look).toBe(undefined);
+  expect(["blue", "green", "violet"]).toContain(old.tone);
+  expect(lookWith({ top: "ears" }, "top", "none")).toBe(undefined);
+  expect(lookWith({ top: "ears" }, "eyes", "dot")).toEqual({ top: "ears", eyes: "dot" });
 });
 
 test("pausing goes at once and comes back; removing is held, and can be undone", async () => {
@@ -103,7 +129,7 @@ test("a runtime that does not work leads to its fix, and what was filled in is s
   await app.type("找一个模型", "model-17");
   await app.press("lab/model-17");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","runtime":"pi","model":"lab/model-17"}' + START);
+  expect(last(app)).toBe('agent_create {"name":"生活 PA","tone":"green","look":{"top":"ears"},"runtime":"pi","model":"lab/model-17"}' + START);
 });
 
 test("how hard it thinks and how fast it answers are the model's to offer; another model lets go of what it does not take", async () => {
@@ -127,7 +153,7 @@ test("how hard it thinks and how fast it answers are the model's to offer; anoth
   expect(app.texts()).not.toContain("速度");
   await app.press("高");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","runtime":"claude","model":"haiku","effort":"high"}' + START);
+  expect(last(app)).toBe('agent_create {"name":"工作 PA","tone":"blue","look":{"top":"antenna"},"runtime":"claude","model":"haiku","effort":"high"}' + START);
 });
 
 test("a model that has no levels of thinking asks for none", async () => {

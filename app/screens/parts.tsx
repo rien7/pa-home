@@ -3,7 +3,7 @@
 // an empty card line, and the bar that says the daemon cannot be reached.
 import { Text, token, View } from "nsh";
 
-import { Face, Glyph, Icon, type IconName, Action, type, type Tone } from "../components";
+import { Face, Glyph, Icon, type IconName, Action, type, type Tone, type Look } from "../components";
 import type { Desk } from "../data/desk";
 import type { Hosts } from "../data/hosts";
 import { farBar, linkSaid } from "../data/words";
@@ -17,13 +17,13 @@ export const ofExtension = (id: string): Section => `x:${id}`;
 export const inScope = (scope: Scope, agent: string) => scope === "all" || scope === agent;
 
 /** `bare`: the card names its one source already, and whose it is: nothing is drawn. */
-export function Source(props: { icon: IconName; tone?: Tone; scope: Scope; bare?: boolean }) {
+export function Source(props: { icon: IconName; tone?: Tone; look?: Look; scope: Scope; bare?: boolean }) {
   return (
     <If when={!props.bare}>
     <View class="flex-row items-center gap-2">
       <Icon name={props.icon} size={14} color={token("muted-foreground")} />
       <If when={props.scope === "all" && props.tone}>
-        <Face tone={props.tone!} mood="idle" size={16} />
+        <Face tone={props.tone!} look={props.look} mood="idle" size={16} />
       </If>
     </View>
     </If>

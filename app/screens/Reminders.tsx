@@ -19,10 +19,11 @@ export function weekOf(s: Snapshot, scope: Scope): WeekDay[] {
   const start = new Date(s.now);
   start.setHours(0, 0, 0, 0);
   const tone = (agent: string) => agentOf(s, agent)?.tone ?? "blue";
+  const look = (agent: string) => agentOf(s, agent)?.look;
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(start.getTime() + i * 86_400_000);
-    const reminders = s.reminders.filter((r) => inScope(scope, r.agent) && sameDay(r.at, d.getTime())).map((r) => ({ when: r.at, at: hm(r.at), title: r.text, tone: tone(r.agent), project: forProject(s, r.project), done: r.at < s.now }));
-    const rules = s.rules.filter((r) => r.state === "on" && r.nextAt !== undefined && inScope(scope, r.agent) && sameDay(r.nextAt, d.getTime())).map((r) => ({ when: r.nextAt!, at: hm(r.nextAt!), title: r.title, tone: tone(r.agent), project: forProject(s, r.project), done: false }));
+    const reminders = s.reminders.filter((r) => inScope(scope, r.agent) && sameDay(r.at, d.getTime())).map((r) => ({ when: r.at, at: hm(r.at), title: r.text, tone: tone(r.agent), look: look(r.agent), project: forProject(s, r.project), done: r.at < s.now }));
+    const rules = s.rules.filter((r) => r.state === "on" && r.nextAt !== undefined && inScope(scope, r.agent) && sameDay(r.nextAt, d.getTime())).map((r) => ({ when: r.nextAt!, at: hm(r.nextAt!), title: r.title, tone: tone(r.agent), look: look(r.agent), project: forProject(s, r.project), done: false }));
     return {
       day: i === 0 ? "今天" : i === 1 ? "明天" : WEEKDAY[d.getDay()]!,
       date: `${d.getMonth() + 1}/${d.getDate()}`,
@@ -85,7 +86,7 @@ export function RulesCard(props: { desk: Desk; scope: Scope }) {
                 ]}
               >
                 <If when={props.scope === "all"}>
-                  <Face tone={agentOf(s(), r().agent)?.tone ?? "blue"} mood="idle" size={20} />
+                  <Face tone={agentOf(s(), r().agent)?.tone ?? "blue"} look={agentOf(s(), r().agent)?.look} mood="idle" size={20} />
                 </If>
                 <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                   <View class="flex-row flex-wrap items-center gap-2">

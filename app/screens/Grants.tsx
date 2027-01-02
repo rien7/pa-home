@@ -68,7 +68,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                 {(g, i) => (
                   <ActRow title="长期允许" first={i() === 0} top acts={[{ label: "收回", name: phone() ? `收回：${grantWhat(g(), s())}` : undefined, tone: phone() ? "danger" : "plain", onPress: () => revoke(g()) }]}>
                     <View style={{ paddingTop: 2 }}>
-                      <Face tone={toneOf(g().agent)} mood="idle" size={24} />
+                      <Face tone={toneOf(g().agent)} look={agentOf(s(), g().agent)?.look} mood="idle" size={24} />
                     </View>
                     <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                       <Text style={{ ...type.body, ...num, color: token("foreground") }}>{grantWhat(g(), s())}</Text>
@@ -97,7 +97,7 @@ export function GrantsPage(props: { desk: Desk; scope: Scope }) {
                       </Text>
                     </View>
                     <If when={props.scope === "all"}>
-                      <Face tone={toneOf(a().agent)} mood="idle" size={16} />
+                      <Face tone={toneOf(a().agent)} look={agentOf(s(), a().agent)?.look} mood="idle" size={16} />
                     </If>
                   </Row>
                 )}

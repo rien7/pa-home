@@ -42,7 +42,7 @@ function TaskLanes(props: { s: Snapshot; tasks: TaskView[] }) {
           ...(underWay(t) ? {} : { end: hm(t.lastAt) }),
           ...(t.status === "waiting" || t.status === "question" ? { waitFrom: hm(t.lastAt) } : {}),
           status: taskStatus(t.status),
-          lead: <Face tone={agentOf(props.s, t.agent)?.tone ?? "blue"} mood="idle" size={16} />,
+          lead: <Face tone={agentOf(props.s, t.agent)?.tone ?? "blue"} look={agentOf(props.s, t.agent)?.look} mood="idle" size={16} />,
         }))}
       />
     </If>
@@ -78,7 +78,7 @@ function TaskRow(props: { s: Snapshot; t: TaskView; wide: boolean; first: boolea
   const when = () => (underWay(t()) ? `${hm(t().startedAt)} 起` : `${hm(t().startedAt)}–${hm(t().lastAt)}`);
   const from = () => [t().profile, originOf(props.s, t().agent, t().origin)].filter(Boolean).join(" · ");
   const where = () => [from(), forProject(props.s, t().project)].filter(Boolean).join(" · ");
-  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
+  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} look={agentOf(props.s, t().agent)?.look} mood="idle" size={size} />;
   const stop = () => (
     <If when={canStop(t())}>
       <Action tone="danger" label="停止" name={`停止「${t().title}」`} onPress={props.onStop} />
@@ -345,7 +345,7 @@ export function TaskPage(props: { desk: Desk; agent: string; id: string; onBack:
                 <Each of={task().lines}>
                   {(e) => (
                     <View class="flex-row gap-3">
-                      <Face tone={agent()?.tone ?? "blue"} mood={e().by === task().worker ? "working" : "idle"} size={24} worker={e().by === task().worker ? workerNo(s(), task()) : undefined} />
+                      <Face tone={agent()?.tone ?? "blue"} look={agent()?.look} mood={e().by === task().worker ? "working" : "idle"} size={24} worker={e().by === task().worker ? workerNo(s(), task()) : undefined} />
                       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                         <View class="flex-row items-center gap-2">
                           <Text style={{ ...type.caption, fontWeight: "600", color: token("foreground") }}>{who(e().by)}</Text>

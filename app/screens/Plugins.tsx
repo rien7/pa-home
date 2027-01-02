@@ -80,7 +80,7 @@ function Servers(props: { agent: AgentView; s: Snapshot; desk: Desk; form: Plugi
   return (
     <Card gap={0}>
       <View class="flex-row items-center gap-3">
-        <Face tone={props.agent.tone} mood={props.agent.up ? "idle" : "offline"} size={20} />
+        <Face tone={props.agent.tone} look={props.agent.look} mood={props.agent.up ? "idle" : "offline"} size={20} />
         <View class="flex-1">
           <CardHead title={props.agent.name} count={ones().length || ""} />
         </View>

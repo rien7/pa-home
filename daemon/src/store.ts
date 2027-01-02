@@ -3,7 +3,7 @@
 // projects with their notes. Each agent's own data (inbox, tasks, notes, journal) is in its directory, not here.
 
 import { Database } from "bun:sqlite";
-import type { AgentSpec, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
+import type { AgentSpec, Look, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
 import { type ActionLog, actionLog } from "./actions.ts";
 import { type DeviceStore, deviceStore } from "./devices.ts";
 import { type PushStore, pushStore } from "./push.ts";
@@ -201,12 +201,15 @@ const MIGRATIONS = [
      device integer,
      at integer not null
    );`,
+  // The parts of an agent's face besides its tone (`Look`), as JSON.
+  "alter table agents add column look text;",
 ];
 
 type Raw = {
   id: string;
   name: string;
   tone: Tone;
+  look: string | null;
   /** No longer kept: where an agent runs is the computer its daemon is on, as the app names it. Written empty. */
   host: string;
   runtime: string;
@@ -230,6 +233,7 @@ const rowOf = (r: Raw): AgentRow => ({
   id: r.id,
   name: r.name,
   tone: r.tone,
+  ...(r.look ? { look: JSON.parse(r.look) as Look } : {}),
   runtime: r.runtime,
   ...(r.model ? { model: r.model } : {}),
   ...(r.effort ? { effort: r.effort } : {}),
@@ -294,7 +298,7 @@ export function openStore(path: string): Store {
       db.run(`pragma user_version = ${v + 1}`);
     })();
 
-  const spec = (a: AgentSpec) => [a.name, a.tone, "", a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null, a.effort ?? null, a.serviceTier ?? null];
+  const spec = (a: AgentSpec) => [a.name, a.tone, "", a.runtime, a.model ?? null, a.cwd ?? null, a.maxWorkers ?? null, a.approvals ?? null, a.effort ?? null, a.serviceTier ?? null, a.look ? JSON.stringify(a.look) : null];
   const get = (key: string) => (db.query("select value from meta where key = ?").get(key) as { value: string } | null)?.value ?? null;
   const set = (key: string, value: string) => void db.query("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value").run(key, value);
   const actions = actionLog(db);
@@ -315,11 +319,11 @@ export function openStore(path: string): Store {
     },
     add: (a) =>
       void db
-        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, approvals, effort, service_tier, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .query("insert into agents (id, name, tone, host, runtime, model, cwd, max_workers, approvals, effort, service_tier, look, dir, paused, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(a.id, ...spec(a), a.dir, a.paused ? 1 : 0, a.createdAt),
     update: (id, version, a) =>
       db
-        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, effort = ?, service_tier = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
+        .query("update agents set name = ?, tone = ?, host = ?, runtime = ?, model = ?, cwd = ?, max_workers = ?, approvals = ?, effort = ?, service_tier = ?, look = ?, version = version + 1 where id = ? and version = ? and removed_at is null")
         .run(...spec(a), id, version).changes === 1,
     setPaused: (id, paused) => void db.query("update agents set paused = ? where id = ?").run(paused ? 1 : 0, id),
     setRemoved: (id, r) => void db.query("update agents set removed_at = ?, purge_at = ?, export = ?, moved_to = ? where id = ?").run(r?.at ?? null, r?.purgeAt ?? null, r?.export ?? null, r?.to ?? null, id),

@@ -47,6 +47,7 @@ function cardOf(a: DeskAgent): Omit<AgentView, "turn" | "calls" | "next" | "held
     id: row.id,
     name: row.name,
     tone: row.tone,
+    ...(row.look ? { look: row.look } : {}),
     runtime: row.runtime,
     ...(row.model ? { model: row.model } : {}),
     ...(row.effort ? { effort: row.effort } : {}),

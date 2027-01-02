@@ -7,7 +7,7 @@ import { Stage } from "../sketches/stage";
 
 const options: AskOption[] = [{ label: "允许一次", primary: true, recommended: true }, { label: "这一周都允许" }, { label: "拒绝", stop: true }];
 const params = defineParams({
-  tone: { type: "select", default: "blue", options: ["green", "blue", "violet"] },
+  tone: { type: "select", default: "blue", options: ["green", "blue", "violet", "teal", "rose"] },
   kind: { type: "text", default: "要授权" },
   where: { type: "text", default: "工作 PA · 整理报销" },
   expires: { type: "text", default: "16:00" },

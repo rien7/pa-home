@@ -381,7 +381,7 @@ export function Root(props: { desk: Desk; hosts?: Hosts; alerts?: Alerts; extend
               <View class="flex-1">
                 <LinkBar desk={props.desk} hosts={several() || nowhere() ? props.hosts : undefined} onHosts={toHosts} />
                 <AppShell
-                  agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
+                  agents={snap().agents.map((a) => ({ id: a.id, name: a.name, sub: subOf(a, snap()), tone: a.tone, look: a.look, mood: moodOf(a, snap()), badge: openAsks(snap(), a.id).length > 0, group: groupOf(a.id) }))}
                   sections={sections(snap())}
                   all={false}
                   title={nav().scope !== "all" && OWN.includes(section()) ? titleOf(snap(), nav(), [], false) : section() === "agent" ? titleOf(snap(), nav(), [], !!draft()?.agent) : undefined}
