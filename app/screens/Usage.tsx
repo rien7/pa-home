@@ -132,7 +132,7 @@ export function Days(props: { s: Snapshot; agent: AgentView }) {
   return (
     <Card gap={12}>
       <View class="flex-row items-center gap-3">
-        <Face tone={props.agent.tone} mood={props.agent.up ? "idle" : "offline"} size={20} />
+        <Face tone={props.agent.tone} look={props.agent.look} mood={props.agent.up ? "idle" : "offline"} size={20} />
         <View class="flex-1">
           <CardHead title={props.agent.name} count={sum() ? `两周 ${short(sum())}${cost() ? ` · ${money(cost())}` : ""}` : ""} />
         </View>

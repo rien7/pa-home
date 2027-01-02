@@ -52,6 +52,7 @@ export function LiveAsk(props: { desk: Desk; ask: () => AskView; lead: boolean; 
   return (
     <AskCard
       tone={agent()?.tone ?? "blue"}
+      look={agent()?.look}
       kind={askKindWord[props.ask().kind]}
       where={askWhere(props.ask(), s())}
       title={props.ask().title}

@@ -15,7 +15,7 @@ import { TextField } from "../base/TextField";
 import { Action } from "../base/Button";
 import { Glyph } from "../status/Glyph";
 import { Meter } from "../status/Meter";
-import { num, type, type Status, type Tone } from "../theme";
+import { num, type, type Status, type Tone, type Look } from "../theme";
 import { CallLine } from "./CallLine";
 import { Meta } from "../base/Words";
 
@@ -49,6 +49,7 @@ export type AskAnswer = {
 
 type Props = {
   tone: Tone;
+  look?: Look;
   kind: string;
   where: string;
   expires?: string;
@@ -80,7 +81,7 @@ function Answered(props: Props & { answer: AskAnswer }) {
   return (
     <View class="gap-1" style={{ paddingVertical: 12 }} accessibilityLiveRegion="polite">
       <View class="flex-row items-center gap-2">
-        <Face tone={props.tone} mood="idle" size={18} />
+        <Face tone={props.tone} look={props.look} mood="idle" size={18} />
         <Glyph status={glyphOf(a())} size={10} />
         <Text style={{ ...type.caption, color: headColor(), fontWeight: "600", maxWidth: "55%", numberOfLines: 1 }}>{headOf(a())}</Text>
         <Meta one>{props.where}</Meta>
@@ -127,7 +128,7 @@ function Open(props: Props & { draft: Signal<string> }) {
   return (
     <View class="gap-2" style={{ paddingVertical: 12 }}>
       <View class="flex-row items-center gap-2">
-        <Face tone={props.tone} mood="idle" size={18} />
+        <Face tone={props.tone} look={props.look} mood="idle" size={18} />
         <Glyph status="waiting" size={10} />
         <Text style={{ ...type.caption, color: token("wait"), fontWeight: "600", maxWidth: "40%", numberOfLines: 1 }}>{props.kind}</Text>
         <Meta one>{props.where}</Meta>

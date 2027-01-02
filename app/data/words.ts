@@ -1,7 +1,7 @@
 // How the daemon's data reads on screen: the app's words and the components'
 // states. Pure: everything a function needs comes in its arguments.
 import type { AskOption as CardOption, DayMark, Mood, Status } from "../components";
-import { OLDEST_DAEMON, PROJECT_FIELD, PROTOCOL, SELF_MAX, SELF_NOTE } from "../../protocol/src/index.ts";
+import { LOOK, type Look, type LookPart, OLDEST_DAEMON, PROJECT_FIELD, PROTOCOL, SELF_MAX, SELF_NOTE } from "../../protocol/src/index.ts";
 import type { Pace, QuotaWarning } from "./usage";
 import type { Desk, Link } from "./desk";
 import { API, type ExtensionState } from "./extensions";
@@ -1372,3 +1372,19 @@ export function judgedWord(j: AttentionJudged, v: AttentionView): string {
 
 /** Of the owner's log: a concern, or a source. */
 export const changeWord = (s: Snapshot, c: AttentionChange) => (c.kind === "concern" ? `「${c.label}」` : sourceLine(s, c));
+
+/** The parts of an agent's face (`Look`), and what each can be. */
+export const lookPartWord: Record<LookPart, string> = { shape: "外形", top: "顶上", side: "两侧和底下", skin: "底纹", eyes: "眼睛", move: "指针移上去时" };
+export const lookWord: { [K in LookPart]: Record<(typeof LOOK)[K][number], string> } = {
+  shape: { square: "圆角方", squarer: "更方", tall: "竖长", wide: "横宽", ghost: "幽灵", bell: "钟形", tilt: "歪一点" },
+  top: { none: "没有", antenna: "天线", ears: "耳朵", sprout: "叶芽", tuft: "发髻", horn: "角", bulb: "灯泡", twin: "双天线" },
+  side: { none: "没有", phones: "耳机", bolts: "螺栓", feelers: "触角", bow: "领结", scarf: "围巾", feet: "小脚", wings: "小翅膀" },
+  skin: { none: "没有", cap: "刘海", chin: "下巴", split: "斜分", cheeks: "腮红", freckles: "雀斑", stripe: "条纹", corner: "角块" },
+  eyes: { bar: "竖条", dot: "圆点", wide: "扁", apart: "分开", close: "靠拢", high: "偏上", low: "偏下" },
+  move: { none: "不动", blink: "眨眼", hop: "跳一下", tilt: "歪头", wiggle: "摇摆", look: "左右看", own: "顶上和两侧的自己动" },
+};
+/** A look, as the parts it has: 「顶上耳朵、外形幽灵」; none, 「没有装饰」. */
+export const lookSaid = (look: Look | undefined) => {
+  const parts = (Object.keys(LOOK) as LookPart[]).filter((k) => look?.[k] && look[k] !== LOOK[k][0]);
+  return parts.length ? parts.map((k) => `${lookPartWord[k]}${(lookWord[k] as Record<string, string>)[look![k]!] ?? look![k]}`).join("、") : "没有装饰";
+};

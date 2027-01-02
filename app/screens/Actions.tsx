@@ -96,7 +96,7 @@ function Done(props: { a: ActionView; s: Snapshot; all: boolean; wide: boolean; 
       </If>
       <If when={props.all}>
         <View style={{ width: 16, paddingTop: 3 }}>
-          <If when={props.a.agent && agentOf(props.s, props.a.agent.id)}>{(g) => <Face tone={g().tone} mood="idle" size={16} />}</If>
+          <If when={props.a.agent && agentOf(props.s, props.a.agent.id)}>{(g) => <Face tone={g().tone} look={g().look} mood="idle" size={16} />}</If>
         </View>
       </If>
       <View class="flex-1 gap-1" style={{ minWidth: 0 }}>

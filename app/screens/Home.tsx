@@ -58,6 +58,7 @@ export function Presence(props: { s: Snapshot; agent: AgentView; on?: string; on
     <AgentCard
       name={props.agent.name}
       tone={props.agent.tone}
+      look={props.agent.look}
       mood={moodOf(props.agent, props.s)}
       status={[awayOf(props.agent) ? undefined : props.on, statusOf(props.agent, props.s)].filter(Boolean).join(" · ")}
       waiting={openAsks(props.s, props.agent.id).length}
@@ -77,6 +78,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; /** The card names 
   const tasks = () => props.s.tasks.filter((t) => inScope(props.scope, t.agent) && underWay(t));
   const bg = () => props.s.agents.filter((a) => inScope(props.scope, a.id) && a.background);
   const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
+  const look = (id: string) => props.s.agents.find((a) => a.id === id)?.look;
   return (
     <View>
       <If when={!tasks().length && !bg().length}>
@@ -84,7 +86,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; /** The card names 
       </If>
       <Each of={tasks()} key={(t) => `${t.agent}/${t.id}`}>
         {(t, i) => (
-          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} scope={props.scope} bare={props.bare} />} onPress={phone() ? () => props.onTask?.(t().agent, t().id) : undefined}>
+          <Entry first={i() === 0} lead={<Glyph status={taskStatus(t().status)} />} title={t().title} sub={[forProject(props.s, t().project), taskLine(t())].filter(Boolean).join(" · ")} at={`${hm(t().startedAt)} 起`} tail={<Source icon="tasks" tone={tone(t().agent)} look={look(t().agent)} scope={props.scope} bare={props.bare} />} onPress={phone() ? () => props.onTask?.(t().agent, t().id) : undefined}>
             <If when={stepsOf(t())}>
               {(st) => (
                 <View class="flex-row items-center gap-2" style={{ paddingTop: 2 }}>
@@ -100,7 +102,7 @@ export function UnderWay(props: { s: Snapshot; scope: Scope; /** The card names 
         )}
       </Each>
       <Each of={bg()}>
-        {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} scope={props.scope} bare={props.bare} />} />}
+        {(a, i) => <Entry first={!tasks().length && i() === 0} lead={<Glyph status="live" />} title={a().background!.name} sub={`后台 · ${since(a().background!.startedAt, props.s.now)}`} tail={<Source icon="now" tone={a().tone} look={a().look} scope={props.scope} bare={props.bare} />} />}
       </Each>
     </View>
   );
@@ -145,7 +147,7 @@ export function Next(props: { s: Snapshot; scope: Scope; /** The card names its 
             at={dayShort(r().at, props.s.now) === "今天" ? hm(r().at) : `${dayShort(r().at, props.s.now)} ${hm(r().at)}`}
             title={r().title}
             sub={r().sub}
-            tail={<Source icon={r().icon} tone={r().agent.tone} scope={props.scope} bare={props.bare} />}
+            tail={<Source icon={r().icon} tone={r().agent.tone} look={r().agent.look} scope={props.scope} bare={props.bare} />}
           />
         )}
       </Each>
@@ -157,6 +159,7 @@ export function Next(props: { s: Snapshot; scope: Scope; /** The card names its 
 export function Recent(props: { s: Snapshot; scope: Scope; /** The card names its one source: rows draw no source icon. */ bare?: boolean; hours?: number; limit?: number }) {
   const from = () => props.s.now - (props.hours ?? 3) * 3600_000;
   const tone = (id: string) => props.s.agents.find((a) => a.id === id)?.tone;
+  const look = (id: string) => props.s.agents.find((a) => a.id === id)?.look;
   type Line = { key: string; at: number; status: Status; title: string; sub: string; icon: IconName; agent: string };
   const lines = (): Line[] =>
     [
@@ -188,7 +191,7 @@ export function Recent(props: { s: Snapshot; scope: Scope; /** The card names it
         <Quiet text="这几个小时没什么事" />
       </If>
       <Each of={lines()} key={(l) => l.key}>
-        {(l, i) => <Entry first={i() === 0} lead={<Glyph status={l().status} />} at={hm(l().at)} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} scope={props.scope} bare={props.bare} />} />}
+        {(l, i) => <Entry first={i() === 0} lead={<Glyph status={l().status} />} at={hm(l().at)} title={l().title} sub={l().sub} tail={<Source icon={l().icon} tone={tone(l().agent)} look={look(l().agent)} scope={props.scope} bare={props.bare} />} />}
       </Each>
       <If when={quiet().length}>
         <Entry first={!lines().length} lead={<Glyph status="done" />} at={`${quiet().length} 轮`} title="看过，没有要做的" sub="醒来看了一眼，没调用工具也没说话" dim tail={<Source icon="journal" scope={props.scope} bare={props.bare} />} />
@@ -253,7 +256,7 @@ export function Home(props: { desk: Desk; updates?: Updates; scope: Scope; alert
       >
         <AgentRoster
           now={hm(s().now)}
-          agents={agents().map((a) => ({ id: a.id, name: a.name, group: props.groupOf?.(a.id), tone: a.tone, mood: moodOf(a, s()), status: [props.groupOf?.(a.id) && awayOf(a) ? undefined : statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id), ...(props.onAgent ? { onPress: () => props.onAgent!(a.id) } : {}) }))}
+          agents={agents().map((a) => ({ id: a.id, name: a.name, group: props.groupOf?.(a.id), tone: a.tone, look: a.look, mood: moodOf(a, s()), status: [props.groupOf?.(a.id) && awayOf(a) ? undefined : statusOf(a, s()), openWord(a, s(), 1)].filter(Boolean).join(" · "), waiting: openAsks(s(), a.id).length, fix: fixOf(a, props.onFix), marks: dayMarks(s(), a.id), ...(props.onAgent ? { onPress: () => props.onAgent!(a.id) } : {}) }))}
         />
       </If>
       <View style={cols()}>

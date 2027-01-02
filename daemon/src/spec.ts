@@ -2,12 +2,11 @@
 // change of them asks for.
 
 import { statSync } from "node:fs";
-import type { AgentField, AgentSpec, Tone } from "../../protocol/src/index.ts";
+import { type AgentField, type AgentSpec, LOOK, type Look, type LookPart, type Tone, TONES } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
 import { Refused } from "./refused.ts";
 import { isMode } from "./settings.ts";
 
-const TONES = new Set<Tone>(["green", "blue", "violet"]);
 const MAX_WORKERS = 8;
 
 const refuse = (field: AgentField, why: string): never => {
@@ -32,7 +31,8 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   const name = text("name", given.name);
   if (!name) refuse("name", "empty");
   if (name.length > 40) refuse("name", "too long");
-  if (!TONES.has(given.tone)) refuse("tone", "unknown");
+  if (!(TONES as readonly Tone[]).includes(given.tone)) refuse("tone", "unknown");
+  const look = cleanLook(given.look);
   const runtime = text("runtime", given.runtime);
   if (!runtime) refuse("runtime", "empty");
   const model = text("model", given.model);
@@ -48,7 +48,22 @@ export function cleanSpec(given: AgentSpec): AgentSpec {
   if (n !== undefined && n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_WORKERS)) refuse("maxWorkers", `1 to ${MAX_WORKERS}`);
   const mode = given.approvals;
   if (mode !== undefined && mode !== null && !isMode(mode)) refuse("approvals", "unknown");
-  return { name, tone: given.tone, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
+  return { name, tone: given.tone, ...(look ? { look } : {}), runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(cwd ? { cwd } : {}), ...(n ? { maxWorkers: n } : {}), ...(mode ? { approvals: mode } : {}) };
+}
+
+/** The parts of a face, each known; a part at its first is left out, and no parts at all is none. */
+export function cleanLook(given: unknown): Look | undefined {
+  if (given === undefined || given === null) return undefined;
+  if (typeof given !== "object" || Array.isArray(given)) return refuse("look", "not parts");
+  const out: Record<string, string> = {};
+  for (const [part, v] of Object.entries(given)) {
+    const list = (LOOK as Record<string, readonly string[]>)[part];
+    if (!list) refuse("look", `no part ${part}`);
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string" || !list!.includes(v)) refuse("look", `${part}: unknown`);
+    if (v !== list![0]) out[part as LookPart] = v as string;
+  }
+  return Object.keys(out).length ? (out as Look) : undefined;
 }
 
 /** Whether the agent must start again for the change; its face is only shown. */

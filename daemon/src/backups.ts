@@ -9,7 +9,7 @@
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARCHIVE_PIECE, type BackupView, type Settings, type Snapshot, type Tone } from "../../protocol/src/index.ts";
+import { ARCHIVE_PIECE, type BackupView, type Look, type Settings, type Snapshot, type Tone } from "../../protocol/src/index.ts";
 import pkg from "../package.json";
 import { firstFile, stamp, tar, whole } from "./archive.ts";
 import { exported } from "./export.ts";
@@ -32,7 +32,7 @@ interface Manifest {
   daemon: string;
   owner?: string;
   settings: Settings;
-  agents: { id: string; name: string; tone: Tone; runtime: string; paused: boolean }[];
+  agents: { id: string; name: string; tone: Tone; look?: Look; runtime: string; paused: boolean }[];
   templates: Template[];
 }
 
@@ -122,9 +122,9 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
       seen.set(
         key,
         m
-          ? { path, of: "all", at: m.madeAt, bytes: size, ...(AUTO.test(path) ? { auto: true } : {}), agents: m.agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime })) }
+          ? { path, of: "all", at: m.madeAt, bytes: size, ...(AUTO.test(path) ? { auto: true } : {}), agents: m.agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, ...(a.look ? { look: a.look } : {}), runtime: a.runtime })) }
           : agent
-            ? { path, of: "agent", at: x.exportedAt, bytes: size, agents: [{ id: agent.id, name: agent.name, tone: agent.tone, runtime: agent.runtime }] }
+            ? { path, of: "agent", at: x.exportedAt, bytes: size, agents: [{ id: agent.id, name: agent.name, tone: agent.tone, ...(agent.look ? { look: agent.look } : {}), runtime: agent.runtime }] }
             : p
               ? { path, of: "project", project: { kind: p.id === OWNERS.id ? "owner" : "project", name: p.name }, at: p.exportedAt, bytes: size, agents: [] }
               : null,
@@ -150,7 +150,7 @@ export function createBackups(o: { host: Host; now?: () => number; log?: (line: 
             daemon: pkg.version,
             ...(o.host.owner().name ? { owner: o.host.owner().name } : {}),
             settings: o.host.settings(),
-            agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, runtime: a.runtime, paused: a.paused })),
+            agents: agents.map((a) => ({ id: a.id, name: a.name, tone: a.tone, ...(a.look ? { look: a.look } : {}), runtime: a.runtime, paused: a.paused })),
             templates: o.host.templates.all(),
           };
           writeFileSync(join(staging, "backup.json"), JSON.stringify(about, null, 2));

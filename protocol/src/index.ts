@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 44;
+export const PROTOCOL = 45;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -118,7 +118,28 @@ export interface PushTargetView {
   at: number;
 }
 
-export type Tone = "green" | "blue" | "violet";
+export const TONES = ["blue", "green", "violet", "teal", "rose"] as const;
+export type Tone = (typeof TONES)[number];
+
+/**
+ * What an agent's face has besides its tone, each part one of its list; the
+ * first of each is what it has when the part is absent. The owner picks them;
+ * the app draws them, whatever the agent is doing.
+ */
+export const LOOK = {
+  shape: ["square", "squarer", "tall", "wide", "ghost", "bell", "tilt"],
+  top: ["none", "antenna", "ears", "sprout", "tuft", "horn", "bulb", "twin"],
+  side: ["none", "phones", "bolts", "feelers", "bow", "scarf", "feet", "wings"],
+  skin: ["none", "cap", "chin", "split", "cheeks", "freckles", "stripe", "corner"],
+  eyes: ["bar", "dot", "wide", "apart", "close", "high", "low"],
+  /** Played once when the pointer comes over the face. */
+  move: ["none", "blink", "hop", "tilt", "wiggle", "look", "own"],
+} as const;
+export type LookPart = keyof typeof LOOK;
+/** Only the parts not at their first. */
+export type Look = { [K in LookPart]?: (typeof LOOK)[K][number] };
+/** The first protocol that has a look and the tones after the first three: an app offers them only to a daemon that does. */
+export const LOOK_SINCE = 45;
 
 /** Why a turn began (`TurnReason` of @rien7/agent/run). */
 export type TurnReason = "person" | "agent" | "auto" | "follow_up" | "retry" | "recover" | "runtime";
@@ -137,6 +158,8 @@ export type ApprovalMode = "ask" | "allow" | "deny";
 export interface AgentSpec {
   name: string;
   tone: Tone;
+  /** Absent: none of the parts. */
+  look?: Look;
   /** An oar runtime id (`claude`, `codex`, …). */
   runtime: string;
   /** Absent: the runtime's own default. */
@@ -1220,6 +1243,7 @@ export interface RemovedAgent {
   id: string;
   name: string;
   tone: Tone;
+  look?: Look;
   removedAt: number;
   purgeAt: number;
   /** The archive of its data, on the daemon's machine. It stays when the data goes. */
@@ -1336,7 +1360,7 @@ export interface BackupView {
   /** Made by itself: it goes when there are newer ones enough. */
   auto?: true;
   /** `here`: that agent is among the running or removed ones, and would be replaced. */
-  agents: { id: string; name: string; tone: Tone; runtime: string; here?: true }[];
+  agents: { id: string; name: string; tone: Tone; look?: Look; runtime: string; here?: true }[];
 }
 
 /** Most of an archive that goes in one piece, either way. */

@@ -49,7 +49,7 @@ function List(props: { days: WeekDay[]; beside: boolean }) {
                 {(x) => (
                   <View class="flex-row items-center gap-3" style={{ minHeight: 28 }}>
                     <Text style={{ ...type.body, ...num, color: x().done ? token("muted-foreground") : token("foreground"), width: 44 }}>{x().at}</Text>
-                    <Face tone={x().tone} mood="idle" size={16} />
+                    <Face tone={x().tone} look={x().look} mood="idle" size={16} />
                     <Text class="flex-1" style={{ ...type.body, color: x().done ? token("muted-foreground") : token("foreground") }}>
                       {x().title}
                     </Text>

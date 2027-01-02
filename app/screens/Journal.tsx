@@ -72,7 +72,7 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
                 {(a, i) => (
                   <View class="flex-row items-start gap-3">
                     <View class="flex-row items-center gap-2" style={{ width: 88, paddingTop: 2 }}>
-                      <Face tone={a().tone} mood="idle" size={16} />
+                      <Face tone={a().tone} look={a().look} mood="idle" size={16} />
                       <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 1 }}>{a().name}</Text>
                     </View>
                     <View class="flex-1">
@@ -95,7 +95,7 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
                         <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 2 }}>{r().turns[0]!.failure ?? r().shape}</Text>
                         <Meta>{`${r().turns.length} 次 · ${span(r().turns, s().now)}`}</Meta>
                       </View>
-                      <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} mood="idle" size={16} />}</Each>
+                      <Each of={[...new Set(r().turns.map((t) => t.agent))]}>{(id) => <Face tone={agentOf(s(), id())?.tone ?? "blue"} look={agentOf(s(), id())?.look} mood="idle" size={16} />}</Each>
                     </ActRow>
                   )}
                 </Each>
@@ -131,7 +131,7 @@ function Turns(props: { desk: Desk; scope: Scope; open?: { agent: string; id: st
 function TurnRow(props: { s: Snapshot; t: TurnView; wide: boolean; /** Of the longest one's time. */ share: number; selected: boolean; onPress: () => void }) {
   const t = () => props.t;
   const about = () => t().focus.map((f) => streamName(props.s, t().agent, f)).join("、") || "没有对象";
-  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={size} />;
+  const face = (size: number) => <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} look={agentOf(props.s, t().agent)?.look} mood="idle" size={size} />;
   const result = () => <Text class={props.wide ? undefined : "flex-1"} style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{turnResult(t())}</Text>;
   return (
     <If
@@ -214,7 +214,7 @@ function TurnDetail(props: { s: Snapshot; t: TurnView; onStream?: OnStream }) {
           <Glyph status={turnStatus(t())} />
           <Text style={{ ...type.caption, ...num, color: token("muted-foreground") }}>{`${hm(t().startedAt)} · ${reasonWord[t().reason]}`}</Text>
           <View class="flex-1" />
-          <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} mood="idle" size={20} />
+          <Face tone={agentOf(props.s, t().agent)?.tone ?? "blue"} look={agentOf(props.s, t().agent)?.look} mood="idle" size={20} />
         </View>
         <Text style={{ ...type.title, color: token("foreground"), numberOfLines: 2 }}>{turnResult(t())}</Text>
         <Text style={{ ...type.body, color: token("muted-foreground") }}>

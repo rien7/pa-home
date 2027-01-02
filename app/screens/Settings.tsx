@@ -260,7 +260,7 @@ function Leave(props: { desk: Desk; s: Snapshot; onEdit: (agent: string) => void
           <Each of={own()} key={(a) => a.id}>
             {(a, i) => (
               <Row first={i() === 0} onPress={phone() ? () => props.onEdit(a().id) : undefined}>
-                <Face tone={a().tone} mood="idle" size={20} />
+                <Face tone={a().tone} look={a().look} mood="idle" size={20} />
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{nameThen(a().name, `单独设了：${modeWord[a().approvals!].label}`)}</Text>
                 <If when={!phone()}>
                   <Action go label="去改" onPress={() => props.onEdit(a().id)} />

@@ -62,7 +62,7 @@ export function templateStore(db: Database): TemplateStore {
 }
 
 /** An agent's settings, as far as another may have the same. */
-export const specOf = ({ tone, runtime, model, effort, serviceTier, maxWorkers, approvals }: AgentSpec): TemplateView["spec"] => ({ tone, runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) });
+export const specOf = ({ tone, look, runtime, model, effort, serviceTier, maxWorkers, approvals }: AgentSpec): TemplateView["spec"] => ({ tone, ...(look ? { look } : {}), runtime, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}), ...(maxWorkers ? { maxWorkers } : {}), ...(approvals ? { approvals } : {}) });
 
 export async function startOf(h: HostedAgent): Promise<Start> {
   return { ...(await notesOf(h.memory.space())), plugins: h.servers.shapes(), packages: h.packages.shapes() };

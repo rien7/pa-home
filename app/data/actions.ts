@@ -1,18 +1,19 @@
 // How a line of the owner's own log reads. Pure, like `words.ts`.
 import type { ActionView, AgentField, AgentSpec, CommandResult, Did, InProject, Settings, Snapshot, Tone } from "../../protocol/src/index.ts";
-import { askModeWord, bridgeName, changeWord, levelWord, providerWord, clockWord, dayWord, doesWord, effortWord, hm, languages, modeWord, mountThen, nameThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
+import { askModeWord, bridgeName, changeWord, levelWord, providerWord, clockWord, dayWord, doesWord, effortWord, hm, languages, lookSaid, modeWord, mountThen, nameThen, privateThen, refusalWord, runtimeName, tierWord, zones } from "./words";
 
 /** A note's line without its bullet. */
 const bare = (line: string) => line.replace(/^\s*[-*]\s+/, "");
 const quoted = (t: string) => `「${t}」`;
 
-export const toneWord: Record<Tone, string> = { blue: "蓝", green: "绿", violet: "紫" };
+export const toneWord: Record<Tone, string> = { blue: "蓝", green: "绿", violet: "紫", teal: "青", rose: "玫红" };
 /** `host`: what an agent was once said to run on, in a log from before protocol 39. */
-const fieldName: Record<AgentField | "host", string> = { name: "名字", tone: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", effort: "思考强度", serviceTier: "速度", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
+const fieldName: Record<AgentField | "host", string> = { name: "名字", tone: "颜色", look: "样子", host: "在哪台电脑", runtime: "运行时", model: "模型", effort: "思考强度", serviceTier: "速度", cwd: "工作目录", maxWorkers: "最多几个 worker", approvals: "跑命令、改文件时" };
 
 function fieldValue(f: AgentField | "host", of: Partial<AgentSpec> & { host?: string }, s: Snapshot): string {
   if (f === "runtime") return of.runtime ? runtimeName(s, of.runtime) : "";
-  if (f === "tone") return of.tone ? toneWord[of.tone] : "";
+  if (f === "tone") return of.tone ? (toneWord[of.tone] ?? of.tone) : "";
+  if (f === "look") return lookSaid(of.look);
   if (f === "approvals") return of.approvals ? modeWord[of.approvals].label : "跟着设置";
   if (f === "cwd") return of.cwd ?? "它自己的";
   if (f === "host") return of.host || "没写";

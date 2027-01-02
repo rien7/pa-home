@@ -10,9 +10,9 @@ import { titleBar } from "nsh/desktop";
 
 import { Face } from "../agent/Face";
 import { Icon, type IconName } from "../base/Icon";
-import { floatShadow, narrow, num, type, type Mood, type Tone } from "../theme";
+import { floatShadow, narrow, num, type, type Mood, type Tone, type Look } from "../theme";
 
-export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
+export type ShellAgent = { id: string; name: string; sub?: string; tone: Tone; look?: Look; mood: Mood; badge?: boolean; /** Of the computer it is on, when there are several: said above its first. */ group?: string };
 export type ShellSection = { id: string; label: string; icon: IconName; count?: number; urgent?: boolean; /** The group it is in, said above its first; sections of one group come together. Left out: the first group, which has no heading. */ group?: string; /** Setup: small, at the sidebar's foot. */ foot?: boolean };
 /** `onScope`: "all" or an agent id; `onSection`: a section id. */
 type Props = { agents: ShellAgent[]; sections: ShellSection[]; scope: string; section: string; footer?: string; /** The footer opens where the link is settled: the computers. */ onFooter?: () => void; onScope?: (id: string) => void; onSection?: (id: string) => void; /** Opens the way to add an agent; `adding`: it is open. */ onAdd?: () => void; adding?: boolean; /** 全部 is a choice; false: the agents are ways to their own pages, and none is picked but the one whose page is open. */ all?: boolean; /** What the narrow bar calls a page that is none of the sections. */ title?: string };
@@ -31,12 +31,12 @@ function AllMark(props: { agents: ShellAgent[] }) {
         <Each of={props.agents.slice(0, n() > 4 ? 3 : 4)}>
           {(a, i) => (
             <View style={{ position: "absolute", left: spots()[i()]![0], top: spots()[i()]![1] }}>
-              <Face tone={a().tone} mood={a().mood} size={11} />
+              <Face tone={a().tone} look={a().look} mood={a().mood} size={11} />
             </View>
           )}
         </Each>
       }>
-        <Face tone={props.agents[0]!.tone} mood={props.agents[0]!.mood} size={24} />
+        <Face tone={props.agents[0]!.tone} look={props.agents[0]!.look} mood={props.agents[0]!.mood} size={24} />
       </If>
       <If when={n() > 4}>
         <View class="items-center justify-center" style={{ position: "absolute", left: 13, top: 13, width: 11, height: 11, borderRadius: 11 * 0.34, backgroundColor: token("sidebar-accent") }}>
@@ -92,7 +92,7 @@ function ScopeStrip(props: Props) {
             <If when={a().group && a().group !== props.agents[i() - 1]?.group}>
               <View style={{ width: 1, height: 16, marginHorizontal: 4, backgroundColor: token("sidebar-border") }} />
             </If>
-            <ScopeChip label={a().name} tip={[a().group, a().sub].filter(Boolean).join(" · ") || undefined} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />
+            <ScopeChip label={a().name} tip={[a().group, a().sub].filter(Boolean).join(" · ") || undefined} selected={!props.adding && props.scope === a().id} lead={<Face tone={a().tone} look={a().look} mood={a().mood} size={24} badge={a().badge} />} onPress={() => props.onScope?.(a().id)} />
           </>
         )}
       </Each>
@@ -241,7 +241,7 @@ function TopBar(props: Props) {
             style={{ width: token("height-control"), height: token("height-control"), borderRadius: 10, borderWidth: props.scope === a().id ? 1.5 : 0, borderColor: token("ring") }}
             focusVisibleStyle={{ borderWidth: 2, borderColor: token("ring") }}
           >
-            <Face tone={a().tone} mood={a().mood} size={24} badge={a().badge} />
+            <Face tone={a().tone} look={a().look} mood={a().mood} size={24} badge={a().badge} />
           </View>
         )}
       </Each>

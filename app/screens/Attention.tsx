@@ -45,7 +45,7 @@ export function AttentionCard(props: { desk: Desk; scope: Scope }) {
               detail={() => <One s={s()} v={v()} first all={false} footed change={(what, c) => change(v(), what, c)} />}
               acts={[{ label: v().on ? "停下" : "打开", name: `${v().on ? "停下" : "打开"}${nameOf(s(), v())}的关注`, onPress: () => change(v(), `${v().on ? "停下" : "打开"}${nameOf(s(), v())}的关注`, { on: !v().on }) }]}
             >
-              <Face tone={agentOf(s(), v().agent)?.tone ?? "blue"} mood="idle" size={20} />
+              <Face tone={agentOf(s(), v().agent)?.tone ?? "blue"} look={agentOf(s(), v().agent)?.look} mood="idle" size={20} />
               <View class="flex-1 gap-1" style={{ minWidth: 0 }}>
                 <Text style={{ ...type.body, color: v().on ? token("foreground") : token("muted-foreground") }}>{nameOf(s(), v())}</Text>
                 <Meta>{brief(v())}</Meta>
@@ -81,7 +81,7 @@ function One(props: { s: Snapshot; v: AttentionView; first: boolean; all: boolea
       <View class="flex-row flex-wrap items-center gap-3">
         <If when={props.all}>
           <View class="flex-row items-center gap-2">
-            <Face tone={agentOf(props.s, v().agent)?.tone ?? "blue"} mood="idle" size={20} />
+            <Face tone={agentOf(props.s, v().agent)?.tone ?? "blue"} look={agentOf(props.s, v().agent)?.look} mood="idle" size={20} />
             <Text style={{ ...type.body, fontWeight: "600", color: token("foreground") }}>{name()}</Text>
           </View>
         </If>

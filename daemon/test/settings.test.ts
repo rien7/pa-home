@@ -175,6 +175,7 @@ test("a store from before the settings is taken over with its agents", () => {
   db.run("alter table agents drop column moved_to");
   db.run("alter table agents drop column effort");
   db.run("alter table agents drop column service_tier");
+  db.run("alter table agents drop column look");
   db.run("drop table actions");
   db.run("drop table devices");
   db.run("drop table templates");

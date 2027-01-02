@@ -154,7 +154,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
             <Meta one>{said() ? runtimeLine(r()) : "还没装"}</Meta>
           </View>
           <Each of={props.users} key={(a) => a.id}>
-            {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
+            {(a) => <Face tone={a().tone} look={a().look} mood={a().up ? "idle" : "offline"} size={20} />}
           </Each>
         </>
       )}
@@ -174,7 +174,7 @@ function RuntimeRow(props: { desk: Desk; s: Snapshot; r: RuntimeView; first: boo
             <If when={props.users.length}>
               <View class="flex-row items-center gap-1" accessibilityLabel={`${props.users.map((a) => a.name).join("、")}在用`}>
                 <Each of={props.users} key={(a) => a.id}>
-                  {(a) => <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={20} />}
+                  {(a) => <Face tone={a().tone} look={a().look} mood={a().up ? "idle" : "offline"} size={20} />}
                 </Each>
               </View>
             </If>

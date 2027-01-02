@@ -70,7 +70,7 @@ export function ContactsPage(props: { desk: Desk; scope: Scope; /** What is open
             <View class="gap-4">
               <If when={agents().length > 1}>
                 <View class="flex-row items-center gap-2">
-                  <Face tone={a().tone} mood={a().up ? "idle" : "offline"} size={24} />
+                  <Face tone={a().tone} look={a().look} mood={a().up ? "idle" : "offline"} size={24} />
                   <Text style={{ ...type.read, fontWeight: "600", color: token("foreground") }}>{a().name}</Text>
                 </View>
               </If>

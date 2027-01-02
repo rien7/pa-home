@@ -8,13 +8,13 @@ import { Fitted } from "../base/Fitted";
 import { Tag } from "../base/Tag";
 import { Action } from "../base/Button";
 import { DayStrip, type DayMark } from "../status/DayStrip";
-import { num, ring, type, type Mood, type Tone } from "../theme";
+import { num, ring, type, type Mood, type Tone, type Look } from "../theme";
 import type { AgentFix } from "./AgentCard";
 import { Face } from "./Face";
 import { Label, Meta } from "../base/Words";
 
 /** `group`: the computer it is on, where there are several, said above the first of its agents. */
-export type RosterAgent = { id: string; name: string; group?: string; tone: Tone; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[]; /** Its face and name lead to its own page. */ onPress?: () => void };
+export type RosterAgent = { id: string; name: string; group?: string; tone: Tone; look?: Look; mood: Mood; status: string; waiting?: number; fix?: AgentFix; marks: DayMark[]; /** Its face and name lead to its own page. */ onPress?: () => void };
 
 const STRIP = 300;
 
@@ -44,7 +44,7 @@ export function AgentRoster(props: { agents: RosterAgent[]; now: string; since?:
                     activeStyle={a().onPress ? { opacity: 0.75 } : undefined}
                     focusVisibleStyle={a().onPress ? ring() : undefined}
                   >
-                    <Face tone={a().tone} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
+                    <Face tone={a().tone} look={a().look} mood={a().mood} size={32} badge={(a().waiting ?? 0) > 0} />
                     <View class="flex-1" style={{ minWidth: 0 }}>
                       <Text style={{ ...type.body, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{a().name}</Text>
                       <If when={!strips()}>

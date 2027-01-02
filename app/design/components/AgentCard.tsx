@@ -13,7 +13,7 @@ const marks: DayMark[] = [
 const tags: AgentTag[] = [{ text: "2 个 worker", tone: "live" }, { text: "15:00 跟进供应商的回信" }, { text: "邮件 · 行业周刊 被筛选挡下" }];
 const params = defineParams({
   name: { type: "text", default: "工作 PA" },
-  tone: { type: "select", default: "blue", options: ["green", "blue", "violet"] },
+  tone: { type: "select", default: "blue", options: ["green", "blue", "violet", "teal", "rose"] },
   mood: { type: "select", default: "working", options: ["idle", "thinking", "working", "offline", "parked"] },
   status: { type: "text", default: "正在回复：Ann 在飞书问报价进度 · 1 分钟" },
   waiting: { type: "number", default: 3, min: 0, max: 20 },

@@ -19,7 +19,7 @@ test("a new agent from a template has its settings, and brings its notes and plu
   expect(has(app, "6 条，照现在的样子抄一份")).toBe(true);
   await app.press("带上插件");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude","maxWorkers":4,"model":"sonnet"} from {"template":"1","memory":true,"plugins":false}');
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","look":{"top":"ears"},"runtime":"claude","maxWorkers":4,"model":"sonnet"} from {"template":"1","memory":true,"plugins":false}');
 });
 
 test("one that has nothing to bring asks nothing; back to a blank one, what was the other's is gone and the name stays", async () => {
@@ -31,7 +31,7 @@ test("one that has nothing to bring asks nothing; back to a blank one, what was 
   expect(app.texts()).not.toContain("带上插件");
   await app.press("从头开始");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}' + START);
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","look":{"top":"ears"},"runtime":"claude"}' + START);
 });
 
 test("from an agent's settings: another like it, or a template of it", async () => {
@@ -54,7 +54,7 @@ test("from an agent's settings: another like it, or a template of it", async () 
   expect(app.texts()).toContain("新 agent");
   await app.type("名字", "二号");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"二号","tone":"violet","runtime":"claude","model":"opus","effort":"xhigh","serviceTier":"fast"} from {"agent":"work","memory":true,"plugins":true}');
+  expect(last(app)).toBe('agent_create {"name":"二号","tone":"violet","look":{"top":"ears"},"runtime":"claude","model":"opus","effort":"xhigh","serviceTier":"fast"} from {"agent":"work","memory":true,"plugins":true}');
 });
 
 test("what it was to be like is gone by now: said, and what was filled in stays", async () => {
@@ -98,7 +98,7 @@ test("who a new one is: from nothing, what is written there goes with it; from a
   await app.clear("它是谁");
   await app.type("它是谁", "- 叫我老板");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"} self "- 叫我老板"');
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","look":{"top":"ears"},"runtime":"claude"} self "- 叫我老板"');
 });
 
 test("nothing written of who it is, nothing is sent of it", async () => {
@@ -107,7 +107,7 @@ test("nothing written of who it is, nothing is sent of it", async () => {
   await app.type("名字", "论文 PA");
   await app.clear("它是谁");
   await app.press("建好它");
-  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","runtime":"claude"}');
+  expect(last(app)).toBe('agent_create {"name":"论文 PA","tone":"violet","look":{"top":"ears"},"runtime":"claude"}');
 });
 
 test("a daemon from before who an agent is was kept: no card of it among the notes, no field, nothing sent", async () => {

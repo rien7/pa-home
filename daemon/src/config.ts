@@ -14,7 +14,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Tone } from "../../protocol/src/index.ts";
+import { type Tone, TONES as TONES_ } from "../../protocol/src/index.ts";
 import { expand } from "./home.ts";
 import type { Store } from "./store.ts";
 
@@ -35,7 +35,7 @@ export interface Config {
   agents: ConfigAgent[];
 }
 
-const TONES = new Set(["green", "blue", "violet"]);
+const TONES = new Set<string>(TONES_);
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
 
 export function parseConfig(raw: unknown): Config {
@@ -50,7 +50,7 @@ export function parseConfig(raw: unknown): Config {
     seen.add(a.id);
     if (!a.name) throw new Error(`config: agent ${a.id} has no name`);
     if (!a.runtime) throw new Error(`config: agent ${a.id} has no runtime`);
-    if (a.tone && !TONES.has(a.tone)) throw new Error(`config: agent ${a.id} tone must be green, blue or violet`);
+    if (a.tone && !TONES.has(a.tone)) throw new Error(`config: agent ${a.id} tone must be one of ${TONES_.join(", ")}`);
   }
   return c;
 }

@@ -196,7 +196,7 @@ function Archive(props: { b: BackupView; now: number; first: boolean; open: bool
   const b = () => props.b;
   const all = () => b().of === "all";
   const title = () => (all() ? `全部 · ${b().agents.length} 个 agent` : ofWord(b()));
-  const lead = () => <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><If when={b().project} else={<Glyph status="done" size={10} />}><Icon name="projects" /></If></View>}>{(a) => <Face tone={a().tone} mood="idle" size={20} />}</If>;
+  const lead = () => <If when={all() ? undefined : b().agents[0]} else={<View style={{ width: 20 }} class="items-center"><If when={b().project} else={<Glyph status="done" size={10} />}><Icon name="projects" /></If></View>}>{(a) => <Face tone={a().tone} look={a().look} mood="idle" size={20} />}</If>;
   const words = () => (
     <View class="flex-1" style={{ minWidth: 0 }}>
       <Text style={{ ...type.body, color: token("foreground"), numberOfLines: 1 }}>{title()}</Text>
@@ -210,7 +210,7 @@ function Archive(props: { b: BackupView; now: number; first: boolean; open: bool
         <Each of={b().agents} key={(a) => a.id}>
           {(a, i) => (
             <ActRow title={a().name} first={i() === 0 && dense} dense={dense} acts={[{ label: a().here ? "只恢复它" : "只要它", onPress: () => props.onBack(a()) }]}>
-              <Face tone={a().tone} mood="idle" size={16} />
+              <Face tone={a().tone} look={a().look} mood="idle" size={16} />
               <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{a().name}</Text>
             </ActRow>
           )}
@@ -296,7 +296,7 @@ function Single(props: { desk: Desk; s: Snapshot; onMade: () => void }) {
           <Each of={props.s.agents} key={(a) => a.id}>
             {(a, i) => (
               <ActRow title={a().name} first={i() === 0} dense acts={[{ label: busy() === a().id ? "正在导出" : "导出", onPress: () => void go(a().id, a().name) }]}>
-                <Face tone={a().tone} mood="idle" size={20} />
+                <Face tone={a().tone} look={a().look} mood="idle" size={20} />
                 <Text class="flex-1" style={{ ...type.body, color: token("foreground"), minWidth: 0, numberOfLines: 1 }}>{a().name}</Text>
               </ActRow>
             )}

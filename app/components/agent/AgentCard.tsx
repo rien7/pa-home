@@ -9,7 +9,7 @@ import { Button } from "../base/Button";
 import { Card } from "../base/Card";
 import { Tag } from "../base/Tag";
 import { DayStrip, type DayMark } from "../status/DayStrip";
-import { ring, type, type Mood, type Tone } from "../theme";
+import { ring, type, type Mood, type Tone, type Look } from "../theme";
 import { Face } from "./Face";
 
 export type AgentCall = { tool: string; title: string; since?: string };
@@ -17,7 +17,7 @@ export type AgentCall = { tool: string; title: string; since?: string };
 export type AgentFix = { label: string; onPress?: () => void };
 export type AgentTag = { text: string; tone?: "plain" | "live" | "wait" };
 
-export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status: string; waiting?: number; call?: AgentCall; fix?: AgentFix; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string; /** At the head's end in place of how many wait (said below it on the agent's own page): what the card leads to. */ aside?: any; /** Its face and name lead to its own page. */ onPress?: () => void }) {
+export function AgentCard(props: { name: string; tone: Tone; look?: Look; mood: Mood; status: string; waiting?: number; call?: AgentCall; fix?: AgentFix; tags?: AgentTag[]; marks: DayMark[]; now: string; since?: string; /** At the head's end in place of how many wait (said below it on the agent's own page): what the card leads to. */ aside?: any; /** Its face and name lead to its own page. */ onPress?: () => void }) {
   const off = () => props.mood === "offline";
   return (
     <Card grow={1} gap={12}>
@@ -31,7 +31,7 @@ export function AgentCard(props: { name: string; tone: Tone; mood: Mood; status:
           activeStyle={props.onPress ? { opacity: 0.75 } : undefined}
           focusVisibleStyle={props.onPress ? ring() : undefined}
         >
-          <Face tone={props.tone} mood={props.mood} size={44} badge={(props.waiting ?? 0) > 0} />
+          <Face tone={props.tone} look={props.look} mood={props.mood} size={44} badge={(props.waiting ?? 0) > 0} />
           <View class="flex-1" style={{ minWidth: 0 }}>
             <Text style={{ ...type.read, fontWeight: "600", color: token("foreground"), numberOfLines: 1 }}>{props.name}</Text>
             <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 2 }}>{props.status}</Text>
