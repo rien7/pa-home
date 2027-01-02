@@ -1,8 +1,8 @@
 // The app put together: the daemons it follows, what it tells of them, its
 // extensions and its updates, and the window it is shown in. `App.tsx` mounts
 // it; an app built on this one, with native parts of its own, mounts it too.
-import { appInfo, platform } from "nsh";
-import { Window } from "nsh/desktop";
+import { appInfo, platform, View } from "nsh";
+import { Application, Window } from "nsh/desktop";
 import { Extensions } from "nsh/extensions";
 import * as updater from "nsh/updater";
 
@@ -13,7 +13,7 @@ import { whereDaemon } from "./data/home";
 import { hostsOf, mergedDesk } from "./data/hosts";
 import { startDaemon } from "./data/launch";
 import { shopOf } from "./data/shop";
-import { updatable, updatesOf } from "./data/update";
+import { answerAsks, updatable, updateAndQuit, updatesOf } from "./data/update";
 import { ui } from "./screens/Extensions";
 import { Root } from "./screens/Root";
 
@@ -30,6 +30,7 @@ export function startDesk(): Desked {
   const desk = mergedDesk(hosts);
   const alerts = askAlerts(desk);
   const updates = updatesOf(updater, { on: updatable && platform.desktop });
+  if (here) answerAsks(here, updates);
   const extended = extensionHost(desk, ui);
   void Extensions.activate(extended.home).then((done) => {
     extended.went(done, Extensions.list());
@@ -43,6 +44,24 @@ export function Main(props: Desked) {
   return (
     <Window id="main" title="pa-home" titleBar={{ style: "hidden", height: 40 }} defaultSize={{ width: 1280, height: 860 }} minSize={{ width: 380, height: 560 }} restoreBounds>
       <Root {...props} />
+    </Window>
+  );
+}
+
+/** The daemon started this app to update itself (`--update`, `self-update.ts`): it shows nothing, follows no daemon and quits when it is done. */
+export const updateOnly = (): boolean => platform.desktop && Application.launch().args.includes("--update");
+
+/** What `updateOnly` shows: a window that is never opened, while nsh gets the newest and has it put in as the app quits. */
+export function Updating() {
+  Application.setQuitMode("explicit");
+  const failed = async (detail: string) => {
+    const { url, token } = await whereDaemon();
+    await fetch(`${url}/command`, { method: "POST", headers: { authorization: `Bearer ${token ?? ""}`, "content-type": "application/json" }, body: JSON.stringify({ kind: "update_app", said: "failed", detail }) });
+  };
+  void updateAndQuit(updater, { failed, quit: () => Application.quit() });
+  return (
+    <Window id="main" title="pa-home" open={false}>
+      <View />
     </Window>
   );
 }

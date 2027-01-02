@@ -1,6 +1,6 @@
 import { Scroll, signal, token, View } from "nsh";
-import type { RelayView, Snapshot, TrustView } from "../../../protocol/src/index.ts";
-import { Card } from "../../components";
+import type { RelayView, Snapshot, TrustView, UpdateView } from "../../../protocol/src/index.ts";
+import { Card, CardHead } from "../../components";
 import type { Alerts } from "../../data/alerts";
 import { type Desk, fixedDesk, type Link } from "../../data/desk";
 import { actions, apartWrong, backups, contactsLinking, contactsNone, contactsWrong, diagnostics, firstAgent, firstRun, fresh, journalWrong, lifeDown, memory, memoryUntouched, messages, mini, models, oneRemoved, ownValues, ownValuesWrong, pairing, pluginsWrong, projectsUntouched, quotaShort, relayed, runtimesBusy, runtimesNone, runtimesWrong, settingsOwn, templated, usual, restarting, codePlugin, phones } from "../../data/fixture";
@@ -16,7 +16,7 @@ import { oneOf, PluginPage } from "../../screens/Plugin";
 import { Phones } from "../../screens/Phones";
 import { Moving, type Nav, Root } from "../../screens/Root";
 import { Extensions } from "../../screens/Shop";
-import { UpdateCard } from "../../screens/Update";
+import { HostUpdateLine, UpdateCard } from "../../screens/Update";
 import { definePage, defineParams } from "../seji";
 
 const which = defineParams({
@@ -142,6 +142,36 @@ const updating = () =>
     <Scroll class="flex-1" contentClass="gap-4" contentStyle={{ padding: 24 }} style={{ backgroundColor: token("background") }}>
       <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
         <Each of={UPDATES}>{(u) => <UpdateCard updates={fixedUpdates(u())} />}</Each>
+      </View>
+    </Scroll>
+  ));
+const at = new Date(2026, 11, 29, 9, 5).getTime();
+const hostNewer = { version: "1.1.0", notes: "提醒可以按周重复了\n搬 agent 时能看到传了多少" };
+/** Another computer's app and daemon, updated from here, in every state; the last is put in and waits for what is under way. */
+const HOST_UPDATES: { update: UpdateView; restarting?: true }[] = [
+  { update: { by: "self", newer: hostNewer, lookedAt: at } },
+  { update: { by: "app", newer: hostNewer, doing: { step: "app", since: at } } },
+  { update: { by: "self", newer: hostNewer, doing: { step: "getting", since: at, share: 0.42 } } },
+  { update: { by: "self", newer: hostNewer, doing: { step: "putting", since: at } } },
+  { update: { by: "self", newer: hostNewer, doing: { step: "putting", since: at } }, restarting: true },
+  { update: { by: "self", newer: hostNewer, failed: { at, step: "putting", detail: "/opt cannot be written" } } },
+  { update: { by: "app", lookedAt: at } },
+];
+const hostUpdating = () =>
+  which.frame(() => (
+    <Scroll class="flex-1" contentClass="gap-4" contentStyle={{ padding: 24 }} style={{ backgroundColor: token("background") }}>
+      <View class="gap-4" style={{ width: "100%", maxWidth: 760 }}>
+        <Each of={HOST_UPDATES}>
+          {(x) => {
+            const s: Snapshot = { ...mini, host: { ...mini.host, update: x().update, ...(x().restarting ? { restarting: { since: at, by: at + 300_000, waits: { agents: [], runtimes: [] } } } : {}) } };
+            return (
+              <Card gap={12}>
+                <CardHead title="daemon 和版本" />
+                <HostUpdateLine desk={fixedDesk(s)} s={s} />
+              </Card>
+            );
+          }}
+        </Each>
       </View>
     </Scroll>
   ));
@@ -321,6 +351,7 @@ export default definePage({
     { id: "settings-own", title: "Settings · changed", titleZh: "设置 · 自己改过", size: [1280, 2270], category: "state", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "settings-narrow", title: "Settings · on a phone", titleZh: "设置 · 手机上", size: [390, 2660], category: "usage", ...screen({ section: "settings", scope: "all" }, "own") },
     { id: "update", title: "The app's updates · every state", titleZh: "应用更新 · 各种情况", size: [820, 1150], category: "state", ...updating() },
+    { id: "host-update", title: "Another computer's updates · every state", titleZh: "别的电脑的更新 · 各种情况", size: [820, 940], category: "state", ...hostUpdating() },
     { id: "update-narrow", title: "The app's updates · on a phone", titleZh: "应用更新 · 手机上", size: [390, 1400], category: "usage", ...updating() },
     { id: "now-untouched", title: "Now · projects that may stand elsewhere by now", titleZh: "现在 · 有项目的现状可能过时", size: [1280, 1340], category: "state", ...screen({ section: "now", scope: "all" }, "untouched") },
     { id: "now-behind", title: "Now · a change whose page was left did not work", titleZh: "现在 · 离开页面后，有一件没做成", size: [1280, 900], category: "state", ...screen({ section: "now", scope: "all", behind: [{ title: "「收回 calendar_write」没做成", text: "没收回：这个 agent 现在没在运行" }, { title: "「移除「日历」」没做成", text: "应用里出错了，再试一次" }] }) },

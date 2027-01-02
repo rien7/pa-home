@@ -181,3 +181,9 @@ export function service(o: ServiceOptions = {}): Service | null {
   }
   return null;
 }
+
+/** Whether this process is the service: systemd names each run of a unit, launchd the job it runs. It is then started again when it ends with an error. */
+export function managedBy(env: Record<string, string | undefined> = process.env): "launchd" | "systemd" | null {
+  if (env.XPC_SERVICE_NAME === LABEL || env.XPC_SERVICE_NAME === LABEL_BEFORE) return "launchd";
+  return env.INVOCATION_ID ? "systemd" : null;
+}

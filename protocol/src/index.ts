@@ -42,7 +42,7 @@ export type { SettingOption };
  * would be misread). An app gives what an older daemon does not have only when
  * `protocol` says it has it.
  */
-export const PROTOCOL = 45;
+export const PROTOCOL = 46;
 /** The oldest app this daemon serves (`Hello.oldest`). */
 export const OLDEST_APP = 37;
 /** The oldest daemon this app works with. */
@@ -1389,7 +1389,30 @@ export interface HostView {
   service: { kind: "launchd" | "systemd"; on: boolean } | null;
   /** Another daemon is about to take its place (`restart_prepare`): nothing new is begun. Absent: none is. */
   restarting?: RestartView;
+  /** The app this daemon came with, and its updates (protocol 46). Absent: it takes none (run from its source, or a package that names no update source). */
+  update?: UpdateView;
 }
+
+/**
+ * Updates of the app a daemon came with, asked for from any computer
+ * (`update_look`, `update_install`). An app open on the daemon's computer is
+ * asked to update itself; else `by` does it, and the daemon is replaced
+ * after, as on `restart_prepare`.
+ */
+export interface UpdateView {
+  /** `app`: the app there is started to update itself (nsh's updater), as on a desktop; `self`: the daemon puts it in, on a computer with no desktop to start the app on. */
+  by: "app" | "self";
+  /** What the update source has, when it is newer than this one. */
+  newer?: { version: string; notes?: string };
+  /** When the update source was last asked. */
+  lookedAt?: number;
+  /** Under way. `asking`: the app open there is asked to do it; `app`: an app there does it; `getting`, `putting`: the daemon does (`share`: of the download). Once it is in, `HostView.restarting`. */
+  doing?: { step: UpdateStep; since: number; share?: number };
+  /** The last try that did not work. */
+  failed?: { at: number; step: UpdateStep; detail: string };
+}
+
+export type UpdateStep = "looking" | "asking" | "app" | "getting" | "putting";
 
 export interface RestartView {
   since: number;
@@ -1468,6 +1491,8 @@ export type Did =
   /** One setting, before and after; absent: at its default. */
   | { kind: "settings_update"; setting: keyof Settings; was: Partial<Settings>; now: Partial<Settings> }
   | { kind: "service_set"; on: boolean }
+  /** The app and daemon of this computer, from one version to another, as the owner asked. */
+  | { kind: "update_install"; from: string; to: string }
   /** An agent, or a project (`project`, by name; `owner`: what is about the owner), as it was in an archive made then. */
   | { kind: "backup_restore"; madeAt: number; project?: string; owner?: true }
   /** `from`: the agent or template it started from, by name. */
@@ -1627,6 +1652,17 @@ export type Command =
    * on as before. The earliest `by` holds, so a past one ends the wait.
    */
   | { kind: "restart_prepare"; by: number }
+  /** Ask the update source now (`HostView.update`). Refused (`unsupported`) when this daemon takes no updates. */
+  | { kind: "update_look" }
+  /**
+   * Put the newest in, the app and this daemon with it; this daemon is then
+   * replaced once what is under way is over. Refused: `unsupported` when it
+   * takes no updates, `not_found` when there is nothing newer, `busy` while
+   * one is under way.
+   */
+  | { kind: "update_install" }
+  /** From the app on the daemon's computer only (`invalid` from another device): it updates itself as it was asked (`taken`), cannot (`cannot`), or it did not work (`failed`, `detail`). */
+  | { kind: "update_app"; said: "taken" | "cannot" | "failed"; detail?: string }
   /** A new agent, started at once. The result names it. */
   /** `self`: what the owner wrote of who it is (`SELF_NOTE`), their lines there; only without `from`, which brings its own (protocol 40). Refused (`invalid`) past `SELF_MAX`. */
   | { kind: "agent_create"; spec: AgentSpec; from?: StartFrom; self?: string }

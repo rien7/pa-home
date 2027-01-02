@@ -1,12 +1,12 @@
 // A newer app: the card in 设置, the line on 现在, and what stands where the
 // daemon is newer than this app.
-import { appInfo, openUrl, Text, token, View } from "nsh";
+import { appInfo, openUrl, signal, Text, token, View } from "nsh";
 
 import { Button, Card, CardHead, Glyph, Meter, Notice, type Status, Action, type } from "../components";
-import type { Snapshot } from "../../protocol/src/index.ts";
+import type { Snapshot, UpdateStep, UpdateView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import type { Updates, UpdateState } from "../data/update";
-import { hm, replacingSaid } from "../data/words";
+import { hm, refusalWord, replacingSaid } from "../data/words";
 
 const status: Record<UpdateState["at"], Status> = { unknown: "planned", looking: "planned", latest: "done", found: "waiting", getting: "live", got: "waiting", restarting: "live", onquit: "planned", failed: "failed" };
 const failedWord = { look: "没查成", get: "没下载下来", put: "没换成，还是现在这个" } as const;
@@ -124,5 +124,78 @@ export function UpdateNotice(props: { updates?: Updates; desk: Desk; s: Snapshot
     <If when={other()} else={<If when={text()}>{(t) => <Notice status="planned" text={t()} act={props.onSettings && { label: "去设置", press: () => props.onSettings?.() }} />}</If>}>
       {(x) => <Notice status={x().failed ? "failed" : "live"} text={x().text} act={act()} />}
     </If>
+  );
+}
+
+const hostFailedWord: Record<UpdateStep, string> = { looking: "没查成", asking: "应用没更新成", app: "应用没更新成", getting: "没下载下来", putting: "没装上，还是现在这个" };
+
+function hostLine(u: UpdateView, restarting: boolean): string {
+  const to = u.newer?.version ?? "";
+  if (u.doing) {
+    if (restarting) return `${to} 装好了，手上的事做完就换上`;
+    switch (u.doing.step) {
+      case "looking":
+        return "正在查有没有新的";
+      case "asking":
+      case "app":
+        return `应用正在更新到 ${to}`;
+      case "getting":
+        return `正在下载 ${to}${u.doing.share === undefined ? "" : `，${Math.floor(u.doing.share * 100)}%`}`;
+      case "putting":
+        return `正在装 ${to}`;
+    }
+  }
+  if (u.failed) return hostFailedWord[u.failed.step];
+  if (u.newer) return `有新的：${to}`;
+  return u.lookedAt ? `是最新的，${hm(u.lookedAt)} 查过` : "还没查过有没有新的";
+}
+
+/**
+ * The app and daemon of a computer this app is not on, updated from here
+ * (`HostView.update`): on 设置's card of that computer, where this app's own
+ * updates are not the way.
+ */
+export function HostUpdateLine(props: { desk: Desk; s: Snapshot }) {
+  const refused = signal<string | null>(null);
+  const u = () => props.s.host.update!;
+  const send = (kind: "update_look" | "update_install") =>
+    void props.desk.command({ kind }).then((r) => refused.set(r.ok ? null : refusalWord(r)), () => refused.set("没连上"));
+  const st = (): Status => {
+    const x = u();
+    return x.doing ? "live" : x.failed ? "failed" : x.newer ? "waiting" : x.lookedAt ? "done" : "planned";
+  };
+  const act = (): { label: string; press: () => void; primary?: boolean } | null => {
+    const x = u();
+    if (x.doing) return null;
+    if (x.failed) return { label: "再试一次", press: () => send(x.newer ? "update_install" : "update_look") };
+    return x.newer ? { label: "更新", press: () => send("update_install"), primary: true } : { label: "查一下", press: () => send("update_look") };
+  };
+  return (
+    <View class="gap-3">
+      <View class="flex-row flex-wrap items-center gap-3">
+        <Glyph status={st()} />
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 }}>
+          <Text accessibilityLiveRegion="polite" style={{ ...type.body, color: st() === "failed" ? token("destructive") : token("foreground") }}>{hostLine(u(), !!props.s.host.restarting)}</Text>
+        </View>
+        <If when={u().doing?.step === "getting"}>
+          <Meter value={u().doing?.share ?? 0} width={96} tone="live" label="下载了多少" track />
+        </If>
+        <If when={act()}>{(a) => <Button small kind={a().primary ? "primary" : "secondary"} label={a().label} onPress={() => a().press()} />}</If>
+      </View>
+      <If when={refused() ?? (u().doing ? undefined : u().failed?.detail)}>
+        {(d) => (
+          <View selectable>
+            <Text style={{ ...type.caption, color: token("muted-foreground"), numberOfLines: 4 }}>{d()}</Text>
+          </View>
+        )}
+      </If>
+      <If when={u().doing ? undefined : u().newer?.notes?.trim()}>
+        {(n) => (
+          <View selectable>
+            <Text style={{ ...type.caption, color: token("foreground-secondary"), numberOfLines: 16 }}>{n()}</Text>
+          </View>
+        )}
+      </If>
+    </View>
   );
 }

@@ -75,7 +75,7 @@ function picksOf(said: string | null): Record<string, string> | undefined {
   }
 }
 
-export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models">, { port, token }: ServeOptions): { url: string; stop(): void } {
+export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models">, { port, token }: ServeOptions): { url: string; stop(): void; /** Whether the app on this machine follows it now. */ appOpen(): boolean } {
   if (!token) throw new Error("the local API needs a token");
   const expected = digest(`Bearer ${token}`);
   /** `own`: the app on this machine; a number: another device; null: nobody. */
@@ -210,6 +210,7 @@ export function serveDesk(desk: Desk, runtimes: Pick<Runtimes, "plan" | "models"
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
+    appOpen: () => [...sockets].some((ws) => ws.data.who === "own"),
     stop() {
       off();
       server.stop(true);

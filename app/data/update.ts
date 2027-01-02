@@ -3,8 +3,10 @@
 // twice a day, says so when there is one, and does nothing more by itself.
 // Where it looks and whose signature it takes are in the package (`nsh.json`
 // "updater"); one without that takes no updates.
-import { signal } from "nsh";
+import { effect, signal } from "nsh";
 import type { AppUpdate, UpdateProgress } from "nsh/updater";
+
+import type { Command, CommandResult, Snapshot } from "../../protocol/src/index.ts";
 
 import manifest from "../nsh.json";
 
@@ -110,4 +112,55 @@ export function updatesOf(nsh: Updater, o: { on?: boolean; now?: () => number; e
     onQuit: () => put(() => nsh.installOnQuit(), null),
     close: () => clearInterval(timer),
   };
+}
+
+/**
+ * An update asked for from another computer: the daemon here asks the app
+ * open here first (`UpdateView.doing`, `asking`). It takes it, gets it and
+ * restarts into it, and the new app puts its own daemon in after, as after any
+ * update of its. One that takes no updates says so, and the daemon does it.
+ */
+export function answerAsks(desk: { snapshot: () => Snapshot | null; command(c: Command): Promise<CommandResult> }, updates: Updates): void {
+  let answered: number | null = null;
+  const tell = (said: "taken" | "cannot" | "failed", detail?: string) => desk.command({ kind: "update_app", said, ...(detail ? { detail } : {}) }).catch(() => undefined);
+  const failedNow = () => {
+    const x = updates.state();
+    return x.at === "failed" ? x.detail : null;
+  };
+  effect(() => {
+    const d = desk.snapshot()?.host.update?.doing;
+    if (d?.step !== "asking" || answered === d.since) return;
+    answered = d.since;
+    void (async () => {
+      if (!updates.on) return void tell("cannot");
+      await tell("taken");
+      if (!["got", "onquit"].includes(updates.state().at)) {
+        await updates.look();
+        if (updates.state().at === "latest") return void tell("failed", "the app found nothing newer");
+        if (updates.state().at === "found") await updates.get();
+      }
+      if (updates.state().at !== "failed") await updates.restart();
+      // A restart that works does not come back.
+      await tell("failed", failedNow() ?? "it was not put in");
+    })();
+  });
+}
+
+/**
+ * The app started by its daemon to update itself (`--update`), with no window:
+ * it gets the newest, has it put in when it quits, and quits. The daemon sees
+ * it in when it has ended, and replaces itself. What went wrong it tells the
+ * daemon first.
+ */
+export async function updateAndQuit(nsh: Pick<Updater, "downloadUpdate" | "installOnQuit"> & { checkForUpdate(): Promise<unknown> }, o: { failed: (detail: string) => Promise<unknown>; quit: () => void }): Promise<void> {
+  try {
+    if (!(await nsh.checkForUpdate())) await o.failed("the app found nothing newer");
+    else {
+      await nsh.downloadUpdate(() => {}, { signal: new AbortController().signal });
+      await nsh.installOnQuit();
+    }
+  } catch (e) {
+    await o.failed(said(e)).catch(() => undefined);
+  }
+  o.quit();
 }
