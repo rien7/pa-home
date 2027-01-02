@@ -114,6 +114,8 @@ export function didWord(d: Did, s: Snapshot): { text: string; detail?: string } 
       return { text: `改了设置：${settingName[d.setting]}`, detail: `${settingValue(d.setting, d.was)} → ${settingValue(d.setting, d.now)}` };
     case "service_set":
       return { text: d.on ? "让 daemon 登录时启动" : "不让 daemon 登录时启动" };
+    case "update_install":
+      return { text: "更新了应用和 daemon", detail: `${d.from} → ${d.to}` };
     case "device_add":
       return { text: `让${quoted(d.device)}连了进来` };
     case "device_remove":

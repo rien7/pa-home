@@ -10,6 +10,7 @@
 // two agents on a scripted runtime, on data of their own that goes when it
 // stops.
 
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,20 +18,22 @@ import { defaultRuntimes } from "@botiverse/oar";
 import { serveMcpTools } from "@botiverse/oar/mcp";
 import { runMcpBridge } from "@rien7/agent/oar";
 import { createBackups } from "./backups.ts";
-import { cli, USAGE } from "./cli.ts";
+import { cli, settleDaemon, USAGE } from "./cli.ts";
 import { findConfig, importConfig } from "./config.ts";
 import { demoRuntime, demoTools, seedDemo } from "./demo.ts";
 import { createDevices } from "./devices.ts";
 import { createDesk } from "./desk.ts";
 import { apiToken, homeDir, sealingKey, writeEndpoint } from "./home.ts";
 import { createHost } from "./host.ts";
-import { bridgeCommand, holdHome, joinPath, shellPath, writeLaunch } from "./instance.ts";
+import { bridgeCommand, holdHome, joinPath, runningDaemon, shellPath, writeLaunch } from "./instance.ts";
 import { openLog } from "./log.ts";
 import { thisMachine } from "./machine.ts";
 import { createPush } from "./push.ts";
 import { createRelay } from "./relay.ts";
 import { checkRuntime, createRuntimes } from "./runtimes.ts";
+import { createSelfUpdate, installedApp } from "./self-update.ts";
 import { serveDesk, SIGNED_IN } from "./server.ts";
+import { managedBy } from "./service.ts";
 import { openStore } from "./store.ts";
 
 const args = process.argv.slice(2);
@@ -127,7 +130,24 @@ if (!demo) readQuota();
 
 const relay = createRelay({ home: data, log });
 const push = createPush({ store: store.push, relay, log });
-const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), relay, push, machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
+// Taken now: once an update is in, the program this runs from is another.
+const installed = demo ? null : installedApp();
+const updates = installed
+  ? createSelfUpdate({
+      installed,
+      home: data,
+      log,
+      appOpen: () => served.appOpen(),
+      async replace() {
+        const on = await runningDaemon(home);
+        if (on) await settleDaemon(home, on);
+        // A service manager starts the new one; one that ends with an error, that is.
+        if (managedBy()) return stop(75);
+        spawn(installed.daemon, ["restart", "now", "--home", home], { detached: true, stdio: "ignore", cwd: home }).unref();
+      },
+    })
+  : undefined;
+const desk = createDesk({ host, runtimes, backups, devices: createDevices({ store: store.devices }), relay, push, ...(updates ? { updates } : {}), machine: thisMachine({ home: data, ...(demo ? { service: null } : {}) }), callback: () => `${served.url}${SIGNED_IN}` });
 const given = flag("--port");
 const serve = (port: number) => serveDesk(desk, runtimes, { port, token });
 const listen = () => {
@@ -154,7 +174,7 @@ log(`pa-home daemon on ${served.url}${demo ? " (demo)" : ""}: ${host.agents().ma
 /** Less than `stopDaemon` waits. */
 const CLOSE_MS = 20_000;
 let stopping = false;
-const stop = async () => {
+const stop = async (code = 0) => {
   if (stopping) return;
   stopping = true;
   forget();
@@ -169,7 +189,7 @@ const stop = async () => {
   store.close();
   log("stopped");
   if (demo) rmSync(data, { recursive: true, force: true });
-  process.exit(0);
+  process.exit(code);
 };
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
+process.on("SIGINT", () => void stop());
+process.on("SIGTERM", () => void stop());

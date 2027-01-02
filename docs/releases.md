@@ -90,9 +90,19 @@ offers the download instead.
   minutes, or when you press 现在就换, it ends; what was cut off goes on with the
   new one. A daemon that is a service is started again by launchd or systemd, any
   other by the app. If the app is closed while it waits, the old one goes on as
-  before. A daemon newer than the app is left alone, as are those of other
-  computers, which connect again by themselves. `pa-homed restart` does the same
+  before. A daemon newer than the app is left alone. `pa-homed restart` does the same
   in a terminal; `restart now` does not wait.
+- **Another computer** is updated from any app that follows it: 设置, that
+  computer's card. Its daemon looks at the same `latest.json` twice a day, and
+  takes it only with the signature of the key in its package
+  (`nsh-updater.json` beside it). Asked to update, it asks the app open there
+  to update itself, as above; with none, it starts the app there with
+  `--update`, which updates with no window and quits; on Linux with no desktop
+  (no `DISPLAY` or `WAYLAND_DISPLAY`: a server) it gets the archive itself,
+  checks it against the manifest, unpacks it beside the app and swaps it in,
+  as nsh does, which needs the app's directory to be writable. Then it replaces
+  itself as above: a service ends with an error and is started again, any
+  other starts the new one. A daemon run from its source takes no updates.
 - **Moving** to another address: apps look where their own package says. Keep
   the old address answering until every app has a version that names the new one.
 

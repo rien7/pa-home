@@ -35,6 +35,7 @@ import type { TodoBack } from "./todos.ts";
 import type { Runtimes } from "./runtimes.ts";
 import { scrubActions, scrubText } from "./scrub.ts";
 import { quietUntil } from "./settings.ts";
+import type { SelfUpdate } from "./self-update.ts";
 import { collectAgent, history, merge, type Part, stillAgent } from "./snapshot.ts";
 
 export interface DeskOptions {
@@ -49,6 +50,8 @@ export interface DeskOptions {
   relay?: Relay;
   /** Absent: the owner is woken nowhere. */
   push?: Push;
+  /** Absent: this daemon takes no updates. */
+  updates?: SelfUpdate;
   now?: () => number;
   /** Where a sign-in to an MCP server sends the browser back to. */
   callback?: () => string;
@@ -115,7 +118,7 @@ export function createDesk(o: DeskOptions): Desk {
   const now = o.now ?? Date.now;
   const machine = o.machine ?? thisMachine({ home: "", service: null, now });
   const backups = o.backups ?? createBackups({ host: o.host, now });
-  const { devices, relay, push } = o;
+  const { devices, relay, push, updates } = o;
   const listeners = new Set<(s: Snapshot) => void>();
   let last = "";
   let current: Snapshot | null = null;
@@ -194,7 +197,7 @@ export function createDesk(o: DeskOptions): Desk {
         ...p.uses.flatMap((x) => at(x.mounts, id).map((m) => ({ plugin: "package" as const, agent: x.agent, name: x.package, private: m.private, ...(m.own ? { own: m.own } : {}) }))),
       ]),
     );
-    return merge({ projects, owner: o.host.owner(), settings, setAt: o.host.setAt(), ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev(), ...(judge ? { judge } : {}) }, parts, o.host.projects.opened);
+    return merge({ projects, owner: o.host.owner(), settings, setAt: o.host.setAt(), ...(quiet ? { quietUntil: quiet } : {}), host: { ...machine.view(), ...(restarting ? { restarting } : {}), ...(updates?.view() ? { update: updates.view()! } : {}) }, now: now(), removed: o.host.removed(), runtimes, templates: o.host.templates.list(), packages: o.host.packages.list(), devices: devices?.list() ?? [], ...(pairing ? { pairing } : {}), ...(through ? { relay: through } : {}), pushTargets: push?.list() ?? [], ...(push?.refused() ? { pushRefused: true as const } : {}), backup: making, actions: o.host.actions.rev(), ...(judge ? { judge } : {}) }, parts, o.host.projects.opened);
   };
 
   /** Something changed while a snapshot was being taken: it may have missed it. */
@@ -240,7 +243,7 @@ export function createDesk(o: DeskOptions): Desk {
     await refresh();
   };
 
-  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : []), ...(push ? [push.on(soon)] : [])];
+  const offs = [o.host.on(soon), o.runtimes.on(soon), backups.on(soon), ...(relay ? [relay.on(soon)] : []), ...(push ? [push.on(soon)] : []), ...(updates ? [updates.on(soon)] : [])];
   const tick = setInterval(() => void refresh(), o.tickMs ?? 2000);
 
   /** On its data: there while it is open, running or not. */
@@ -366,7 +369,7 @@ export function createDesk(o: DeskOptions): Desk {
   };
 
   /** `undoing`: it is no action of its own. `device`: whose command it is, when not this machine's app's. */
-  const run = async (c: Command, undoing = false, device: number | null = null): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string; rule?: { title: string; changed?: boolean; back?: Rule }; attention?: { was: AttentionSetup; did: AttentionDid } } | void> => {
+  const run = async (c: Command, undoing = false, device: number | null = null): Promise<{ agent?: string; project?: string; package?: string; open?: string; path?: string; back?: LineBack[]; taken?: NoteBack; status?: StatusBack; stands?: string; mounted?: boolean; given?: string[]; todo?: TodoBack; was?: string; rule?: { title: string; changed?: boolean; back?: Rule }; attention?: { was: AttentionSetup; did: AttentionDid }; update?: { from: string; to: string } } | void> => {
     switch (c.kind) {
       case "answer":
         return live(c.agent, async (h) => {
@@ -553,6 +556,15 @@ export function createDesk(o: DeskOptions): Desk {
         if (fresh) await afresh();
         return;
       }
+      case "update_look":
+        if (!updates) throw new Refused("unsupported", "this daemon takes no updates");
+        return updates.look();
+      case "update_install":
+        if (!updates) throw new Refused("unsupported", "this daemon takes no updates");
+        return { update: updates.install() };
+      case "update_app":
+        if (device !== null) throw new Refused("invalid", "only the app on this computer says this");
+        return updates?.appSaid(c.said, c.detail === undefined ? undefined : String(c.detail).slice(0, 300));
       case "agent_create":
         return create(c);
       case "template_save": {
@@ -669,8 +681,8 @@ export function createDesk(o: DeskOptions): Desk {
   const command = async (c: Command, device: number | null = null): Promise<CommandResult> => {
     try {
       const was: Before = { ...standing(), snapshot: beforeIt() };
-      const { back, taken, status, stands, mounted, given, todo, was: from, rule, attention, ...made } = (await run(c, false, device)) ?? {};
-      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}), ...(rule ? { rule } : {}), ...(attention ? { attention } : {}) })) note({ ...a, at: now() });
+      const { back, taken, status, stands, mounted, given, todo, was: from, rule, attention, update, ...made } = (await run(c, false, device)) ?? {};
+      for (const a of actsOf(c, was, standing(), { ...made, ...(back ? { back } : {}), ...(taken ? { taken } : {}), ...(status ? { status } : {}), ...(stands ? { stands } : {}), ...(mounted ? { mounted } : {}), ...(given ? { given } : {}), ...(todo ? { todo } : {}), ...(from ? { from } : {}), ...(rule ? { rule } : {}), ...(attention ? { attention } : {}), ...(update ? { update } : {}) })) note({ ...a, at: now() });
       // What agents there are is shown by the time the command is answered.
       if (c.kind.startsWith("agent_") || c.kind === "owner_update" || c.kind === "settings_update" || c.kind === "service_set" || c.kind.startsWith("pair_") || c.kind.startsWith("relay_") || c.kind.startsWith("push_") || c.kind.startsWith("template_") || c.kind.startsWith("package_") || c.kind.startsWith("project_") || c.kind.startsWith("todo_") || c.kind.startsWith("rule_") || c.kind === "attention_set" || c.kind === "judge_set" || c.kind === "plugin_mount" || c.kind === "mount_set" || c.kind === "mount_values" || c.kind === "device_remove" || c.kind === "action_undo" || c.kind === "backup_restore") await afresh();
       else soon();
@@ -761,6 +773,7 @@ export function createDesk(o: DeskOptions): Desk {
       if (timer) clearTimeout(timer);
       for (const off of offs) off();
       relay?.close();
+      updates?.close();
       o.runtimes.close();
       await o.host.close();
     },

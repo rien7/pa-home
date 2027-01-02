@@ -17,7 +17,7 @@ import { clockWord, hm, languages, atLoginWord, minutesOf, modeWord, nameThen, p
 import { HeldBar, heldChange, type Sent } from "./hold";
 import { Failed } from "./parts";
 import { Phones } from "./Phones";
-import { UpdateCard } from "./Update";
+import { HostUpdateLine, UpdateCard } from "./Update";
 
 type Change = Extract<Command, { kind: "settings_update" }>["settings"];
 
@@ -397,6 +397,9 @@ function About(props: { desk: Desk; s: Snapshot; onService: (on: boolean) => voi
               )}
             </Each>
           </View>
+          <If when={h().update && !props.desk.replace()}>
+            <HostUpdateLine desk={props.desk} s={props.s} />
+          </If>
           <If when={differs()}>
             <View class="flex-row flex-wrap items-center gap-3">
               <Text style={{ ...type.caption, color: token("foreground-secondary"), flexShrink: 1 }}>{busy() ? "正在换成应用这边的，手上的事做完就换" : `在运行的 daemon 是 ${h().versions.daemon}，应用是 ${mine}`}</Text>

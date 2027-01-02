@@ -160,7 +160,7 @@ export const labelOf = (given: unknown): string | undefined => (typeof given ===
  * `made` what it returned. Empty: it changed nothing, or is not worth a line (a
  * message, a check, another try).
  */
-export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string; /** A rule the owner paused, let go on, or removed: what it was. */ rule?: { title: string; changed?: boolean; back?: Rule }; /** What an agent paid attention to, and what changed. */ attention?: { was: AttentionSetup; did: AttentionDid } }): Act[] {
+export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">, made: { agent?: string; project?: string; package?: string; back?: LineBack[]; /** What was kept of a contact that was removed. */ taken?: NoteBack; status?: StatusBack; /** What the owner said is still so. */ stands?: string; /** It hangs where it did not, or is private there where it was not, or the other way round. */ mounted?: boolean; /** The names of what a plugin is given there now. */ given?: string[]; todo?: TodoBack; /** What it was made from or was, by name. */ from?: string; /** A rule the owner paused, let go on, or removed: what it was. */ rule?: { title: string; changed?: boolean; back?: Rule }; /** What an agent paid attention to, and what changed. */ attention?: { was: AttentionSetup; did: AttentionDid }; /** The versions an update goes from and to. */ update?: { from: string; to: string } }): Act[] {
   const s = was.snapshot;
   switch (c.kind) {
     case "revoke_grant": {
@@ -233,6 +233,8 @@ export function actsOf(c: Command, was: Before, after: Omit<Before, "snapshot">,
       return (Object.keys(c.settings) as (keyof Settings)[])
         .filter((k) => !same(was.settings[k], after.settings[k]))
         .map((k) => ({ topic: `settings:${k}`, did: { kind: c.kind, setting: k, was: pick(was.settings, [k]), now: pick(after.settings, [k]) }, undo: { kind: c.kind, settings: { [k]: was.settings[k] ?? null } } }));
+    case "update_install":
+      return made.update ? [{ topic: "update", did: { kind: c.kind, ...made.update } }] : [];
     case "service_set":
       return was.atLogin === after.atLogin ? [] : [{ topic: "service", did: { kind: c.kind, on: c.on }, undo: { kind: c.kind, on: !c.on } }];
     case "agent_create":

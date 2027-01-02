@@ -61,6 +61,37 @@ export function underWay(s: Pick<Snapshot, "agents" | "tasks" | "runtimes" | "ba
   return { agents: s.agents.filter(works).map((a) => a.id), runtimes: s.runtimes.filter((r) => r.job?.state === "running").map((r) => r.id), ...(s.backup?.making ? { backup: true } : {}) };
 }
 
+const tellDaemon = async (home: string, on: Running, c: Command) => (await (await fetch(`${on.url}/command`, { method: "POST", headers: { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" }, body: JSON.stringify(c) })).json()) as CommandResult;
+const seeDaemon = async (home: string, on: Running) => (await (await fetch(`${on.url}/snapshot`, { headers: { authorization: `Bearer ${apiToken(home)}` } })).json()) as Snapshot;
+
+/**
+ * Until what the daemon `on` is at is over, or `settleMs` has gone. It begins
+ * nothing new meanwhile, and says so to the app; one that does not know how to
+ * is only waited for. Also what a daemon does before it puts itself out of the way.
+ */
+export async function settleDaemon(home: string, on: Running, o: Pick<CliOptions, "settleMs" | "waiting"> = {}): Promise<void> {
+  const by = Date.now() + (o.settleMs ?? SETTLE_MS);
+  let told = "";
+  // Twice nothing: what was just beginning when it was asked shows by then.
+  for (let quiet = 0; quiet < 2; ) {
+    const s = await tellDaemon(home, on, { kind: "restart_prepare", by }).then(() => seeDaemon(home, on)).catch(() => null);
+    if (!s?.agents) {
+      // It ended by itself; or it did not say this once, which is no sign that it is done.
+      if (Date.now() >= by || !(await runningDaemon(home))) return;
+      await pause(LOOK_MS);
+      continue;
+    }
+    const { restarting: r } = s.host;
+    const w = r?.waits ?? underWay(s);
+    const what = [...w.agents, ...w.runtimes, ...(w.backup ? ["a backup"] : [])];
+    if (Date.now() >= (r?.by ?? by)) return;
+    quiet = what.length ? 0 : quiet + 1;
+    const line = what.length ? `waiting for ${what.join(", ")}` : "";
+    if (line && line !== told) o.waiting?.((told = line));
+    if (quiet < 2) await pause(LOOK_MS);
+  }
+}
+
 const askLine = async (what: string) => prompt(what);
 
 /** Runs one of these; the exit code, or null when the words name none of them. */
@@ -76,32 +107,10 @@ export async function cli(words: string[], o: CliOptions): Promise<number | null
     return on ? 0 : 1;
   };
 
-  const tell = async (on: Running, c: Command) => (await (await fetch(`${on.url}/command`, { method: "POST", headers: { authorization: `Bearer ${apiToken(home)}`, "content-type": "application/json" }, body: JSON.stringify(c) })).json()) as CommandResult;
-  const see = async (on: Running) => (await (await fetch(`${on.url}/snapshot`, { headers: { authorization: `Bearer ${apiToken(home)}` } })).json()) as Snapshot;
+  const tell = (on: Running, c: Command) => tellDaemon(home, on, c);
+  const see = (on: Running) => seeDaemon(home, on);
 
-  /** Until what it is at is over. It begins nothing new meanwhile, and says so to the app; one that does not know how to is only waited for. */
-  const settle = async (on: Running) => {
-    const by = Date.now() + (o.settleMs ?? SETTLE_MS);
-    let told = "";
-    // Twice nothing: what was just beginning when it was asked shows by then.
-    for (let quiet = 0; quiet < 2; ) {
-      const s = await tell(on, { kind: "restart_prepare", by }).then(() => see(on)).catch(() => null);
-      if (!s?.agents) {
-        // It ended by itself; or it did not say this once, which is no sign that it is done.
-        if (Date.now() >= by || !(await runningDaemon(home))) return;
-        await pause(LOOK_MS);
-        continue;
-      }
-      const { restarting: r } = s.host;
-      const w = r?.waits ?? underWay(s);
-      const what = [...w.agents, ...w.runtimes, ...(w.backup ? ["a backup"] : [])];
-      if (Date.now() >= (r?.by ?? by)) return;
-      quiet = what.length ? 0 : quiet + 1;
-      const line = what.length ? `waiting for ${what.join(", ")}` : "";
-      if (line && line !== told) o.waiting?.((told = line));
-      if (quiet < 2) await pause(LOOK_MS);
-    }
-  };
+  const settle = (on: Running) => settleDaemon(home, on, o);
 
   if (words[0] === "relay" && words.length === 2) {
     const on = await runningDaemon(home);
