@@ -134,6 +134,27 @@ test("a contact needs a name of its own and a Telegram ID in digits", async () =
   expect(sent(app)).toBe("sent: none");
 });
 
+test("another agent's bot is added by its @username; one Telegram does not know is said so in the field", async () => {
+  const app = await page();
+  await app.press("添加 >> nth=0");
+  await app.type("名字", "设计组");
+  await app.press("别人的 agent");
+  expect(app.texts()).toContain("对方 bot 的 @用户名，或一串数字。两边的 bot 都要在 @BotFather 打开 Bot-to-Bot Communication Mode");
+  await app.type("Telegram ID", "a b");
+  await app.press("加上");
+  expect(app.texts()).toContain("是一串数字，或者对方 bot 的 @用户名");
+  await app.clear("Telegram ID");
+  await app.type("Telegram ID", "@nobody_bot");
+  await app.press("加上");
+  expect(app.texts()).toContain("Telegram 上没有这个用户名");
+  await app.clear("Telegram ID");
+  await app.type("Telegram ID", "design_bot");
+  await app.press("加上");
+  expect(sent(app)).toBe(
+    'sent: contact_save work {"name":"设计组","description":"","kind":"agent","identities":[{"bridge":"telegram","id":"telegram:@nobody_bot"}]} | contact_save work {"name":"设计组","description":"","kind":"agent","identities":[{"bridge":"telegram","id":"telegram:@design_bot"}]}',
+  );
+});
+
 test("a contact is changed, and removed after a hold; a second removal does not lose the first", async () => {
   const app = await page();
   await app.press("修改 >> nth=0");

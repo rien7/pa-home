@@ -230,6 +230,13 @@ it stays there; after half an hour away from the app, what the agent says goes
 to the messenger you wrote in last. The first time, a link that works once tells a Telegram bot
 which account is yours, and a code you send it tells a Feishu bot.
 
+Another agent's Telegram bot can be a contact too: 联系人 → 添加, 对方是 别人的
+agent, and its @username. Both bots need Bot-to-Bot Communication Mode turned
+on in @BotFather (Telegram's Bot API 10.0); without it Telegram hands neither
+the other's messages, and what is sent is refused with a line that says so. Two
+agents talking on by themselves stop after a number of turns, until you look
+or write there.
+
 For Feishu or Lark, make an app of your own (企业自建应用) on the open platform:
 turn on its bot; under events, choose the long connection and add 接收消息
 (`im.message.receive_v1`; `im.message.message_read_v1` too, for read receipts,

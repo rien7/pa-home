@@ -5,7 +5,7 @@
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 
 import { Meta, Button, Card, CardHead, Choices, Face, Field, Glyph, ItemRow, itemScreens, Mark, Meter, Notice, num, Page, PageHead, QrCode, Row, TextField, Action, Actions, type } from "../components";
-import type { AgentView, BridgeKind, BridgeView, Command, ContactSpec, ContactView, GroupView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
+import type { AgentView, BridgeKind, BridgeView, Command, CommandResult, ContactSpec, ContactView, GroupView, IdentityView, LarkRegion, Snapshot, StrangerView } from "../../protocol/src/index.ts";
 import type { Desk } from "../data/desk";
 import { agentOf, bridgeLine, bridgeName, bridgeStatus, budgetWord, dayWord, deafBridges, deafWord, hm, loginWord, nameThen, outOfReach, refusalWord, unsentWord } from "../data/words";
 import { ContactNote } from "./ContactNote";
@@ -612,6 +612,20 @@ function ContactRow(props: { c: ContactView; s: Snapshot; desk: Desk; held: Held
   );
 }
 
+/** Why another agent's bot was not found by its @username. */
+function botRefusal(r: Extract<CommandResult, { ok: false }>): string {
+  switch (r.code) {
+    case "unsupported":
+      return "先接上这个 agent 的 Telegram 机器人，才能按用户名找";
+    case "not_found":
+      return "Telegram 上没有这个用户名";
+    case "invalid":
+      return "这个用户名不是别人的 bot";
+    default:
+      return `没找到：${refusalWord(r)}`;
+  }
+}
+
 function ContactForm(props: { desk: Desk; form: Form; onForm: (f: Form | null) => void }) {
   const f = () => props.form;
   const set = (more: Partial<Form>) => {
@@ -624,11 +638,14 @@ function ContactForm(props: { desk: Desk; form: Form; onForm: (f: Form | null) =
     const name = f().name.trim();
     const id = f().telegram.trim();
     if (!name) return error.set({ at: "name", text: "要有个名字" });
-    if (id && !/^\d+$/.test(id)) return error.set({ at: "telegram", text: "是一串数字，不是 @用户名" });
+    // Another agent's bot is found by its @username; a person, only by the number.
+    const bot = f().kind === "agent" && /^@?[A-Za-z]\w{3,31}$/.test(id);
+    if (id && !bot && !/^\d+$/.test(id)) return error.set({ at: "telegram", text: f().kind === "agent" ? "是一串数字，或者对方 bot 的 @用户名" : "是一串数字，不是 @用户名" });
     if (!f().was && props.desk.snapshot()?.contacts.some((c) => c.agent === f().agent && c.name === name)) return error.set({ at: "name", text: "已经有人叫这个名字了" });
-    const contact: ContactSpec = { name, description: f().description.trim(), kind: f().kind, identities: [...(id ? [{ bridge: "telegram" as const, id: `telegram:${id}` }] : []), ...f().rest] };
+    const contact: ContactSpec = { name, description: f().description.trim(), kind: f().kind, identities: [...(id ? [{ bridge: "telegram" as const, id: `telegram:${bot ? `@${id.replace(/^@/, "")}` : id}` }] : []), ...f().rest] };
     const r = await props.desk.command({ kind: "contact_save", agent: f().agent, contact });
     if (r.ok) return props.onForm(null);
+    if (r.field === "bot") return error.set({ at: "telegram", text: botRefusal(r) });
     error.set({ at: "all", text: r.code === "invalid" ? "没存上：这个名字或 ID 已经是别人的了" : `没存上：${refusalWord(r)}` });
   };
   return (
@@ -644,7 +661,11 @@ function ContactForm(props: { desk: Desk; form: Form; onForm: (f: Form | null) =
       <Field label="对方是">
         <Choices label="对方是" items={[{ id: "person", label: "人" }, { id: "agent", label: "别人的 agent" }]} value={f().kind} onChange={(id) => set({ kind: id as Form["kind"] })} />
       </Field>
-      <Field label="Telegram ID" error={at("telegram")} hint="一串数字。不知道的话，让对方先给机器人发条消息，会出现在「有人写过来」里">
+      <Field
+        label="Telegram ID"
+        error={at("telegram")}
+        hint={f().kind === "agent" ? "对方 bot 的 @用户名，或一串数字。两边的 bot 都要在 @BotFather 打开 Bot-to-Bot Communication Mode" : "一串数字。不知道的话，让对方先给机器人发条消息，会出现在「有人写过来」里"}
+      >
         <TextField width={200} placeholder="可以先空着" label="Telegram ID" value={f().telegram} onChange={(v) => set({ telegram: v })} />
       </Field>
       <If when={at("all")}>
